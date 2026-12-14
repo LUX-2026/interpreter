@@ -289,4 +289,61 @@ describe('云端音到音设置弹框', () => {
     await fireEvent.click(screen.getByTestId('set-s2s-accesskey-cancel'));
     expect(screen.getByTestId('set-s2s-accesskey-mask')).toBeInTheDocument();
   });
+
+  it('Gemini 音色（gemini.voice）预填与切换保存', async () => {
+    const view = cfg({
+      link: {
+        cloud: {
+          provider: 'gemini',
+          consent: { gemini: true, doubao: false },
+          gemini: { auth: 'adc', project: 'proj-a', location: 'global', model: '', mode: 'translate', voice: 'Puck' },
+          doubao: { mode: 's2s', voice: '' },
+        },
+      },
+    });
+    const onsave = vi.fn();
+    render(CloudS2SDialog, {
+      props: { open: true, initial: cloudDraft(view), view, status, onsave, onclose: vi.fn() },
+    });
+    const voiceSel = screen.getByTestId('set-s2s-gemini-voice-select') as HTMLSelectElement;
+    expect(voiceSel).toHaveValue('Puck');
+    await fireEvent.change(voiceSel, { target: { value: 'Aoede' } });
+    await fireEvent.click(screen.getByTestId('set-lang-dialog-cloud-save'));
+    expect(onsave).toHaveBeenCalledTimes(1);
+    expect(onsave.mock.calls[0]![0]).toMatchObject({
+      provider: 'gemini',
+      gemini: { voice: 'Aoede' },
+    });
+  });
+
+  it('CloudS2SDialog 测试连接按钮展示测试中、成功延迟与失败原因', async () => {
+    const view = cfg();
+    let resolveTest!: (v: { ok: boolean; latency_ms: number | null; error: string | null }) => void;
+    const onTest = vi.fn(
+      () =>
+        new Promise<{ ok: boolean; latency_ms: number | null; error: string | null }>((r) => {
+          resolveTest = r;
+        }),
+    );
+    render(CloudS2SDialog, {
+      props: { open: true, initial: cloudDraft(view), view, status, onTest, onsave: vi.fn(), onclose: vi.fn() },
+    });
+
+    await fireEvent.click(screen.getByTestId('set-s2s-test-btn'));
+    expect(screen.getByTestId('set-s2s-test-result')).toHaveTextContent('测试中');
+    resolveTest({ ok: true, latency_ms: 142, error: null });
+    await waitFor(() =>
+      expect(screen.getByTestId('set-s2s-test-result')).toHaveTextContent('连接成功（142ms）'),
+    );
+
+    const onTestFail = vi.fn(async () => ({ ok: false, latency_ms: 50, error: '鉴权被拒绝' }));
+    cleanup();
+    render(CloudS2SDialog, {
+      props: { open: true, initial: cloudDraft(view), view, status, onTest: onTestFail, onsave: vi.fn(), onclose: vi.fn() },
+    });
+    await fireEvent.click(screen.getByTestId('set-s2s-test-btn'));
+    await waitFor(() =>
+      expect(screen.getByTestId('set-s2s-test-result')).toHaveTextContent('鉴权被拒绝'),
+    );
+  });
 });

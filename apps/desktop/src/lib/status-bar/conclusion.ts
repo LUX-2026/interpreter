@@ -234,8 +234,11 @@ export function focusProblemRow(id: string | null): boolean {
       ? rows.find((r) => (r.dataset.statusRowItem ?? '').split(/\s+/).includes(id))
       : undefined) ??
     rows[0]!;
-  target.focus();
-  return document.activeElement === target;
+  target.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  const action = target.querySelector<HTMLElement>('button.link:not(:disabled), button:not(:disabled), a[href]');
+  const focusTarget = action ?? target;
+  focusTarget.focus();
+  return document.activeElement === focusTarget;
 }
 
 /** 「还有 N 项」固定串（文案 §四）。 */

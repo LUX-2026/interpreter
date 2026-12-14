@@ -3,6 +3,7 @@
 //! VAD 不可用/出错/没找到语音 → 原样送识别（绝不因前处理丢话）。
 
 use std::borrow::Cow;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -72,6 +73,8 @@ pub struct PrepAsr {
     inner: Arc<Mutex<dyn AsrEngine + Send>>,
     vad: Mutex<LazyTrimVad>,
     trim: TrimCfg,
+    /// `Trigger::Live` 下 `VadCutter` 已切过一次句，跳过冗余的二次 `SmoothedVad` 裁剪（仅保留短音频补零）。
+    skip_trim: Arc<AtomicBool>,
 }
 
 impl PrepAsr {
@@ -89,7 +92,13 @@ impl PrepAsr {
                 failed_at: None,
             }),
             trim: TrimCfg::default(),
+            skip_trim: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    pub fn with_skip_trim(mut self, skip_trim: Arc<AtomicBool>) -> Self {
+        self.skip_trim = skip_trim;
+        self
     }
 }
 
@@ -114,7 +123,9 @@ impl AsrEngine for PrepAsr {
         }
         let t0 = Instant::now();
         let (in_peak, in_rms) = peak_and_rms(samples);
-        let (pcm, cut) = {
+        let (pcm, cut) = if self.skip_trim.load(Ordering::Relaxed) {
+            prepare::<DynVad>(None, samples, &self.trim)
+        } else {
             let mut g = self.vad.lock().unwrap_or_else(PoisonError::into_inner);
             prepare(g.get(), samples, &self.trim)
         };
@@ -251,5 +262,28 @@ mod tests {
         let pcm = sig(1.5, 2.0, 1.5);
         let (out, cut) = prepare(Some(&mut v), &pcm, &TrimCfg::default());
         assert_eq!((out.len(), cut), (pcm.len(), 0));
+    }
+
+    #[test]
+    fn skip_trim_bypasses_vad_and_keeps_full_audio() {
+        struct LenAsr;
+        impl AsrEngine for LenAsr {
+            fn transcribe(&mut self, samples: &[f32], _: u32) -> Result<String, AsrError> {
+                Ok(format!("{}", samples.len()))
+            }
+        }
+        let inner: Arc<Mutex<dyn AsrEngine + Send>> = Arc::new(Mutex::new(LenAsr));
+        let skip = Arc::new(AtomicBool::new(true));
+        let mut p =
+            PrepAsr::new(inner, Arc::new(EnergyVadFactory), vcfg()).with_skip_trim(skip.clone());
+        let pcm = sig(1.5, 2.0, 1.5);
+        assert_eq!(
+            p.transcribe(&pcm, RATE).unwrap(),
+            format!("{}", pcm.len()),
+            "skip_trim=true 时应跳过二次 VAD 裁剪"
+        );
+        skip.store(false, Ordering::Relaxed);
+        let trimmed: usize = p.transcribe(&pcm, RATE).unwrap().parse().unwrap();
+        assert!(trimmed < pcm.len(), "skip_trim=false 时应正常裁剪静音");
     }
 }

@@ -139,6 +139,7 @@ fn spawn_actor_with_cloud(
         cutter: None,
         cloud: Some(cloud),
         cloud_gate,
+        asr_skip_trim: None,
     };
     let actor = Actor::new(
         deps,

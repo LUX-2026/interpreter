@@ -88,3 +88,26 @@ describe('面板「未念 N 句」的定位（票 20）', () => {
     expect(store.unread.count).toBe(1);
   });
 });
+
+describe('多句合并字幕译文不重复渲染「翻译中」', () => {
+  it('多个未译完句只渲染一个「翻译中」和 pending-caret', () => {
+    const s1 = row({ id: '1', transText: '', fullTrans: '', transState: 'pending' });
+    const s2 = row({ id: '2', transText: '', fullTrans: '', transState: 'pending' });
+    render(SubtitleRow, { props: { row: s2, segs: [s1, s2], show: 'both' } });
+    const trans = screen.getByTestId('trans');
+    expect(trans.querySelectorAll('.pending-text')).toHaveLength(1);
+    expect(screen.getAllByTestId('pending-caret')).toHaveLength(1);
+  });
+
+  it('前句未译完、后句已有译文时，不把「翻译中」夹在中间，只留在末尾', () => {
+    const s1 = row({ id: '1', transText: '', fullTrans: '', transState: 'pending' });
+    const s2 = row({ id: '2', transText: '第二句', fullTrans: '第二句', transState: 'text' });
+    render(SubtitleRow, { props: { row: s2, segs: [s1, s2], show: 'both' } });
+    const trans = screen.getByTestId('trans');
+    expect(trans.textContent).toContain('第二句');
+    expect(trans.querySelectorAll('.pending-text')).toHaveLength(1);
+    expect(screen.getAllByTestId('pending-caret')).toHaveLength(1);
+    const flow = trans.querySelector('.flow-inner')!;
+    expect(flow.lastElementChild?.getAttribute('data-testid')).toBe('pending-caret');
+  });
+});

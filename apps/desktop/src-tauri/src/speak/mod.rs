@@ -933,6 +933,8 @@ pub struct SpeakDeps {
     pub cloud: Option<Arc<dyn Interpreter>>,
     /// 云端发言译音闸（15b/票 79）：`cloud` 为 Some 且 `speak.confirm` 生效时，同一个对象也装配在云腿播放线程上。
     pub cloud_gate: Option<Arc<dyn CloudVoiceGate>>,
+    /// `Trigger::Live` 时置 true，通知 `PrepAsr` 跳过冗余的二次 `SmoothedVad` 裁剪。
+    pub asr_skip_trim: Option<Arc<AtomicBool>>,
 }
 
 /// 可试听的一句（`speak_preview{utt_id}` 的校验快照，IPC 侧同步读取）。
@@ -962,6 +964,34 @@ pub struct RetryCtx {
 }
 
 /// 松键后尾音宽限（Cicada `SpeakEngine.swift:504-513`：松键后 0.25s 再收尾，陆续到达的尾音仍进本段）。
+/// 发言方向方案（`link.speak.scheme`）：显式区分本地 / 仅字幕 / 云端。
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum SpeakScheme {
+    #[default]
+    Local,
+    Text,
+    Cloud,
+}
+
+impl SpeakScheme {
+    pub fn parse(s: Option<&str>) -> Self {
+        match s.map(str::trim) {
+            Some("text") => Self::Text,
+            Some("cloud") => Self::Cloud,
+            _ => Self::Local,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Local => "local",
+            Self::Text => "text",
+            Self::Cloud => "cloud",
+        }
+    }
+}
+
+/// 发言配置：状态机参数 + 语种 + 播放余量 + 触发方式。
 pub const SPEAK_TAIL_GRACE_MS: u32 = 250;
 
 #[derive(Clone, Debug)]
@@ -1012,9 +1042,17 @@ pub struct SpeakCfg {
     /// 松键后尾音宽限（毫秒）：保持采集这么久再收尾合成，避免切掉最后一个音节。
     /// 生产由 [`SPEAK_TAIL_GRACE_MS`]（250，移植 Cicada `SpeakEngine.swift:504-513`）；测试夹具 [`SpeakCfg::new`] 取 0。
     pub tail_grace_ms: u32,
+    /// 发言方向方案（`link.speak.scheme`：`local` / `text` / `cloud`）。
+    pub scheme: SpeakScheme,
     /// 发言方向方案是否为云端（`link.speak.scheme=cloud`，15b）。是否真的走云还要看 `SpeakDeps::cloud`
     /// 与该腿当前 `link_state`（降级回本地后自动为 false）。
     pub cloud_speak: bool,
+}
+
+impl SpeakCfg {
+    pub fn is_cloud(&self) -> bool {
+        self.scheme == SpeakScheme::Cloud || self.cloud_speak
+    }
 }
 
 /// 读一侧热词（`hotwords.<side>`）：`hotwords.enabled` 关闭、条目 `on=false` 或词为空都略过。
@@ -1072,6 +1110,7 @@ impl SpeakCfg {
             .unwrap_or(200);
         let lang = |p: &str, d: &str| Lang::new(cfg.get_str(p).unwrap_or(d));
         let ptt = PttConfig::default();
+        let scheme = SpeakScheme::parse(cfg.get_str("link.speak.scheme"));
         Self {
             step,
             src_lang: lang("lang.mine", "zh"),
@@ -1085,7 +1124,7 @@ impl SpeakCfg {
                     .get_f64("audio.peak_limit_dbfs")
                     .map_or(-1.0, |v| (v as f32).clamp(-12.0, 0.0)),
             },
-            vad: vad_config_of(cfg),
+            vad: live_vad_config_of(cfg),
             ptt,
             ux: ux::UxCfg::from_config(cfg),
             replay_n: cfg
@@ -1113,7 +1152,8 @@ impl SpeakCfg {
             run_enabled: cfg.get_bool("run.enabled").unwrap_or(true),
             auto_open_run: cfg.get_bool("hotkeys.auto_open_run").unwrap_or(false),
             tail_grace_ms: SPEAK_TAIL_GRACE_MS,
-            cloud_speak: cfg.get_str("link.speak.scheme").unwrap_or("local") == "cloud",
+            scheme,
+            cloud_speak: scheme == SpeakScheme::Cloud,
         }
     }
 }
@@ -1142,7 +1182,7 @@ fn build_hotwords(c: &SpeakCfg) -> (Option<Arc<HotwordCorrector<CratePinyin>>>, 
     (corrector, prompt)
 }
 
-/// `listen.vad.*` → `VadConfig`（旁听 `listen::actor::Cfg` 与发言 live 切句同口径；X-19）。
+/// `listen.vad.*` → `VadConfig`（旁听 `listen::actor::Cfg` 与发言前处理同口径；X-19）。
 pub fn vad_config_of(c: &Config) -> ptt_audio::VadConfig {
     let mut vad = ptt_audio::VadConfig::default();
     let f = |p: &str, d: f32| c.get_f64(p).map_or(d, |v| v as f32);
@@ -1154,6 +1194,29 @@ pub fn vad_config_of(c: &Config) -> ptt_audio::VadConfig {
         .unwrap_or(vad.end_grace_ms);
     vad.max_speech_s = f("listen.vad.max_speech_s", vad.max_speech_s);
     vad.speech_pad_s = f("listen.vad.speech_pad_s", vad.speech_pad_s);
+    vad
+}
+
+/// 发言 `Trigger::Live` 切句器的敏捷默认 VAD 参数：当用户未显式覆盖 `listen.vad.*`
+/// （即缺省或仍为 schema 默认值 `0.6` / `800`）时，默认 `min_silence_s = 0.25`、`end_grace_ms = 200`，
+/// 减少说完后长达 0.8–1.4s 的静音等待；用户显式覆盖时尊重用户值。
+pub fn live_vad_config_of(c: &Config) -> ptt_audio::VadConfig {
+    const SCHEMA_DEFAULT_MIN_SILENCE_S: f64 = 0.6;
+    const SCHEMA_DEFAULT_END_GRACE_MS: i64 = 800;
+    const LIVE_DEFAULT_MIN_SILENCE_S: f32 = 0.25;
+    const LIVE_DEFAULT_END_GRACE_MS: u32 = 200;
+
+    let mut vad = vad_config_of(c);
+    vad.min_silence_s = match c.get_f64("listen.vad.min_silence_s") {
+        Some(v) if (v - SCHEMA_DEFAULT_MIN_SILENCE_S).abs() >= 1e-6 => v as f32,
+        _ => LIVE_DEFAULT_MIN_SILENCE_S,
+    };
+    vad.end_grace_ms = match c.get_i64("listen.vad.end_grace_ms") {
+        Some(v) if v != SCHEMA_DEFAULT_END_GRACE_MS => {
+            u32::try_from(v.max(0)).unwrap_or(LIVE_DEFAULT_END_GRACE_MS)
+        }
+        _ => LIVE_DEFAULT_END_GRACE_MS,
+    };
     vad
 }
 
@@ -1777,7 +1840,7 @@ struct Actor {
     /// live：VAD 切句器与待播放的整句译音队列（核心状态机对 live 句不发 `TtsChunkReady`，由 actor 顺序播放）。
     /// 按 `utt_id` 有序存放：并发合成谁先完成都按句序播出（T-01），而不是按合成完成顺序。
     cutter: Option<Box<dyn live::SentenceCutter>>,
-    live_play: std::collections::BTreeMap<UtteranceId, (Tag, Vec<f32>)>,
+    live_play: std::collections::BTreeMap<UtteranceId, (Tag, Vec<f32>, Option<TailFeed>)>,
     /// 增量识别账本（`speak.incremental_asr`；audio-pipeline §2f）：按住期间切出的各段与它们的识别结果。
     inc: incremental::Inc,
     /// 本次录音是否启用增量识别：**按下时**定（`cfg.incremental` 录音中途被改，切分器没见过前面的样本，位置会错位）。
@@ -1803,6 +1866,9 @@ impl Actor {
     ) -> Self {
         let ux = ux::MeetingUx::new(&cfg.dst_lang);
         let cutter = deps.cutter.take();
+        if let Some(skip) = &deps.asr_skip_trim {
+            skip.store(cfg.step.trigger == Trigger::Live, Ordering::Relaxed);
+        }
         let (corrector, prompt_hotwords) = build_hotwords(&cfg);
         Self {
             corrector,
@@ -2157,8 +2223,14 @@ impl Actor {
                             self.dispatch(Event::AsrEmpty { utt_id: tag.utt });
                             return true;
                         }
-                        // 性能包 A：识别一完成就把原文上屏（译文还在路上），不等翻译。单句链路才发（live 各句自有流程）。
-                        if self.cfg.step.trigger != Trigger::Live {
+                        // 性能包 A：识别一完成就把原文上屏（译文还在路上），不等翻译；live 同样放开抢先上屏。
+                        if self.cfg.step.trigger == Trigger::Live {
+                            self.notify(Notice::SpeakSrc {
+                                utt_id: tag.utt,
+                                src: SecretText(text.clone()),
+                            });
+                            self.lat("latency_speak_src_shown", tag.utt);
+                        } else {
                             // 票 14：后台句的“已上屏”记在该句自己的上下文里，不覆盖当前句。
                             if let Some(b) = self.bg_sent.get_mut(&tag.utt) {
                                 b.src_shown = true;
@@ -2273,7 +2345,8 @@ impl Actor {
             }
             Msg::TrDelta { tag, text, reset } => {
                 let shown = self.src_shown_utt == Some(tag.utt)
-                    || self.bg_sent.get(&tag.utt).is_some_and(|b| b.src_shown);
+                    || self.bg_sent.get(&tag.utt).is_some_and(|b| b.src_shown)
+                    || self.live_sent.contains_key(&tag.utt);
                 if self.stale(tag) || !shown {
                     return true;
                 }
@@ -2307,13 +2380,21 @@ impl Actor {
                     first.samples.len() as u64 * 1000 / u64::from(first.sample_rate)
                 };
                 let second_chunk = engine.is_none_or(|id| jitter::needs_second_chunk(id, first_ms));
-                self.staged = Some(renderer.push(&first));
-                self.staged_tail = Some(TailFeed {
+                let samples = renderer.push(&first);
+                let tail = TailFeed {
                     renderer,
                     rx: rest,
                     engine,
                     second_chunk,
-                });
+                };
+                if self.is_live_utt(tag.utt) || self.is_bg_utt(tag.utt) {
+                    self.live_tts.remove(&tag.utt);
+                    self.live_play.insert(tag.utt, (tag, samples, Some(tail)));
+                    self.pump_live_play();
+                    return true;
+                }
+                self.staged = Some(samples);
+                self.staged_tail = Some(tail);
                 self.dispatch(Event::TtsChunkReady { utt_id: tag.utt });
             }
             Msg::TtsDone { tag, res } => {
@@ -3117,6 +3198,9 @@ impl Actor {
             (self.corrector, self.prompt_hotwords) = build_hotwords(&c);
         }
         self.cfg = SpeakCfg { ptt, ..c };
+        if let Some(skip) = &self.deps.asr_skip_trim {
+            skip.store(self.cfg.step.trigger == Trigger::Live, Ordering::Relaxed);
+        }
         if room_blocked_after {
             // 同室收音互斥（ADR-0023）：切到 room/both 立即停连续发言（本地/云端），在途单句不打断。
             self.auto_live_pending = false;
@@ -3129,7 +3213,7 @@ impl Actor {
         }
         // 15b：运行中把发言方案切回本地 → 立刻停云采集与暂存，下一次按键走本地链路；
         // 若在一直说模式中切换 cloud <-> local/text，干净切换连续采音（不留陈旧状态）。
-        if !self.cfg.cloud_speak {
+        if !self.cfg.is_cloud() {
             self.abort_cloud_speak();
         }
         let cloud_after = self.cloud_mode();
@@ -3677,7 +3761,7 @@ impl Actor {
                     self.cfg.lead_in_ms,
                     self.cfg.loudness,
                 );
-                self.live_play.insert(tag.utt, (tag, samples));
+                self.live_play.insert(tag.utt, (tag, samples, None));
                 self.pump_live_play();
             }
             // 合成没出音频（空块）：按“未朗读”处理，放掉队列名额，下一句继续。
@@ -3738,7 +3822,7 @@ impl Actor {
         let stale: Vec<UtteranceId> = self
             .live_play
             .iter()
-            .filter(|(_, (tag, _))| tag.gen != self.st.gen)
+            .filter(|(_, (tag, _, _))| tag.gen != self.st.gen)
             .map(|(u, _)| *u)
             .collect();
         for u in stale {
@@ -3757,11 +3841,13 @@ impl Actor {
         if waiting {
             return;
         }
-        let Some((tag, samples)) = self.live_play.remove(&next) else {
+        let Some((tag, samples, tail)) = self.live_play.remove(&next) else {
             return;
         };
-        self.record_played(tag.utt.0, &samples);
-        self.start_playback(tag, samples, None);
+        if tail.is_none() {
+            self.record_played(tag.utt.0, &samples);
+        }
+        self.start_playback(tag, samples, tail);
     }
 
     /// 记一句已出声的译音（重播缓存，容量 `replay_n`）。
@@ -4690,11 +4776,18 @@ impl Actor {
             speed,
         };
         let utt = tag.utt.0;
-        // 票 14：后台句与 live 并行句一样按整句合成、按句序排队播放（不走单句的流水线首块播放）。
+        // 句级流水线（`speak.chunked_send`）：单句与 live/后台句均允许首块就绪即入队开播；
+        // live 句仍通过 `live_play` 按 `utt_id` 顺序出队，并保留首块 deadline 防卡死。
         let live = self.is_live_utt(tag.utt) || self.is_bg_utt(tag.utt);
-        // 句级流水线（`speak.chunked_send`）：单句链路首块就绪即开播；live 并行句仍整句合成后排队。
-        if self.cfg.chunked_send && !live {
-            tokio::spawn(run_tts_pipeline(tts, req, tok, tx, tag));
+        if self.cfg.chunked_send {
+            tokio::spawn(run_tts_pipeline(
+                tts,
+                req,
+                tok,
+                tx,
+                tag,
+                live.then_some(LIVE_TTS_DEADLINE),
+            ));
             return;
         }
         tokio::spawn(async move {

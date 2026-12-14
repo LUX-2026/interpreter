@@ -1096,12 +1096,17 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
     // 发言识别引擎（枢纽槽）；“我”的本地识别共用它（已按句切好，不裁静音）；发言 actor 用的是前面再包一层“裁首尾静音/补零”（§2c）。
     let speak_asr: Arc<Mutex<dyn ptt_asr::AsrEngine + Send>> =
         Arc::new(Mutex::new(asr_hub.speak_engine()));
-    let speak_asr_prepped: Arc<Mutex<dyn ptt_asr::AsrEngine + Send>> =
-        Arc::new(Mutex::new(super::asr_prep::PrepAsr::new(
+    let speak_asr_skip_trim = Arc::new(std::sync::atomic::AtomicBool::new(
+        cfg.step_cfg().trigger == ptt_core::state::Trigger::Live,
+    ));
+    let speak_asr_prepped: Arc<Mutex<dyn ptt_asr::AsrEngine + Send>> = Arc::new(Mutex::new(
+        super::asr_prep::PrepAsr::new(
             Arc::clone(&speak_asr),
             Arc::clone(&engines.vad),
             crate::speak::vad_config_of(&cfg),
-        )));
+        )
+        .with_skip_trim(Arc::clone(&speak_asr_skip_trim)),
+    ));
     // 「我」的本地识别：与发言共用同一识别引擎（off 模式下发言不会同时识别），切句器独立一份。
     let self_rec = {
         let (vad, vcfg) = (Arc::clone(&engines.vad), crate::speak::vad_config_of(&cfg));
@@ -1130,8 +1135,9 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
             gate: Arc::clone(&services.echo_gate),
             cutter: Some(Box::new(LazyCutter::new(
                 Arc::clone(&engines.vad),
-                crate::speak::vad_config_of(&cfg),
+                crate::speak::live_vad_config_of(&cfg),
             ))),
+            asr_skip_trim: Some(speak_asr_skip_trim),
             // 15b：发言方向云端腿槽（`link.speak.scheme=cloud` 时由生命周期按需建腿/热重建）。
             // actor 只在本腿当前方案为 cloud 时把麦克风 16k 直接喂它，不走本地 ASR/翻译/TTS。
             cloud: Some(Arc::clone(&cloud.speak) as Arc<dyn ptt_core::interpreter::Interpreter>),

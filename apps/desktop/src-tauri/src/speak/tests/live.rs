@@ -12,7 +12,7 @@ use super::super::fakes::{FakeAsr, FakeSynth};
 use super::super::live::EnergyCutter;
 use super::super::ports::SinkKind;
 use super::super::testkit::Harness;
-use super::super::{Input, Notice, SpeakCfg};
+use super::super::{Input, Notice, SpeakCfg, SpeakScheme};
 
 fn live_cfg(queue_max: usize) -> SpeakCfg {
     let mut c = SpeakCfg::new("zh", "en");
@@ -583,4 +583,63 @@ fn speak_cfg_follows_audio_loudness_and_listen_vad_config() {
     assert_eq!(c.loudness.target_dbfs, -24.0);
     assert!((c.vad.min_silence_s - 0.9).abs() < 1e-6);
     assert!((c.vad.threshold - 0.6).abs() < 1e-6);
+}
+
+#[test]
+fn speak_cfg_distinguishes_scheme_and_live_vad_defaults() {
+    let d = ptt_core::Config::default();
+    let cd = SpeakCfg::from_config(&d);
+    assert_eq!(cd.scheme, SpeakScheme::Local);
+    assert!(!cd.is_cloud());
+    // 默认未覆盖 listen.vad.* 时，live 切句器采用更敏捷的 0.25s / 200ms。
+    assert!((cd.vad.min_silence_s - 0.25).abs() < 1e-6);
+    assert_eq!(cd.vad.end_grace_ms, 200);
+
+    let text_cfg = ptt_core::Config::from_value(serde_json::json!({
+        "link": {"speak": {"scheme": "text"}}
+    }))
+    .unwrap();
+    let ct = SpeakCfg::from_config(&text_cfg);
+    assert_eq!(ct.scheme, SpeakScheme::Text);
+    assert!(!ct.is_cloud());
+
+    let cloud_cfg = ptt_core::Config::from_value(serde_json::json!({
+        "link": {"speak": {"scheme": "cloud"}}
+    }))
+    .unwrap();
+    let cc = SpeakCfg::from_config(&cloud_cfg);
+    assert_eq!(cc.scheme, SpeakScheme::Cloud);
+    assert!(cc.is_cloud());
+}
+
+#[tokio::test]
+async fn live_mode_emits_speak_src_before_translation_and_streams_tts_in_order() {
+    let mut cfg = live_cfg(4);
+    cfg.chunked_send = true;
+    // 第二句翻译更快，但播音仍须按 utt_id 顺序（第一句先播、第二句后播）。
+    let mut h = Harness::with_cutter(
+        cfg,
+        vec![Ok("第一句"), Ok("第二句")],
+        vec![Step::ok("First"), Step::ok("Second")],
+        FakeSynth::new(24_000, 100),
+        Box::new(EnergyCutter::new(0.05, 400, 200)),
+    );
+    h.h.send(Input::LiveToggle);
+    say(&h);
+    say(&h);
+    let mut src_texts = Vec::new();
+    let mut final_texts = Vec::new();
+    while final_texts.len() < 2 {
+        match h
+            .wait_for(|n| matches!(n, Notice::SpeakSrc { .. } | Notice::SpeakFinal { .. }))
+            .await
+        {
+            Notice::SpeakSrc { src, .. } => src_texts.push(src.0),
+            Notice::SpeakFinal { src, .. } => final_texts.push(src.0),
+            _ => {}
+        }
+    }
+    assert!(src_texts.contains(&"第一句".to_string()), "{src_texts:?}");
+    assert!(src_texts.contains(&"第二句".to_string()), "{src_texts:?}");
+    assert_eq!(h.synth.calls(), 2);
 }

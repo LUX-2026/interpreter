@@ -343,7 +343,7 @@ describe('#153 权限 / 来源腿 / 流快照 → 在听与结论', () => {
     expect(nd.d.conclusion.level).toBe(unk.d.conclusion.level);
   });
 
-  it('AUD-2：已授权但静音超阈值 → 受限是静音，不是权限缺失', () => {
+  it('AUD-2：已授权但静音超阈值（silent_frames）→ 正常待机，仍在听且不报受限', () => {
     const i = fromBackend({
       tray: trayFixture({
         health: 'silent_frames',
@@ -355,8 +355,29 @@ describe('#153 权限 / 来源腿 / 流快照 → 在听与结论', () => {
     });
     const d = deriveSharedState(i);
     expect(i.problems.permissionUnknown).toBe(false);
+    expect(d.listen.text).toBe('在听 · 翻译字幕');
+    expect(d.conclusion.level).toBe('ready');
+  });
+
+  it('权限未明确 granted 且出现 silent_frames → 仍视为采集受限', () => {
+    const i = fromBackend({
+      tray: trayFixture({
+        health: 'silent_frames',
+        permission: { system_audio: 'denied' },
+        source: 'none',
+        stream: stream({ silent_ms: 70_000 }),
+      }),
+      config: listenConfig,
+    });
+    const d = deriveSharedState(i);
     expect(d.listen.text).toBe('没在听');
     expect(d.conclusion.level).toBe('restricted');
+
+    const legacy = fromBackend({
+      tray: trayFixture({ health: 'silent_frames' }),
+      config: listenConfig,
+    });
+    expect(deriveSharedState(legacy).conclusion.level).toBe('restricted');
   });
 
   it('AUD-2：已授权、桌面没放声、未越阈值 → 仍在听（0 帧不是权限问题）', () => {

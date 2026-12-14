@@ -909,6 +909,16 @@ pub fn run() -> tauri::Result<()> {
             if let Some(state) = app.try_state::<AppState>() {
                 let applied = state.listen_boot();
                 ipc::emit_applied(app.handle(), &applied);
+                if state
+                    .services()
+                    .config
+                    .get()
+                    .get_bool("lan_captions.enabled")
+                    .unwrap_or(false)
+                {
+                    let lan = state.lan_captions_apply();
+                    ipc::emit_applied(app.handle(), &lan);
+                }
             }
         }
         let tray_ok = setup_tray(app);

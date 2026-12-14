@@ -90,6 +90,8 @@
   const allSegs = $derived(segs && segs.length > 0 ? segs : [row]);
   const rawSegs = $derived(allSegs.filter((s) => s.rawText !== '' && !s.unrecognized));
   const transSegs = $derived(allSegs.filter((s) => !s.unrecognized && !s.sameLang));
+  const renderedTransSegs = $derived(transSegs.filter((s) => s.transText !== '' || s.transState === 'failed'));
+  const hasPendingTrans = $derived(transSegs.some((s) => s.transText === '' && s.transState !== 'failed'));
   // GC-3：同语言句没有译文行，原文在任何显示内容下都要在。
   const showTrans = $derived(show !== 'orig' && !row.sameLang && !row.unrecognized);
   const showRaw = $derived(
@@ -175,7 +177,7 @@
         <p class="target-text" data-testid="trans" data-element="target-text" data-state={row.transState} class:draft={allSegs.length === 1 && row.stage === 'draft' && row.transText !== ''}>
           <span class="flow-inner">
           {#if allSegs.length > 1}
-            {#each transSegs as seg, idx (seg.id)}
+            {#each renderedTransSegs as seg, idx (seg.id)}
               {#if seg.transText !== ''}
                 <span data-utt={seg.id} class:seg-join={idx > 0} class:seg-draft={seg.stage === 'draft'}>
                   {#if seg.karaokeStable !== null}
@@ -188,16 +190,17 @@
                     <DiffText text={seg.transText} />
                   {/if}
                 </span>
-              {:else if seg.transState === 'failed'}
-                <span data-utt={seg.id} class:seg-join={idx > 0} class="failed-mark" data-testid="failed-mark">{t('overlay.trans_failed')}</span>
               {:else}
-                <span data-utt={seg.id} class:seg-join={idx > 0} class="pending-text">{t('overlay.trans_pending')}</span><span
-                  class="pending-caret"
-                  data-testid="pending-caret"
-                  aria-hidden="true"
-                ></span>
+                <span data-utt={seg.id} class:seg-join={idx > 0} class="failed-mark" data-testid="failed-mark">{t('overlay.trans_failed')}</span>
               {/if}
             {/each}
+            {#if hasPendingTrans}
+              <span class:seg-join={renderedTransSegs.length > 0} class="pending-text">{t('overlay.trans_pending')}</span><span
+                class="pending-caret"
+                data-testid="pending-caret"
+                aria-hidden="true"
+              ></span>
+            {/if}
           {:else if row.transText !== ''}
             {#if row.karaokeStable !== null}
               <!-- 草稿位 K 歌（字幕窗 §5.8）：稳定前缀用译文本色，未稳定部分压暗；只作用草稿、单页。 -->

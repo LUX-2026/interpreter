@@ -16,6 +16,7 @@
 
 pub mod assembler;
 pub mod auth;
+pub mod catalog;
 pub mod doubao;
 pub mod error;
 pub mod gate;

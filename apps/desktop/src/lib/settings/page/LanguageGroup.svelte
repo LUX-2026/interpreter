@@ -141,6 +141,8 @@
   const textLocked = $derived(lock.locked('llm.tasks.translate.primary'));
 
   let hint = $state<string | null>(null);
+  let applyHint = $state<TranslateMethod | null>(null);
+  let applyingBoth = $state(false);
 
   // 系统翻译语言包状态只在「纯本地主后端为空」时需要（决定状态点是与否）；回窗后重读，不沿用旧值。
   $effect(() => {
@@ -212,6 +214,7 @@
       return;
     }
     hint = null;
+    applyHint = null;
     const p = selectMethodPatch(direction, next);
     const rowId = direction === 'listen' ? 'set-lang-method-listen' : 'set-lang-method-speak';
     await patch(p.path, p.value, rowId);
@@ -309,7 +312,10 @@
         textError = failReason(rowId);
         return false;
       }
-      if (close) textOpen = false;
+      if (close) {
+        textOpen = false;
+        applyHint = listenMethod !== 'text' || speakMethod !== 'text' ? 'text' : null;
+      }
       return true;
     } catch {
       textError = t('common.not_ready');
@@ -342,11 +348,28 @@
         return;
       }
       cloudOpen = false;
+      applyHint = listenMethod !== 'cloud' || speakMethod !== 'cloud' ? 'cloud' : null;
       void onRecheckCloud?.();
     } catch {
       cloudError = t('common.not_ready');
     } finally {
       cloudSaving = false;
+    }
+  }
+
+  async function applyMethodToBoth(target: TranslateMethod): Promise<void> {
+    if (applyingBoth) return;
+    applyingBoth = true;
+    try {
+      const linkPatch: Record<string, { scheme: TranslateMethod }> = {};
+      if (listenMethod !== target) linkPatch.listen = { scheme: target };
+      if (speakMethod !== target) linkPatch.speak = { scheme: target };
+      if (Object.keys(linkPatch).length > 0) {
+        await patch('link', linkPatch, 'set-lang-apply-both');
+      }
+      applyHint = null;
+    } finally {
+      applyingBoth = false;
     }
   }
 </script>
@@ -467,6 +490,38 @@
       <p class="m-0 mt-2 text-small" style="color: var(--ink-2)" role="status" data-testid="set-lang-method-hint">
         {hint}
       </p>
+    {/if}
+    {#if applyHint && (listenMethod !== applyHint || speakMethod !== applyHint)}
+      <div
+        class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius)] border border-[var(--line-strong)] bg-[var(--surface-2)] px-3 py-2 text-small"
+        role="status"
+        data-testid="set-lang-apply-hint"
+      >
+        <span style="color: var(--ink)">
+          {tf('settings.v3.methods.apply_hint', { name: t(CONFIG_LABEL[applyHint]) })}
+        </span>
+        <div class="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            data-testid="set-lang-apply-both"
+            loading={applyingBoth}
+            disabled={applyingBoth || disabled}
+            onclick={() => applyHint && void applyMethodToBoth(applyHint)}
+          >
+            {t('settings.v3.methods.apply_both')}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            data-testid="set-lang-apply-dismiss"
+            disabled={applyingBoth}
+            onclick={() => (applyHint = null)}
+          >
+            {t('settings.v3.methods.apply_dismiss')}
+          </Button>
+        </div>
+      </div>
     {/if}
   </div>
 

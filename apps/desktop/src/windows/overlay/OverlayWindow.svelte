@@ -37,6 +37,8 @@
   import OverlayFeed from './components/OverlayFeed.svelte';
   import OverlayTopBar from './components/OverlayTopBar.svelte';
   import SpeakModeControls from './components/SpeakModeControls.svelte';
+  import MineFixed from './MineFixed.svelte';
+  import SpeakProgress from './SpeakProgress.svelte';
 
   let {
     store = overlayStore, cfg: cfgProp = DEFAULT_OVERLAY_CFG, feed = noopFeed, tickMs = 250,
@@ -525,6 +527,33 @@
       onSpeakAction={speakAction} onOffChoice={offChoice}
       onToggleCloudDegrade={(dir) => store.toggleCloudDegrade(dir)} onRun={run}
     />
+  {:else if collapsed && !barMode && (store.confirm !== null || mine.utt !== null || chains.speak !== 'idle')}
+    <div class="collapsed-speak" data-testid="collapsed-speak">
+      <MineFixed
+        view={mine}
+        phase={chains.speak}
+        confirm={store.confirm ? { forced: store.confirm.forced } : null}
+        sendKey={hotkeys.confirm_send ?? null}
+        discardKey={hotkeys.confirm_discard ?? null}
+        busy={store.busy?.reason === 'processing' || store.busy?.reason === 'await_confirm' ? t('overlay.mine.busy_processing') : null}
+        notice={store.notice?.text ?? null}
+        onretry={(id) => void retryMine(id)}
+        onabandon={(id) => store.mineAbandon(id)}
+        onsend={(id) => void sendConfirm(id)}
+        ondiscard={(id) => void discardConfirm(id)}
+      />
+      {#if quick}
+        <SpeakProgress
+          phase={chains.speak}
+          undoWindow={store.undoWindow}
+          micReady={store.micReady}
+          undoKey={undoKeyHint(hotkeys.confirm_discard) ?? undefined}
+          cancelKey={hotkeys.cancel ?? '⌃⌥C'}
+          replayKey={hotkeys.replay ?? null}
+          onAction={speakAction}
+        />
+      {/if}
+    </div>
   {/if}
 </div>
 
@@ -532,4 +561,5 @@
   .shell { color: var(--hud-ink); overflow: hidden; }
   .shell.compact { padding-top: 6px; padding-bottom: 6px; gap: 4px; }
   .shell.collapsed, .shell.bar { padding-top: 4px; padding-bottom: 4px; }
+  .collapsed-speak { display: flex; flex-direction: column; gap: 4px; }
 </style>

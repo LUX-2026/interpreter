@@ -91,6 +91,7 @@ pub struct LiveConfig {
     pub target_language: String,
     pub echo_target_language: bool,
     pub session_resumption: bool,
+    pub voice: Option<String>,
     pub glossary: Glossary,
 }
 
@@ -106,6 +107,7 @@ impl std::fmt::Debug for LiveConfig {
             .field("target_language", &self.target_language)
             .field("echo_target_language", &self.echo_target_language)
             .field("session_resumption", &self.session_resumption)
+            .field("voice", &self.voice)
             .field("glossary", &self.glossary)
             .finish()
     }
@@ -122,6 +124,7 @@ impl LiveConfig {
             target_language: target_language.into(),
             echo_target_language: false,
             session_resumption: true,
+            voice: None,
             glossary: Glossary::default(),
         }
     }
@@ -254,6 +257,15 @@ pub fn setup_message(cfg: &LiveConfig) -> Result<String, ConfigError> {
         generation["translationConfig"] = json!({
             "targetLanguageCode": cfg.target_language.trim(),
             "echoTargetLanguage": cfg.echo_target_language,
+        });
+    }
+    if let Some(voice) = cfg.voice.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        generation["speechConfig"] = json!({
+            "voiceConfig": {
+                "prebuiltVoiceConfig": {
+                    "voiceName": voice,
+                }
+            }
         });
     }
     let mut setup = json!({
@@ -667,8 +679,34 @@ mod tests {
             target_language: "en".into(),
             echo_target_language: false,
             session_resumption: true,
+            voice: None,
             glossary: Glossary::default(),
         }
+    }
+
+    #[test]
+    fn setup_message_serializes_speech_config_only_when_voice_is_non_empty() {
+        let mut cfg = live_cfg();
+        let v_none: Value = serde_json::from_str(&setup_message(&cfg).unwrap()).unwrap();
+        assert!(
+            v_none["setup"]["generationConfig"]["speechConfig"].is_null(),
+            "voice=None 时不应写入 speechConfig"
+        );
+
+        cfg.voice = Some("   ".into());
+        let v_blank: Value = serde_json::from_str(&setup_message(&cfg).unwrap()).unwrap();
+        assert!(
+            v_blank["setup"]["generationConfig"]["speechConfig"].is_null(),
+            "空白 voice 不应写入 speechConfig"
+        );
+
+        cfg.voice = Some("Aoede".into());
+        let v_voice: Value = serde_json::from_str(&setup_message(&cfg).unwrap()).unwrap();
+        assert_eq!(
+            v_voice["setup"]["generationConfig"]["speechConfig"]["voiceConfig"]
+                ["prebuiltVoiceConfig"]["voiceName"],
+            "Aoede"
+        );
     }
 
     #[test]

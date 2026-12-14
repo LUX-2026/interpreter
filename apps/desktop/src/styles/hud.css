@@ -181,3 +181,43 @@
   color: var(--hud-ink);
   box-shadow: var(--shadow-hud);
 }
+
+/* HUD 分段控件基础样式（Segmented.svelte / SpeakModeControls.svelte 共用） */
+.hud-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--hud-r);
+  background: var(--hud-line);
+}
+.hud-seg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--hit-hud);
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: calc(var(--hud-r) - 2px);
+  background: transparent;
+  color: var(--hud-ink-2);
+  font-size: var(--hud-fs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.hud-seg-item:hover:not(:disabled) {
+  background: var(--hud-hover);
+  color: var(--hud-ink);
+}
+.hud-seg-item[data-state='on'] {
+  background: var(--hud-active);
+  color: var(--hud-ink);
+  font-weight: 600;
+}
+.hud-seg-item:focus-visible {
+  outline: 2px solid var(--hud-tr);
+  outline-offset: 1px;
+}
+.hud-seg-item:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}

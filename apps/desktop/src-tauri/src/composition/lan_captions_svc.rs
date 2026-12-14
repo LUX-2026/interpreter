@@ -119,6 +119,8 @@ struct HttpState {
 struct Running {
     /// 用户配置里要求的端口（0 = 自动）。用于判断“端口配置变了要重绑”。
     requested_port: u16,
+    /// 当前监听地址使用的局域网 IPv4；切网（如换 Wi-Fi）后与新探测结果不同时触发重启换新地址。
+    ip: Ipv4Addr,
     address: String,
     stop: Arc<AtomicBool>,
     subs: Arc<Subscribers>,
@@ -227,16 +229,26 @@ fn start_locked(
     inner: &mut Inner,
     port: u16,
 ) -> LanCaptionsState {
-    if let Some(r) = &inner.running {
-        if r.requested_port == port {
+    let ip = resolver();
+    if let (Some(r), Some(current_ip)) = (&inner.running, ip) {
+        if r.requested_port == port && r.ip == current_ip {
             return LanCaptionsState::On {
                 address: r.address.clone(),
             };
         }
     }
-    // 改端口/重开：先停旧服务；旧令牌随之作废（spec/ipc/20「轮换」）。
+    // 改端口/重开/切网换 IP：先停旧服务；旧令牌随之作废（spec/ipc/20「轮换」）。
     stop_locked(inner);
-    let ip = resolver().unwrap_or(Ipv4Addr::LOCALHOST);
+    let Some(ip) = ip else {
+        tracing::warn!(
+            target: "ptt::app",
+            reason = LanCaptionsFailure::NoLanAddress.as_str(),
+            "lan captions: start failed"
+        );
+        return LanCaptionsState::Failed {
+            reason: LanCaptionsFailure::NoLanAddress,
+        };
+    };
     let token = match generate_token() {
         Ok(t) => t,
         Err(reason) => {
@@ -289,6 +301,7 @@ fn start_locked(
     let address = format!("http://{ip}:{}/?t={token}", actual.port());
     inner.running = Some(Running {
         requested_port: port,
+        ip,
         address: address.clone(),
         stop,
         subs,
@@ -595,13 +608,8 @@ fn is_lan_v4(v4: &Ipv4Addr) -> bool {
     {
         return false;
     }
-    // 只接受私有网段与运营商级 NAT（100.64/10）；公网地址不绑（ADR-0022「仅局域网」）。
-    v4.is_private() || is_shared_v4(v4)
-}
-
-fn is_shared_v4(v4: &Ipv4Addr) -> bool {
-    let [a, b, ..] = v4.octets();
-    a == 100 && (64..=127).contains(&b)
+    // 只接受私有网段（RFC 1918）；排除 CGNAT/Tailscale（100.64/10）与公网地址（ADR-0022「仅局域网」）。
+    v4.is_private()
 }
 
 #[cfg(test)]
@@ -764,10 +772,10 @@ mod tests {
     }
 
     #[test]
-    fn accepts_shared_cgnat_but_not_public() {
+    fn rejects_shared_cgnat_and_public() {
         assert_eq!(
             pick_lan_ipv4(vec![("en0".into(), vec![ip("100.64.1.2")])]),
-            Some(Ipv4Addr::new(100, 64, 1, 2))
+            None
         );
         assert_eq!(
             pick_lan_ipv4(vec![("en0".into(), vec![ip("1.1.1.1")])]),
@@ -776,19 +784,40 @@ mod tests {
     }
 
     #[test]
-    fn no_lan_address_falls_back_to_localhost_and_serves() {
+    fn no_lan_address_reports_failed() {
         let svc = LanCaptionsService::with_resolver(Box::new(|| None));
-        let LanCaptionsState::On { address } = svc.apply(true, 0) else {
-            panic!("enable should fall back to 127.0.0.1 when no LAN IPv4 is detected");
-        };
-        assert!(
-            address.starts_with("http://127.0.0.1:"),
-            "expected localhost fallback address, got: {address}"
+        assert_eq!(
+            svc.apply(true, 0),
+            LanCaptionsState::Failed {
+                reason: LanCaptionsFailure::NoLanAddress
+            }
         );
-        let (host, token) = split_address(&address);
-        assert!(http_get(&host, &format!("/health?t={token}")).contains("200 OK"));
+        assert_eq!(
+            svc.status(),
+            LanCaptionsState::Failed {
+                reason: LanCaptionsFailure::NoLanAddress
+            }
+        );
+    }
+
+    #[test]
+    fn ip_change_restarts_listener_with_new_address() {
+        let current = Arc::new(Mutex::new(Some(Ipv4Addr::new(127, 0, 0, 1))));
+        let cur_clone = Arc::clone(&current);
+        let svc = LanCaptionsService::with_resolver(Box::new(move || *cur_clone.lock().unwrap()));
+        let LanCaptionsState::On { address: addr1 } = svc.apply(true, 0) else {
+            panic!("first apply should succeed");
+        };
+        assert!(addr1.starts_with("http://127.0.0.1:"), "{addr1}");
+
+        // 模拟切网（IP 变化），同端口再次 apply 应自动重启监听并生成新地址与新令牌。
+        *current.lock().unwrap() = Some(Ipv4Addr::new(192, 168, 2, 20));
+        let LanCaptionsState::On { address: addr2 } = svc.apply(true, 0) else {
+            panic!("ip change should restart and succeed");
+        };
+        assert!(addr2.starts_with("http://192.168.2.20:"), "{addr2}");
+        assert_ne!(addr1, addr2);
         svc.stop();
-        assert_eq!(svc.status(), LanCaptionsState::Off);
     }
 
     #[test]

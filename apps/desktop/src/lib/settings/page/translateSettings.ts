@@ -52,6 +52,7 @@ export interface GeminiDraft {
   location: string;
   model: string;
   mode: string;
+  voice: string;
 }
 
 export interface DoubaoDraft {
@@ -226,6 +227,7 @@ export function cloudDraft(view: ConfigView | null | undefined): CloudConfigDraf
       location: getString(view, 'link.cloud.gemini.location', 'global'),
       model: getString(view, 'link.cloud.gemini.model'),
       mode: getString(view, 'link.cloud.gemini.mode', 'translate'),
+      voice: getString(view, 'link.cloud.gemini.voice'),
     },
     doubao: {
       apiKey: '',
@@ -381,6 +383,7 @@ export function cloudSavePatch(draft: CloudConfigDraft): { path: string; value: 
     location: draft.gemini.location,
     model: draft.gemini.model.trim(),
     mode: draft.gemini.mode,
+    voice: draft.gemini.voice.trim(),
   };
   const gKey = sanitizeApiKey(draft.gemini.apiKey);
   if (gKey !== '') gemini.api_key = gKey;

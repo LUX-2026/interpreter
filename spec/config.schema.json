@@ -319,6 +319,11 @@
                   "type": "boolean",
                   "default": true,
                   "description": "断线续接（官方支持）：重连后不从头、不丢上下文；豆包无此能力（见 spec/ipc/19-link-schemes.md 相位表）。"
+                },
+                "voice": {
+                  "type": "string",
+                  "default": "",
+                  "description": "Gemini Live 音色名（空 = 默认不指定；如 Puck、Charon、Kore、Fenrir、Aoede）。"
                 }
               }
             },

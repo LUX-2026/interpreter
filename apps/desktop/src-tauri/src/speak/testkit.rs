@@ -182,6 +182,7 @@ impl Harness {
             cutter,
             cloud: None,
             cloud_gate: None,
+            asr_skip_trim: None,
         };
         Self {
             h: spawn(deps, cfg),
