@@ -68,6 +68,15 @@ pub async fn connect(
     location: &str,
     credential: WsCredential<'_>,
 ) -> Result<WsTransport, LinkFailure> {
+    connect_with_project(location, credential, None).await
+}
+
+/// 建立连接并附带可选 `x-goog-user-project` 配额项目头（Vertex AI ADC 必备）。
+pub async fn connect_with_project(
+    location: &str,
+    credential: WsCredential<'_>,
+    user_project: Option<&str>,
+) -> Result<WsTransport, LinkFailure> {
     // URL 可能含 key：在错误路径上只保留分类，不保留字符串。
     let url = endpoint_url(location, &credential);
     let mut request = url
@@ -84,6 +93,11 @@ pub async fn connect(
             tokio_tungstenite::tungstenite::http::header::AUTHORIZATION,
             value,
         );
+        if let Some(proj) = user_project.map(str::trim).filter(|s| !s.is_empty()) {
+            if let Ok(proj_val) = HeaderValue::from_str(proj) {
+                request.headers_mut().insert("x-goog-user-project", proj_val);
+            }
+        }
     }
     let host = endpoint_host(location);
     establish(request, &host).await

@@ -2676,7 +2676,16 @@ fn production_connector(
         .get_str("link.cloud.gemini.location")
         .unwrap_or("global")
         .to_owned();
-    Ok(Box::new(GeminiConnector { provider, location }))
+    let project = cfg
+        .get_str("link.cloud.gemini.project")
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    Ok(Box::new(GeminiConnector {
+        provider,
+        location,
+        project,
+    }))
 }
 
 /// 豆包 WebSocket 连接器：凭据走 HTTP 头（不是 URL query），建连失败按 `E_LINK_*` 分类。
@@ -2702,13 +2711,19 @@ impl Connector for DoubaoConnector {
 struct GeminiConnector {
     provider: Arc<dyn TokenProvider>,
     location: String,
+    project: String,
 }
 
 impl Connector for GeminiConnector {
     fn connect(&mut self, _now_ms: u64) -> BoxFuture<'_, Result<Box<dyn Transport>, LinkFailure>> {
         Box::pin(async move {
             let token = self.provider.token().await?;
-            let transport = ws::connect(&self.location, WsCredential::Bearer(&token)).await?;
+            let transport = ws::connect_with_project(
+                &self.location,
+                WsCredential::Bearer(&token),
+                Some(&self.project),
+            )
+            .await?;
             Ok(Box::new(transport) as Box<dyn Transport>)
         })
     }

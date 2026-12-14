@@ -1875,8 +1875,12 @@ pub(crate) async fn cloud_test_with_cfg(
         } else {
             AdcTokenProvider::from_default_path()?.token().await?
         };
-        let transport =
-            ptt_link::ws::connect(&location, ptt_link::ws::WsCredential::Bearer(&token)).await?;
+        let transport = ptt_link::ws::connect_with_project(
+            &location,
+            ptt_link::ws::WsCredential::Bearer(&token),
+            Some(&live_cfg.project),
+        )
+        .await?;
         let mut session = ptt_link::session::Session::with_wire(transport, Box::new(wire));
         session.handshake().await
     };
@@ -1924,6 +1928,7 @@ pub async fn cloud_gemini_catalog(
     state: State<'_, AppState>,
     auth: Option<String>,
     api_key: Option<String>,
+    project: Option<String>,
 ) -> Res<GeminiCatalogDto> {
     use ptt_link::auth::{AdcTokenProvider, TokenProvider};
     let cfg = state.services().config.get();
@@ -1939,6 +1944,13 @@ pub async fn cloud_gemini_catalog(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .or_else(|| cfg.get_str("link.cloud.gemini.api_key"))
+        .unwrap_or("")
+        .to_owned();
+    let effective_project = project
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| cfg.get_str("link.cloud.gemini.project"))
         .unwrap_or("")
         .to_owned();
     let (credential, is_api_key) = if effective_auth == "api_key" {
@@ -1972,7 +1984,12 @@ pub async fn cloud_gemini_catalog(
         };
         (token, false)
     };
-    let cat = ptt_link::catalog::fetch_gemini_catalog(&credential, is_api_key).await;
+    let cat = ptt_link::catalog::fetch_gemini_catalog(
+        &credential,
+        is_api_key,
+        Some(&effective_project),
+    )
+    .await;
     Ok(GeminiCatalogDto {
         models: cat.models,
         voices: cat.voices,

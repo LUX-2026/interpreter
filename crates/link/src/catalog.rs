@@ -4,6 +4,8 @@ use serde_json::Value;
 use std::time::Duration;
 
 const MODELS_URL: &str = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200";
+const VERTEX_MODELS_URL: &str =
+    "https://aiplatform.googleapis.com/v1beta1/publishers/google/models?pageSize=200";
 const VOICES_URL: &str = "https://generativelanguage.googleapis.com/v1beta/voices?type=prebuilt";
 const CATALOG_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -63,18 +65,46 @@ pub fn parse_prebuilt_voices(val: &Value) -> Vec<String> {
     out
 }
 
+/// 从 Vertex AI `publishers/google/models` 响应中筛选含 `live` / `translate` 的 Gemini 模型。
+pub fn parse_vertex_live_models(val: &Value) -> Vec<String> {
+    let Some(arr) = val.get("publisherModels").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in arr {
+        if let Some(raw_name) = item.get("name").and_then(Value::as_str) {
+            let name = raw_name
+                .strip_prefix("publishers/google/models/")
+                .unwrap_or(raw_name)
+                .trim();
+            if name.contains("gemini")
+                && (name.contains("live") || name.contains("translate"))
+                && !out.iter().any(|s| s == name)
+            {
+                out.push(name.to_owned());
+            }
+        }
+    }
+    out
+}
+
 async fn fetch_json(
     client: &reqwest::Client,
     url: &str,
     credential: &str,
     is_api_key: bool,
+    user_project: Option<&str>,
 ) -> Result<Value, String> {
     let mut req = client.get(url);
     if !credential.trim().is_empty() {
         req = if is_api_key {
             req.header("x-goog-api-key", credential.trim())
         } else {
-            req.bearer_auth(credential.trim())
+            req = req.bearer_auth(credential.trim());
+            if let Some(proj) = user_project.map(str::trim).filter(|s| !s.is_empty()) {
+                req = req.header("x-goog-user-project", proj);
+            }
+            req
         };
     }
     let resp = req
@@ -90,8 +120,12 @@ async fn fetch_json(
         .map_err(|_| "响应解析失败".to_owned())
 }
 
-/// 并发拉取 Gemini Live 支持的模型与预置音色；单侧失败不阻断另一侧。
-pub async fn fetch_gemini_catalog(credential: &str, is_api_key: bool) -> GeminiCatalog {
+/// 并发拉取 Gemini Live 支持的模型与预置音色；ADC 模式查 Vertex AI，API Key 模式查 Gemini API。
+pub async fn fetch_gemini_catalog(
+    credential: &str,
+    is_api_key: bool,
+    user_project: Option<&str>,
+) -> GeminiCatalog {
     let client = match reqwest::Client::builder().timeout(CATALOG_TIMEOUT).build() {
         Ok(c) => c,
         Err(_) => {
@@ -101,13 +135,24 @@ pub async fn fetch_gemini_catalog(credential: &str, is_api_key: bool) -> GeminiC
             }
         }
     };
+    let models_url = if is_api_key {
+        MODELS_URL
+    } else {
+        VERTEX_MODELS_URL
+    };
     let (models_res, voices_res) = tokio::join!(
-        fetch_json(&client, MODELS_URL, credential, is_api_key),
-        fetch_json(&client, VOICES_URL, credential, is_api_key)
+        fetch_json(&client, models_url, credential, is_api_key, user_project),
+        fetch_json(&client, VOICES_URL, credential, is_api_key, user_project)
     );
     let mut errors = Vec::new();
     let models = match models_res {
-        Ok(v) => parse_live_models(&v),
+        Ok(v) => {
+            if is_api_key {
+                parse_live_models(&v)
+            } else {
+                parse_vertex_live_models(&v)
+            }
+        }
         Err(e) => {
             errors.push(format!("模型列表: {e}"));
             Vec::new()
@@ -116,7 +161,9 @@ pub async fn fetch_gemini_catalog(credential: &str, is_api_key: bool) -> GeminiC
     let voices = match voices_res {
         Ok(v) => parse_prebuilt_voices(&v),
         Err(e) => {
-            errors.push(format!("音色列表: {e}"));
+            if is_api_key {
+                errors.push(format!("音色列表: {e}"));
+            }
             Vec::new()
         }
     };

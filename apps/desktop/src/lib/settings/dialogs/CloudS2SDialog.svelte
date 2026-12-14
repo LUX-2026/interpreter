@@ -181,7 +181,34 @@
     MODE_OPTIONS[provider].map((m) => ({ value: m, label: t(`scheme.mode.${provider}.${m}` as MessageKey) })),
   );
   const modelChoices = $derived.by(() => {
-    const base = geminiModelChoices(gemini.mode, gemini.model).map((c) => ({
+    const base = geminiModelChoices(gemini.mode, gemini.model);
+    if (liveModels.length > 0) {
+      const def = base[0]!;
+      const items = [
+        {
+          value: def.value,
+          label: def.labelKey ? t(def.labelKey) : def.value,
+          detail: undefined as string | undefined,
+          builtin: false,
+          disabled: def.disabled,
+          reason: def.reasonKey ? t(def.reasonKey) : undefined,
+        },
+        ...liveModels.map((m) => ({
+          value: m,
+          label: m,
+          detail: undefined as string | undefined,
+          builtin: false,
+          disabled: false,
+          reason: undefined as string | undefined,
+        })),
+      ];
+      const trimmed = gemini.model.trim();
+      if (trimmed !== '' && !items.some((c) => c.value === trimmed)) {
+        items.push({ value: trimmed, label: trimmed, detail: undefined, builtin: false, disabled: false, reason: undefined });
+      }
+      return items;
+    }
+    return base.map((c) => ({
       value: c.value,
       label: c.labelKey ? t(c.labelKey) : c.value,
       detail: c.builtin ? c.value : undefined,
@@ -189,12 +216,6 @@
       disabled: c.disabled,
       reason: c.reasonKey ? t(c.reasonKey) : undefined,
     }));
-    for (const m of liveModels) {
-      if (!base.some((c) => c.value === m)) {
-        base.push({ value: m, label: m, detail: undefined, builtin: false, disabled: false, reason: undefined });
-      }
-    }
-    return base;
   });
 
   async function refreshGeminiCatalog(): Promise<void> {
@@ -205,6 +226,7 @@
       const r = await invoke<{ models: string[]; voices: string[]; error: string | null }>('cloud_gemini_catalog', {
         auth: draft.gemini.auth,
         apiKey: draft.gemini.apiKey.trim() || null,
+        project: draft.gemini.project.trim() || null,
       });
       if (r.models.length > 0) liveModels = r.models;
       if (r.voices.length > 0) liveVoices = r.voices;
