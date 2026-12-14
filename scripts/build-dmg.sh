@@ -817,6 +817,7 @@ build_one_pack() { # <minimal|recommended>
   verify_no_installers "$STAGE" || die "DMG staging 出现第三方安装包（*.pkg）；BlackHole 官方 pkg 不得再分发。"
   # hdiutil 的 stdout 只在失败时回显：它成功时会打印 created: <路径>，日常构建不需要这行噪声；
   # 失败时原始输出（含它实际写入的路径）是排查磁盘/权限/扩展名问题的唯一线索。
+  # 诊断命令自身失败时打印警告后继续，最终仍走下面的 die：不吞错，也不改变原来的失败路径。
   hdiutil_rc=0
   hdiutil_out="$(hdiutil create -volname "$APP_DISPLAY_NAME" -srcfolder "$STAGE" -ov -format UDZO "$TMP_DMG" 2>&1)" \
     || hdiutil_rc=$?
@@ -824,11 +825,13 @@ build_one_pack() { # <minimal|recommended>
     {
       printf 'hdiutil create 退出码：%s\n' "$hdiutil_rc"
       printf 'hdiutil 输出：\n%s\n' "${hdiutil_out:-（无输出）}"
-      ls -l "$TMP_DMG" "${TMP_DMG}.dmg" 2>/dev/null || true
+      ls -l "$TMP_DMG" "${TMP_DMG}.dmg" \
+        || warn "列不出临时 DMG 路径（ls 失败）；诊断信息可能不全，继续报原来的失败。"
       if [ -s "${TMP_DMG}.dmg" ]; then
         printf '提示：镜像出现在 %s.dmg——hdiutil 给缺 .dmg 后缀的输出自动追加了扩展名。\n' "${TMP_DMG}"
       fi
-      df -h "$PACK_DIST" 2>/dev/null || true
+      df -h "$PACK_DIST" \
+        || warn "读不到 ${PACK_DIST} 的可用空间（df 失败）；诊断信息可能不全，继续报原来的失败。"
     } >&2
     die "hdiutil 打 dmg 失败（退出码 ${hdiutil_rc}）或生成的 dmg 为空。上一次的 ${PACK_DMG} 未被改动。"
   fi
