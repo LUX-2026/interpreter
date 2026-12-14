@@ -36,7 +36,7 @@ impl Actor {
     /// - 未完成首次告知（`cloud/idle` 且 `suspended`）→ `BusyReason::CloudConsent`
     /// - `fallback_local=false` 降级挂起（`LinkPhase::Degraded`）→ `BusyReason::CloudDegraded`
     pub(super) fn cloud_block_reason(&self) -> Option<BusyReason> {
-        if !self.cfg.cloud_speak {
+        if !self.cfg.is_cloud() {
             return None;
         }
         let leg = self.deps.cloud.as_ref()?;
@@ -56,7 +56,7 @@ impl Actor {
     /// 本次发言是否走云端（15b）：配置选云 + 组合根建出了发言云腿 + 该腿当前没有降级回本地。
     /// 初始未启动时腿快照是 `local/idle`（不是降级），仍应按云端处理——否则第一次按键会误走本地 TTS。
     pub(super) fn cloud_mode(&self) -> bool {
-        if !self.cfg.cloud_speak {
+        if !self.cfg.is_cloud() {
             return false;
         }
         let Some(leg) = self.deps.cloud.as_ref() else {

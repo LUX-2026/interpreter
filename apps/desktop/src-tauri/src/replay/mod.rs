@@ -19,7 +19,7 @@ use ptt_audio::VadConfig;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub use hub::{ReplayCurrentDto, ReplayHub, ReplayRunDto, ReplayStatusDto};
+pub use hub::{ReplayCurrentDto, ReplayHub, ReplayRunDto, ReplayStatusDto, TaggerFactory};
 pub use runner::run_replay;
 pub use wav::{probe_wav, PcmStream, WavInfo, WavSegments};
 

@@ -38,6 +38,8 @@ struct Fake {
     setup: Option<SetupFact>,
     /// 两方向方案（N-1298）；默认全本地。
     cloud: CloudSchemes,
+    /// 缺项必需模型角色（用于触发 items::build 的 env.models fail 分支）。
+    missing_roles: Vec<crate::ipc_models::ModelRoleDto>,
 }
 
 fn healthy_stats() -> VmicStats {
@@ -90,6 +92,7 @@ impl Fake {
             busy: false,
             setup: None,
             cloud: CloudSchemes::default(),
+            missing_roles: Vec::new(),
         }
     }
 }
@@ -165,6 +168,9 @@ impl SelfTestEnv for Fake {
     }
     fn setup(&self) -> Option<SetupFact> {
         self.setup
+    }
+    fn missing_model_roles(&self) -> Vec<crate::ipc_models::ModelRoleDto> {
+        self.missing_roles.clone()
     }
 }
 
@@ -1218,4 +1224,190 @@ fn old_saved_result_without_items_still_loads() {
     let j = r#"{"run_id":"x","verdict":"ok","fixes":[],"issues":[],"unverified":[],"at":1,"total_ms":5,"trigger":"manual"}"#;
     let r: SelfTestResult = serde_json::from_str(j).unwrap();
     assert!(r.done.items.is_empty());
+}
+
+#[test]
+fn tray_snap_enforces_problem_implies_non_empty_issues() {
+    let mk = |verdict: &str, issue_ids: &[&str], unverified: &[&str]| SelfTestResult {
+        done: SelftestDoneData {
+            run_id: "r".into(),
+            verdict: verdict.into(),
+            fixes: Vec::new(),
+            issues: issue_ids
+                .iter()
+                .map(|id| SelftestIssue {
+                    id: (*id).into(),
+                    stage: "mic".into(),
+                    title: "t".into(),
+                    where_: None,
+                    primary: SelftestAction {
+                        label: "l".into(),
+                        action: "a".into(),
+                    },
+                })
+                .collect(),
+            unverified: unverified.iter().map(|s| (*s).into()).collect(),
+            at: 1_000,
+            partial: None,
+            items: Vec::new(),
+        },
+        total_ms: 10,
+        trigger: "manual".into(),
+    };
+
+    let cases: &[(&str, &[&str], &[&str], &str)] = &[
+        ("ok", &[], &[], "ok"),
+        ("ok", &[], &["out"], "unverified"),
+        // spec/ipc/16：step/fail 一律是 problem（即使 issues 为空），由数据源头补 issue，不在此降级。
+        ("step", &[], &[], "problem"),
+        ("step", &[], &["listen"], "problem"),
+        ("fail", &[], &[], "problem"),
+        ("fail", &[], &["out"], "problem"),
+        ("step", &["muted"], &[], "problem"),
+        ("fail", &["perm_mic"], &[], "problem"),
+    ];
+
+    for (verdict, issue_ids, unverified, expected) in cases {
+        let snap = tray_snap(&mk(verdict, issue_ids, unverified));
+        assert_eq!(
+            snap.verdict.as_deref(),
+            Some(*expected),
+            "verdict={verdict} issues={issue_ids:?} unverified={unverified:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn problem_implies_non_empty_issues_across_engine_and_overlay_sources() {
+    type Mutator = fn(&mut Fake);
+    // 表驱动覆盖三个来源：
+    // 1. engine.rs stage `bad` / `warn`
+    // 2. engine Fail 级 issue
+    // 3. items.rs::overlay_verdict 升级 verdict
+    let cases: &[(&str, Mutator, &str, bool)] = &[
+        // 来源 1 & 2：stage bad + Fail 级 issue → verdict=fail, problem 且 issues 非空
+        (
+            "bad_perm_mic",
+            |f| f.perm_mic = PermFact::Denied,
+            "fail",
+            true,
+        ),
+        (
+            "bad_perm_sys",
+            |f| f.perm_sys = PermFact::Denied,
+            "fail",
+            true,
+        ),
+        (
+            "bad_bh_missing",
+            |f| f.driver = DriverFact::Missing,
+            "fail",
+            true,
+        ),
+        (
+            "bad_out_is_bh",
+            |f| {
+                f.out = Some(OutputFact {
+                    name: "BlackHole 2ch".into(),
+                    is_blackhole: true,
+                });
+            },
+            "fail",
+            true,
+        ),
+        ("bad_mic_silent", |f| f.mic = MicFact::Silent, "fail", true),
+        (
+            "bad_models_broken",
+            |f| f.models = ModelsFact::Broken,
+            "fail",
+            true,
+        ),
+        (
+            "bad_asr_unavailable",
+            |f| f.recog = RecogFact::AsrUnavailable,
+            "fail",
+            true,
+        ),
+        (
+            "bad_key_invalid",
+            |f| f.tr = TranslateFact::KeyInvalid,
+            "fail",
+            true,
+        ),
+        (
+            "bad_quota_out",
+            |f| f.tr = TranslateFact::Quota,
+            "fail",
+            true,
+        ),
+        ("bad_net_down", |f| f.tr = TranslateFact::Down, "fail", true),
+        // 来源 1：stage warn 但无 issue → done.verdict=step, issues=[], tray_snap 不能是 problem
+        (
+            "warn_recog_mismatch",
+            |f| f.recog = RecogFact::Mismatch { ms: 200 },
+            "step",
+            true,
+        ),
+        (
+            "warn_models_preparing",
+            |f| f.models = ModelsFact::Preparing,
+            "step",
+            true,
+        ),
+        (
+            "warn_tr_unset",
+            |f| f.tr = TranslateFact::Unset { needed: true },
+            "step",
+            true,
+        ),
+        // 来源 3：overlay_verdict 升级为 step/fail 但 engine issues 为空 → tray_snap 不能是 problem
+        (
+            "overlay_setup_incomplete",
+            |f| {
+                f.setup = Some(SetupFact {
+                    translate_set: true,
+                    translate_needed: true,
+                    lang_pair_ok: true,
+                    hotkey_conflicts: 1,
+                    speak_mode_chosen: false,
+                });
+            },
+            "step",
+            true,
+        ),
+        (
+            "overlay_missing_model_roles",
+            |f| {
+                f.missing_roles = vec![crate::ipc_models::ModelRoleDto::Tts];
+            },
+            "fail",
+            true,
+        ),
+        (
+            "overlay_capture_start_failed_non_perm",
+            |f| {
+                f.listen = ListenFact {
+                    running: false,
+                    paused_by_user: None,
+                    capture_alive: None,
+                };
+                f.pcap = Some(probes::CaptureProbe::StartFailed { permission: false });
+            },
+            "fail",
+            true,
+        ),
+    ];
+
+    for (name, mutate, expected_done_verdict, expect_problem) in cases {
+        let mut f = Fake::healthy();
+        mutate(&mut f);
+        let (r, _) = run_fake(f).await;
+        assert_eq!(r.done.verdict, *expected_done_verdict, "{name}");
+        let snap = tray_snap(&r);
+        if *expect_problem {
+            assert_eq!(snap.verdict.as_deref(), Some("problem"), "{name}: {snap:?}");
+        } else {
+            assert_ne!(snap.verdict.as_deref(), Some("problem"), "{name}: {snap:?}");
+        }
+    }
 }

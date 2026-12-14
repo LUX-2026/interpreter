@@ -443,6 +443,11 @@ pub async fn run_ex(
     let mut metas: Vec<_> = issues.iter().filter_map(|id| issue_meta(id)).collect();
     metas.sort_by_key(|m| super::ISSUES.iter().position(|x| x.id == m.id));
     metas.dedup_by_key(|m| m.id);
+    debug_assert!(
+        !states.iter().any(|(_, s)| *s == "bad")
+            || metas.iter().any(|m| m.severity == Severity::Fail),
+        "selftest stage ended in 'bad' without pushing a Fail-level issue id: states={states:?}, issues={issues:?}"
+    );
     let verdict = if metas.iter().any(|m| m.severity == Severity::Fail)
         || states.iter().any(|(_, s)| *s == "bad")
     {

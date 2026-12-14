@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { t, type MessageKey } from '$lib/i18n';
+  import { invoke } from '@tauri-apps/api/core';
+  import { t, tf, type MessageKey } from '$lib/i18n';
   import type { CloudStatusDto } from '$lib/bindings';
   import { Input } from '$lib/components/ui/input';
   import Button from '$lib/components/Button.svelte';
@@ -37,6 +38,7 @@
     saveError = null,
     locked = false,
     onRecheck,
+    onTest,
     onsave,
     onclose,
   }: {
@@ -49,9 +51,32 @@
     /** 云端音到音属 `link.*` 热切，恒不锁；保留入参与另外两个弹框同形。 */
     locked?: boolean;
     onRecheck?: () => void;
+    onTest?: (draft: CloudTestDraft) => Promise<CloudTestResult>;
     onsave: (draft: CloudConfigDraft, extra?: { fallbackLocal: boolean; keepaliveMs: number | null }) => void;
     onclose: () => void;
   } = $props();
+
+  export interface CloudTestDraft {
+    provider: string;
+    gemini_auth: string;
+    gemini_api_key: string;
+    gemini_project: string;
+    gemini_location: string;
+    gemini_model: string;
+    gemini_mode: string;
+    gemini_voice: string;
+    doubao_api_key: string;
+    doubao_app_key: string;
+    doubao_access_key: string;
+    doubao_mode: string;
+    doubao_voice: string;
+  }
+
+  export interface CloudTestResult {
+    ok: boolean;
+    latency_ms: number | null;
+    error: string | null;
+  }
 
   const clone = (v: CloudConfigDraft): CloudConfigDraft => ({
     ...v,
@@ -62,7 +87,7 @@
   // 初值只作占位；打开时由 `$effect` 从 `initial` 播种。
   let draft = $state<CloudConfigDraft>({
     provider: 'gemini',
-    gemini: { auth: 'adc', apiKey: '', hasKey: false, project: '', location: 'global', model: '', mode: 'translate' },
+    gemini: { auth: 'adc', apiKey: '', hasKey: false, project: '', location: 'global', model: '', mode: 'translate', voice: '' },
     doubao: {
       apiKey: '',
       hasApiKey: false,
@@ -80,15 +105,33 @@
   let editing = $state<Record<string, boolean>>({});
   let fallbackLocal = $state(true);
   let keepaliveMs = $state<number | null>(null);
+  let testState = $state<'idle' | 'running' | 'ok' | 'fail'>('idle');
+  let testResult = $state<CloudTestResult | null>(null);
+  let testError = $state<string | null>(null);
+  let testSeq = 0;
 
   function numOrNull(path: string): number | null {
     const v = getPath(view, path);
     return typeof v === 'number' ? v : null;
   }
 
+  /// 丢弃当前测试状态并让仍在路上的测试响应失效。
+  function resetTest(): void {
+    testSeq += 1;
+    testState = 'idle';
+    testResult = null;
+    testError = null;
+  }
+
+  function markEdited(): void {
+    localError = null;
+    resetTest();
+  }
+
   $effect(() => {
     if (!open) {
       seeded = '';
+      resetTest();
       return;
     }
     const key = JSON.stringify(initial);
@@ -99,6 +142,7 @@
     keepaliveMs = numOrNull('link.cloud.keepalive_ms');
     localError = null;
     editing = {};
+    resetTest();
   });
 
   const provider = $derived<Provider>(draft.provider);
@@ -123,6 +167,18 @@
         : t(AUTH_LABEL_KEY[geminiKeyState] as MessageKey),
   );
   const showLogin = $derived(!isDoubao && gemini.auth === 'adc' && adc !== 'logged_in');
+  const GEMINI_VOICES = ['Puck', 'Charon', 'Kore', 'Fenrir', 'Aoede'] as const;
+  let liveModels = $state<string[]>([]);
+  let liveVoices = $state<string[]>([]);
+  let catalogLoading = $state(false);
+  let catalogNote = $state<string | null>(null);
+  const geminiVoiceList = $derived(
+    Array.from(new Set([...GEMINI_VOICES, ...liveVoices, ...(gemini.voice !== '' ? [gemini.voice] : [])])),
+  );
+  const geminiVoiceOptions = $derived([
+    { value: '', label: t('settings.cloud.gemini.voice.default') },
+    ...geminiVoiceList.map((v) => ({ value: v, label: v })),
+  ]);
   const voiceOptions = $derived([
     { value: '', label: t('settings.cloud.voice.clone') },
     { value: 'zh_female_vv_uranus_bigtts', label: t('settings.cloud.voice.female') },
@@ -136,23 +192,119 @@
   const modeOptions = $derived(
     MODE_OPTIONS[provider].map((m) => ({ value: m, label: t(`scheme.mode.${provider}.${m}` as MessageKey) })),
   );
-  const modelChoices = $derived(
-    geminiModelChoices(gemini.mode, gemini.model).map((c) => ({
+  const modelChoices = $derived.by(() => {
+    const base = geminiModelChoices(gemini.mode, gemini.model);
+    if (liveModels.length > 0) {
+      const def = base[0]!;
+      const items = [
+        {
+          value: def.value,
+          label: def.labelKey ? t(def.labelKey) : def.value,
+          detail: undefined as string | undefined,
+          builtin: false,
+          disabled: def.disabled,
+          reason: def.reasonKey ? t(def.reasonKey) : undefined,
+        },
+        ...liveModels.map((m) => ({
+          value: m,
+          label: m,
+          detail: undefined as string | undefined,
+          builtin: false,
+          disabled: false,
+          reason: undefined as string | undefined,
+        })),
+      ];
+      const trimmed = gemini.model.trim();
+      if (trimmed !== '' && !items.some((c) => c.value === trimmed)) {
+        items.push({ value: trimmed, label: trimmed, detail: undefined, builtin: false, disabled: false, reason: undefined });
+      }
+      return items;
+    }
+    return base.map((c) => ({
       value: c.value,
       label: c.labelKey ? t(c.labelKey) : c.value,
       detail: c.builtin ? c.value : undefined,
       builtin: c.builtin,
       disabled: c.disabled,
       reason: c.reasonKey ? t(c.reasonKey) : undefined,
-    })),
-  );
+    }));
+  });
+
+  async function refreshGeminiCatalog(): Promise<void> {
+    if (catalogLoading) return;
+    catalogLoading = true;
+    catalogNote = null;
+    try {
+      const r = await invoke<{ models: string[]; voices: string[]; error: string | null }>('cloud_gemini_catalog', {
+        auth: draft.gemini.auth,
+        apiKey: draft.gemini.apiKey.trim() || null,
+        project: draft.gemini.project.trim() || null,
+      });
+      if (r.models.length > 0) liveModels = r.models;
+      if (r.voices.length > 0) liveVoices = r.voices;
+      catalogNote =
+        r.error ??
+        tf('settings.cloud.catalog.refreshed', {
+          models: String(r.models.length),
+          voices: String(r.voices.length),
+        });
+    } catch (e) {
+      catalogNote = e instanceof Error ? e.message : String(e);
+    } finally {
+      catalogLoading = false;
+    }
+  }
   const activeMode = $derived(isDoubao ? doubao.mode : gemini.mode);
   const modeNoteText = $derived(`${modeLabel(provider, activeMode)}：${modeNote(provider, activeMode)}`);
   const errorText = $derived(saveError ?? (localError ? t(localError) : null));
 
   function chooseProvider(next: Provider) {
     draft = { ...draft, provider: next };
-    localError = null;
+    markEdited();
+  }
+
+  function buildTestDraft(): CloudTestDraft {
+    return {
+      provider: draft.provider,
+      gemini_auth: draft.gemini.auth,
+      gemini_api_key: draft.gemini.apiKey.trim(),
+      gemini_project: draft.gemini.project.trim(),
+      gemini_location: draft.gemini.location,
+      gemini_model: draft.gemini.model.trim(),
+      gemini_mode: draft.gemini.mode,
+      gemini_voice: draft.gemini.voice.trim(),
+      doubao_api_key: draft.doubao.apiKey.trim(),
+      doubao_app_key: draft.doubao.appKey.trim(),
+      doubao_access_key: draft.doubao.accessKey.trim(),
+      doubao_mode: draft.doubao.mode,
+      doubao_voice: draft.doubao.voice,
+    };
+  }
+
+  async function runTest() {
+    if (testState === 'running') return;
+    const seq = ++testSeq;
+    testState = 'running';
+    testResult = null;
+    testError = null;
+    try {
+      const payload = buildTestDraft();
+      const res = onTest
+        ? await onTest(payload)
+        : await invoke<CloudTestResult>('cloud_test', { draft: payload });
+      if (seq !== testSeq) return;
+      testResult = res;
+      if (res.ok) {
+        testState = 'ok';
+      } else {
+        testState = 'fail';
+        testError = res.error ?? t('settings.ai.test_failed');
+      }
+    } catch {
+      if (seq !== testSeq) return;
+      testState = 'fail';
+      testError = t('settings.ai.test_failed');
+    }
   }
 
   function confirmConsent() {
@@ -162,6 +314,7 @@
 
   function cancelConsent() {
     draft = { ...draft, provider: initial.provider };
+    markEdited();
   }
 
   function save() {
@@ -234,7 +387,10 @@
           { value: 'adc', label: 'ADC' },
           { value: 'api_key', label: 'API Key' },
         ]}
-        onchange={(e) => (draft.gemini.auth = e.currentTarget.value as 'adc' | 'api_key')}
+        onchange={(e) => {
+          draft.gemini.auth = e.currentTarget.value as 'adc' | 'api_key';
+          markEdited();
+        }}
       />
     {/if}
   </SettingRow>
@@ -269,7 +425,7 @@
           placeholder={t('settings.ai.key.placeholder')}
           data-testid="set-s2s-doubao-key-input"
           bind:value={doubao.apiKey}
-          oninput={() => (localError = null)}
+          oninput={() => markEdited()}
         />
         {#if editing.doubaoKey}
           <Button size="sm" variant="ghost" data-testid="set-s2s-doubao-key-cancel" onclick={() => ((editing.doubaoKey = false), (doubao.apiKey = ''))}>
@@ -294,7 +450,7 @@
           placeholder={t('settings.ai.key.placeholder')}
           data-testid="set-s2s-appkey-input"
           bind:value={doubao.appKey}
-          oninput={() => (localError = null)}
+          oninput={() => markEdited()}
         />
         {#if editing.appKey}
           <Button size="sm" variant="ghost" data-testid="set-s2s-appkey-cancel" onclick={() => ((editing.appKey = false), (doubao.appKey = ''))}>
@@ -319,7 +475,7 @@
           placeholder={t('settings.ai.key.placeholder')}
           data-testid="set-s2s-accesskey-input"
           bind:value={doubao.accessKey}
-          oninput={() => (localError = null)}
+          oninput={() => markEdited()}
         />
         {#if editing.accessKey}
           <Button size="sm" variant="ghost" data-testid="set-s2s-accesskey-cancel" onclick={() => ((editing.accessKey = false), (doubao.accessKey = ''))}>
@@ -341,7 +497,10 @@
         data-testid="set-s2s-voice-select"
         value={doubao.voice}
         options={voiceOptions}
-        onchange={(e) => (draft.doubao.voice = e.currentTarget.value)}
+        onchange={(e) => {
+          draft.doubao.voice = e.currentTarget.value;
+          markEdited();
+        }}
       />
     </SettingRow>
   {:else if gemini.auth === 'api_key'}
@@ -364,7 +523,7 @@
           placeholder={t('settings.ai.key.placeholder')}
           data-testid="set-s2s-gemini-key-input"
           bind:value={gemini.apiKey}
-          oninput={() => (localError = null)}
+          oninput={() => markEdited()}
         />
         {#if editing.geminiKey}
           <Button size="sm" variant="ghost" data-testid="set-s2s-gemini-key-cancel" onclick={() => ((editing.geminiKey = false), (gemini.apiKey = ''))}>
@@ -382,7 +541,7 @@
         aria-label={t('settings.cloud.project')}
         data-testid="set-s2s-project-input"
         bind:value={gemini.project}
-        oninput={() => (localError = null)}
+        oninput={() => markEdited()}
       />
     </SettingRow>
     <SettingRow
@@ -396,13 +555,46 @@
         aria-label={t('settings.cloud.model')}
         data-testid="set-s2s-model-input"
         bind:value={gemini.model}
-        oninput={() => (localError = null)}
+        oninput={() => markEdited()}
       />
       <ModelPickerButton
         presets={modelChoices}
         hint={t('settings.cloud.model.builtin_hint')}
-        onPick={(name) => (draft.gemini.model = name)}
+        onPick={(name) => {
+          draft.gemini.model = name;
+          markEdited();
+        }}
       />
+    </SettingRow>
+    <SettingRow
+      title={t('settings.cloud.voice')}
+      description={t('settings.cloud.gemini.voice.desc')}
+      testid="set-lang-s2s-gemini-voice"
+      path="link.cloud.gemini.voice"
+    >
+      <SelectField
+        class="w-44"
+        aria-label={t('settings.cloud.voice')}
+        data-testid="set-s2s-gemini-voice-select"
+        value={gemini.voice}
+        options={geminiVoiceOptions}
+        onchange={(e) => {
+          draft.gemini.voice = e.currentTarget.value;
+          markEdited();
+        }}
+      />
+      <Button
+        size="sm"
+        variant="secondary"
+        data-testid="set-s2s-gemini-catalog-refresh"
+        disabled={catalogLoading}
+        onclick={() => void refreshGeminiCatalog()}
+      >
+        {catalogLoading ? t('settings.cloud.catalog.loading') : t('settings.cloud.catalog.refresh')}
+      </Button>
+      {#if catalogNote}
+        <span class="text-small" style="color: var(--ink-2)" data-testid="set-s2s-gemini-catalog-note">{catalogNote}</span>
+      {/if}
     </SettingRow>
     <SettingRow
       title={t('settings.cloud.keepalive')}
@@ -459,8 +651,32 @@
       onchange={(e) => {
         if (isDoubao) draft.doubao.mode = e.currentTarget.value;
         else draft.gemini.mode = e.currentTarget.value;
-        localError = null;
+        markEdited();
       }}
     />
+  </SettingRow>
+
+  <SettingRow title={t('settings.v3.row.test')} testid="set-s2s-test">
+    {#snippet descriptionSnippet()}
+      <span role="status" aria-live="polite" data-testid="set-s2s-test-result">
+        {#if testState === 'running'}
+          {t('settings.v3.test.running')}
+        {:else if testState === 'ok'}
+          {testResult?.latency_ms !== null && testResult?.latency_ms !== undefined
+            ? tf('settings.cloud.test.ok_latency', { ms: String(testResult.latency_ms) })
+            : t('settings.v3.test.ok')}
+        {:else if testState === 'fail'}
+          {testError ?? t('settings.ai.test_failed')}
+        {/if}
+      </span>
+    {/snippet}
+    <Button
+      size="sm"
+      variant="secondary"
+      data-testid="set-s2s-test-btn"
+      disabled={testState === 'running' || saving}
+      loading={testState === 'running'}
+      onclick={runTest}
+    >{t('settings.v3.row.test')}</Button>
   </SettingRow>
 </ConfigDialog>

@@ -10,11 +10,14 @@
   import Card from '$lib/components/Card.svelte';
   import type { CompletionView, FoundationKey, LocalGap, TrialState } from './flow';
   import { localGuideKey } from './flow';
+  import { INITIAL_VMIC_OP, isVmicOpBusy, type VmicOpState } from './vmicInstall';
   import { translateLine } from '$lib/settings/ai/logic';
 
   let {
     view,
     modelDownloading,
+    vmicOp = INITIAL_VMIC_OP,
+    vmicInstallerOpened = false,
     onAuthorize,
     onGoTranslate,
     onLocalRecheck,
@@ -24,6 +27,9 @@
     onModelRecheck,
     onModelsSettings,
     onVmicInstall,
+    onVmicRepair,
+    onVmicFallbackInstall,
+    onVmicLoopback,
     onVmicRetry,
     onOpenMain,
     onRestartApp,
@@ -31,6 +37,10 @@
     view: CompletionView;
     /** 模型仍在后台下载：显示「还在下载」，不挡「开始使用」。 */
     modelDownloading: boolean;
+    /** 虚拟麦一键安装 / 修复状态。 */
+    vmicOp?: VmicOpState;
+    /** 仅在 `Unsupported` 降级打开外部安装页后为 true。 */
+    vmicInstallerOpened?: boolean;
     /** 系统声音刚授权、还没重启：缺口行给「重启同传箱」（P2-1）。 */
     onRestartApp: () => void;
     /** 权限缺失行「去授权」：先触发一次系统授权请求，被拒才退化到系统设置（WA-4）。 */
@@ -46,22 +56,22 @@
     /** 模型清单损坏到无法识别：重读清单 / 去模型设置页，给用户可执行的两步（N-1175）。 */
     onModelRecheck: () => void;
     onModelsSettings: () => void;
-    /** 仅虚拟麦未装分支：就地打开系统安装器（WA-12），不静默、不代填密码。 */
+    /** 仅虚拟麦未装分支：触发 `driver_install` 一键安装。 */
     onVmicInstall: () => void;
-    /** 麦克风状态重读：驱动在盘 / 读取失败分支只给「重新检查」。 */
+    /** 驱动在盘未枚举分支：触发 `driver_repair` 一键修复。 */
+    onVmicRepair?: () => void;
+    /** 仅在 `Unsupported` 失败时打开外部安装包的降级入口。 */
+    onVmicFallbackInstall?: () => void;
+    /** 回环测试重试。 */
+    onVmicLoopback?: () => void;
+    /** 麦克风状态重读：驱动在盘 / 读取失败分支「重新检查」。 */
     onVmicRetry: () => void;
     /** 「试一试」可用分支：打开主窗口首页去验证说话链路（票 22 的退化实现，引导内不录音）。 */
     onOpenMain: () => void;
   } = $props();
 
   let guideOpen = $state(false);
-  /** 完成页点过「去安装」：在同一会前建议块里补一句重启 / 回来自检（spec 04a:14）。 */
-  let vmicInstallerOpened = $state(false);
-
-  function installVmic() {
-    vmicInstallerOpened = true;
-    onVmicInstall();
-  }
+  const vmicBusy = $derived(isVmicOpBusy(vmicOp));
 
   const GAP_LABEL: Record<LocalGap, MessageKey> = {
     not_installed: 'wizard.done.fix.translate_local_not_installed',
@@ -277,14 +287,40 @@
   {/if}
 
   {#if view.vmicRestart}
-    <div class="suggest" data-testid="wizard-vmic-restart">
+    <div class="suggest" data-testid="wizard-vmic-restart" data-op-phase={vmicOp.phase}>
       <div class="suggest-copy">
         <p class="suggest-text">{t('vmic.state.driver_on_disk_not_visible')}</p>
         <p class="suggest-hint">{t('vmic.state.driver_hint')}</p>
+        {#if vmicOp.phase === 'repairing'}
+          <p class="suggest-hint" role="status" data-testid="wizard-vmic-repairing">{t('wizard.vmic.repairing')}</p>
+        {:else if vmicOp.phase === 'waiting_device'}
+          <p class="suggest-hint" role="status" data-testid="wizard-vmic-waiting">{t('wizard.vmic.waiting_device')}</p>
+        {:else if vmicOp.phase === 'testing'}
+          <p class="suggest-hint" role="status" data-testid="wizard-vmic-testing">{t('wizard.vmic.testing')}</p>
+        {:else if vmicOp.phase === 'loopback_failed'}
+          <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-loopback-failed">{t('wizard.vmic.loopback_failed')}</p>
+        {:else if vmicOp.phase === 'device_missing'}
+          <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-device-missing">{t('wizard.vmic.device_missing')}</p>
+        {:else if vmicOp.phase === 'reboot_required'}
+          <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-reboot-required">{t('wizard.vmic.reboot_required')}</p>
+        {:else if vmicOp.phase === 'failed' && vmicOp.error}
+          <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-error">{vmicOp.error}</p>
+        {/if}
       </div>
-      <Button size="sm" variant="secondary" class="shrink-0" onclick={onVmicRetry} data-testid="wizard-vmic-recheck">
-        {t('wizard.done.vmic_recheck')}
-      </Button>
+      <div class="suggest-actions">
+        {#if vmicOp.phase === 'loopback_failed'}
+          <Button size="sm" variant="secondary" class="shrink-0" onclick={onVmicLoopback ?? onVmicRetry} data-testid="wizard-vmic-loopback-retry">
+            {t('wizard.vmic.retest')}
+          </Button>
+        {:else if onVmicRepair}
+          <Button size="sm" variant="secondary" class="shrink-0" disabled={vmicBusy} onclick={onVmicRepair} data-testid="wizard-vmic-repair">
+            {t(vmicOp.phase === 'failed' ? 'wizard.vmic.retry' : 'wizard.done.vmic_repair')}
+          </Button>
+        {/if}
+        <Button size="sm" variant={onVmicRepair ? 'ghost' : 'secondary'} class="shrink-0" disabled={vmicBusy} onclick={onVmicRetry} data-testid="wizard-vmic-recheck">
+          {t('wizard.done.vmic_recheck')}
+        </Button>
+      </div>
     </div>
   {/if}
 
@@ -300,15 +336,79 @@
     </div>
   {/if}
 
-  {#if view.vmicSuggestion}
-    <div class="suggest" data-testid="wizard-vmic-suggest">
+  {#if !view.vmicRestart && !view.vmicSuggestion && vmicOp.phase !== 'idle'}
+    <div class="suggest" data-testid="wizard-vmic-recovery" data-op-phase={vmicOp.phase}>
       <div class="suggest-copy">
         <p class="suggest-text">{t('wizard.done.vmic_suggest')}</p>
+        {#if vmicOp.phase === 'installing'}
+          <p class="suggest-hint" role="status" data-testid="wizard-vmic-installing">{t('wizard.vmic.installing')}</p>
+        {:else if vmicOp.phase === 'repairing'}
+          <p class="suggest-hint" role="status" data-testid="wizard-vmic-repairing">{t('wizard.vmic.repairing')}</p>
+        {:else if vmicOp.phase === 'waiting_device'}
+          <p class="suggest-hint" role="status" data-testid="wizard-vmic-waiting">{t('wizard.vmic.waiting_device')}</p>
+        {:else if vmicOp.phase === 'testing'}
+          <p class="suggest-hint" role="status" data-testid="wizard-vmic-testing">{t('wizard.vmic.testing')}</p>
+        {:else if vmicOp.phase === 'loopback_failed'}
+          <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-loopback-failed">{t('wizard.vmic.loopback_failed')}</p>
+        {:else if vmicOp.phase === 'device_missing'}
+          <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-device-missing">{t('wizard.vmic.device_missing')}</p>
+        {:else if vmicOp.phase === 'reboot_required'}
+          <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-reboot-required">{t('wizard.vmic.reboot_required')}</p>
+        {:else if vmicOp.phase === 'failed' && vmicOp.error}
+          <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-error">{vmicOp.error}</p>
+        {/if}
+      </div>
+      <div class="suggest-actions">
+        {#if vmicOp.phase === 'loopback_failed'}
+          <Button size="sm" variant="secondary" class="shrink-0" onclick={onVmicLoopback ?? onVmicRetry} data-testid="wizard-vmic-loopback-retry">{t('wizard.vmic.retest')}</Button>
+        {:else if vmicOp.phase === 'failed'}
+          <Button size="sm" variant="secondary" class="shrink-0" disabled={vmicBusy} onclick={onVmicInstall} data-testid="wizard-vmic-retry">{t('wizard.vmic.retry')}</Button>
+        {:else}
+          <Button size="sm" variant="secondary" class="shrink-0" disabled={vmicBusy} onclick={onVmicRetry} data-testid="wizard-vmic-recheck">{t('wizard.done.vmic_recheck')}</Button>
+        {/if}
+      </div>
+    </div>
+  {/if}
+
+  {#if view.vmicSuggestion}
+    <div class="suggest" data-testid="wizard-vmic-suggest" data-op-phase={vmicOp.phase}>
+      <div class="suggest-copy">
+        <p class="suggest-text">{t('wizard.done.vmic_suggest')}</p>
+        {#if vmicOp.phase === 'installing'}
+          <p class="suggest-hint" role="status" data-testid="wizard-vmic-installing">{t('wizard.vmic.installing')}</p>
+        {:else if vmicOp.phase === 'waiting_device'}
+          <p class="suggest-hint" role="status" data-testid="wizard-vmic-waiting">{t('wizard.vmic.waiting_device')}</p>
+        {:else if vmicOp.phase === 'testing'}
+          <p class="suggest-hint" role="status" data-testid="wizard-vmic-testing">{t('wizard.vmic.testing')}</p>
+        {:else if vmicOp.phase === 'loopback_failed'}
+          <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-loopback-failed">{t('wizard.vmic.loopback_failed')}</p>
+        {:else if vmicOp.phase === 'device_missing'}
+          <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-device-missing">{t('wizard.vmic.device_missing')}</p>
+        {:else if vmicOp.phase === 'reboot_required'}
+          <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-reboot-required">{t('wizard.vmic.reboot_required')}</p>
+        {:else if vmicOp.phase === 'failed' && vmicOp.error}
+          <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-error">{vmicOp.error}</p>
+        {/if}
         {#if vmicInstallerOpened}
           <p class="suggest-hint" data-testid="wizard-vmic-after-install">{t('wizard.vmic2.after_install')}</p>
         {/if}
       </div>
-      <Button size="sm" variant="secondary" class="shrink-0" onclick={installVmic} data-testid="wizard-vmic-install">{t('wizard.done.vmic_install')}</Button>
+      <div class="suggest-actions">
+        {#if vmicOp.phase === 'failed'}
+          <Button size="sm" variant="secondary" class="shrink-0" onclick={onVmicInstall} data-testid="wizard-vmic-retry">{t('wizard.vmic.retry')}</Button>
+          {#if vmicOp.unsupported && onVmicFallbackInstall}
+            <Button size="sm" variant="ghost" class="shrink-0" onclick={onVmicFallbackInstall} data-testid="wizard-vmic-fallback-installer">{t('wizard.vmic.fallback_installer')}</Button>
+          {/if}
+        {:else if vmicOp.phase === 'loopback_failed'}
+          <Button size="sm" variant="secondary" class="shrink-0" onclick={onVmicLoopback ?? onVmicRetry} data-testid="wizard-vmic-loopback-retry">{t('wizard.vmic.retest')}</Button>
+        {:else if vmicOp.phase === 'device_missing' || vmicOp.phase === 'reboot_required'}
+          <Button size="sm" variant="secondary" class="shrink-0" onclick={onVmicRetry} data-testid="wizard-vmic-recheck">{t('wizard.done.vmic_recheck')}</Button>
+        {:else if vmicOp.phase === 'waiting_device'}
+          <Button size="sm" variant="secondary" class="shrink-0" onclick={onVmicRetry} data-testid="wizard-vmic-recheck">{t('wizard.done.vmic_recheck')}</Button>
+        {:else}
+          <Button size="sm" variant="secondary" class="shrink-0" disabled={vmicBusy} onclick={onVmicInstall} data-testid="wizard-vmic-install">{t('wizard.done.vmic_install')}</Button>
+        {/if}
+      </div>
     </div>
   {/if}
 </section>
@@ -476,6 +576,16 @@
     font-size: var(--fs-small);
     line-height: 1.5;
     color: var(--ink-2);
+  }
+  .suggest-err {
+    color: var(--bad);
+  }
+  .suggest-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
   }
 
 </style>

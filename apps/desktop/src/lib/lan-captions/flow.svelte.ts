@@ -58,7 +58,8 @@ export class LanCaptionsFlow {
   }
 
   /** 状态事件与命令返回同形：都走这里落到同一份界面状态。 */
-  apply(d: LanCaptionsStateData): void {
+  apply(d: LanCaptionsStateData | null | undefined): void {
+    if (!d) return;
     this.state = d.state === 'on' ? 'on' : d.state === 'failed' ? 'failed' : 'off';
     this.address = d.address;
     this.reason = d.error?.reason ?? null;

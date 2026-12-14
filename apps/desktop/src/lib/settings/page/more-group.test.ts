@@ -263,4 +263,20 @@ describe('设备文案与声音下拉 + 高级折叠区', () => {
     fireEvent.click(aecSwitch);
     expect(patch).toHaveBeenCalledWith('link.listen.aec', true, 'set-subtitle-aec');
   });
+
+  it('响应速度与字幕密度分段控件可切换并带上对应 rowId 写入配置', () => {
+    const { patch } = mount({
+      ...cfg(),
+      listen: { vad: { response_speed: 'balanced', subtitle_density: 'dense' } },
+    });
+    const speedRow = screen.getByTestId('set-more-response-speed');
+    expect(speedRow).toHaveTextContent('响应速度');
+    fireEvent.click(within(speedRow).getByRole('radio', { name: '更快' }));
+    expect(patch).toHaveBeenCalledWith('listen.vad.response_speed', 'fast', 'set-more-response-speed');
+
+    const densityRow = screen.getByTestId('set-more-subtitle-density');
+    expect(densityRow).toHaveTextContent('字幕密度');
+    fireEvent.click(within(densityRow).getByRole('radio', { name: '宽松' }));
+    expect(patch).toHaveBeenCalledWith('listen.vad.subtitle_density', 'sparse', 'set-more-subtitle-density');
+  });
 });

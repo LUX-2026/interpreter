@@ -323,7 +323,9 @@ export function listenStatusOf(tray: BackendTray): ListenStatusFacts {
   let captureOk: boolean;
   if (!present || source === 'system_audio' || permission === 'not_applicable') {
     // 旧快照 / 系统腿主腿 / room 主腿：health 就是这条腿的健康态。
-    captureOk = !CAPTURE_BLOCKED.has(tray.health);
+    // 已明确授权（granted）时，silent_frames 只表示后台没在放声音（正常待机），不判定为受限。
+    const silentWhileGranted = tray.health === 'silent_frames' && permission === 'granted';
+    captureOk = !CAPTURE_BLOCKED.has(tray.health) || silentWhileGranted;
   } else if (source === 'microphone') {
     // `both` 兜底：health 只喂系统腿，房间麦的静音只能看来源腿的 `silent_ms`。
     const threshold = tray.stream?.silent_frames_after_ms;

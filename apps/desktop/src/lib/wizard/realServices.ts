@@ -337,6 +337,18 @@ export function createWizardServices(api: WizardApi = realApi, ai: AiServices = 
     virtualMicSetTarget: async (uid, name): Promise<VmicStatusView> => {
       return unwrap(await api.virtualMicSetTarget(uid, name));
     },
+    driverStatus: async (fresh = false): Promise<DriverStatus> => {
+      return unwrap(await api.driverStatus(fresh));
+    },
+    driverInstall: async (): Promise<DriverStatus> => {
+      return unwrap(await api.driverInstall());
+    },
+    driverRepair: async (): Promise<DriverStatus> => {
+      return unwrap(await api.driverRepair());
+    },
+    driverLoopbackTest: async (): Promise<DriverLoopback> => {
+      return unwrap(await api.driverLoopbackTest());
+    },
     openVmicInstaller: async () => {
       unwrap(await api.virtualMicOpenInstaller());
     },

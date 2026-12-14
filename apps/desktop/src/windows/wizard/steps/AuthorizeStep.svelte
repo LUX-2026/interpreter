@@ -2,6 +2,7 @@
   import StepAuthorize from '$lib/wizard/StepAuthorize.svelte';
   import { friendlyMessage } from '$lib/wizard/logic';
   import type { ModelBlockKind } from '$lib/wizard/flow';
+  import type { VmicOpState } from '$lib/wizard/vmicInstall';
   import type { ModelsController } from '$lib/settings/models/controller.svelte';
   import type { ModelsServices } from '$lib/settings/models/services';
   import type { PermEntry, PermKind, VmicStatusView, WizardServices } from '$lib/wizard/types';
@@ -15,6 +16,7 @@
     sysAudioRestart,
     vmicStatus = $bindable(),
     vmicInstallerOpened,
+    vmicOp,
     modelBlockKind,
     modelFailures,
     modelPausedBytes,
@@ -27,6 +29,9 @@
     onRefreshPack,
     onAuthorize,
     onInstallVmic,
+    onRepairVmic,
+    onFallbackInstallVmic,
+    onLoopbackVmic,
     onRestartApp,
     onSaveProgress,
     onModelsRun,
@@ -39,6 +44,7 @@
     sysAudioRestart: boolean;
     vmicStatus: VmicStatusView | null;
     vmicInstallerOpened: boolean;
+    vmicOp: VmicOpState;
     modelBlockKind: ModelBlockKind;
     modelFailures: { id: string; name: string; reason: string }[];
     modelPausedBytes: number;
@@ -51,6 +57,9 @@
     onRefreshPack: () => Promise<void>;
     onAuthorize: (k: PermKind) => Promise<void>;
     onInstallVmic: () => Promise<void>;
+    onRepairVmic: () => Promise<void>;
+    onFallbackInstallVmic: () => Promise<void>;
+    onLoopbackVmic: () => Promise<void>;
     onRestartApp: () => Promise<void>;
     onSaveProgress: () => Promise<boolean>;
     onModelsRun: (fn: () => Promise<void>) => Promise<void>;
@@ -96,6 +105,7 @@
   {sysAudioRestart}
   {vmicStatus}
   {vmicInstallerOpened}
+  {vmicOp}
   modelBlock={modelBlockKind}
   {modelFailures}
   {modelPausedBytes}
@@ -105,6 +115,9 @@
   onRetry={() => void onRefreshPerms()}
   onRestartApp={() => void onRestartApp()}
   onVmicInstall={() => void onInstallVmic()}
+  onVmicRepair={() => void onRepairVmic()}
+  onVmicFallbackInstall={() => void onFallbackInstallVmic()}
+  onVmicLoopback={() => void onLoopbackVmic()}
   onVmicSetTarget={(uid, name) => void setVmicTarget(uid, name)}
   onVmicRecheck={() => void onRefreshVmic()}
   onModelDownload={() => void onModelsRun(() => mctl.downloadRequired())}

@@ -314,4 +314,23 @@ describe('配置弹框草稿模式', () => {
     expect(screen.getByTestId('set-lang-dialog-local')).toBeInTheDocument();
     expect(screen.getByTestId('set-lang-sysmt-status')).toBeInTheDocument();
   });
+
+  it('保存云端音到音配置后若听/说仍在其他方式，展示一键应用提示并可切到听和说', async () => {
+    const onPatch = vi.fn<(path: string, value: unknown, row?: string) => Promise<boolean>>(async () => true);
+    render(LanguageGroup, {
+      props: { view: cfg(), ready: true, patch: onPatch, languages: langs, cloudStatus: status(true) },
+    });
+    await fireEvent.click(screen.getByTestId('set-lang-config-cloud'));
+    await fireEvent.click(screen.getByTestId('set-lang-dialog-cloud-save'));
+    await waitFor(() => expect(screen.queryByTestId('set-lang-dialog-cloud')).toBeNull());
+
+    expect(screen.getByTestId('set-lang-apply-hint')).toHaveTextContent('已保存「云端音到音配置」');
+    await fireEvent.click(screen.getByTestId('set-lang-apply-both'));
+    expect(onPatch).toHaveBeenCalledWith(
+      'link',
+      { listen: { scheme: 'cloud' }, speak: { scheme: 'cloud' } },
+      'set-lang-apply-both',
+    );
+    await waitFor(() => expect(screen.queryByTestId('set-lang-apply-hint')).toBeNull());
+  });
 });

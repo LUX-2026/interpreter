@@ -105,6 +105,12 @@
     gap: 8px;
     min-width: 0;
   }
+  .speak-controls :global(.hud-seg-item[data-state='on']) {
+    background: var(--hud-speak-soft);
+    border: 1px solid var(--hud-speak);
+    color: var(--hud-ink);
+    font-weight: 600;
+  }
   .speak-controls.mini :global(.hud-seg-item) {
     min-height: 24px;
     padding: 0 8px;

@@ -8,27 +8,36 @@ export const COLLAPSED_H = 72;
 
 export class OverlayCollapse {
   private saved: Frame | null = null;
+  private collapsedH: number | null = null;
   private queue: Promise<void> = Promise.resolve();
 
   constructor(private driver: WindowDriver) {}
 
-  /** 把窗口调到目标形态；幂等（已是目标形态不动）。 */
-  apply(collapsed: boolean): Promise<void> {
-    this.queue = this.queue.then(() => this.run(collapsed)).catch(() => {});
+  /** 把窗口调到目标形态；幂等（已是目标形态不动）。`height` 为收起态内容所需高度（缺省 72）。 */
+  apply(collapsed: boolean, height?: number): Promise<void> {
+    this.queue = this.queue.then(() => this.run(collapsed, height)).catch(() => {});
     return this.queue;
   }
 
-  private async run(collapsed: boolean): Promise<void> {
+  private async run(collapsed: boolean, height?: number): Promise<void> {
     const cur = await this.driver.frame();
     if (collapsed) {
-      if (this.saved) return;
+      const targetH = Math.max(COLLAPSED_H, Math.ceil(height ?? COLLAPSED_H));
+      if (this.saved) {
+        if (this.collapsedH === targetH) return;
+        this.collapsedH = targetH;
+        await this.driver.set({ x: cur.x, y: cur.y, w: COLLAPSED_W, h: targetH });
+        return;
+      }
       this.saved = cur;
-      await this.driver.set({ x: cur.x, y: cur.y, w: COLLAPSED_W, h: COLLAPSED_H });
+      this.collapsedH = targetH;
+      await this.driver.set({ x: cur.x, y: cur.y, w: COLLAPSED_W, h: targetH });
       return;
     }
     if (!this.saved) return;
     const prev = this.saved;
     this.saved = null;
+    this.collapsedH = null;
     // 位置取当前（用户可能拖过小条），尺寸还原
     await this.driver.set({ x: cur.x, y: cur.y, w: prev.w, h: prev.h });
   }

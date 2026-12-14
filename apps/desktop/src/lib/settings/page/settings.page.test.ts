@@ -167,7 +167,7 @@ describe('设置单页六组', () => {
       devices.querySelectorAll('[data-setting-row]').length +
       tools.querySelectorAll('[data-setting-row]').length +
       about.querySelectorAll('[data-setting-row]').length;
-    expect(totalRows).toBe(21);
+    expect(totalRows).toBe(23);
     for (const id of ['models', 'shortcuts', 'scenes', 'terms', 'phrases', 'advanced']) {
       expect(within(tools).getByTestId(`set-more-entry-${id}`)).toBeInTheDocument();
     }

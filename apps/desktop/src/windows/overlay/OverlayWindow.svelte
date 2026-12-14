@@ -33,10 +33,13 @@
   import { FollowLatest } from './followLatest.svelte';
   import { deriveTopStatus, topStatusTone } from './topbar';
   import OverlayBannerStack from './components/OverlayBannerStack.svelte';
+import HudToastHost from '$lib/quick/HudToastHost.svelte';
   import OverlayBottomBar from './components/OverlayBottomBar.svelte';
   import OverlayFeed from './components/OverlayFeed.svelte';
   import OverlayTopBar from './components/OverlayTopBar.svelte';
   import SpeakModeControls from './components/SpeakModeControls.svelte';
+  import MineFixed from './MineFixed.svelte';
+  import SpeakProgress from './SpeakProgress.svelte';
 
   let {
     store = overlayStore, cfg: cfgProp = DEFAULT_OVERLAY_CFG, feed = noopFeed, tickMs = 250,
@@ -251,9 +254,23 @@
   const reveal = new HandleReveal(() => getHudDriver(), async () => { await svelteTick(); }, () => reduceMotion.current);
   $effect(() => { untrack(() => reveal.reset()); });
   let popoverOpen = $state(false);
+  const collapsedSpeak = $derived(collapsed && !barMode && (store.confirm !== null || mine.utt !== null || chains.speak !== 'idle'));
 
   $effect(() => { const c = modelCfg; untrack(() => store.setCfg(c)); });
-  $effect(() => { const c = collapsed; if (!barMode) untrack(() => void collapse?.apply(c)); });
+  $effect(() => {
+    const c = collapsed;
+    if (barMode) return;
+    // 收起态出现发言控件时按内容高度撑开窗口，避免被 72px 固定高度裁掉。
+    void collapsedSpeak; void store.notice; void store.busy; void store.undoWindow; void store.mine; void store.confirm;
+    untrack(() => void svelteTick().then(() => {
+      let h: number | undefined;
+      if (c && collapsedSpeak && shellEl) {
+        const measured = Math.ceil(shellEl.scrollHeight);
+        if (measured > 0) h = measured;
+      }
+      void collapse?.apply(c, h);
+    }));
+  });
   // 统一时间线跟底：新句/草稿更新且处于实时跟底态时，立即置底。
   $effect(() => {
     const count = streamRows.length;
@@ -525,6 +542,34 @@
       onSpeakAction={speakAction} onOffChoice={offChoice}
       onToggleCloudDegrade={(dir) => store.toggleCloudDegrade(dir)} onRun={run}
     />
+  {:else if collapsed && !barMode && (store.confirm !== null || mine.utt !== null || chains.speak !== 'idle')}
+    <div class="collapsed-speak" data-testid="collapsed-speak">
+      <MineFixed
+        view={mine}
+        phase={chains.speak}
+        confirm={store.confirm ? { forced: store.confirm.forced } : null}
+        sendKey={hotkeys.confirm_send ?? null}
+        discardKey={hotkeys.confirm_discard ?? null}
+        busy={store.busy?.reason === 'processing' || store.busy?.reason === 'await_confirm' ? t('overlay.mine.busy_processing') : null}
+        notice={store.notice?.text ?? null}
+        onretry={(id) => void retryMine(id)}
+        onabandon={(id) => store.mineAbandon(id)}
+        onsend={(id) => void sendConfirm(id)}
+        ondiscard={(id) => void discardConfirm(id)}
+      />
+      {#if quick}
+        <SpeakProgress
+          phase={chains.speak}
+          undoWindow={store.undoWindow}
+          micReady={store.micReady}
+          undoKey={undoKeyHint(hotkeys.confirm_discard) ?? undefined}
+          cancelKey={hotkeys.cancel ?? '⌃⌥C'}
+          replayKey={hotkeys.replay ?? null}
+          onAction={speakAction}
+        />
+        <HudToastHost toasts={quick.controller.toasts} />
+      {/if}
+    </div>
   {/if}
 </div>
 
@@ -532,4 +577,5 @@
   .shell { color: var(--hud-ink); overflow: hidden; }
   .shell.compact { padding-top: 6px; padding-bottom: 6px; gap: 4px; }
   .shell.collapsed, .shell.bar { padding-top: 4px; padding-bottom: 4px; }
+  .collapsed-speak { display: flex; flex-direction: column; gap: 4px; }
 </style>

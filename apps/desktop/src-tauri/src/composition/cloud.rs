@@ -885,7 +885,7 @@ impl EventSink for CloudSink {
                     provider: None,
                     mode: None,
                     phase: LinkPhase::Live,
-                    error: None,
+                    error: s.error,
                 };
                 *self
                     .shared
@@ -1841,6 +1841,13 @@ impl CloudLegSlot {
         *self.binder.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&binder));
         if let Some(leg) = self.current() {
             binder.bind(self.direction, leg);
+            return;
+        }
+        // 构建失败早于出口注入：装配阶段 `set_failure` 时没有 binder，桌面端就永远收不到这条状态，
+        // 界面的方案标识会停在旧值。出口一挂上就把这份失败态补发一次（没有腿、挂起中才算失败态）。
+        if self.suspended.load(Ordering::SeqCst) {
+            let state = self.link_state();
+            binder.publish(self.direction, InterpreterEvent::LinkState(state));
         }
     }
 
@@ -2221,15 +2228,23 @@ impl CloudWiring {
                     wiring.set_built(direction, Some(cloud_fingerprint(cfg, direction)));
                 }
                 Err(failure) => {
+                    let provider = provider_of(cfg);
                     tracing::warn!(
                         target: "ptt::link",
                         direction = direction.as_str(),
-                        provider = provider_of(cfg).as_str(),
+                        provider = provider.as_str(),
                         code = failure.code.as_str(),
                         reason = %failure.reason,
                         "cloud config invalid; cloud leg disabled"
                     );
-                    // 失败态交给首次 `configure` 统一发布（此时还没有 IPC 出口）。
+                    slot.set_failure(LinkState {
+                        direction,
+                        scheme: Scheme::Cloud,
+                        provider: Some(provider),
+                        mode: link_mode_of(cfg, provider),
+                        phase: LinkPhase::Idle,
+                        error: Some(failure.code),
+                    });
                 }
             }
         }
@@ -2319,6 +2334,7 @@ pub fn cloud_fingerprint(cfg: &Config, direction: Direction) -> u64 {
         "link.cloud.gemini.target_language",
         "link.cloud.gemini.echo_target_language",
         "link.cloud.gemini.session_resumption",
+        "link.cloud.gemini.voice",
         "link.cloud.gemini.api_key",
         "link.cloud.doubao.api_key",
         "link.cloud.doubao.app_key",
@@ -2384,7 +2400,7 @@ fn build_leg(
     let provider = config.provider();
     let connector = match maker {
         Some(m) => m(direction),
-        None => production_connector(cfg, &config),
+        None => production_connector(cfg, &config)?,
     };
     let normalizer: Arc<dyn TextNormalizer> = Arc::new(IdentityNormalizer);
     // 旁听出声跟 `listen.voice`；发言方向的译音就是本方向要送进会议的产物，恒出声（无第二个开关）。
@@ -2626,6 +2642,11 @@ pub fn live_config(
     live.session_resumption = cfg
         .get_bool("link.cloud.gemini.session_resumption")
         .unwrap_or(true);
+    live.voice = cfg
+        .get_str("link.cloud.gemini.voice")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
     // 票 23：槽位在这里接上，否则 provider 门口恒收到空词表。translate 模式也照常带上，
     // 由 `projected()` 按能力投影为空（界面已声明），此处不做模式特判。
     live.glossary = glossary_from_store(store, direction);
@@ -2634,10 +2655,26 @@ pub fn live_config(
 
 /// 生产连接器：按供应商分派。Gemini 走 ADC（默认）/ API Key；豆包走 HTTP 头凭据。
 /// token/key 只在建连时取用，不进日志。
-fn production_connector(cfg: &Config, config: &CloudConfig) -> Box<dyn Connector> {
+fn production_connector(
+    cfg: &Config,
+    config: &CloudConfig,
+) -> Result<Box<dyn Connector>, BuildFailure> {
     if let CloudConfig::Doubao(doubao) = config {
-        return Box::new(DoubaoConnector {
+        return Ok(Box::new(DoubaoConnector {
             config: doubao.clone(),
+        }));
+    }
+    // 项目是配置项而不是凭据项：两种认证方式都必填（spec/ipc 的 `project_missing`）。缺项目时先判配置，
+    // 免得同一份配置在有 ADC 的机器上真去建连、在没 ADC 的机器上报成「未配置凭据」，两地结论不一致。
+    let project = cfg
+        .get_str("link.cloud.gemini.project")
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    if project.is_empty() {
+        return Err(BuildFailure {
+            code: LinkError::Auth,
+            reason: "缺少项目（Gemini 的 project 必填，ADC 与 API Key 方式都要求）".to_owned(),
         });
     }
     let provider: Arc<dyn TokenProvider> =
@@ -2645,20 +2682,25 @@ fn production_connector(cfg: &Config, config: &CloudConfig) -> Box<dyn Connector
             "api_key" => Arc::new(ApiKeyProvider::new(
                 cfg.get_str("link.cloud.gemini.api_key").unwrap_or(""),
             )),
-            _ => {
-                let adc = AdcTokenProvider::from_default_path();
-                match adc {
-                    Ok(p) => Arc::new(p),
-                    // 读不到 ADC 时仍给一个连接器：建连即 Auth 失败 → degraded → 回本地并提示。
-                    Err(_) => Arc::new(ApiKeyProvider::new("")),
+            _ => match AdcTokenProvider::from_default_path() {
+                Ok(p) => Arc::new(p),
+                Err(_) => {
+                    return Err(BuildFailure {
+                        code: LinkError::Unconfigured,
+                        reason: "缺少 ADC 凭据（未找到默认凭据路径）".to_owned(),
+                    });
                 }
-            }
+            },
         };
     let location = cfg
         .get_str("link.cloud.gemini.location")
         .unwrap_or("global")
         .to_owned();
-    Box::new(GeminiConnector { provider, location })
+    Ok(Box::new(GeminiConnector {
+        provider,
+        location,
+        project,
+    }))
 }
 
 /// 豆包 WebSocket 连接器：凭据走 HTTP 头（不是 URL query），建连失败按 `E_LINK_*` 分类。
@@ -2684,13 +2726,19 @@ impl Connector for DoubaoConnector {
 struct GeminiConnector {
     provider: Arc<dyn TokenProvider>,
     location: String,
+    project: String,
 }
 
 impl Connector for GeminiConnector {
     fn connect(&mut self, _now_ms: u64) -> BoxFuture<'_, Result<Box<dyn Transport>, LinkFailure>> {
         Box::pin(async move {
             let token = self.provider.token().await?;
-            let transport = ws::connect(&self.location, WsCredential::Bearer(&token)).await?;
+            let transport = ws::connect_with_project(
+                &self.location,
+                WsCredential::Bearer(&token),
+                Some(&self.project),
+            )
+            .await?;
             Ok(Box::new(transport) as Box<dyn Transport>)
         })
     }
@@ -4235,6 +4283,96 @@ mod tests {
                     .collect::<Vec<_>>()
             );
             assert!(!gate.active(), "seed={seed}: gate must not remain active");
+        }
+    }
+
+    #[test]
+    fn live_config_maps_gemini_voice() {
+        let store = MemoryStore::new();
+        let cfg_none = config_with(&[("link.cloud.gemini.project", json!("proj"))]);
+        assert_eq!(
+            live_config(&cfg_none, Direction::Listen, &store)
+                .unwrap()
+                .voice,
+            None
+        );
+
+        let cfg_voice = config_with(&[
+            ("link.cloud.gemini.project", json!("proj")),
+            ("link.cloud.gemini.voice", json!("Aoede")),
+        ]);
+        assert_eq!(
+            live_config(&cfg_voice, Direction::Listen, &store)
+                .unwrap()
+                .voice
+                .as_deref(),
+            Some("Aoede")
+        );
+    }
+
+    #[tokio::test]
+    async fn cloud_wiring_build_failure_writes_slot_failure() {
+        let cfg = config_with(&[
+            ("link.listen.scheme", json!("cloud")),
+            ("link.cloud.provider", json!("gemini")),
+            ("link.cloud.gemini.project", json!("")),
+        ]);
+        let store: Arc<super::super::SharedStore> =
+            Arc::new(Mutex::new(Box::new(MemoryStore::new())));
+        let gate = Arc::new(EchoGate::new(crate::speak::gate::GateCfg::default()));
+        let clock: Arc<dyn Clock> = Arc::new(crate::speak::MonotonicClock::new());
+        let sink = || Arc::new(CaptureVoiceSink::new(24_000)) as Arc<dyn VirtualMicSink>;
+        let rt = tokio::runtime::Handle::current();
+        let wiring = CloudWiring::build(&cfg, store, None, sink, sink, gate, clock, &rt);
+        let st = wiring.listen.link_state();
+        assert_eq!(st.scheme, Scheme::Cloud);
+        assert_eq!(st.phase, LinkPhase::Idle);
+        assert_eq!(st.error, Some(LinkError::Auth));
+        assert!(wiring.listen.suspended(), "构建失败后槽位应挂起");
+    }
+
+    #[test]
+    fn cloud_sink_fallback_local_preserves_error_reason() {
+        let shared = test_voice_shared(Arc::new(SpeakGate::new(false)));
+        let (tx, rx) = mpsc::channel();
+        let (port_tx, port_rx) = mpsc::channel();
+        shared
+            .subscribers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(port_tx);
+        let mut sink = CloudSink { shared, voice: tx };
+        sink.publish(InterpreterEvent::LinkState(LinkState {
+            direction: Direction::Listen,
+            scheme: Scheme::Cloud,
+            provider: Some(Provider::Gemini),
+            mode: Some(LinkMode::Translate),
+            phase: LinkPhase::Degraded,
+            error: Some(LinkError::Auth),
+        }));
+        // 允许丢弃：本用例只断言槽级订阅者（port_rx）收到的两帧；sink 自己的通道不参与判定。
+        let _ = rx.try_recv();
+        let ev1 = port_rx.try_recv().expect("先发 degraded");
+        let ev2 = port_rx.try_recv().expect("再发回退 local");
+        match ev1 {
+            InterpreterEvent::LinkState(s) => {
+                assert_eq!(s.scheme, Scheme::Cloud);
+                assert_eq!(s.phase, LinkPhase::Degraded);
+                assert_eq!(s.error, Some(LinkError::Auth));
+            }
+            other => panic!("unexpected ev1: {other:?}"),
+        }
+        match ev2 {
+            InterpreterEvent::LinkState(s) => {
+                assert_eq!(s.scheme, Scheme::Local);
+                assert_eq!(s.phase, LinkPhase::Live);
+                assert_eq!(
+                    s.error,
+                    Some(LinkError::Auth),
+                    "回退本地必须保留真实降级原因码"
+                );
+            }
+            other => panic!("unexpected ev2: {other:?}"),
         }
     }
 }

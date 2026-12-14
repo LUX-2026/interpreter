@@ -77,15 +77,15 @@ describe('#153 S1 / S2：系统音频权限缺失', () => {
     expect(screen.getByTestId('subtitle-restricted-action')).toHaveTextContent('去授权');
   });
 
-  it('AUD-2：已授权 + 静音超阈值 → 受限但不出现「听不到系统声音」、不出现去授权', async () => {
+  it('AUD-2：已授权 + silent_frames → 正常待机，不亮「受限」、不出现「听不到系统声音」、不出现去授权', async () => {
     await setup({
       health: 'silent_frames',
       permission: { system_audio: 'granted' },
       source: 'system_audio',
       stream: { frames_1s: 10, silent_ms: 70_000, silent_frames_after_ms: 60_000, last_frame_at: 1, nonzero_rms_1s: 0 },
     });
-    expect(screen.getByTestId('topbar-fact')).toHaveTextContent(zh['overlay.status.restricted']);
-    // 静音行由既有 health 提示承载；权限行与去授权都不得出现。
+    expect(screen.getByTestId('subtitle-top-status')).toHaveTextContent(exactLine(topLine(true)));
+    expect(screen.queryByTestId('topbar-fact')).toBeNull();
     expect(screen.queryByTestId('subtitle-restricted-fact')).toBeNull();
     expect(screen.queryByText('去授权')).toBeNull();
   });

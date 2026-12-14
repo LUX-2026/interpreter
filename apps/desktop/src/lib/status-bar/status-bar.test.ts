@@ -198,6 +198,19 @@ describe('「去修」聚焦第一处问题行', () => {
   it('页面还没有问题行时返回 false（不抛错）', () => {
     expect(focusProblemRow('auth.microphone')).toBe(false);
   });
+
+  it('行内有可点操作按钮时优先聚焦 button.link 并滚动到可见区', () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    document.body.innerHTML = `
+      <div tabindex="-1" data-status-row="translate">
+        <button type="button" class="link">去修</button>
+      </div>`;
+    expect(focusProblemRow('translate')).toBe(true);
+    expect(scroll).toHaveBeenCalledWith({ block: 'nearest', behavior: 'smooth' });
+    expect(document.activeElement?.tagName).toBe('BUTTON');
+    expect(document.activeElement?.className).toContain('link');
+  });
 });
 
 // 票 18：结论 → 状态点颜色只有一份映射（conclusion.ts），状态条与快捷面板运行组共用。

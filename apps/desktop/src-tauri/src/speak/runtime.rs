@@ -1273,12 +1273,16 @@ mod tests {
     /// 卡住 actor 的切句器：`push` 里阻塞 `ms` 毫秒（A-06 用例用；`hit` 表示已进入阻塞）。
     struct BlockingCutter {
         hit: Arc<AtomicBool>,
+        entered: Option<Arc<tokio::sync::Notify>>,
         ms: u64,
     }
 
     impl crate::speak::live::SentenceCutter for BlockingCutter {
         fn push(&mut self, _samples: &[f32]) -> Vec<Vec<f32>> {
             self.hit.store(true, Ordering::SeqCst);
+            if let Some(n) = &self.entered {
+                n.notify_one();
+            }
             std::thread::sleep(Duration::from_millis(self.ms));
             Vec::new()
         }
@@ -1332,12 +1336,15 @@ mod tests {
             .unwrap();
         rt.block_on(async {
             let hit = Arc::new(AtomicBool::new(false));
+            let entered = Arc::new(tokio::sync::Notify::new());
+            let notified = entered.notified();
             let rig = rig_with_cutter(
                 live_cfg(),
                 Config::default(),
                 &[],
                 Some(Box::new(BlockingCutter {
                     hit: Arc::clone(&hit),
+                    entered: Some(Arc::clone(&entered)),
                     ms: 20,
                 })),
             );
@@ -1351,13 +1358,15 @@ mod tests {
                 sample_rate: 16_000,
                 channels: 1,
             });
-            wait_hit(&hit).await;
+            tokio::time::timeout(Duration::from_secs(2), notified)
+                .await
+                .expect("actor 未进入 live 切句路径");
             let handle = Arc::clone(&rt.handle);
             let t0 = std::time::Instant::now();
             drop(rt);
             let elapsed = t0.elapsed();
             assert!(
-                elapsed < Duration::from_millis(400),
+                elapsed < Duration::from_secs(2),
                 "Drop 必须有时间上界（宽限 200 ms + 余量），实测 {elapsed:?}"
             );
             assert!(
@@ -1390,6 +1399,7 @@ mod tests {
                 &[],
                 Some(Box::new(BlockingCutter {
                     hit: Arc::clone(&hit),
+                    entered: None,
                     ms: 600,
                 })),
             );

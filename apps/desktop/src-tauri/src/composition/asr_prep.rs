@@ -104,6 +104,16 @@ impl AsrEngine for PrepAsr {
         samples: &[f32],
         sample_rate: u32,
     ) -> Result<ptt_asr::Transcription, AsrError> {
+        self.transcribe_labeled_with_trim(samples, sample_rate, false)
+    }
+
+    /// 前处理策略随作业传入：`skip_trim=true` 跳过二次 VAD 裁剪（仅补零），不再读共享可变开关。
+    fn transcribe_labeled_with_trim(
+        &mut self,
+        samples: &[f32],
+        sample_rate: u32,
+        skip_trim: bool,
+    ) -> Result<ptt_asr::Transcription, AsrError> {
         // 只处理 16k（发言链路恒 16k）；其它采样率原样透传。
         if sample_rate != RATE {
             return self
@@ -114,7 +124,9 @@ impl AsrEngine for PrepAsr {
         }
         let t0 = Instant::now();
         let (in_peak, in_rms) = peak_and_rms(samples);
-        let (pcm, cut) = {
+        let (pcm, cut) = if skip_trim {
+            prepare::<DynVad>(None, samples, &self.trim)
+        } else {
             let mut g = self.vad.lock().unwrap_or_else(PoisonError::into_inner);
             prepare(g.get(), samples, &self.trim)
         };
@@ -251,5 +263,32 @@ mod tests {
         let pcm = sig(1.5, 2.0, 1.5);
         let (out, cut) = prepare(Some(&mut v), &pcm, &TrimCfg::default());
         assert_eq!((out.len(), cut), (pcm.len(), 0));
+    }
+
+    #[test]
+    fn skip_trim_bypasses_vad_and_keeps_full_audio() {
+        struct LenAsr;
+        impl AsrEngine for LenAsr {
+            fn transcribe(&mut self, samples: &[f32], _: u32) -> Result<String, AsrError> {
+                Ok(format!("{}", samples.len()))
+            }
+        }
+        let inner: Arc<Mutex<dyn AsrEngine + Send>> = Arc::new(Mutex::new(LenAsr));
+        let mut p = PrepAsr::new(inner, Arc::new(EnergyVadFactory), vcfg());
+        let pcm = sig(1.5, 2.0, 1.5);
+        assert_eq!(
+            p.transcribe_labeled_with_trim(&pcm, RATE, true)
+                .unwrap()
+                .text,
+            format!("{}", pcm.len()),
+            "skip_trim=true 时应跳过二次 VAD 裁剪"
+        );
+        let trimmed: usize = p
+            .transcribe_labeled_with_trim(&pcm, RATE, false)
+            .unwrap()
+            .text
+            .parse()
+            .unwrap();
+        assert!(trimmed < pcm.len(), "skip_trim=false 时应正常裁剪静音");
     }
 }

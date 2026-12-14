@@ -104,18 +104,28 @@ describe('运行中方案以 link_state 为准', () => {
 });
 
 describe('字幕窗方案标识（唯一一处常驻结论）', () => {
-  it('两方向都本地 → 本地方案', () => {
+  it('两方向都本地 → 本地方案；两方向都云端文字 → 云端文字', () => {
     expect(badgeText(DEFAULT_LINK_CONFIG)).toBe('本地方案');
+    expect(badgeText(readLinkConfig(cfg({ listen: { scheme: 'text' }, speak: { scheme: 'text' } })))).toBe('云端文字');
   });
 
-  it('配置了旁听云端但本场还没开始 → 云端 · 待开始（不冒充在用云端）', () => {
+  it('听/说方案不同（本地 vs 云端文字）→ 并列标明两方向', () => {
+    expect(badgeText(readLinkConfig(cfg({ listen: { scheme: 'local' }, speak: { scheme: 'text' } })))).toBe(
+      '听: 本地 · 说: 云端文字',
+    );
+    expect(badgeText(readLinkConfig(cfg({ listen: { scheme: 'text' }, speak: { scheme: 'local' } })))).toBe(
+      '听: 云端文字 · 说: 本地',
+    );
+  });
+
+  it('仅旁听云端但本场还没开始 → 听: 云端待开始 · 说: 本地', () => {
     const view = readLinkConfig(cfg({ listen: { scheme: 'cloud' } }));
-    expect(badgeText(view)).toBe('云端 · 待开始');
+    expect(badgeText(view)).toBe('听: 云端待开始 · 说: 本地');
   });
 
-  it('配置了发言云端但本场还没开始 → 云端 · 待开始（15b 已接线，不冒充在用）', () => {
+  it('仅发言云端但本场还没开始 → 听: 本地 · 说: 云端待开始', () => {
     const view = readLinkConfig(cfg({ speak: { scheme: 'cloud' } }));
-    expect(badgeText(view)).toBe('云端 · 待开始');
+    expect(badgeText(view)).toBe('听: 本地 · 说: 云端待开始');
   });
 
   it('两方向都配置云端但都没开始 → 云端 · 待开始', () => {
@@ -123,9 +133,11 @@ describe('字幕窗方案标识（唯一一处常驻结论）', () => {
     expect(badgeText(view)).toBe('云端 · 待开始');
   });
 
-  it('旁听云端已在跑（link_state cloud/live）→ 旁听 · 服务商 · 模式', () => {
-    const view = readLinkConfig(cfg({ listen: { scheme: 'cloud' } }));
-    expect(badgeText(view, { listen: state({}), speak: null })).toBe('旁听 · Gemini · 翻译');
+  it('旁听云端已在跑、说为本地或云端文字 → 并列标明两方向', () => {
+    const viewLocal = readLinkConfig(cfg({ listen: { scheme: 'cloud' } }));
+    expect(badgeText(viewLocal, { listen: state({}), speak: null })).toBe('听: Gemini · 翻译 · 说: 本地');
+    const viewText = readLinkConfig(cfg({ listen: { scheme: 'cloud' }, speak: { scheme: 'text' } }));
+    expect(badgeText(viewText, { listen: state({}), speak: null })).toBe('听: Gemini · 翻译 · 说: 云端文字');
   });
 
   it('两方向都在跑云端 → 云端 · 服务商 · 模式', () => {
@@ -142,12 +154,17 @@ describe('字幕窗方案标识（唯一一处常驻结论）', () => {
         listen: state({ provider: 'doubao', mode: 's2t' }),
         speak: null,
       }),
-    ).toBe('旁听 · 豆包 · 字幕');
+    ).toBe('听: 豆包 · 字幕 · 说: 本地');
   });
 
-  it('发言运行时报了云端 → 发言 · 服务商 · 模式（15b 已接线）', () => {
+  it('配置云端但运行时已回本地 → 显示本地，不停留在云端待开始', () => {
+    const view = readLinkConfig(cfg({ listen: { scheme: 'cloud' } }));
+    expect(badgeText(view, { listen: state({ scheme: 'local', phase: 'live' }), speak: null })).toBe('本地方案');
+  });
+
+  it('发言运行时报了云端、听为本地 → 并列标明两方向', () => {
     const view = readLinkConfig(cfg({ speak: { scheme: 'cloud' } }));
-    expect(badgeText(view, { listen: null, speak: state({ direction: 'speak' }) })).toBe('发言 · Gemini · 翻译');
+    expect(badgeText(view, { listen: null, speak: state({ direction: 'speak' }) })).toBe('听: 本地 · 说: Gemini · 翻译');
   });
 });
 

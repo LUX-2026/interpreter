@@ -53,13 +53,32 @@ pub(super) async fn run_tts_pipeline(
     tok: CancellationToken,
     tx: mpsc::UnboundedSender<Msg>,
     tag: Tag,
+    first_chunk_deadline: Option<Duration>,
 ) {
     let utt = tag.utt.0;
     let t0 = tokio::time::Instant::now();
     // 开播门槛的引擎预判（只用于 `jitter::needs_second_chunk`，不触发合成）。
     let engine = tts.pipeline_engine(&req);
-    let mut stream = spawn_tts_stream(tts, req, tok.clone());
-    let (first, done) = stream.recv_first().await;
+    let stream_tok = tok.child_token();
+    let mut stream = spawn_tts_stream(tts, req, stream_tok.clone());
+    let (first, done) = match first_chunk_deadline {
+        Some(limit) => tokio::select! {
+            res = stream.recv_first() => res,
+            () = tok.cancelled() => return,
+            () = tokio::time::sleep(limit) => {
+                stream_tok.cancel();
+                tracing::warn!(
+                    target: "ptt::speak",
+                    stage = "live_synth_deadline",
+                    utt,
+                    "synth deadline"
+                );
+                let _ = tx.send(Msg::LiveTtsTimeout { tag });
+                return;
+            }
+        },
+        None => stream.recv_first().await,
+    };
     let ms = |t: tokio::time::Instant| u32::try_from(t.elapsed().as_millis()).unwrap_or(u32::MAX);
     let Some(first) = first else {
         if tok.is_cancelled() {

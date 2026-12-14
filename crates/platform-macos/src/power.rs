@@ -192,6 +192,7 @@ mod tests {
 
     struct Fake {
         net: Mutex<NetworkPath>,
+        net_polls: (Mutex<usize>, std::sync::Condvar),
         held: Arc<AtomicUsize>,
         emit: Mutex<Option<Emit>>,
         installs: AtomicUsize,
@@ -204,11 +205,21 @@ mod tests {
                     online: true,
                     kind: NetworkKind::Other,
                 }),
+                net_polls: (Mutex::new(0), std::sync::Condvar::new()),
                 held: Arc::new(AtomicUsize::new(0)),
                 emit: Mutex::new(None),
                 installs: AtomicUsize::new(0),
                 fail_install: AtomicBool::new(false),
             })
+        }
+        fn wait_net_polls(&self, target: usize) -> usize {
+            let (lock, cvar) = &self.net_polls;
+            let guard = lock.lock().unwrap();
+            let (guard, res) = cvar
+                .wait_timeout_while(guard, Duration::from_secs(5), |n| *n < target)
+                .unwrap();
+            assert!(!res.timed_out(), "网络轮询在 5s 内未推进到 {target}");
+            *guard
         }
     }
     impl PowerSys for Arc<Fake> {
@@ -216,7 +227,11 @@ mod tests {
             Ok(ThermalState::Fair)
         }
         fn network(&self) -> PResult<NetworkPath> {
-            Ok(*self.net.lock().unwrap())
+            let path = *self.net.lock().unwrap();
+            let (lock, cvar) = &self.net_polls;
+            *lock.lock().unwrap() += 1;
+            cvar.notify_all();
+            Ok(path)
         }
         fn begin_assertion(&self) -> PResult<Box<dyn PowerAssertion>> {
             self.held.fetch_add(1, Ordering::SeqCst);
@@ -298,16 +313,36 @@ mod tests {
         let f = Fake::new();
         let p = MacPowerService::with_sys_and_poll(f.clone(), Duration::from_millis(20));
         let mut rx = p.events();
-        std::thread::sleep(Duration::from_millis(80));
+        f.wait_net_polls(3);
         assert!(rx.try_recv().is_err(), "无变化不应发事件");
         let off = NetworkPath {
             online: false,
             kind: NetworkKind::Other,
         };
-        *f.net.lock().unwrap() = off;
-        std::thread::sleep(Duration::from_millis(120));
-        assert_eq!(rx.try_recv().unwrap(), PowerEvent::NetworkChanged(off));
-        assert!(rx.try_recv().is_err());
+        let after_write = {
+            let mut net = f.net.lock().unwrap();
+            *net = off;
+            *f.net_polls.0.lock().unwrap()
+        };
+        // 等事件到达（轮询线程在 network() 计数之后才 send，不能只看计数）。
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let got = loop {
+            match rx.try_recv() {
+                Ok(e) => break e,
+                Err(_) => {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "2s 内未收到 NetworkChanged"
+                    );
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+        };
+        assert_eq!(got, PowerEvent::NetworkChanged(off));
+        // 再等 2 次轮询 + 一个周期，确认不会重复发射。
+        f.wait_net_polls(after_write + 2);
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(rx.try_recv().is_err(), "变化只应发一次");
     }
 
     /// 真机：读热状态/网络并拿放防睡眠断言（不弹窗、无副作用）。

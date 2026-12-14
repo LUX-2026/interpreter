@@ -803,7 +803,7 @@ build_one_pack() { # <minimal|recommended>
     esac
   fi
 
-  # ---- dmg（包目录内先写临时文件，成功后才改名）
+  # ---- dmg（包目录内先写隐藏 .dmg 临时文件，成功后才原子改名）
   mkdir -p "$PACK_DIST"
   safe_rm_rf "$STAGE" "$PACK_DIST" || die "拒绝清理 $STAGE"
   mkdir -p "$STAGE"

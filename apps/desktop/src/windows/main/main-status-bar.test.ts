@@ -139,7 +139,9 @@ describe('「去修」落到设备状态页并聚焦第一处问题行', () => {
     // 票 26：设备状态页已有真实检查行；权限是三合一聚合行，聚焦落到 permission 行。
     await fireEvent.click(screen.getByTestId('status-bar-fix'));
     await waitFor(() => expect(screen.getByTestId('route').getAttribute('data-route')).toBe('home'));
-    await waitFor(() => expect(document.activeElement?.getAttribute('data-status-row')).toBe('permission'));
+    await waitFor(() =>
+      expect(document.activeElement?.closest('[data-status-row]')?.getAttribute('data-status-row')).toBe('permission'),
+    );
   });
 
   it('自测通过后清空 API Key：状态条即时降为「还差一步」，与设备状态页一致且点「去修」聚焦翻译行', async () => {
@@ -176,7 +178,9 @@ describe('「去修」落到设备状态页并聚焦第一处问题行', () => {
     await tick();
     expect(screen.getByTestId('status-bar-text')).toHaveTextContent('还差一步');
     await fireEvent.click(screen.getByTestId('status-bar-fix'));
-    await waitFor(() => expect(document.activeElement?.getAttribute('data-status-row')).toBe('translate'));
+    await waitFor(() =>
+      expect(document.activeElement?.closest('[data-status-row]')?.getAttribute('data-status-row')).toBe('translate'),
+    );
   });
 
   it('N-1298：双方向云端实时 + 旧 no_key 自测 → 状态条可以开会了，翻译行写云端实时', async () => {

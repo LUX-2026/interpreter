@@ -337,9 +337,10 @@ pub struct OutputDeviceDto {
 }
 
 /// 上次自测 → `TrayState.selftest` 摘要（V2-8c 接线；07 §D3/G10）。
-/// `verdict`：`step|fail` → `problem`（菜单图标三角角标）；`ok` 但有"无法确认"的阶段 → `unverified`（基本正常，不上角标）；其余 `ok`。
+/// `verdict`：`step|fail` → `problem`（菜单图标三角角标）；`ok` 且全部确认 → `ok`；`ok` 但有无法确认的阶段 → `unverified`（基本正常，不上角标）。
 /// 只含时间/枚举 id，不含任何识别/译文文本。
 pub fn tray_snap(r: &SelfTestResult) -> crate::quick::SelftestSnap {
+    let issues: Vec<String> = r.done.issues.iter().map(|i| i.id.clone()).collect();
     let verdict = match r.done.verdict.as_str() {
         "ok" if r.done.unverified.is_empty() => "ok",
         "ok" => "unverified",
@@ -348,7 +349,7 @@ pub fn tray_snap(r: &SelfTestResult) -> crate::quick::SelftestSnap {
     crate::quick::SelftestSnap {
         last_at: u64::try_from(r.done.at).ok(),
         verdict: Some(verdict.to_string()),
-        issues: r.done.issues.iter().map(|i| i.id.clone()).collect(),
+        issues,
     }
 }
 

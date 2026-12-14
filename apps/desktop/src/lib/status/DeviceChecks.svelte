@@ -355,15 +355,19 @@
   }
   .check-row {
     /* 首页整屏：行间纵向留白 10 → 4，行高仍保 26px 可点区。 */
-    padding: 4px 0;
+    padding: 4px 6px;
     border-top: 1px solid var(--line);
+    border-radius: var(--radius);
     outline: none;
+    transition: background-color 150ms var(--ease);
   }
   .check-row:first-of-type {
     border-top: 0;
   }
   .check-row:focus-visible,
-  .check-row:focus {
+  [data-status-row]:focus,
+  [data-status-row]:focus-within {
+    background: var(--surface-2);
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }

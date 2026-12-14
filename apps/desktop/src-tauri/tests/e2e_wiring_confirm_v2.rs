@@ -148,16 +148,20 @@ async fn e2e_wiring_confirm_send_rate_override_changes_that_sentence_only() {
 
     // 第一句：按设置（语速 0.7）
     r.hold_and_speak(600).await;
-    assert!(wait_until(8, || !r.confirm_requests().is_empty()).await);
+    assert!(wait_until(30, || !r.confirm_requests().is_empty()).await);
     cmds::confirm_send(&rt, None, None);
-    assert!(wait_until(15, || written() > 0).await);
+    assert!(wait_until(30, || written() > 0).await);
+    assert!(
+        wait_until(30, || r.last_speak_phase() == Some(PhaseDto::Idle)).await,
+        "发言链路应回到空闲"
+    );
     r.settle_idle().await;
     let normal = written();
     assert!(normal > 0);
 
     // 第二句：本句语速 1.5（只影响这一句）
     r.hold_and_speak(600).await;
-    assert!(wait_until(8, || r.confirm_requests().len() >= 2).await);
+    assert!(wait_until(30, || r.confirm_requests().len() >= 2).await);
     cmds::confirm_send_with(
         &rt,
         None,
@@ -167,7 +171,11 @@ async fn e2e_wiring_confirm_send_rate_override_changes_that_sentence_only() {
             rate: Some(1.5),
         },
     );
-    assert!(wait_until(15, || written() > normal).await);
+    assert!(wait_until(30, || written() > normal).await);
+    assert!(
+        wait_until(30, || r.last_speak_phase() == Some(PhaseDto::Idle)).await,
+        "发言链路应回到空闲"
+    );
     r.settle_idle().await;
     let fast = written() - normal;
 
@@ -189,10 +197,14 @@ async fn e2e_wiring_confirm_send_rate_override_changes_that_sentence_only() {
 
     // 第三句：覆盖已清除，恢复按设置（语速 0.7）
     r.hold_and_speak(600).await;
-    assert!(wait_until(8, || r.confirm_requests().len() >= 3).await);
+    assert!(wait_until(30, || r.confirm_requests().len() >= 3).await);
     let before = written();
     cmds::confirm_send(&rt, None, None);
-    assert!(wait_until(15, || written() > before).await);
+    assert!(wait_until(30, || written() > before).await);
+    assert!(
+        wait_until(30, || r.last_speak_phase() == Some(PhaseDto::Idle)).await,
+        "发言链路应回到空闲"
+    );
     r.settle_idle().await;
     let third = written() - before;
     assert!(

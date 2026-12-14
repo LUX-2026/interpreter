@@ -167,7 +167,7 @@ unsafe extern "C-unwind" fn render_cb(
     ref_con: NonNull<c_void>,
     _flags: NonNull<objc2_audio_toolbox::AudioUnitRenderActionFlags>,
     _ts: NonNull<objc2_core_audio_types::AudioTimeStamp>,
-    _bus: u32,
+    bus: u32,
     frames: u32,
     io_data: *mut objc2_core_audio_types::AudioBufferList,
 ) -> i32 {
@@ -188,6 +188,10 @@ unsafe extern "C-unwind" fn render_cb(
     }
     let out = unsafe { std::slice::from_raw_parts_mut(buf.mData as *mut f32, want) };
     out.fill(0.0);
+    // VPIO 参考信号只走 bus 0（输出元素 0 输入侧），其它 bus 一律保持静音。
+    if bus != 0 {
+        return 0;
+    }
     // 实时回调只用 `try_lock`：不阻塞、不进内核。`ref_rx` 在 `open` 时就从 `AecShared` 取走，
     // 逻辑上只归本回调所有；锁只为拿到 `&mut` 端点（rtrb 是 wait-free SPSC），不用于跨线程互斥。
     // 争用只可能来自同一回调被并发调用——那时等待并无进展保证，输出已清零，静音这一块即可。
@@ -565,6 +569,8 @@ impl AecCapture {
         }
     }
 
+    #[cfg(test)]
+    #[allow(dead_code)]
     pub(crate) fn is_active(&self) -> bool {
         self.session.is_some()
     }
@@ -613,5 +619,32 @@ mod tests {
             elapsed < Duration::from_secs(1),
             "等待必须有界，elapsed={elapsed:?}"
         );
+    }
+
+    #[test]
+    fn aec_shared_isolates_reference_to_active_session() {
+        let shared = AecShared::new();
+        // 未激活时推送参考必须忽略。
+        shared.push(&[0.5; 16]);
+        assert_eq!(shared.reference_frames.load(Ordering::Relaxed), 0);
+
+        shared.begin();
+        shared.push(&[0.25, -0.25, 0.5, -0.5]);
+        assert_eq!(shared.reference_frames.load(Ordering::Relaxed), 1);
+
+        let mut rx = shared.rx.lock().unwrap().take().unwrap();
+        let mut out = [0.0_f32; 4];
+        assert_eq!(rx.pop_slice(&mut out), 4);
+        assert_eq!(out, [0.25, -0.25, 0.5, -0.5]);
+
+        shared.end();
+        shared.push(&[0.75; 8]);
+        assert_eq!(
+            shared.reference_frames.load(Ordering::Relaxed),
+            1,
+            "end 后不得继续接收参考信号"
+        );
+        assert!(shared.tx.lock().unwrap().is_none());
+        assert!(shared.rx.lock().unwrap().is_none());
     }
 }

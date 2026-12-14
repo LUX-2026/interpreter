@@ -479,6 +479,32 @@ pub(crate) fn set_run_enabled(app: &AppHandle, state: &AppState) -> bool {
     true
 }
 
+/// 把用户级 `listen.vad.response_speed` 补齐为对应的 `min_silence_s` / `end_grace_ms`（#18）；
+/// 若同一次 patch 已显式带了原始数值，则保留原始数值。
+pub(crate) fn expand_vad_user_presets(patch: &Value) -> Value {
+    let mut out = patch.clone();
+    let Some(vad) = out
+        .get_mut("listen")
+        .and_then(Value::as_object_mut)
+        .and_then(|l| l.get_mut("vad"))
+        .and_then(Value::as_object_mut)
+    else {
+        return out;
+    };
+    let Some(speed_str) = vad.get("response_speed").and_then(Value::as_str) else {
+        return out;
+    };
+    let (min_silence_s, end_grace_ms) =
+        ptt_audio::VadResponseSpeed::parse(Some(speed_str)).vad_params();
+    if !vad.contains_key("min_silence_s") {
+        vad.insert("min_silence_s".into(), json!(min_silence_s));
+    }
+    if !vad.contains_key("end_grace_ms") {
+        vad.insert("end_grace_ms".into(), json!(end_grace_ms));
+    }
+    out
+}
+
 /// `set_config` 的落盘路径：热键变化先预检（规格/冲突/向系统试注册），成功才保存；失败返回
 /// `E_HOTKEY_CONFLICT`（`detail=hotkey:<键名>:<原因>`），配置不变、旧键保持（T-0051，见 `meeting_ux::preflight_hotkeys`）。
 /// 平台热键服务未装配（测试/降级）时只做规格与冲突检查。
@@ -486,7 +512,8 @@ pub(crate) fn set_patch_with_hotkey_preflight(
     services: &crate::composition::Services,
     patch: &Value,
 ) -> Result<Config, AppError> {
-    services.config.set_patch_checked(patch, |old, new| {
+    let expanded = expand_vad_user_presets(patch);
+    services.config.set_patch_checked(&expanded, |old, new| {
         crate::meeting_ux::preflight_hotkeys(services.hotkey.get().map(|s| s.as_ref()), old, new)?;
         // 自听（N-1166）：只在「关 → 开」时校验实际输出是不是耳机类；外放拒绝开启（会把自己的译音再收回来）。
         // 泵未装配（单测/降级）时跳过，实际出声仍受 `GatedOutput` 的设备守卫约束。
@@ -1652,6 +1679,440 @@ fn doubao_config_reason(e: ptt_link::doubao::DoubaoConfigError) -> &'static str 
     }
 }
 
+/// 云端音到音连通性测试草稿（可选；未传的字段沿用已保存配置，空密钥沿用已保存密钥）。
+#[derive(Debug, Clone, Default, serde::Deserialize, specta::Type)]
+#[serde(default)]
+pub struct CloudTestDraftDto {
+    pub provider: Option<String>,
+    pub gemini_auth: Option<String>,
+    pub gemini_api_key: Option<String>,
+    pub gemini_project: Option<String>,
+    pub gemini_location: Option<String>,
+    pub gemini_model: Option<String>,
+    pub gemini_mode: Option<String>,
+    pub gemini_voice: Option<String>,
+    pub doubao_api_key: Option<String>,
+    pub doubao_app_key: Option<String>,
+    pub doubao_access_key: Option<String>,
+    pub doubao_mode: Option<String>,
+    pub doubao_voice: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, specta::Type, PartialEq, Eq)]
+pub struct CloudTestResultDto {
+    pub ok: bool,
+    pub latency_ms: Option<u32>,
+    pub error: Option<String>,
+}
+
+const CLOUD_TEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
+
+fn merge_cloud_test_config(
+    cfg: &Config,
+    draft: Option<CloudTestDraftDto>,
+) -> Result<Config, String> {
+    let Some(d) = draft else {
+        return Ok(cfg.clone());
+    };
+    let mut root = cfg.as_value().clone();
+    let cloud = root
+        .as_object_mut()
+        .and_then(|o| o.get_mut("link"))
+        .and_then(|v| v.as_object_mut())
+        .and_then(|o| o.get_mut("cloud"))
+        .and_then(|v| v.as_object_mut())
+        .ok_or_else(|| "配置结构无效".to_owned())?;
+
+    if let Some(p) = d
+        .provider
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        cloud.insert("provider".into(), Value::String(p.to_owned()));
+    }
+    if let Some(gemini) = cloud.get_mut("gemini").and_then(|v| v.as_object_mut()) {
+        if let Some(v) = d
+            .gemini_auth
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            gemini.insert("auth".into(), Value::String(v.to_owned()));
+        }
+        if let Some(v) = d
+            .gemini_api_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            gemini.insert("api_key".into(), Value::String(v.to_owned()));
+        }
+        if let Some(v) = d
+            .gemini_project
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            gemini.insert("project".into(), Value::String(v.to_owned()));
+        }
+        if let Some(v) = d
+            .gemini_location
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            gemini.insert("location".into(), Value::String(v.to_owned()));
+        }
+        if let Some(v) = d
+            .gemini_model
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            gemini.insert("model".into(), Value::String(v.to_owned()));
+        }
+        if let Some(v) = d
+            .gemini_mode
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            gemini.insert("mode".into(), Value::String(v.to_owned()));
+        }
+        if let Some(v) = d
+            .gemini_voice
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            gemini.insert("voice".into(), Value::String(v.to_owned()));
+        }
+    }
+    if let Some(doubao) = cloud.get_mut("doubao").and_then(|v| v.as_object_mut()) {
+        if let Some(v) = d
+            .doubao_api_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            doubao.insert("api_key".into(), Value::String(v.to_owned()));
+        }
+        if let Some(v) = d
+            .doubao_app_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            doubao.insert("app_key".into(), Value::String(v.to_owned()));
+        }
+        if let Some(v) = d
+            .doubao_access_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            doubao.insert("access_key".into(), Value::String(v.to_owned()));
+        }
+        if let Some(v) = d
+            .doubao_mode
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            doubao.insert("mode".into(), Value::String(v.to_owned()));
+        }
+        if let Some(v) = d
+            .doubao_voice
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            doubao.insert("voice".into(), Value::String(v.to_owned()));
+        }
+    }
+    Config::from_value(root).map_err(|_| "草稿参数不合法".to_owned())
+}
+
+/// 连通性测试使用的 Gemini WebSocket 凭据形态：API Key 走 `?key=` 且不附带项目配额头；
+/// ADC 走 Bearer token + `x-goog-user-project`。
+#[derive(Debug, PartialEq, Eq)]
+enum CloudTestCredential<'a> {
+    ApiKey(&'a str),
+    Adc { token: &'a str, project: &'a str },
+}
+
+fn cloud_test_credential<'a>(
+    auth: &str,
+    token: &'a str,
+    project: &'a str,
+) -> CloudTestCredential<'a> {
+    if auth == "api_key" {
+        CloudTestCredential::ApiKey(token)
+    } else {
+        CloudTestCredential::Adc { token, project }
+    }
+}
+
+fn cloud_test_failure_message(f: ptt_link::error::LinkFailure) -> String {
+    use ptt_link::error::{AuthReason, LinkFailure};
+    match f {
+        LinkFailure::Unconfigured => "未配置凭据".to_owned(),
+        LinkFailure::Config => "配置无效".to_owned(),
+        LinkFailure::Auth(AuthReason::Missing) => "缺少 API Key".to_owned(),
+        LinkFailure::Auth(AuthReason::CredentialsMissing) => {
+            "未找到 ADC 凭据文件，请先执行 gcloud auth application-default login".to_owned()
+        }
+        LinkFailure::Auth(AuthReason::CredentialsInvalid) => "ADC 凭据文件格式无效".to_owned(),
+        LinkFailure::Auth(AuthReason::RefreshRejected) => "ADC 登录已过期，请重新登录".to_owned(),
+        LinkFailure::Auth(AuthReason::Rejected) => "鉴权被拒绝，请检查凭据或项目权限".to_owned(),
+        LinkFailure::Offline(r) => format!("网络连接失败（{}）", r.as_str()),
+        LinkFailure::Rate => "请求过于频繁（429），请稍后重试".to_owned(),
+        LinkFailure::Drop(r) => format!("连接中断（{}）", r.as_str()),
+        LinkFailure::Audio => "音频通道错误".to_owned(),
+    }
+}
+
+pub(crate) async fn cloud_test_with_cfg(
+    cfg: &Config,
+    draft: Option<CloudTestDraftDto>,
+) -> CloudTestResultDto {
+    let merged = match merge_cloud_test_config(cfg, draft) {
+        Ok(c) => c,
+        Err(msg) => {
+            return CloudTestResultDto {
+                ok: false,
+                latency_ms: None,
+                error: Some(msg),
+            };
+        }
+    };
+    let provider = merged
+        .get_str("link.cloud.provider")
+        .unwrap_or("gemini")
+        .to_owned();
+    let started = std::time::Instant::now();
+    let elapsed_ms = || u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
+
+    if provider == "doubao" {
+        let doubao_cfg = match crate::composition::cloud::doubao_config(
+            &merged,
+            ptt_core::interpreter::Direction::Listen,
+        ) {
+            Ok(c) => c,
+            Err(e) => {
+                return CloudTestResultDto {
+                    ok: false,
+                    latency_ms: None,
+                    error: Some(e.message().to_owned()),
+                };
+            }
+        };
+        let headers = match doubao_cfg.headers() {
+            Ok(h) => h,
+            Err(e) => {
+                return CloudTestResultDto {
+                    ok: false,
+                    latency_ms: None,
+                    error: Some(e.message().to_owned()),
+                };
+            }
+        };
+        let fut = async {
+            let transport =
+                ptt_link::ws::connect_with_headers(ptt_link::doubao::ENDPOINT, &headers).await?;
+            let wire = ptt_link::doubao::DoubaoWire::new(doubao_cfg);
+            let mut session = ptt_link::session::Session::with_wire(transport, Box::new(wire));
+            session.handshake().await
+        };
+        return match tokio::time::timeout(CLOUD_TEST_TIMEOUT, fut).await {
+            Ok(Ok(())) => CloudTestResultDto {
+                ok: true,
+                latency_ms: Some(elapsed_ms()),
+                error: None,
+            },
+            Ok(Err(f)) => CloudTestResultDto {
+                ok: false,
+                latency_ms: Some(elapsed_ms()),
+                error: Some(cloud_test_failure_message(f)),
+            },
+            Err(_) => CloudTestResultDto {
+                ok: false,
+                latency_ms: Some(elapsed_ms()),
+                error: Some("连接超时（超过 8 秒）".to_owned()),
+            },
+        };
+    }
+
+    let store = ptt_store::MemoryStore::new();
+    let live_cfg = match crate::composition::cloud::live_config(
+        &merged,
+        ptt_core::interpreter::Direction::Listen,
+        &store,
+    ) {
+        Ok(c) => c,
+        Err(e) => {
+            return CloudTestResultDto {
+                ok: false,
+                latency_ms: None,
+                error: Some(e.message().to_owned()),
+            };
+        }
+    };
+    let wire = match ptt_link::protocol::GeminiWire::new(&live_cfg) {
+        Ok(w) => w,
+        Err(e) => {
+            return CloudTestResultDto {
+                ok: false,
+                latency_ms: None,
+                error: Some(e.message().to_owned()),
+            };
+        }
+    };
+    let auth = merged.get_str("link.cloud.gemini.auth").unwrap_or("adc");
+    let api_key = merged
+        .get_str("link.cloud.gemini.api_key")
+        .unwrap_or("")
+        .to_owned();
+    let location = live_cfg.location.clone();
+    let fut = async move {
+        use ptt_link::auth::{AdcTokenProvider, ApiKeyProvider, TokenProvider};
+        let token = if auth == "api_key" {
+            ApiKeyProvider::new(api_key).token().await?
+        } else {
+            AdcTokenProvider::from_default_path()?.token().await?
+        };
+        let transport = match cloud_test_credential(auth, &token, &live_cfg.project) {
+            CloudTestCredential::ApiKey(key) => {
+                ptt_link::ws::connect_with_project(
+                    &location,
+                    ptt_link::ws::WsCredential::ApiKey(key),
+                    None,
+                )
+                .await?
+            }
+            CloudTestCredential::Adc { token, project } => {
+                ptt_link::ws::connect_with_project(
+                    &location,
+                    ptt_link::ws::WsCredential::Bearer(token),
+                    Some(project),
+                )
+                .await?
+            }
+        };
+        let mut session = ptt_link::session::Session::with_wire(transport, Box::new(wire));
+        session.handshake().await
+    };
+    match tokio::time::timeout(CLOUD_TEST_TIMEOUT, fut).await {
+        Ok(Ok(())) => CloudTestResultDto {
+            ok: true,
+            latency_ms: Some(elapsed_ms()),
+            error: None,
+        },
+        Ok(Err(f)) => CloudTestResultDto {
+            ok: false,
+            latency_ms: Some(elapsed_ms()),
+            error: Some(cloud_test_failure_message(f)),
+        },
+        Err(_) => CloudTestResultDto {
+            ok: false,
+            latency_ms: Some(elapsed_ms()),
+            error: Some("连接超时（超过 8 秒）".to_owned()),
+        },
+    }
+}
+
+/// 云端音到音连通性测试：验证凭据与模型配置并完成一次 Live WebSocket 握手（8 秒超时）。
+#[tauri::command]
+#[specta::specta]
+pub async fn cloud_test(
+    state: State<'_, AppState>,
+    draft: Option<CloudTestDraftDto>,
+) -> Res<CloudTestResultDto> {
+    let cfg = state.services().config.get();
+    Ok(cloud_test_with_cfg(&cfg, draft).await)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+pub struct GeminiCatalogDto {
+    pub models: Vec<String>,
+    pub voices: Vec<String>,
+    pub error: Option<String>,
+}
+
+/// 实时拉取 Gemini Live 支持的模型（`bidiGenerateContent`）与预置音色列表。
+#[tauri::command]
+#[specta::specta]
+pub async fn cloud_gemini_catalog(
+    state: State<'_, AppState>,
+    auth: Option<String>,
+    api_key: Option<String>,
+    project: Option<String>,
+) -> Res<GeminiCatalogDto> {
+    use ptt_link::auth::{AdcTokenProvider, TokenProvider};
+    let cfg = state.services().config.get();
+    let effective_auth = auth
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| cfg.get_str("link.cloud.gemini.auth"))
+        .unwrap_or("adc")
+        .to_owned();
+    let effective_key = api_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| cfg.get_str("link.cloud.gemini.api_key"))
+        .unwrap_or("")
+        .to_owned();
+    let effective_project = project
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| cfg.get_str("link.cloud.gemini.project"))
+        .unwrap_or("")
+        .to_owned();
+    let (credential, is_api_key) = if effective_auth == "api_key" {
+        if effective_key.trim().is_empty() {
+            return Ok(GeminiCatalogDto {
+                models: Vec::new(),
+                voices: Vec::new(),
+                error: Some("未配置 Gemini API Key".to_owned()),
+            });
+        }
+        (effective_key, true)
+    } else {
+        let token = match AdcTokenProvider::from_default_path() {
+            Ok(p) => match p.token().await {
+                Ok(t) => t,
+                Err(_) => {
+                    return Ok(GeminiCatalogDto {
+                        models: Vec::new(),
+                        voices: Vec::new(),
+                        error: Some("获取 ADC 凭证失败".to_owned()),
+                    });
+                }
+            },
+            Err(_) => {
+                return Ok(GeminiCatalogDto {
+                    models: Vec::new(),
+                    voices: Vec::new(),
+                    error: Some("未找到 ADC 凭证".to_owned()),
+                });
+            }
+        };
+        (token, false)
+    };
+    let cat =
+        ptt_link::catalog::fetch_gemini_catalog(&credential, is_api_key, Some(&effective_project))
+            .await;
+    Ok(GeminiCatalogDto {
+        models: cat.models,
+        voices: cat.voices,
+        error: cat.error,
+    })
+}
+
 /// 云端方案用量（票 17）：诊断页展示真实计数；只显示、不拦截（不参与预算判定）。
 #[tauri::command]
 #[specta::specta]
@@ -1937,6 +2398,7 @@ mod tests {
             "link.cloud.gemini.target_language",
             "link.cloud.gemini.echo_target_language",
             "link.cloud.gemini.session_resumption",
+            "link.cloud.gemini.voice",
             "link.cloud.gemini.api_key",
             "link.cloud.doubao.api_key",
             "link.cloud.doubao.app_key",
@@ -3102,5 +3564,119 @@ mod model_list_tests {
                 .is_none(),
             "guided 早已 true：重看完成不得再开主窗口"
         );
+    }
+
+    #[tokio::test]
+    async fn cloud_test_rejects_missing_project_or_api_key_without_network() {
+        let base = Config::default();
+        let res_no_proj = super::cloud_test_with_cfg(&base, None).await;
+        assert!(!res_no_proj.ok);
+        assert!(res_no_proj.error.is_some());
+
+        let draft = super::CloudTestDraftDto {
+            provider: Some("gemini".into()),
+            gemini_auth: Some("api_key".into()),
+            gemini_project: Some("proj-1".into()),
+            gemini_api_key: Some("".into()),
+            ..Default::default()
+        };
+        let res_no_key = super::cloud_test_with_cfg(&base, Some(draft)).await;
+        assert!(!res_no_key.ok);
+        assert_eq!(res_no_key.error.as_deref(), Some("缺少 API Key"));
+    }
+
+    #[test]
+    fn cloud_test_draft_preserves_saved_secret_when_empty() {
+        let cfg = Config::from_value(serde_json::json!({
+            "link": {
+                "cloud": {
+                    "provider": "gemini",
+                    "gemini": {
+                        "auth": "api_key",
+                        "api_key": "saved-secret",
+                        "project": "p1",
+                        "voice": "Puck"
+                    }
+                }
+            }
+        }))
+        .unwrap();
+        let merged = super::merge_cloud_test_config(
+            &cfg,
+            Some(super::CloudTestDraftDto {
+                gemini_api_key: Some("".into()),
+                gemini_voice: Some("Aoede".into()),
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            merged.get_str("link.cloud.gemini.api_key"),
+            Some("saved-secret")
+        );
+        assert_eq!(merged.get_str("link.cloud.gemini.voice"), Some("Aoede"));
+    }
+
+    #[test]
+    fn cloud_test_draft_blank_fields_keep_saved_values() {
+        let cfg = Config::from_value(serde_json::json!({
+            "link": {
+                "cloud": {
+                    "provider": "gemini",
+                    "gemini": {
+                        "project": "p1",
+                        "model": "m1",
+                        "voice": "Puck"
+                    },
+                    "doubao": { "voice": "v1" }
+                }
+            }
+        }))
+        .unwrap();
+        let merged = super::merge_cloud_test_config(
+            &cfg,
+            Some(super::CloudTestDraftDto {
+                gemini_project: Some("".into()),
+                gemini_model: Some("  ".into()),
+                gemini_voice: Some("".into()),
+                doubao_voice: Some("".into()),
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+        assert_eq!(merged.get_str("link.cloud.gemini.project"), Some("p1"));
+        assert_eq!(merged.get_str("link.cloud.gemini.model"), Some("m1"));
+        assert_eq!(merged.get_str("link.cloud.gemini.voice"), Some("Puck"));
+        assert_eq!(merged.get_str("link.cloud.doubao.voice"), Some("v1"));
+    }
+
+    #[test]
+    fn cloud_test_selects_ws_credential_form() {
+        assert_eq!(
+            super::cloud_test_credential("api_key", "secret-key", "proj"),
+            super::CloudTestCredential::ApiKey("secret-key")
+        );
+        assert_eq!(
+            super::cloud_test_credential("adc", "oauth-token", "proj"),
+            super::CloudTestCredential::Adc {
+                token: "oauth-token",
+                project: "proj"
+            }
+        );
+    }
+
+    #[test]
+    fn expand_vad_user_presets_maps_speed_without_overriding_explicit_raw() {
+        let fast = super::expand_vad_user_presets(&json!({
+            "listen": { "vad": { "response_speed": "fast" } }
+        }));
+        assert_eq!(fast["listen"]["vad"]["min_silence_s"], json!(0.3_f32));
+        assert_eq!(fast["listen"]["vad"]["end_grace_ms"], json!(300));
+
+        let accurate = super::expand_vad_user_presets(&json!({
+            "listen": { "vad": { "response_speed": "accurate", "end_grace_ms": 1500 } }
+        }));
+        assert_eq!(accurate["listen"]["vad"]["min_silence_s"], json!(0.9_f32));
+        assert_eq!(accurate["listen"]["vad"]["end_grace_ms"], json!(1500));
     }
 }

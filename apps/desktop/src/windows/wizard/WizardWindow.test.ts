@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import WizardWindow from './WizardWindow.svelte';
 import type { AiTestOutcome, PermEntry, PermKind, PermState, Persisted, WizardServices } from '$lib/wizard/types';
 import { keyFingerprint } from '$lib/wizard/flow';
+import { IpcError } from '$lib/ipc';
 import { idleModelsServices, type ModelsServices } from '$lib/settings/models/services';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }));
@@ -76,6 +77,10 @@ function fakeServices(over: Partial<WizardServices> = {}) {
       vmic({ state: 'ready', device_id: 'bh', device_name: 'BlackHole 2ch', steps: [], needs_admin: false }),
     ),
     virtualMicSetTarget: vi.fn(async (uid: string, name: string) => vmic({ state: 'ready', target_uid: uid, target_name: name })),
+    driverStatus: vi.fn(async () => ({ phase: 'explain', steps: [], needs_admin: true, display_name: 'BlackHole 2ch' })),
+    driverInstall: vi.fn(async () => ({ phase: 'waiting_device', steps: [], needs_admin: true, display_name: 'BlackHole 2ch' })),
+    driverRepair: vi.fn(async () => ({ phase: 'waiting_device', steps: [], needs_admin: true, display_name: 'BlackHole 2ch' })),
+    driverLoopbackTest: vi.fn(async () => ({ result: 'level', peak_dbfs: -12, phase: 'ready' })),
     openVmicInstaller: vi.fn(async () => {}),
     restartApp: vi.fn(async () => {}),
     testAi: vi.fn(async (): Promise<AiTestOutcome> => ok()),
@@ -1008,8 +1013,9 @@ describe('权限步（票 36）', () => {
     expect(screen.getByTestId('vmic-install')).toHaveTextContent('去安装');
     expect(screen.getByTestId('wizard-next')).toBeEnabled();
     await fireEvent.click(screen.getByTestId('vmic-install'));
-    expect(s.openVmicInstaller).toHaveBeenCalled();
-    expect(await screen.findByTestId('wizard-vmic-after-install')).toBeInTheDocument();
+    expect(s.driverInstall).toHaveBeenCalledTimes(1);
+    expect(s.openVmicInstaller).not.toHaveBeenCalled();
+    expect(await screen.findByTestId('wizard-vmic-waiting')).toBeInTheDocument();
   });
 
   it('虚拟麦已就绪：写设备名与选麦指引 +「重新检查」，不渲染「打开声音设置」', async () => {
@@ -1222,16 +1228,18 @@ describe('完成页四分支与关窗轻提示（票 37）', () => {
     expect(screen.queryByTestId('wizard-vmic-hint')).toBeNull();
     expect(screen.getByTestId('wizard-vmic-suggest')).toHaveTextContent('建议现在把同传箱麦克风装好');
     await fireEvent.click(screen.getByTestId('wizard-vmic-install'));
-    expect(s.openVmicInstaller).toHaveBeenCalled();
+    expect(s.driverInstall).toHaveBeenCalledTimes(1);
+    expect(s.openVmicInstaller).not.toHaveBeenCalled();
   });
 
-  it('驱动已在盘、系统未加载：结论写重启后再检查，只给「重新检查」，点击重新读虚拟麦状态', async () => {
+  it('驱动已在盘、系统未加载：结论写重启后再检查，提供「一键修复」与「重新检查」', async () => {
     const { s } = fakeServices({ virtualMicStatus: vi.fn(async () => vmic({ state: 'driver_on_disk_not_visible' })) });
     mount(s);
     await toCompletion();
     expect(screen.getByTestId('wizard-verdict-ready')).toHaveTextContent('还差一步 · 重启电脑后再检查麦克风');
     expect(screen.queryByTestId('wizard-vmic-install')).toBeNull();
     expect(screen.queryByTestId('wizard-vmic-suggest')).toBeNull();
+    expect(screen.getByTestId('wizard-vmic-repair')).toHaveTextContent('一键修复');
     expect(screen.getByTestId('wizard-vmic-recheck')).toHaveTextContent('重新检查');
     const before = s.virtualMicStatus.mock.calls.length;
     await fireEvent.click(screen.getByTestId('wizard-vmic-recheck'));
@@ -1446,7 +1454,8 @@ describe('完成页 D5 分支语义（07 票）', () => {
     expect(screen.queryByTestId('wizard-vmic-hint')).toBeNull();
     expect(screen.getByTestId('wizard-vmic-suggest')).toBeInTheDocument();
     await fireEvent.click(screen.getByTestId('wizard-vmic-install'));
-    expect(s.openVmicInstaller).toHaveBeenCalled();
+    expect(s.driverInstall).toHaveBeenCalledTimes(1);
+    expect(s.openVmicInstaller).not.toHaveBeenCalled();
   });
 
   it('有阻塞：还差一步 / 去修 / 稍后再说 + 固定句；去修只聚焦第一处缺项，不代劳、不关窗', async () => {
@@ -2023,5 +2032,136 @@ describe('完成页试一试与完成互不阻塞（票 22）', () => {
     } finally {
       openSpy.mockRestore();
     }
+  });
+});
+
+describe('虚拟麦一键安装与修复（Issue #25）', () => {
+  const errDto = (detail: string, user_message = '驱动安装没有成功，请重试') =>
+    new IpcError({ code: 'E_DRIVER_INSTALL', user_message, buttons: ['重试'], retryable: true, detail });
+
+  it('去安装（安装中 → 仅调用一次 → 等待设备 → 回环测试 → 就绪）', async () => {
+    let resolveInstall!: (v: { phase: string; steps: string[]; needs_admin: boolean; display_name: string }) => void;
+    let vmicState = 'not_installed';
+    const driverInstall = vi.fn(
+      () =>
+        new Promise<{ phase: string; steps: string[]; needs_admin: boolean; display_name: string }>((r) => {
+          resolveInstall = r;
+        }),
+    );
+    const driverLoopbackTest = vi.fn(async () => {
+      vmicState = 'ready';
+      return { result: 'level', peak_dbfs: -12, phase: 'ready' };
+    });
+    const virtualMicStatus = vi.fn(async () =>
+      vmicState === 'ready'
+        ? vmic({ state: 'ready', device_id: 'bh', device_name: 'BlackHole 2ch', steps: [], needs_admin: false })
+        : vmic(),
+    );
+    const { s } = fakeServices({ virtualMicStatus, driverInstall, driverLoopbackTest });
+    mount(s);
+    await start();
+
+    const btn = await screen.findByTestId('vmic-install');
+    await fireEvent.click(btn);
+    await fireEvent.click(btn);
+    expect(driverInstall).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('wizard-vmic-installing')).toHaveTextContent('正在安装同传箱麦克风');
+    expect(btn).toBeDisabled();
+
+    // 安装成功且设备已可见（ready_to_test）→ 自动跑回环测试 → 刷新为 ready
+    resolveInstall({ phase: 'ready_to_test', steps: [], needs_admin: true, display_name: 'BlackHole 2ch' });
+    await waitFor(() => expect(driverLoopbackTest).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByTestId('wizard-vmic')).toHaveAttribute('data-state', 'ready'));
+    expect(s.openVmicInstaller).not.toHaveBeenCalled();
+  });
+
+  it('取消系统密码弹窗（Cancelled -> phase=explain）：无报错回到初始说明态', async () => {
+    const driverInstall = vi.fn(async () => ({ phase: 'explain', steps: [], needs_admin: true, display_name: 'BlackHole 2ch' }));
+    const { s } = fakeServices({
+      virtualMicStatus: vi.fn(async () => vmic()),
+      driverInstall,
+    });
+    mount(s);
+    await start();
+    await fireEvent.click(await screen.findByTestId('vmic-install'));
+    await waitFor(() => expect(driverInstall).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('wizard-vmic-error')).toBeNull();
+    expect(screen.queryByTestId('wizard-notice')).toBeNull();
+    expect(screen.getByTestId('vmic-install')).toBeEnabled();
+    expect(s.openVmicInstaller).not.toHaveBeenCalled();
+  });
+
+  it('驱动在盘未枚举（driver_on_disk_not_visible）：点修复调用 driverRepair() 且仅调用一次', async () => {
+    let resolveRepair!: (v: { phase: string; steps: string[]; needs_admin: boolean; display_name: string }) => void;
+    let vmicState = 'driver_on_disk_not_visible';
+    const driverRepair = vi.fn(
+      () =>
+        new Promise<{ phase: string; steps: string[]; needs_admin: boolean; display_name: string }>((r) => {
+          resolveRepair = r;
+        }),
+    );
+    const driverLoopbackTest = vi.fn(async () => {
+      vmicState = 'ready';
+      return { result: 'level', peak_dbfs: -15, phase: 'ready' };
+    });
+    const virtualMicStatus = vi.fn(async () =>
+      vmicState === 'ready'
+        ? vmic({ state: 'ready', device_id: 'bh', device_name: 'BlackHole 2ch', steps: [], needs_admin: false })
+        : vmic({ state: 'driver_on_disk_not_visible' }),
+    );
+    const driverStatus = vi.fn(async () => ({
+      phase: 'device_missing',
+      steps: [],
+      needs_admin: true,
+      display_name: 'BlackHole 2ch',
+    }));
+    const { s } = fakeServices({ virtualMicStatus, driverStatus, driverRepair, driverLoopbackTest });
+    mount(s);
+    await start();
+
+    const repairBtn = await screen.findByTestId('vmic-repair');
+    await fireEvent.click(repairBtn);
+    await fireEvent.click(repairBtn);
+    expect(driverRepair).toHaveBeenCalledTimes(1);
+    expect(s.driverInstall).not.toHaveBeenCalled();
+    expect(screen.getByTestId('wizard-vmic-repairing')).toBeInTheDocument();
+
+    resolveRepair({ phase: 'ready_to_test', steps: [], needs_admin: true, display_name: 'BlackHole 2ch' });
+    await waitFor(() => expect(driverLoopbackTest).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByTestId('wizard-vmic')).toHaveAttribute('data-state', 'ready'));
+  });
+
+  it.each([
+    ['driver.download', '下载失败，请检查网络后重试。', false],
+    ['driver.verify', '安装包校验未通过，已中止安装', false],
+    ['driver.installer', '没有安装成功，请重试。', false],
+    ['driver.unsupported', '这台电脑暂时无法一键安装驱动，请按引导手动安装。', true],
+  ] as const)('完成页 E_DRIVER_INSTALL (%s)：映射标准文案，仅 Unsupported 保留外部安装包降级入口', async (detail, expectedMsg, expectFallback) => {
+    const driverInstall = vi.fn(async () => {
+      throw errDto(detail);
+    });
+    const { s } = fakeServices({
+      virtualMicStatus: vi.fn(async () => vmic()),
+      driverInstall,
+    });
+    mount(s);
+    await toCompletion();
+
+    await fireEvent.click(screen.getByTestId('wizard-vmic-install'));
+    expect(await screen.findByTestId('wizard-vmic-error')).toHaveTextContent(expectedMsg);
+    expect(driverInstall).toHaveBeenCalledTimes(1);
+    expect(s.openVmicInstaller).not.toHaveBeenCalled();
+
+    if (expectFallback) {
+      const fb = screen.getByTestId('wizard-vmic-fallback-installer');
+      await fireEvent.click(fb);
+      expect(s.openVmicInstaller).toHaveBeenCalledTimes(1);
+    } else {
+      expect(screen.queryByTestId('wizard-vmic-fallback-installer')).toBeNull();
+    }
+
+    // 点重试再次调用 driverInstall
+    await fireEvent.click(screen.getByTestId('wizard-vmic-retry'));
+    await waitFor(() => expect(driverInstall).toHaveBeenCalledTimes(2));
   });
 });

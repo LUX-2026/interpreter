@@ -791,13 +791,23 @@ struct ActorSink {
     /// 第一个增量前先发一次清空（同一句重试/重译）。
     reset_first: bool,
     reset_sent: std::sync::atomic::AtomicBool,
+    scheme: SpeakScheme,
+    route: SpeakTranslateRoute,
 }
 
 impl ptt_translate::StreamSink for ActorSink {
     fn delta(&self, text: &str) {
         if !self.first.swap(true, Ordering::SeqCst) {
             let ms = u32::try_from(self.t0.elapsed().as_millis()).unwrap_or(u32::MAX);
-            tracing::info!(target: "ptt::speak", stage = "latency_speak_translate_first_delta", utt = self.utt, ms, "latency");
+            tracing::info!(
+                target: "ptt::speak",
+                stage = "latency_speak_translate_first_delta",
+                utt = self.utt,
+                scheme = self.scheme.as_str(),
+                route = self.route.as_str(),
+                ms,
+                "latency"
+            );
         }
         if self.show {
             if self.reset_first && !self.reset_sent.swap(true, Ordering::SeqCst) {
@@ -816,7 +826,15 @@ impl ptt_translate::StreamSink for ActorSink {
     }
     fn reset(&self) {
         let ms = u32::try_from(self.t0.elapsed().as_millis()).unwrap_or(u32::MAX);
-        tracing::info!(target: "ptt::speak", stage = "latency_speak_translate_retry", utt = self.utt, ms, "latency");
+        tracing::info!(
+            target: "ptt::speak",
+            stage = "latency_speak_translate_retry",
+            utt = self.utt,
+            scheme = self.scheme.as_str(),
+            route = self.route.as_str(),
+            ms,
+            "latency"
+        );
         self.first.store(false, Ordering::SeqCst);
         if self.show {
             let _ = self.tx.send(Msg::TrDelta {
@@ -962,6 +980,34 @@ pub struct RetryCtx {
 }
 
 /// 松键后尾音宽限（Cicada `SpeakEngine.swift:504-513`：松键后 0.25s 再收尾，陆续到达的尾音仍进本段）。
+/// 发言方向方案（`link.speak.scheme`）：显式区分本地 / 仅字幕 / 云端。
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum SpeakScheme {
+    #[default]
+    Local,
+    Text,
+    Cloud,
+}
+
+impl SpeakScheme {
+    pub fn parse(s: Option<&str>) -> Self {
+        match s.map(str::trim) {
+            Some("text") => Self::Text,
+            Some("cloud") => Self::Cloud,
+            _ => Self::Local,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Local => "local",
+            Self::Text => "text",
+            Self::Cloud => "cloud",
+        }
+    }
+}
+
+/// 发言配置：状态机参数 + 语种 + 播放余量 + 触发方式。
 pub const SPEAK_TAIL_GRACE_MS: u32 = 250;
 
 #[derive(Clone, Debug)]
@@ -1012,9 +1058,47 @@ pub struct SpeakCfg {
     /// 松键后尾音宽限（毫秒）：保持采集这么久再收尾合成，避免切掉最后一个音节。
     /// 生产由 [`SPEAK_TAIL_GRACE_MS`]（250，移植 Cicada `SpeakEngine.swift:504-513`）；测试夹具 [`SpeakCfg::new`] 取 0。
     pub tail_grace_ms: u32,
+    /// 发言方向方案（`link.speak.scheme`：`local` / `text` / `cloud`）。
+    pub scheme: SpeakScheme,
     /// 发言方向方案是否为云端（`link.speak.scheme=cloud`，15b）。是否真的走云还要看 `SpeakDeps::cloud`
     /// 与该腿当前 `link_state`（降级回本地后自动为 false）。
     pub cloud_speak: bool,
+}
+
+/// 发言翻译调度路由：显式区分纯本地 / 云端文字 / 云端音到音回退，不再把 `Local` 与 `Text` 混为同一非云端路径。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SpeakTranslateRoute {
+    /// `link.speak.scheme = local`：纯本地翻译（本机模型 / 系统翻译）。
+    Local,
+    /// `link.speak.scheme = text`：云端文字翻译（音频不出本机，文本送云端）。
+    Text,
+    /// `link.speak.scheme = cloud`：云端音到音（正常由云端腿接管；降级/文本回退时走文字路由）。
+    CloudFallbackText,
+}
+
+impl SpeakTranslateRoute {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Local => "local",
+            Self::Text => "text",
+            Self::CloudFallbackText => "cloud_fallback_text",
+        }
+    }
+}
+
+impl SpeakCfg {
+    pub fn is_cloud(&self) -> bool {
+        self.scheme == SpeakScheme::Cloud || self.cloud_speak
+    }
+
+    /// 按 `SpeakScheme` 返回显式翻译调度路由（`Local` / `Text` / `CloudFallbackText`）。
+    pub fn translate_route(&self) -> SpeakTranslateRoute {
+        match self.scheme {
+            SpeakScheme::Local => SpeakTranslateRoute::Local,
+            SpeakScheme::Text => SpeakTranslateRoute::Text,
+            SpeakScheme::Cloud => SpeakTranslateRoute::CloudFallbackText,
+        }
+    }
 }
 
 /// 读一侧热词（`hotwords.<side>`）：`hotwords.enabled` 关闭、条目 `on=false` 或词为空都略过。
@@ -1072,6 +1156,7 @@ impl SpeakCfg {
             .unwrap_or(200);
         let lang = |p: &str, d: &str| Lang::new(cfg.get_str(p).unwrap_or(d));
         let ptt = PttConfig::default();
+        let scheme = SpeakScheme::parse(cfg.get_str("link.speak.scheme"));
         Self {
             step,
             src_lang: lang("lang.mine", "zh"),
@@ -1085,7 +1170,7 @@ impl SpeakCfg {
                     .get_f64("audio.peak_limit_dbfs")
                     .map_or(-1.0, |v| (v as f32).clamp(-12.0, 0.0)),
             },
-            vad: vad_config_of(cfg),
+            vad: live_vad_config_of(cfg),
             ptt,
             ux: ux::UxCfg::from_config(cfg),
             replay_n: cfg
@@ -1113,7 +1198,8 @@ impl SpeakCfg {
             run_enabled: cfg.get_bool("run.enabled").unwrap_or(true),
             auto_open_run: cfg.get_bool("hotkeys.auto_open_run").unwrap_or(false),
             tail_grace_ms: SPEAK_TAIL_GRACE_MS,
-            cloud_speak: cfg.get_str("link.speak.scheme").unwrap_or("local") == "cloud",
+            scheme,
+            cloud_speak: scheme == SpeakScheme::Cloud,
         }
     }
 }
@@ -1142,18 +1228,50 @@ fn build_hotwords(c: &SpeakCfg) -> (Option<Arc<HotwordCorrector<CratePinyin>>>, 
     (corrector, prompt)
 }
 
-/// `listen.vad.*` → `VadConfig`（旁听 `listen::actor::Cfg` 与发言 live 切句同口径；X-19）。
+/// `listen.vad.*` → `VadConfig`（旁听 `listen::actor::Cfg` 与发言前处理同口径；X-19 / #18）。
 pub fn vad_config_of(c: &Config) -> ptt_audio::VadConfig {
     let mut vad = ptt_audio::VadConfig::default();
     let f = |p: &str, d: f32| c.get_f64(p).map_or(d, |v| v as f32);
+    let speed = ptt_audio::VadResponseSpeed::parse(c.get_str("listen.vad.response_speed"));
+    let density = ptt_audio::VadSubtitleDensity::parse(c.get_str("listen.vad.subtitle_density"));
+    let (speed_sil, speed_grace) = speed.vad_params();
     vad.threshold = f("listen.vad.threshold", vad.threshold);
-    vad.min_silence_s = f("listen.vad.min_silence_s", vad.min_silence_s);
-    vad.end_grace_ms = c
-        .get_i64("listen.vad.end_grace_ms")
-        .and_then(|v| u32::try_from(v.max(0)).ok())
-        .unwrap_or(vad.end_grace_ms);
-    vad.max_speech_s = f("listen.vad.max_speech_s", vad.max_speech_s);
+    vad.min_silence_s = match c.get_f64("listen.vad.min_silence_s") {
+        Some(v) if (v as f32 - ptt_audio::SCHEMA_DEFAULT_MIN_SILENCE_S).abs() >= 1e-6 => v as f32,
+        _ => speed_sil,
+    };
+    vad.end_grace_ms = match c.get_i64("listen.vad.end_grace_ms") {
+        Some(v) if v != i64::from(ptt_audio::SCHEMA_DEFAULT_END_GRACE_MS) => {
+            u32::try_from(v.max(0)).unwrap_or(speed_grace)
+        }
+        _ => speed_grace,
+    };
+    vad.max_speech_s = f("listen.vad.max_speech_s", 20.0);
     vad.speech_pad_s = f("listen.vad.speech_pad_s", vad.speech_pad_s);
+    vad.force_window_s = density.force_window_s();
+    vad
+}
+
+/// 发言 `Trigger::Live` 切句器的敏捷默认 VAD 参数：当用户未显式覆盖 `listen.vad.*`
+/// （即缺省或仍为 schema 默认值 `0.6` / `800` 且 `response_speed=balanced`）时，
+/// 默认 `min_silence_s = 0.25`、`end_grace_ms = 200`，
+/// 减少说完后长达 0.8–1.4s 的静音等待；用户显式覆盖或切换速度档位时尊重用户值。
+pub fn live_vad_config_of(c: &Config) -> ptt_audio::VadConfig {
+    const LIVE_DEFAULT_MIN_SILENCE_S: f32 = 0.25;
+    const LIVE_DEFAULT_END_GRACE_MS: u32 = 200;
+
+    let mut vad = vad_config_of(c);
+    let speed = ptt_audio::VadResponseSpeed::parse(c.get_str("listen.vad.response_speed"));
+    let custom_sil = c
+        .get_f64("listen.vad.min_silence_s")
+        .is_some_and(|v| (v as f32 - ptt_audio::SCHEMA_DEFAULT_MIN_SILENCE_S).abs() >= 1e-6);
+    let custom_grace = c
+        .get_i64("listen.vad.end_grace_ms")
+        .is_some_and(|v| v != i64::from(ptt_audio::SCHEMA_DEFAULT_END_GRACE_MS));
+    if speed == ptt_audio::VadResponseSpeed::Balanced && !custom_sil && !custom_grace {
+        vad.min_silence_s = LIVE_DEFAULT_MIN_SILENCE_S;
+        vad.end_grace_ms = LIVE_DEFAULT_END_GRACE_MS;
+    }
     vad
 }
 
@@ -1777,7 +1895,7 @@ struct Actor {
     /// live：VAD 切句器与待播放的整句译音队列（核心状态机对 live 句不发 `TtsChunkReady`，由 actor 顺序播放）。
     /// 按 `utt_id` 有序存放：并发合成谁先完成都按句序播出（T-01），而不是按合成完成顺序。
     cutter: Option<Box<dyn live::SentenceCutter>>,
-    live_play: std::collections::BTreeMap<UtteranceId, (Tag, Vec<f32>)>,
+    live_play: std::collections::BTreeMap<UtteranceId, (Tag, Vec<f32>, Option<TailFeed>)>,
     /// 增量识别账本（`speak.incremental_asr`；audio-pipeline §2f）：按住期间切出的各段与它们的识别结果。
     inc: incremental::Inc,
     /// 本次录音是否启用增量识别：**按下时**定（`cfg.incremental` 录音中途被改，切分器没见过前面的样本，位置会错位）。
@@ -2157,8 +2275,14 @@ impl Actor {
                             self.dispatch(Event::AsrEmpty { utt_id: tag.utt });
                             return true;
                         }
-                        // 性能包 A：识别一完成就把原文上屏（译文还在路上），不等翻译。单句链路才发（live 各句自有流程）。
-                        if self.cfg.step.trigger != Trigger::Live {
+                        // 性能包 A：识别一完成就把原文上屏（译文还在路上），不等翻译；live 同样放开抢先上屏。
+                        if self.cfg.step.trigger == Trigger::Live {
+                            self.notify(Notice::SpeakSrc {
+                                utt_id: tag.utt,
+                                src: SecretText(text.clone()),
+                            });
+                            self.lat("latency_speak_src_shown", tag.utt);
+                        } else {
                             // 票 14：后台句的“已上屏”记在该句自己的上下文里，不覆盖当前句。
                             if let Some(b) = self.bg_sent.get_mut(&tag.utt) {
                                 b.src_shown = true;
@@ -2273,7 +2397,8 @@ impl Actor {
             }
             Msg::TrDelta { tag, text, reset } => {
                 let shown = self.src_shown_utt == Some(tag.utt)
-                    || self.bg_sent.get(&tag.utt).is_some_and(|b| b.src_shown);
+                    || self.bg_sent.get(&tag.utt).is_some_and(|b| b.src_shown)
+                    || self.live_sent.contains_key(&tag.utt);
                 if self.stale(tag) || !shown {
                     return true;
                 }
@@ -2307,13 +2432,21 @@ impl Actor {
                     first.samples.len() as u64 * 1000 / u64::from(first.sample_rate)
                 };
                 let second_chunk = engine.is_none_or(|id| jitter::needs_second_chunk(id, first_ms));
-                self.staged = Some(renderer.push(&first));
-                self.staged_tail = Some(TailFeed {
+                let samples = renderer.push(&first);
+                let tail = TailFeed {
                     renderer,
                     rx: rest,
                     engine,
                     second_chunk,
-                });
+                };
+                if self.is_live_utt(tag.utt) || self.is_bg_utt(tag.utt) {
+                    self.live_tts.remove(&tag.utt);
+                    self.live_play.insert(tag.utt, (tag, samples, Some(tail)));
+                    self.pump_live_play();
+                    return true;
+                }
+                self.staged = Some(samples);
+                self.staged_tail = Some(tail);
                 self.dispatch(Event::TtsChunkReady { utt_id: tag.utt });
             }
             Msg::TtsDone { tag, res } => {
@@ -3129,7 +3262,7 @@ impl Actor {
         }
         // 15b：运行中把发言方案切回本地 → 立刻停云采集与暂存，下一次按键走本地链路；
         // 若在一直说模式中切换 cloud <-> local/text，干净切换连续采音（不留陈旧状态）。
-        if !self.cfg.cloud_speak {
+        if !self.cfg.is_cloud() {
             self.abort_cloud_speak();
         }
         let cloud_after = self.cloud_mode();
@@ -3677,7 +3810,7 @@ impl Actor {
                     self.cfg.lead_in_ms,
                     self.cfg.loudness,
                 );
-                self.live_play.insert(tag.utt, (tag, samples));
+                self.live_play.insert(tag.utt, (tag, samples, None));
                 self.pump_live_play();
             }
             // 合成没出音频（空块）：按“未朗读”处理，放掉队列名额，下一句继续。
@@ -3738,7 +3871,7 @@ impl Actor {
         let stale: Vec<UtteranceId> = self
             .live_play
             .iter()
-            .filter(|(_, (tag, _))| tag.gen != self.st.gen)
+            .filter(|(_, (tag, _, _))| tag.gen != self.st.gen)
             .map(|(u, _)| *u)
             .collect();
         for u in stale {
@@ -3757,11 +3890,13 @@ impl Actor {
         if waiting {
             return;
         }
-        let Some((tag, samples)) = self.live_play.remove(&next) else {
+        let Some((tag, samples, tail)) = self.live_play.remove(&next) else {
             return;
         };
-        self.record_played(tag.utt.0, &samples);
-        self.start_playback(tag, samples, None);
+        if tail.is_none() {
+            self.record_played(tag.utt.0, &samples);
+        }
+        self.start_playback(tag, samples, tail);
     }
 
     /// 记一句已出声的译音（重播缓存，容量 `replay_n`）。
@@ -4352,6 +4487,13 @@ impl Actor {
                 let mut orphans: Vec<_> = self.live_sent.drain().collect();
                 orphans.sort_by_key(|(u, _)| u.0);
                 for (u, e) in orphans {
+                    // 原文已随早期 `SpeakSrc` 上屏成草稿；取消时也要收尾，否则字幕草稿会停在屏上。
+                    self.notify(Notice::SpeakFinal {
+                        utt_id: u,
+                        src: SecretText(e.src.clone()),
+                        dst: e.dst.clone().map(SecretText),
+                        engine: e.engine.clone(),
+                    });
                     self.notify(Notice::PersistText {
                         utt_id: u,
                         src: SecretText(e.src),
@@ -4528,6 +4670,9 @@ impl Actor {
             self.job.clone(),
         );
         let utt = tag.utt.0;
+        // 每个 ASR 作业提交时快照不可变前处理策略：Live 切句器切出的 PCM 跳过二次裁剪；
+        // 之后切换模式只影响新作业，不会改动已排队作业的策略。
+        let skip_trim = self.cfg.step.trigger == Trigger::Live;
         tokio::spawn(async move {
             let peak = pcm.iter().fold(0.0_f32, |m, s| m.max(s.abs()));
             let res = if pcm.is_empty() || peak < SILENCE_PEAK {
@@ -4540,7 +4685,7 @@ impl Actor {
                     Ok(mut e) => {
                         let t0 = tokio::time::Instant::now();
                         // 09c：文本与内置语种标签来自同一次解码（固定语种/模型 LID 不可用时标签为 None）。
-                        let r = e.transcribe_labeled(&pcm, ASR_RATE);
+                        let r = e.transcribe_labeled_with_trim(&pcm, ASR_RATE, skip_trim);
                         let ms = u32::try_from(t0.elapsed().as_millis()).unwrap_or(u32::MAX);
                         tracing::info!(target: "ptt::speak", stage = "latency_speak_asr_infer", utt, ms, "latency");
                         r
@@ -4605,6 +4750,12 @@ impl Actor {
     /// 按下发言键即并行预热 LLM 连接（DNS/TLS/连接池）：用户还要说几秒，握手耗时藏在录音里。
     /// 不含任何用户文本；失败静默；10 s 内不重复。只记毫秒（`latency_speak_warm`）。
     fn warm_llm(&mut self) {
+        let route = self.cfg.translate_route();
+        let scheme = self.cfg.scheme;
+        if route == SpeakTranslateRoute::CloudFallbackText && self.cloud_mode() {
+            // 云端音到音方案处于激活态时，不预热文字翻译链路。
+            return;
+        }
         let now = tokio::time::Instant::now();
         if self
             .last_warm
@@ -4617,7 +4768,14 @@ impl Actor {
         tokio::spawn(async move {
             tr.warm().await;
             let ms = u32::try_from(now.elapsed().as_millis()).unwrap_or(u32::MAX);
-            tracing::info!(target: "ptt::speak", stage = "latency_speak_warm", ms, "latency");
+            tracing::info!(
+                target: "ptt::speak",
+                stage = "latency_speak_warm",
+                scheme = scheme.as_str(),
+                route = route.as_str(),
+                ms,
+                "latency"
+            );
         });
     }
 
@@ -4627,6 +4785,8 @@ impl Actor {
             self.tx.clone(),
             self.job.clone(),
         );
+        let scheme = self.cfg.scheme;
+        let route = self.cfg.translate_route();
         let req = build_request(
             tag.utt,
             Chain::Speak,
@@ -4663,16 +4823,31 @@ impl Actor {
                 first: std::sync::atomic::AtomicBool::new(false),
                 reset_first,
                 reset_sent: std::sync::atomic::AtomicBool::new(false),
+                scheme,
+                route,
+            };
+            // 按 `SpeakScheme` 显式分流：`Local`（纯本地）与 `Text`（云端文字）独立调度与记账，
+            // `CloudFallbackText` 为云端音到音降级到文字时的显式分支。
+            let policy = match route {
+                SpeakTranslateRoute::Local => ptt_translate::SpeakStreamPolicy::SPEAK,
+                SpeakTranslateRoute::Text => ptt_translate::SpeakStreamPolicy::SPEAK,
+                SpeakTranslateRoute::CloudFallbackText => ptt_translate::SpeakStreamPolicy::SPEAK,
             };
             // 流式 → 失败/超时则非流式重试一次，总预算 12 s（`translate_speak`）；取消 = drop future，立即中止 HTTP。
             let res = tokio::select! {
-                r = ptt_translate::stream::translate_speak(
-                    &*tr, &req, &sink, ptt_translate::SpeakStreamPolicy::SPEAK,
-                ) => r,
+                r = ptt_translate::stream::translate_speak(&*tr, &req, &sink, policy) => r,
                 () = tok.cancelled() => return,
             };
             let ms = u32::try_from(t0.elapsed().as_millis()).unwrap_or(u32::MAX);
-            tracing::info!(target: "ptt::speak", stage = "latency_speak_translate", utt, ms, "latency");
+            tracing::info!(
+                target: "ptt::speak",
+                stage = "latency_speak_translate",
+                utt,
+                scheme = scheme.as_str(),
+                route = route.as_str(),
+                ms,
+                "latency"
+            );
             let _ = tx.send(Msg::TrDone { tag, src, res });
         });
     }
@@ -4690,11 +4865,18 @@ impl Actor {
             speed,
         };
         let utt = tag.utt.0;
-        // 票 14：后台句与 live 并行句一样按整句合成、按句序排队播放（不走单句的流水线首块播放）。
+        // 句级流水线（`speak.chunked_send`）：按 audio-pipeline §7.9，整句合成完才播的路径
+        // 保留给旁听朗读/live/`chunked_send=false`，因此 live/后台句不走分块流水线。
         let live = self.is_live_utt(tag.utt) || self.is_bg_utt(tag.utt);
-        // 句级流水线（`speak.chunked_send`）：单句链路首块就绪即开播；live 并行句仍整句合成后排队。
         if self.cfg.chunked_send && !live {
-            tokio::spawn(run_tts_pipeline(tts, req, tok, tx, tag));
+            tokio::spawn(run_tts_pipeline(
+                tts,
+                req,
+                tok,
+                tx,
+                tag,
+                live.then_some(LIVE_TTS_DEADLINE),
+            ));
             return;
         }
         tokio::spawn(async move {

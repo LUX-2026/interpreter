@@ -166,12 +166,8 @@ impl<S: PermSys, P: SystemAudioPermProbe + 'static> MacPermissionManager<S, P> {
             PermKind::Microphone => sys.microphone(),
             PermKind::Accessibility => sys.accessibility(),
             PermKind::InputMonitoring => sys.input_monitoring(),
-            // 采集已在收真实数据 = 已授权（私有预检陈旧/条目对不上时也成立）。
-            PermKind::SystemAudio => match probe_system_audio(probe, ProbeMode::Passive) {
-                PermState::Granted => PermState::Granted,
-                _ if probe.live_signal_seen() => PermState::Granted,
-                other => other,
-            },
+            // 采集已在收真实数据 = 已授权（走统一乐观派生表）。
+            PermKind::SystemAudio => probe_system_audio(probe, ProbeMode::Passive),
         }
     }
 
@@ -659,6 +655,54 @@ mod tests {
             n2.load(Ordering::SeqCst),
             1,
             "没见到数据的结果缓存，不反复建 tap"
+        );
+    }
+
+    #[test]
+    fn state_of_uses_optimistic_derivation_for_denied_with_live_signal_and_unavailable_no_evidence()
+    {
+        struct LiveProbe {
+            pre: TccPreflight,
+            live: bool,
+        }
+        impl SystemAudioPermProbe for LiveProbe {
+            fn preflight(&self) -> TccPreflight {
+                self.pre
+            }
+            fn try_create_tap(&self) -> PResult<TapProbe> {
+                Ok(TapProbe::Unverified)
+            }
+            fn live_signal_seen(&self) -> bool {
+                self.live
+            }
+        }
+        let sys = || {
+            Arc::new(FakeSys {
+                mic: Mutex::new(PermState::NotDetermined),
+                opened: Mutex::new(Vec::new()),
+            })
+        };
+        // Denied + live_signal_seen() → 设置/向导侧（Optimistic）为 Granted
+        let denied_live = MacPermissionManager::new(
+            sys(),
+            LiveProbe {
+                pre: TccPreflight::Denied,
+                live: true,
+            },
+        );
+        assert_eq!(denied_live.state(PermKind::SystemAudio), PermState::Granted);
+
+        // Unavailable + no_evidence → 映射为 NotDetermined
+        let unavail = MacPermissionManager::new(
+            sys(),
+            LiveProbe {
+                pre: TccPreflight::Unavailable,
+                live: false,
+            },
+        );
+        assert_eq!(
+            unavail.state(PermKind::SystemAudio),
+            PermState::NotDetermined
         );
     }
 }

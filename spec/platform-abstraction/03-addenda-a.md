@@ -10,8 +10,9 @@
 
 
 ## 附：系统音频权限探测
-- trait `SystemAudioPermProbe { preflight() -> TccPreflight{Granted,Denied,NotDetermined,Unavailable}; try_create_tap() -> Result<TapProbe{Verified,Unverified}> }`，与 `PermissionManager` 并列，定义在 `ptt-platform::perm_probe`，mock 为 `MockPermProbe`。
-- `probe_system_audio(probe, mode)`：先用私有 `TCCAccessPreflight("kTCCServiceAudioCapture")`（0 授予/1 拒绝/2 未决定/-1 失败→`Unavailable`）；结论明确直接返回；`Unavailable` 时：`ProbeMode::Passive` 返回 `NotDetermined`（不触发弹窗），`ProbeMode::Active` 回退为尝试创建 tap（`Verified`→Granted，`Unverified`→NotDetermined，PermissionDenied→Denied，其他错误→NotDetermined；可能触发系统授权弹窗，仅在用户主动点“检测/授权”时使用）。
+- trait `SystemAudioPermProbe { preflight() -> TccPreflight{Granted,Denied,NotDetermined,Unavailable}; try_create_tap() -> Result<TapProbe{Verified,Unverified}>; verify_signal() -> bool; live_signal_seen() -> bool }`（后两者默认 `false`），与 `PermissionManager` 并列，定义在 `ptt-platform::perm_probe`，mock 为 `MockPermProbe`。
+- 统一判断表 `derive_system_audio_perm(preflight, tap, live_signal_seen, mode) -> SystemAudioPerm{Granted,Denied,NotDetermined,Unknown}`（Issue #22）：按 `tap == Some(Err(PermissionDenied))` → `preflight == Denied` → `preflight == Granted` → `preflight == NotDetermined` → `preflight == Unavailable` 顺序判定；`live_signal_seen`（本进程已在收非零系统音频样本）在 `Optimistic` 模式下可把 `Denied`/`NotDetermined`/`Unavailable` 翻为 `Granted`（私有预检在签名/条目陈旧时可能误报），`Strict` 模式下不翻案 `Denied`（防止运行中被撤权后被历史信号掩盖）。
+- `probe_system_audio(probe, mode)`：先用私有 `TCCAccessPreflight("kTCCServiceAudioCapture")`（0 授予/1 拒绝/2 未决定/-1 失败→`Unavailable`），以 `DeriveMode::Optimistic` 走统一判断表（设置/向导侧）；`Unavailable` 时：`ProbeMode::Passive` 不建 tap（无 `live_signal_seen` 时 `Unknown`→`NotDetermined`，不触发弹窗），`ProbeMode::Active` 回退为尝试创建 tap（`Verified`→Granted，`Unverified`→NotDetermined，PermissionDenied→Denied，其他错误→NotDetermined；可能触发系统授权弹窗，仅在用户主动点“检测/授权”时使用）。`SystemAudioPerm::Unknown` 经 `into_perm_state()` 退回 `NotDetermined`（允许用户触发一次授权/检测）。
 - **局限（必须真机核实）**：无“系统音频录制”权限时 tap 可能仍创建成功、只是数据全零，所以“创建成功”不能断言 Granted。platform-macos 的 `try_create_tap` 不拉流验证数据，成功恒返回 `Unverified`（→NotDetermined）；仅当 tap 创建报错被拒才得 Denied。只有短时拉流并确认非全零的实现才可返回 `Verified`。真机核实“tap 在权限被拒时的返回（报错还是全零）”为必过项（真机验收），结论回写本节后再决定是否实现拉流验证。
 - macOS 的 preflight 已改为真实 dlsym 调用私有 `TCCAccessPreflight`（`MacSystemAudioPermProbe::native`），符号/框架缺失时返回 `Unavailable` 回退；符号在 15.x 上是否可用待真机验证（待真机验收）。
 

@@ -140,35 +140,58 @@ export function directionScheme(
   return configured === 'cloud' ? 'cloud' : 'local';
 }
 
-/** 方案标识（字幕窗顶栏唯一一处常驻结论）：只说运行时真相；配置了但没开始、或发言方向未接通，都不冒充「在用云端」。 */
+/** 方案标识（字幕窗顶栏唯一一处常驻结论）：同方案保持简洁，听/说不同时并列标明两方向。 */
 export function badgeText(view: LinkConfigView, runtime: RuntimeLinkState | null = null): string {
-  const listenWanted = directionScheme(view, 'listen', runtime) === 'cloud';
-  const speakWanted = directionScheme(view, 'speak', runtime) === 'cloud';
-  if (!listenWanted && !speakWanted) {
-    if (view.listenScheme === 'text' || view.speakScheme === 'text') return t('scheme.badge.text');
-    return t('scheme.badge.local');
-  }
   // 只有 `link_state` 真的在云端跑、且该方向已接线，才算「已在用云端」。
   const liveCloud = (direction: Direction): LinkStateData | null => {
     if (!directionWired(direction)) return null;
     const live = runtime?.[direction];
     return live && live.phase !== 'stopped' && asScheme(live.scheme) === 'cloud' ? live : null;
   };
-  const listenLive = liveCloud('listen');
-  const speakLive = liveCloud('speak');
-  if (!listenLive && !speakLive) {
-    // 发言方向云端未接线（票 15b 未做）：选了云端也不能显示成已在用云端。
-    if (speakWanted && !directionWired('speak')) return t('scheme.badge.not_wired');
-    // 配置了云端但本场还没开始（无 `link_state` / 已停）：如实写「待开始」。
-    return t('scheme.badge.pending');
+  const dirLabel = (direction: Direction): string => {
+    const scheme = directionScheme(view, direction, runtime);
+    if (scheme !== 'cloud') {
+      const configured = direction === 'listen' ? view.listenScheme : view.speakScheme;
+      return configured === 'text' ? t('scheme.badge.dir_text') : t('scheme.badge.dir_local');
+    }
+    const live = liveCloud(direction);
+    if (!live) {
+      return direction === 'speak' && !directionWired('speak')
+        ? t('scheme.badge.dir_not_wired')
+        : t('scheme.badge.dir_pending');
+    }
+    const provider = live.provider ? asProvider(live.provider) : view.provider;
+    const mode = live.mode || modeOf(view, provider);
+    return `${providerLabel(provider)} · ${modeLabel(provider, mode)}`;
+  };
+
+  const effective = (direction: Direction): 'local' | 'text' | 'cloud' => {
+    const configured = direction === 'listen' ? view.listenScheme : view.speakScheme;
+    const live = runtime?.[direction];
+    if (live && live.phase !== 'stopped') {
+      // 运行时已明确跑在本地时，不能被配置里的 cloud 覆盖；只保留 text/local 的区分。
+      return asScheme(live.scheme) === 'cloud' ? 'cloud' : configured === 'text' ? 'text' : 'local';
+    }
+    return configured === 'cloud' ? 'cloud' : configured === 'text' ? 'text' : 'local';
+  };
+  const listenEff = effective('listen');
+  const speakEff = effective('speak');
+
+  if (listenEff === 'local' && speakEff === 'local') return t('scheme.badge.local');
+  if (listenEff === 'text' && speakEff === 'text') return t('scheme.badge.text');
+  if (listenEff === 'cloud' && speakEff === 'cloud') {
+    const listenLive = liveCloud('listen');
+    const speakLive = liveCloud('speak');
+    if (listenLive && speakLive) {
+      const provider = listenLive.provider ? asProvider(listenLive.provider) : view.provider;
+      const mode = listenLive.mode || modeOf(view, provider);
+      return tf('scheme.badge.both_cloud', { provider: providerLabel(provider), mode: modeLabel(provider, mode) });
+    }
+    if (!listenLive && !speakLive) {
+      return t('scheme.badge.pending');
+    }
   }
-  const live = listenLive ?? speakLive ?? null;
-  if (!live) return t('scheme.badge.pending');
-  const provider = live.provider ? asProvider(live.provider) : view.provider;
-  const mode = live.mode || modeOf(view, provider);
-  const params = { provider: providerLabel(provider), mode: modeLabel(provider, mode) };
-  if (listenLive && speakLive) return tf('scheme.badge.both_cloud', params);
-  return tf(listenLive ? 'scheme.badge.listen_cloud' : 'scheme.badge.speak_cloud', params);
+  return tf('scheme.badge.split', { listen: dirLabel('listen'), speak: dirLabel('speak') });
 }
 
 const REASON: Record<string, MessageKey> = {

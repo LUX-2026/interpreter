@@ -231,6 +231,10 @@ export const commands = {
 	 *  失败不是命令级错误：返回 `ok=false` + 标准错误（`E_TR_AUTH` 等，不含 URL/响应体/Key）。
 	 */
 	llmTest: (backend: string) => typedError<LlmTestResult, AppErrorDto>(__TAURI_INVOKE("llm_test", { backend })),
+	/**  云端音到音连通性测试：验证凭据与模型配置并完成一次 Live WebSocket 握手（8 秒超时）。 */
+	cloudTest: (draft: CloudTestDraftDto | null) => typedError<CloudTestResultDto, AppErrorDto>(__TAURI_INVOKE("cloud_test", { draft })),
+	/**  实时拉取 Gemini Live 支持的模型（`bidiGenerateContent`）与预置音色列表。 */
+	cloudGeminiCatalog: (auth: string | null, apiKey: string | null, project: string | null) => typedError<GeminiCatalogDto, AppErrorDto>(__TAURI_INVOKE("cloud_gemini_catalog", { auth, apiKey, project })),
 	/**  向导试听/AI 测试：`text` 省略 = 固定样例句。失败不是命令级错误，返回 `ok=false` + 标准错误。 */
 	translateTest: (text: string | null) => typedError<TranslateTestResult, AppErrorDto>(__TAURI_INVOKE("translate_test", { text })),
 	/**
@@ -901,6 +905,29 @@ export type CloudStatusDto = {
 	doubao: CloudProviderStatusDto,
 };
 
+/**  云端音到音连通性测试草稿（可选；未传的字段沿用已保存配置，空密钥沿用已保存密钥）。 */
+export type CloudTestDraftDto = {
+	provider?: string | null,
+	gemini_auth?: string | null,
+	gemini_api_key?: string | null,
+	gemini_project?: string | null,
+	gemini_location?: string | null,
+	gemini_model?: string | null,
+	gemini_mode?: string | null,
+	gemini_voice?: string | null,
+	doubao_api_key?: string | null,
+	doubao_app_key?: string | null,
+	doubao_access_key?: string | null,
+	doubao_mode?: string | null,
+	doubao_voice?: string | null,
+};
+
+export type CloudTestResultDto = {
+	ok: boolean,
+	latency_ms: number | null,
+	error: string | null,
+};
+
 /**  云端方案用量的一行（票 17）：真实计数精确求和；只显示、不拦截。 */
 export type CloudUsageLine = {
 	/**  `gemini` / `doubao`。 */
@@ -1247,6 +1274,12 @@ export type FixResult = {
 };
 
 export type FlowSummary = "all_on_device" | "text_to_cloud" | "audio_and_text_to_cloud" | "unknown";
+
+export type GeminiCatalogDto = {
+	models: string[],
+	voices: string[],
+	error: string | null,
+};
 
 /**
  *  两条链路当前的代际号（快照基线：前端据此初始化“丢弃 gen 更小的事件”的阈值，

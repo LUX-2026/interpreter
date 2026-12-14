@@ -26,8 +26,8 @@ pub use default_input::{
 };
 pub use mic_routes::{merge, AppMicRoute, AppMicState, MicRoutingFacts, ProcessReader, RunningApp};
 pub use perm_probe::{
-    probe_system_audio, verify_system_audio, ProbeMode, SystemAudioPermProbe, TapProbe,
-    TccPreflight,
+    derive_system_audio_perm, probe_system_audio, verify_system_audio, DeriveMode, ProbeMode,
+    SystemAudioPerm, SystemAudioPermProbe, TapProbe, TccPreflight,
 };
 pub use traits::*;
 pub use types::*;

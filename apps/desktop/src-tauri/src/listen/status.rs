@@ -1,68 +1,28 @@
 //! #153：听状态快照的纯逻辑（权限映射表 + 来源腿帧计数）。
 //!
-//! 权限映射刻意与 `MacPermissionManager::state_of` 分开（#155 不统一，原因写在这里）：
-//! 1. 已经 `Denied` 的 preflight / tap 不会因为“历史见过非零信号”升级为 `granted`；
-//! 2. preflight 不可用且没有证据时落 `unknown`（不是 `NotDetermined`）。
+//! #22 统一派生：权限表复用 `ptt_platform::derive_system_audio_perm(..., DeriveMode::Strict)`：
+//! 1. `Strict` 下已经 `Denied` 的 preflight / tap 不会因为“历史见过非零信号”升级为 `granted`；
+//! 2. preflight 不可用且没有证据时落 `unknown`（与 `not_determined` 明确区分）。
 //!
 //! “系统腿在收”只看 `permission.system_audio == granted`，不看有没有帧：被拒的 tap 仍会送全零帧。
 
 use std::collections::VecDeque;
 
-use ptt_platform::{PermKind, PlatformError, TapProbe, TccPreflight};
+use ptt_platform::{derive_system_audio_perm, DeriveMode, SystemAudioPerm, TapProbe, TccPreflight};
 
 use crate::quick::{ListenSourceActual, PermissionSnap, StreamSnap, SystemAudioPermission};
 
-/// 映射表（Work 1，逐行第一匹配）：
-///
-/// | # | Evidence | Result |
-/// |---|---|---|
-/// | 1 | tap returned `PermissionDenied(SystemAudio)` | `denied` |
-/// | 2 | preflight `Denied` | `denied`（压过历史信号） |
-/// | 3 | preflight `Granted` | `granted` |
-/// | 4 | preflight `NotDetermined`（且从未见过非零信号） | `not_determined` |
-/// | 5 | preflight `Unavailable` + `live_signal_seen()` | `granted` |
-/// | 6 | preflight `Unavailable` + 无实时信号 + tap `Verified` | `granted` |
-/// | 7 | preflight `Unavailable` + 无实时信号 + tap `Unverified` / 其它错误 | `unknown` |
-///
-/// `tap` = `None` 表示本次没尝试创建 tap（`ProbeMode::Passive`）：行 1/6 不参与，行 5→7 折叠。
-/// `live_signal_seen` 是历史事实（本进程曾收到非零系统样本），只在行 1/2 之下、其它行之上生效，
-/// 因此“已拒绝”不会被它翻案。
+/// 监听实时快照侧权限派生（`DeriveMode::Strict`）。
 pub fn derive_permission(
     preflight: TccPreflight,
     tap: Option<&ptt_platform::PResult<TapProbe>>,
     live_signal_seen: bool,
 ) -> SystemAudioPermission {
-    // 行 1：tap 明确被拒。
-    if matches!(
-        tap,
-        Some(Err(PlatformError::PermissionDenied(PermKind::SystemAudio)))
-    ) {
-        return SystemAudioPermission::Denied;
-    }
-    match preflight {
-        // 行 2：明确拒绝压过历史信号。
-        TccPreflight::Denied => SystemAudioPermission::Denied,
-        // 行 3：预检已授权。
-        TccPreflight::Granted => SystemAudioPermission::Granted,
-        // 行 4：只有它还能弹系统框；实时信号在来说明预检陈旧，按正向证据算授权。
-        TccPreflight::NotDetermined => {
-            if live_signal_seen {
-                SystemAudioPermission::Granted
-            } else {
-                SystemAudioPermission::NotDetermined
-            }
-        }
-        // 行 5–7：预检不可用。
-        TccPreflight::Unavailable => {
-            if live_signal_seen {
-                SystemAudioPermission::Granted
-            } else {
-                match tap {
-                    Some(Ok(TapProbe::Verified)) => SystemAudioPermission::Granted,
-                    _ => SystemAudioPermission::Unknown,
-                }
-            }
-        }
+    match derive_system_audio_perm(preflight, tap, live_signal_seen, DeriveMode::Strict) {
+        SystemAudioPerm::Granted => SystemAudioPermission::Granted,
+        SystemAudioPerm::Denied => SystemAudioPermission::Denied,
+        SystemAudioPerm::NotDetermined => SystemAudioPermission::NotDetermined,
+        SystemAudioPerm::Unknown => SystemAudioPermission::Unknown,
     }
 }
 
@@ -188,7 +148,7 @@ pub fn resolve_source(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ptt_platform::{PResult, TapProbe, TccPreflight};
+    use ptt_platform::{PResult, PermKind, PlatformError, TapProbe, TccPreflight};
 
     fn denied_tap() -> PResult<TapProbe> {
         Err(PlatformError::PermissionDenied(PermKind::SystemAudio))

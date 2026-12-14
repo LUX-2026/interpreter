@@ -815,3 +815,16 @@ describe('overlay 说话人颜色开关（subtitle.speaker_colors）', () => {
     expect(avatarAuto.getAttribute('style')).not.toContain('var(--hud-chip-base)');
   });
 });
+
+describe('收起字幕后仍显示待确认发送/发言进度', () => {
+  it('collapsed 状态下存在待确认发送内容时渲染 MineFixed（可发送/放弃）', async () => {
+    const store = mk();
+    store.confirmRequest({ id: '9', raw: '你好', translated: 'hello', forced: false });
+    render(OverlayWindow, { store, cfg: { ...DEFAULT_OVERLAY_CFG, collapsed: true } });
+    await tick();
+    expect(screen.getByTestId('collapsed-speak')).toBeTruthy();
+    expect(screen.getByTestId('mine-fixed')).toBeTruthy();
+    expect(screen.getByTestId('confirm-send')).toBeTruthy();
+    expect(screen.getByTestId('confirm-discard')).toBeTruthy();
+  });
+});

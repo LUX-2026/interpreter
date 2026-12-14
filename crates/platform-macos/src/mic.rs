@@ -10,6 +10,7 @@
 
 use crate::aec::{AecCapture, AecShared};
 use crate::capture::{Capture, SupervisorConfig, TapBackend};
+use crate::logic::{Decision, Recovery, Trigger};
 use crate::resample::PcmResampler;
 use ptt_platform::{
     AudioFrame, CaptureEvent, CaptureHandle, CaptureOpts, DeviceId, DropCounter, FrameSource,
@@ -88,9 +89,26 @@ struct Conv {
     thread: JoinHandle<()>,
 }
 
+/// VPIO 后端抽象：生产为 [`AecCapture`]，单测可注入假后端验证 5s 无数据监督与重启。
+pub(crate) trait VpioBackend: Send {
+    fn start(&mut self, device: Option<u32>, frames: broadcast::Sender<AudioFrame>) -> PResult<()>;
+    fn stop(&mut self);
+}
+
+impl VpioBackend for AecCapture {
+    fn start(&mut self, device: Option<u32>, frames: broadcast::Sender<AudioFrame>) -> PResult<()> {
+        AecCapture::start(self, device, frames)
+    }
+
+    fn stop(&mut self) {
+        AecCapture::stop(self)
+    }
+}
+
 /// 麦克风采集。`B` 是系统后端（真实为 CoreAudio 输入设备 IOProc；测试为假后端）。
 pub struct MacMic<B: TapBackend> {
-    inner: Capture<B>,
+    inner: Arc<Capture<B>>,
+    cfg: SupervisorConfig,
     device: DeviceSlot,
     perm: MicPermFn,
     frames: broadcast::Sender<AudioFrame>,
@@ -102,23 +120,147 @@ pub struct MacMic<B: TapBackend> {
     /// AC-02：播放端参考环（`push_reference` 写入，VPIO 回调读取）。
     aec_ref: Arc<AecShared>,
     /// AC-02：VPIO 会话；开着时不用内层 CoreAudio 输入。
-    aec: Mutex<AecCapture>,
+    aec: Arc<Mutex<Box<dyn VpioBackend>>>,
+    /// AC-02：VPIO 无数据监督线程（5 秒无有效帧触发故障事件并重启 VPIO，不回退普通采音）。
+    aec_sup: Mutex<Option<Conv>>,
 }
 
 impl<B: TapBackend> MacMic<B> {
     pub fn new(backend: B, device: DeviceSlot, perm: MicPermFn, cfg: SupervisorConfig) -> Self {
         let aec_ref = AecShared::new();
+        let aec: Box<dyn VpioBackend> = Box::new(AecCapture::new(Arc::clone(&aec_ref)));
+        Self::new_with_aec(backend, device, perm, cfg, aec_ref, aec)
+    }
+
+    pub(crate) fn new_with_aec(
+        backend: B,
+        device: DeviceSlot,
+        perm: MicPermFn,
+        cfg: SupervisorConfig,
+        aec_ref: Arc<AecShared>,
+        aec: Box<dyn VpioBackend>,
+    ) -> Self {
         Self {
-            inner: Capture::new(backend, cfg).with_source(FrameSource::Mic),
+            inner: Arc::new(Capture::new(backend, cfg.clone()).with_source(FrameSource::Mic)),
+            cfg,
             device,
             perm,
             frames: broadcast::channel(FRAME_CHANNEL_CAP).0,
             conv: Mutex::new(None),
             published: Arc::new(AtomicU64::new(0)),
             dropped: Arc::new(DropCounter::default()),
-            aec: Mutex::new(AecCapture::new(Arc::clone(&aec_ref))),
+            aec: Arc::new(Mutex::new(aec)),
+            aec_sup: Mutex::new(None),
             aec_ref,
         }
+    }
+
+    fn spawn_aec_supervisor(
+        &self,
+        dev: Option<u32>,
+        mut rx: broadcast::Receiver<AudioFrame>,
+    ) -> PResult<Conv> {
+        let aec = Arc::clone(&self.aec);
+        let inner = Arc::clone(&self.inner);
+        let frames = self.frames.clone();
+        let cfg = self.cfg.clone();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop2 = Arc::clone(&stop);
+        let thread = std::thread::Builder::new()
+            .name("ptt-aec-supervisor".into())
+            .spawn(move || {
+                let mut recovery =
+                    Recovery::new(cfg.backoff.clone()).with_slow_retry(cfg.slow_retry);
+                let mut last_progress = std::time::Instant::now();
+                let mut degraded = false;
+                let mut aec_running = true;
+                let mut retry_at: Option<std::time::Instant> = None;
+
+                while !stop2.load(Ordering::Acquire) {
+                    if aec_running {
+                        let mut got_valid_frame = false;
+                        loop {
+                            match rx.try_recv() {
+                                Ok(f) => {
+                                    if !f.samples.is_empty() {
+                                        got_valid_frame = true;
+                                    }
+                                }
+                                Err(broadcast::error::TryRecvError::Lagged(_)) => {
+                                    got_valid_frame = true;
+                                }
+                                Err(
+                                    broadcast::error::TryRecvError::Empty
+                                    | broadcast::error::TryRecvError::Closed,
+                                ) => break,
+                            }
+                        }
+                        if got_valid_frame {
+                            last_progress = std::time::Instant::now();
+                            recovery.on_healthy();
+                            if std::mem::replace(&mut degraded, false) {
+                                inner.emit_event(CaptureEvent::Recovered);
+                            }
+                        } else if last_progress.elapsed() >= cfg.data_timeout {
+                            tracing::warn!(
+                                target: "ptt::platform",
+                                "vpio no valid frames for {:?}; restarting",
+                                cfg.data_timeout
+                            );
+                            if let Ok(mut g) = aec.lock() {
+                                g.stop();
+                            }
+                            aec_running = false;
+                            let d = recovery.on_trigger(Trigger::DataTimeout);
+                            if matches!(d, Decision::Degraded)
+                                && !std::mem::replace(&mut degraded, true)
+                            {
+                                inner.emit_event(CaptureEvent::Snapshot);
+                            }
+                            let wait = match d {
+                                Decision::RebuildNow => Duration::ZERO,
+                                Decision::RebuildAfter(w) => w,
+                                Decision::Degraded => cfg.slow_retry,
+                            };
+                            retry_at = Some(std::time::Instant::now() + wait);
+                            continue;
+                        }
+                    } else if retry_at.is_some_and(|t| std::time::Instant::now() >= t) {
+                        let res = match aec.lock() {
+                            Ok(mut g) => g.start(dev, frames.clone()),
+                            Err(_) => Err(PlatformError::Os("internal lock poisoned".into())),
+                        };
+                        match res {
+                            Ok(()) => {
+                                aec_running = true;
+                                last_progress = std::time::Instant::now();
+                                retry_at = None;
+                            }
+                            Err(_) => {
+                                let d = recovery.on_trigger(Trigger::OpenFailed);
+                                if matches!(d, Decision::Degraded)
+                                    && !std::mem::replace(&mut degraded, true)
+                                {
+                                    inner.emit_event(CaptureEvent::Snapshot);
+                                }
+                                let wait = match d {
+                                    Decision::RebuildNow => Duration::ZERO,
+                                    Decision::RebuildAfter(w) => w,
+                                    Decision::Degraded => cfg.slow_retry,
+                                };
+                                retry_at = Some(std::time::Instant::now() + wait);
+                            }
+                        }
+                    }
+                    std::thread::sleep(cfg.poll);
+                }
+
+                if let Ok(mut g) = aec.lock() {
+                    g.stop();
+                }
+            })
+            .map_err(|e| PlatformError::Os(format!("spawn aec supervisor thread: {e}")))?;
+        Ok(Conv { stop, thread })
     }
 
     pub fn published_frames(&self) -> u64 {
@@ -220,8 +362,8 @@ impl<B: TapBackend> MicCapture for MacMic<B> {
             return Err(PlatformError::PermissionDenied(PermKind::Microphone));
         }
         let mut conv = self.conv.lock().map_err(lock_err)?;
-        let mut aec = self.aec.lock().map_err(lock_err)?;
-        if conv.is_some() || aec.is_active() {
+        let mut aec_sup = self.aec_sup.lock().map_err(lock_err)?;
+        if conv.is_some() || aec_sup.is_some() {
             return Err(PlatformError::Os("mic already started".into()));
         }
         *self.device.lock().map_err(lock_err)? = opts.device.clone();
@@ -235,11 +377,26 @@ impl<B: TapBackend> MicCapture for MacMic<B> {
                         .map_err(|_| PlatformError::DeviceNotFound(id.0.clone()))?,
                 ),
             };
-            aec.start(dev, self.frames.clone())?;
-            return Ok(CaptureHandle {
-                id: AEC_HANDLE_ID,
-                effective_exclude_self: false,
-            });
+            let rx = self.frames.subscribe();
+            self.aec
+                .lock()
+                .map_err(lock_err)?
+                .start(dev, self.frames.clone())?;
+            match self.spawn_aec_supervisor(dev, rx) {
+                Ok(sup) => {
+                    *aec_sup = Some(sup);
+                    return Ok(CaptureHandle {
+                        id: AEC_HANDLE_ID,
+                        effective_exclude_self: false,
+                    });
+                }
+                Err(e) => {
+                    if let Ok(mut g) = self.aec.lock() {
+                        g.stop();
+                    }
+                    return Err(e);
+                }
+            }
         }
         // 先订阅再开设备：不丢第一帧。
         let c = self.spawn_converter()?;
@@ -262,14 +419,17 @@ impl<B: TapBackend> MicCapture for MacMic<B> {
 
     fn stop(&self, h: CaptureHandle) -> PResult<()> {
         {
-            let mut aec = self.aec.lock().map_err(lock_err)?;
-            if aec.is_active() {
+            let mut aec_sup = self.aec_sup.lock().map_err(lock_err)?;
+            if aec_sup.is_some() {
                 // 与普通路径一致：句柄必须对得上；对不上就不动采集，报未知句柄。
                 if !aec_stop_accepts(h.id) {
                     return Err(PlatformError::Os("unknown capture handle".into()));
                 }
-                aec.stop();
-                drop(aec);
+                if let Some(sup) = aec_sup.take() {
+                    sup.stop.store(true, Ordering::Release);
+                    let _ = sup.thread.join();
+                }
+                self.aec.lock().map_err(lock_err)?.stop();
                 self.device.lock().map_err(lock_err)?.take();
                 return Ok(());
             }
@@ -579,5 +739,175 @@ mod tests {
             mic.device.lock().unwrap().is_none(),
             "停止后不应保留设备选择"
         );
+    }
+
+    #[test]
+    fn mic_converter_preserves_energy_across_three_seconds_for_macos_rates_and_channels() {
+        for &(rate, ch) in &[(48_000u32, 1u16), (48_000, 2), (44_100, 1), (44_100, 2)] {
+            let mut conv = MicConverter::new();
+            let frame_frames = (rate as usize * 20) / 1000;
+            let mut all_16k = Vec::new();
+            let mut out = Vec::new();
+            // 150 * 20ms = 3.0s continuous 440Hz tone
+            let mut sample_idx = 0usize;
+            for _ in 0..150 {
+                let mut buf = Vec::with_capacity(frame_frames * usize::from(ch));
+                for _ in 0..frame_frames {
+                    let ph = 2.0 * std::f32::consts::PI * 440.0 * sample_idx as f32 / rate as f32;
+                    let v = 0.25 * ph.sin();
+                    for _ in 0..ch {
+                        buf.push(v);
+                    }
+                    sample_idx += 1;
+                }
+                out.clear();
+                conv.convert(&buf, rate, ch, &mut out);
+                all_16k.extend_from_slice(&out);
+            }
+            assert_eq!(conv.faults(), 0, "rate={rate} ch={ch}");
+            // > 300ms (4800 samples @ 16kHz) head vs tail energy must both be preserved
+            let head = 4_800usize;
+            assert!(
+                all_16k.len() > 45_000,
+                "rate={rate} ch={ch} got {} samples",
+                all_16k.len()
+            );
+            let rms = |s: &[f32]| (s.iter().map(|x| x * x).sum::<f32>() / s.len() as f32).sqrt();
+            let head_rms = rms(&all_16k[..head]);
+            let tail_rms = rms(&all_16k[head..]);
+            assert!(
+                head_rms > 0.10,
+                "rate={rate} ch={ch} head_rms={head_rms} too low"
+            );
+            assert!(
+                tail_rms > 0.15,
+                "rate={rate} ch={ch} tail_rms={tail_rms} lost energy after pre_roll"
+            );
+        }
+    }
+
+    #[derive(Default)]
+    struct VpioState {
+        starts: AtomicU64,
+        stops: AtomicU64,
+        fail_next_start: AtomicBool,
+        frames_tx: Mutex<Option<broadcast::Sender<AudioFrame>>>,
+    }
+
+    struct FakeVpio(Arc<VpioState>);
+
+    impl VpioBackend for FakeVpio {
+        fn start(
+            &mut self,
+            _device: Option<u32>,
+            frames: broadcast::Sender<AudioFrame>,
+        ) -> PResult<()> {
+            self.0.starts.fetch_add(1, Ordering::SeqCst);
+            if self.0.fail_next_start.swap(false, Ordering::SeqCst) {
+                return Err(PlatformError::AecUnavailable);
+            }
+            *self.0.frames_tx.lock().unwrap() = Some(frames);
+            Ok(())
+        }
+
+        fn stop(&mut self) {
+            self.0.stops.fetch_add(1, Ordering::SeqCst);
+            *self.0.frames_tx.lock().unwrap() = None;
+        }
+    }
+
+    fn make_with_vpio(vpio_fail: bool) -> (MacMic<Fake>, Arc<Shared>, Arc<VpioState>) {
+        let sh = Arc::new(Shared::default());
+        *sh.rate.lock().unwrap() = (48_000, 1);
+        let slot: DeviceSlot = Arc::new(Mutex::new(None));
+        let vpio = Arc::new(VpioState::default());
+        vpio.fail_next_start.store(vpio_fail, Ordering::SeqCst);
+        let fast_cfg = SupervisorConfig {
+            poll: Duration::from_millis(2),
+            data_timeout: Duration::from_millis(40),
+            backoff: vec![Duration::from_millis(10)],
+            perm_zero_window: Duration::from_secs(60),
+            silence_window: Duration::from_secs(60),
+            start_timeout: Duration::from_secs(5),
+            slow_retry: Duration::from_millis(20),
+        };
+        let mic = MacMic::new_with_aec(
+            Fake {
+                sh: sh.clone(),
+                slot: slot.clone(),
+            },
+            slot,
+            Arc::new(|| PermState::Granted),
+            fast_cfg,
+            AecShared::new(),
+            Box::new(FakeVpio(vpio.clone())),
+        );
+        (mic, sh, vpio)
+    }
+
+    #[test]
+    fn vpio_no_data_emits_fault_and_restarts_without_falling_back() {
+        let (mic, sh, vpio) = make_with_vpio(false);
+        let mut ev = mic.events();
+        let mut rx = mic.frames();
+        let h = mic
+            .start(MicOpts {
+                device: Some(DeviceId("77".into())),
+                aec: true,
+            })
+            .unwrap();
+        assert_eq!(vpio.starts.load(Ordering::SeqCst), 1);
+
+        // 无有效帧超过 data_timeout：按退避重启；退避用尽转慢轮询时发一次 Snapshot，绝不回退普通采音。
+        let mut saw_fault = false;
+        wait_until("vpio degraded snapshot", || {
+            while let Ok(e) = ev.try_recv() {
+                if e == CaptureEvent::Snapshot {
+                    saw_fault = true;
+                }
+            }
+            saw_fault
+        });
+        assert!(vpio.starts.load(Ordering::SeqCst) >= 2);
+        assert!(vpio.stops.load(Ordering::SeqCst) >= 1);
+        assert_eq!(sh.opens.load(Ordering::SeqCst), 0, "不得回退普通采音");
+
+        // 慢轮询重启后再送有效帧：发 Recovered 且帧正常广播。
+        wait_until("vpio slow restart", || {
+            vpio.starts.load(Ordering::SeqCst) >= 3
+        });
+        let tx = vpio.frames_tx.lock().unwrap().clone().expect("restarted");
+        tx.send(AudioFrame {
+            samples: Arc::from(vec![0.2_f32; 320].as_slice()),
+            sample_rate: MIC_FRAME_RATE,
+            channels: 1,
+            ts_mono_ns: 1,
+            source: FrameSource::Mic,
+        })
+        .unwrap();
+
+        wait_until("vpio recovered event", || {
+            matches!(ev.try_recv(), Ok(CaptureEvent::Recovered))
+        });
+        let frame = rx.try_recv().unwrap();
+        assert_eq!(frame.sample_rate, MIC_FRAME_RATE);
+        assert_eq!(frame.source, FrameSource::Mic);
+
+        mic.stop(h).unwrap();
+        assert!(mic.device.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn vpio_initial_start_failure_returns_aec_unavailable_without_fallback() {
+        let (mic, sh, vpio) = make_with_vpio(true);
+        let err = mic
+            .start(MicOpts {
+                device: None,
+                aec: true,
+            })
+            .unwrap_err();
+        assert_eq!(err, PlatformError::AecUnavailable);
+        assert_eq!(vpio.starts.load(Ordering::SeqCst), 1);
+        assert_eq!(sh.opens.load(Ordering::SeqCst), 0, "不得静默退回普通采音");
     }
 }

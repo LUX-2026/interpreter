@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="zh-CN" data-type="software">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="page-type" content="software" />
+  <meta name="site-kind" content="software" />
+  <title>同传箱 Interpreter — 本地优先的实时会议同声传译</title>
+  <meta name="description" content="同传箱（Interpreter）：开会听对方外语实时字幕与译音，说话实时翻译注入会议麦克风。支持纯本机离线、云端文字与 Gemini / 豆包实时同传。" />
+  <style>
+    :root {
+      --bg: #09090b;
+      --surface: #111114;
+      --line: rgba(255, 255, 255, 0.08);
+      --line-hover: rgba(255, 255, 255, 0.2);
+      --ink: #fafafa;
+      --ink-2: #a1a1aa;
+      --ink-3: #71717a;
+      --accent: #e4e4e7;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; background: var(--bg); color: var(--ink); }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Segoe UI", sans-serif;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; text-decoration: none; }
+    img { display: block; max-width: 100%; height: auto; }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 0 28px; }
+
+    /* Header */
+    header {
+      position: sticky; top: 0; z-index: 20;
+      background: rgba(9, 9, 11, 0.8);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--line);
+    }
+    .nav {
+      display: flex; align-items: center; justify-content: space-between;
+      height: 60px;
+    }
+    .brand { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+    .nav-links { display: flex; align-items: center; gap: 28px; font-size: 14px; color: var(--ink-2); }
+    .nav-links a { transition: color 0.15s ease; }
+    .nav-links a:hover { color: var(--ink); }
+
+    /* Hero */
+    .hero { padding: 88px 0 72px; }
+    .hero-top { max-width: 680px; }
+    .eyebrow {
+      font-size: 13px; color: var(--ink-3); font-family: var(--mono);
+      letter-spacing: 0.02em; margin-bottom: 18px;
+    }
+    h1 {
+      margin: 0 0 18px;
+      font-size: clamp(34px, 5vw, 52px);
+      font-weight: 600; line-height: 1.12; letter-spacing: -0.03em;
+    }
+    .hero-desc {
+      margin: 0 0 32px;
+      font-size: 17px; color: var(--ink-2); line-height: 1.65;
+    }
+    .cta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      height: 44px; padding: 0 22px; border-radius: 9px;
+      font-size: 14.5px; font-weight: 500;
+      border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+      transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+    .btn:hover { transform: translateY(-1px); border-color: var(--line-hover); }
+    .btn-primary { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+    .btn-primary:hover { background: #e4e4e7; border-color: #e4e4e7; }
+    .meta-note { margin-top: 14px; font-size: 13px; color: var(--ink-3); }
+
+    .hero-shot {
+      margin-top: 52px;
+      border-radius: 14px; overflow: hidden;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      box-shadow: 0 32px 80px rgba(0, 0, 0, 0.65);
+    }
+
+    /* Feature Rows */
+    .section { padding: 80px 0; border-top: 1px solid var(--line); }
+    .section-title {
+      margin: 0 0 12px;
+      font-size: 28px; font-weight: 600; letter-spacing: -0.025em;
+    }
+    .section-sub { margin: 0 0 44px; font-size: 16px; color: var(--ink-2); max-width: 580px; }
+
+    .features {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px;
+    }
+    .feat h3 { margin: 0 0 8px; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+    .feat p { margin: 0; font-size: 14.5px; color: var(--ink-2); line-height: 1.65; }
+
+    .split {
+      margin-top: 56px;
+      display: grid; grid-template-columns: 1fr 1.35fr; gap: 44px; align-items: center;
+    }
+    .split-copy h3 { margin: 0 0 12px; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
+    .split-copy p { margin: 0; font-size: 15px; color: var(--ink-2); line-height: 1.7; }
+    .split-shot {
+      border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: var(--surface);
+    }
+
+    /* Downloads */
+    .dl-box {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px;
+    }
+    .dl-item {
+      padding: 24px; border-radius: 12px;
+      border: 1px solid var(--line); background: var(--surface);
+      display: flex; flex-direction: column; justify-content: space-between; gap: 20px;
+    }
+    .dl-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+    .dl-name { font-size: 17px; font-weight: 600; }
+    .dl-size { font-size: 13px; color: var(--ink-3); font-family: var(--mono); }
+    .dl-desc { margin: 8px 0 0; font-size: 14px; color: var(--ink-2); }
+    .dl-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+
+    .history-wrap { margin-top: 28px; }
+    .history-toggle {
+      background: none; border: 0; padding: 8px 0; color: var(--ink-2);
+      font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .history-toggle:hover { color: var(--ink); }
+    .history-list {
+      margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+      display: none;
+    }
+    .history-list.open { display: block; }
+    .h-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+      padding: 14px 18px; background: var(--surface); border-bottom: 1px solid var(--line);
+      font-size: 14px;
+    }
+    .h-row:last-child { border-bottom: 0; }
+    .h-ver { font-family: var(--mono); font-weight: 600; }
+    .h-date { color: var(--ink-3); margin-left: 12px; font-size: 13px; }
+    .h-links { display: flex; align-items: center; gap: 16px; font-size: 13.5px; }
+    .h-links a { color: var(--ink-2); }
+    .h-links a:hover { color: var(--ink); text-decoration: underline; }
+
+    footer {
+      padding: 36px 0 48px; border-top: 1px solid var(--line);
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+      font-size: 13px; color: var(--ink-3);
+    }
+    footer a:hover { color: var(--ink-2); }
+
+    @media (max-width: 840px) {
+      .features, .dl-box, .split { grid-template-columns: 1fr; }
+      .hero { padding: 56px 0 48px; }
+      .section { padding: 56px 0; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <a class="brand" href="#">同传箱 Interpreter</a>
+      <nav class="nav-links">
+        <a href="#features">功能</a>
+        <a href="#download">下载</a>
+        <a href="https://github.com/LUX-2026/interpreter" target="_blank" rel="noreferrer">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <div class="hero-top">
+        <div class="eyebrow" id="hero-version">macOS 15.0+ · Universal</div>
+        <h1>开会听懂每一句，开口即刻传进会场</h1>
+        <p class="hero-desc">
+          面向跨语言远程会议的 macOS 实时同声传译桌面端。系统音频直采出双语字幕与译音，按住说话或一直说实时译入会议麦克风；支持纯本地离线、云端文字与端到端实时同传。
+        </p>
+        <div class="cta-row">
+          <a id="hero-dl-btn" class="btn btn-primary" href="https://github.com/LUX-2026/interpreter/releases/latest" target="_blank" rel="noreferrer">
+            下载 macOS 最新版
+          </a>
+          <a class="btn" href="#download">选择版本与安装包</a>
+        </div>
+        <div class="meta-note" id="hero-meta">Apple Silicon &amp; Intel Universal DMG · 开源免费</div>
+      </div>
+
+      <div class="hero-shot">
+        <img src="assets/ui-overlay.png" alt="" />
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <h2 class="section-title">为真实会议而设计</h2>
+      <p class="section-sub">听与说双通道完全隔离，不强绑定单一引擎，按网络、隐私与延迟要求自由组合。</p>
+
+      <div class="features">
+        <div class="feat">
+          <h3>实时听会字幕与译音</h3>
+          <p>直接采集系统输出音频，外语发言实时转写并翻译为双语浮窗字幕与低延迟语音；手机同一 Wi-Fi 扫码即可同步看字幕。</p>
+        </div>
+        <div class="feat">
+          <h3>按住说话与一直说</h3>
+          <p>支持热键按住说话与连续一直说，识别翻译后直入同传箱虚拟麦克风送进 Zoom / Teams / 飞书；收起字幕态仍可就地确认发送。</p>
+        </div>
+        <div class="feat">
+          <h3>三通道自由切换</h3>
+          <p>纯本地离线（零费用、隐私不出本机）、云端文字（高性价比大模型）、云端音到音（Gemini Live / 豆包同传 2.0）按方向独立配置。</p>
+        </div>
+      </div>
+
+      <div class="split">
+        <div class="split-copy">
+          <h3>一套配置界面，理顺说听与设备状态</h3>
+          <p>
+            内置一键连通性测试、实时拉取可用模型与音色、响应速度与字幕密度调节，以及应用内虚拟麦安装修复；日志严格脱敏。
+          </p>
+        </div>
+        <div class="split-shot">
+          <img src="assets/ui-settings.png" alt="" />
+        </div>
+      </div>
+    </section>
+
+    <section id="download" class="section">
+      <h2 class="section-title">下载同传箱</h2>
+      <p class="section-sub" id="dl-subtitle">正在同步 GitHub Releases 最新版本…</p>
+
+      <div class="dl-box">
+        <div class="dl-item">
+          <div>
+            <div class="dl-head">
+              <span class="dl-name">标准推荐版（Recommended）</span>
+              <span class="dl-size" id="rec-size">Universal DMG</span>
+            </div>
+            <p class="dl-desc">内置本地语音识别、标点与合成模型，断网也可离线使用，适合多数用户。</p>
+          </div>
+          <div class="dl-foot">
+            <a id="rec-btn" class="btn btn-primary" href="https://github.com/LUX-2026/interpreter/releases/latest" target="_blank" rel="noreferrer">下载标准版</a>
+            <a id="rec-notes" class="muted" href="https://github.com/LUX-2026/interpreter/releases/latest" target="_blank" rel="noreferrer" style="font-size:13px; color:var(--ink-3)">发行说明 ↗</a>
+          </div>
+        </div>
+
+        <div class="dl-item">
+          <div>
+            <div class="dl-head">
+              <span class="dl-name">轻量版（Minimal）</span>
+              <span class="dl-size" id="min-size">Universal DMG</span>
+            </div>
+            <p class="dl-desc">不含预置离线大模型，安装包极小，适合直接走云端或按需下载模型。</p>
+          </div>
+          <div class="dl-foot">
+            <a id="min-btn" class="btn" href="https://github.com/LUX-2026/interpreter/releases/latest" target="_blank" rel="noreferrer">下载轻量版</a>
+            <a id="min-notes" class="muted" href="https://github.com/LUX-2026/interpreter/releases/latest" target="_blank" rel="noreferrer" style="font-size:13px; color:var(--ink-3)">发行说明 ↗</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="history-wrap" id="history-wrap" hidden>
+        <button type="button" class="history-toggle" id="history-toggle" aria-expanded="false">
+          <span id="history-label">查看全部版本</span>
+          <span aria-hidden="true">▾</span>
+        </button>
+        <div class="history-list" id="history-list"></div>
+      </div>
+    </section>
+
+    <footer>
+      <span>同传箱 Interpreter · Open Source (MIT / Apache-2.0)</span>
+      <a href="https://github.com/LUX-2026/interpreter/releases" target="_blank" rel="noreferrer">GitHub Releases ↗</a>
+    </footer>
+  </main>
+
+  <script>
+    const REPO = 'LUX-2026/interpreter';
+    const API = `https://api.github.com/repos/${REPO}/releases?per_page=30`;
+    const LATEST_API = `https://api.github.com/repos/${REPO}/releases/latest`;
+    const SEMVER_TAG = /^v\d+\.\d+\.\d+/;
+
+    const fmtSize = (b) => {
+      if (!b) return 'Universal DMG';
+      const mb = b / (1024 * 1024);
+      return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(0)} MB`;
+    };
+    const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString('zh-CN') : '');
+    const pickDmg = (assets, pack) =>
+      (assets || []).find((a) => a.name.endsWith('.dmg') && a.name.includes(`-${pack}-`));
+
+    document.getElementById('history-toggle').addEventListener('click', (e) => {
+      const list = document.getElementById('history-list');
+      const open = list.classList.toggle('open');
+      e.currentTarget.setAttribute('aria-expanded', String(open));
+    });
+
+    function applyLatest(rel) {
+      const rec = pickDmg(rel.assets, 'recommended');
+      const min = pickDmg(rel.assets, 'minimal');
+      const anyDmg = (rel.assets || []).find((a) => a.name.endsWith('.dmg'));
+      const primary = rec || min || anyDmg;
+
+      document.getElementById('hero-version').textContent = `macOS 15.0+ · Universal · ${rel.tag_name}`;
+      document.getElementById('dl-subtitle').textContent = `当前最新：${rel.tag_name}（发布于 ${fmtDate(rel.published_at)}）`;
+
+      if (primary) {
+        const heroBtn = document.getElementById('hero-dl-btn');
+        heroBtn.href = primary.browser_download_url;
+        heroBtn.textContent = `下载 macOS 版 (${rel.tag_name})`;
+        document.getElementById('hero-meta').textContent = `${primary.name} · ${fmtSize(primary.size)}`;
+      }
+      if (rec) {
+        document.getElementById('rec-btn').href = rec.browser_download_url;
+        document.getElementById('rec-size').textContent = fmtSize(rec.size);
+      }
+      if (min) {
+        document.getElementById('min-btn').href = min.browser_download_url;
+        document.getElementById('min-size').textContent = fmtSize(min.size);
+      }
+      document.getElementById('rec-notes').href = rel.html_url;
+      document.getElementById('min-notes').href = rel.html_url;
+    }
+
+    function applyHistory(releases) {
+      if (!releases.length) return;
+      document.getElementById('history-wrap').hidden = false;
+      document.getElementById('history-label').textContent = `查看全部版本（${releases.length}）`;
+      const list = document.getElementById('history-list');
+      list.innerHTML = '';
+      for (const rel of releases) {
+        const rec = pickDmg(rel.assets, 'recommended');
+        const min = pickDmg(rel.assets, 'minimal');
+        const row = document.createElement('div');
+        row.className = 'h-row';
+        row.innerHTML = `
+          <div>
+            <span class="h-ver">${rel.tag_name}</span>
+            <span class="h-date">${fmtDate(rel.published_at)}${rel.prerelease ? ' · 预发布' : ''}</span>
+          </div>
+          <div class="h-links">
+            ${rec ? `<a href="${rec.browser_download_url}">标准版 (${fmtSize(rec.size)})</a>` : ''}
+            ${min ? `<a href="${min.browser_download_url}">轻量版 (${fmtSize(min.size)})</a>` : ''}
+            <a href="${rel.html_url}" target="_blank" rel="noreferrer">发行说明 ↗</a>
+          </div>`;
+        list.appendChild(row);
+      }
+    }
+
+    const headers = { Accept: 'application/vnd.github+json' };
+    async function fetchAllReleases() {
+      const all = [];
+      for (let page = 1; ; page += 1) {
+        const r = await fetch(`${API}&page=${page}`, { headers });
+        if (!r.ok) throw r.status;
+        const batch = await r.json();
+        if (!Array.isArray(batch)) throw new Error('unexpected releases payload');
+        all.push(...batch);
+        if (batch.length < 30) break;
+      }
+      return all;
+    }
+    const validRelease = (r) =>
+      r && !r.draft && SEMVER_TAG.test(r.tag_name) && (r.assets || []).some((a) => a.name.endsWith('.dmg'));
+    const fetchMarkedLatest = () =>
+      fetch(LATEST_API, { headers })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null);
+
+    Promise.all([fetchAllReleases(), fetchMarkedLatest()])
+      .then(([all, markedLatest]) => {
+        // 只保留真正的语义化版本且含 .dmg 安装包的 Release，过滤掉 evidence-* 等 CI 截图 tag
+        const valid = all.filter(validRelease);
+        // 优先遵循 GitHub Releases 的 latest 标记（可由维护者指定），否则退回最新的稳定版/预发布版。
+        const latest =
+          (validRelease(markedLatest) && valid.find((r) => r.tag_name === markedLatest.tag_name)) ||
+          valid.find((r) => !r.prerelease) ||
+          valid[0];
+        if (latest) {
+          applyLatest(latest);
+          applyHistory(valid);
+        } else {
+          document.getElementById('dl-subtitle').textContent = '当前尚未发布公开 DMG 安装包，可前往 GitHub Releases 查看。';
+        }
+      })
+      .catch(() => {
+        document.getElementById('dl-subtitle').textContent = '直接前往 GitHub Releases 下载最新版本。';
+      });
+  </script>
+</body>
+</html>
