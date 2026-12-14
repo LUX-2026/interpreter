@@ -637,6 +637,36 @@ async fn e2e_wiring_every_registered_command_answers_plainly_on_a_fresh_install(
     judge("llm_list_models", listed, &mut bad);
     call!("llm_test", ptt_app::ipc_settings::llm_test(app.state(), "deepseek".into()).await);
     call!("translate_test", ptt_app::ipc_wizard::translate_test(app.state(), None).await);
+    // 云端音到音与 Gemini 目录：出厂配置没有云端凭据，两条命令都在联网前返回结果字段
+    // （`ok=false` / `error` 一句白话），属于成功返回而不是命令级错误；真实握手与目录解析的语义
+    // 由 ptt-link 的 ws/catalog 单测与真机项覆盖。
+    let cloud = ptt_app::ipc_settings::cloud_test(
+        app.state(),
+        Some(ptt_app::ipc_settings::CloudTestDraftDto {
+            gemini_auth: Some("api_key".to_owned()),
+            ..Default::default()
+        }),
+    )
+    .await;
+    assert!(
+        matches!(&cloud, Ok(r) if !r.ok && r.error.as_deref().is_some_and(|m| !m.trim().is_empty())),
+        "没有云端凭据时应返回 ok=false + 白话原因，且不发请求"
+    );
+    covered.push("cloud_test");
+    judge("cloud_test", cloud, &mut bad);
+    let catalog = ptt_app::ipc_settings::cloud_gemini_catalog(
+        app.state(),
+        Some("api_key".to_owned()),
+        Some(String::new()),
+        None,
+    )
+    .await;
+    assert!(
+        matches!(&catalog, Ok(c) if c.models.is_empty() && c.voices.is_empty() && c.error.is_some()),
+        "api_key 方式但没有 Key：应返回空目录 + 提示，且不发请求"
+    );
+    covered.push("cloud_gemini_catalog");
+    judge("cloud_gemini_catalog", catalog, &mut bad);
     skip!("bench_run", "AppHandle<Wry>（发 bench_step 事件）；实现体 run_bench_command 由 e2e_wiring_bench 覆盖");
     call!("bench_cancel", ptt_app::ipc_wizard::bench_cancel(app.state()).await);
     call!("capability_report", ptt_app::ipc_auto::capability_report(app.state()).await);

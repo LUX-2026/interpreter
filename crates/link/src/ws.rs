@@ -95,7 +95,9 @@ pub async fn connect_with_project(
         );
         if let Some(proj) = user_project.map(str::trim).filter(|s| !s.is_empty()) {
             if let Ok(proj_val) = HeaderValue::from_str(proj) {
-                request.headers_mut().insert("x-goog-user-project", proj_val);
+                request
+                    .headers_mut()
+                    .insert("x-goog-user-project", proj_val);
             }
         }
     }

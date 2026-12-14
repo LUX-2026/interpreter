@@ -1723,26 +1723,51 @@ fn merge_cloud_test_config(
         .and_then(|v| v.as_object_mut())
         .ok_or_else(|| "配置结构无效".to_owned())?;
 
-    if let Some(p) = d.provider.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(p) = d
+        .provider
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         cloud.insert("provider".into(), Value::String(p.to_owned()));
     }
     if let Some(gemini) = cloud.get_mut("gemini").and_then(|v| v.as_object_mut()) {
-        if let Some(v) = d.gemini_auth.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(v) = d
+            .gemini_auth
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             gemini.insert("auth".into(), Value::String(v.to_owned()));
         }
-        if let Some(v) = d.gemini_api_key.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(v) = d
+            .gemini_api_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             gemini.insert("api_key".into(), Value::String(v.to_owned()));
         }
         if let Some(v) = d.gemini_project {
             gemini.insert("project".into(), Value::String(v.trim().to_owned()));
         }
-        if let Some(v) = d.gemini_location.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(v) = d
+            .gemini_location
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             gemini.insert("location".into(), Value::String(v.to_owned()));
         }
         if let Some(v) = d.gemini_model {
             gemini.insert("model".into(), Value::String(v.trim().to_owned()));
         }
-        if let Some(v) = d.gemini_mode.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(v) = d
+            .gemini_mode
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             gemini.insert("mode".into(), Value::String(v.to_owned()));
         }
         if let Some(v) = d.gemini_voice {
@@ -1750,10 +1775,20 @@ fn merge_cloud_test_config(
         }
     }
     if let Some(doubao) = cloud.get_mut("doubao").and_then(|v| v.as_object_mut()) {
-        if let Some(v) = d.doubao_api_key.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(v) = d
+            .doubao_api_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             doubao.insert("api_key".into(), Value::String(v.to_owned()));
         }
-        if let Some(v) = d.doubao_app_key.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(v) = d
+            .doubao_app_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             doubao.insert("app_key".into(), Value::String(v.to_owned()));
         }
         if let Some(v) = d
@@ -1764,7 +1799,12 @@ fn merge_cloud_test_config(
         {
             doubao.insert("access_key".into(), Value::String(v.to_owned()));
         }
-        if let Some(v) = d.doubao_mode.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(v) = d
+            .doubao_mode
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             doubao.insert("mode".into(), Value::String(v.to_owned()));
         }
         if let Some(v) = d.doubao_voice {
@@ -2011,12 +2051,9 @@ pub async fn cloud_gemini_catalog(
         };
         (token, false)
     };
-    let cat = ptt_link::catalog::fetch_gemini_catalog(
-        &credential,
-        is_api_key,
-        Some(&effective_project),
-    )
-    .await;
+    let cat =
+        ptt_link::catalog::fetch_gemini_catalog(&credential, is_api_key, Some(&effective_project))
+            .await;
     Ok(GeminiCatalogDto {
         models: cat.models,
         voices: cat.voices,

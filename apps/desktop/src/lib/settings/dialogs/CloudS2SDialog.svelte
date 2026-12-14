@@ -230,7 +230,12 @@
       });
       if (r.models.length > 0) liveModels = r.models;
       if (r.voices.length > 0) liveVoices = r.voices;
-      catalogNote = r.error ?? `已刷新：${r.models.length} 个模型 · ${r.voices.length} 个音色`;
+      catalogNote =
+        r.error ??
+        tf('settings.cloud.catalog.refreshed', {
+          models: String(r.models.length),
+          voices: String(r.voices.length),
+        });
     } catch (e) {
       catalogNote = e instanceof Error ? e.message : String(e);
     } finally {
@@ -563,7 +568,7 @@
         disabled={catalogLoading}
         onclick={() => void refreshGeminiCatalog()}
       >
-        {catalogLoading ? '拉取中…' : '刷新列表'}
+        {catalogLoading ? t('settings.cloud.catalog.loading') : t('settings.cloud.catalog.refresh')}
       </Button>
       {#if catalogNote}
         <span class="text-small" style="color: var(--ink-2)" data-testid="set-s2s-gemini-catalog-note">{catalogNote}</span>

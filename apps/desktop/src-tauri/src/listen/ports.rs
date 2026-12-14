@@ -846,7 +846,10 @@ mod punct_tests {
     #[test]
     fn worker_is_idle_after_a_timed_out_call() {
         let gate: Gate = Arc::new((Mutex::new(GateState::default()), Condvar::new()));
-        let mut a = asr(Punct::with_gate(Ok("hello, world."), Arc::clone(&gate)), 100);
+        let mut a = asr(
+            Punct::with_gate(Ok("hello, world."), Arc::clone(&gate)),
+            100,
+        );
         assert_eq!(a.transcribe(&[0.0], 16_000).unwrap().text, "hello world");
         // 用条件变量确定性地放行并等待首次推理退出，再验证下一次调用能正常拿到标点结果。
         let (lock, cvar) = &*gate;

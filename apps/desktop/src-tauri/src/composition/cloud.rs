@@ -1841,6 +1841,13 @@ impl CloudLegSlot {
         *self.binder.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&binder));
         if let Some(leg) = self.current() {
             binder.bind(self.direction, leg);
+            return;
+        }
+        // 构建失败早于出口注入：装配阶段 `set_failure` 时没有 binder，桌面端就永远收不到这条状态，
+        // 界面的方案标识会停在旧值。出口一挂上就把这份失败态补发一次（没有腿、挂起中才算失败态）。
+        if self.suspended.load(Ordering::SeqCst) {
+            let state = self.link_state();
+            binder.publish(self.direction, InterpreterEvent::LinkState(state));
         }
     }
 
@@ -2657,6 +2664,19 @@ fn production_connector(
             config: doubao.clone(),
         }));
     }
+    // 项目是配置项而不是凭据项：两种认证方式都必填（spec/ipc 的 `project_missing`）。缺项目时先判配置，
+    // 免得同一份配置在有 ADC 的机器上真去建连、在没 ADC 的机器上报成「未配置凭据」，两地结论不一致。
+    let project = cfg
+        .get_str("link.cloud.gemini.project")
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    if project.is_empty() {
+        return Err(BuildFailure {
+            code: LinkError::Auth,
+            reason: "缺少项目（Gemini 的 project 必填，ADC 与 API Key 方式都要求）".to_owned(),
+        });
+    }
     let provider: Arc<dyn TokenProvider> =
         match cfg.get_str("link.cloud.gemini.auth").unwrap_or("adc") {
             "api_key" => Arc::new(ApiKeyProvider::new(
@@ -2675,11 +2695,6 @@ fn production_connector(
     let location = cfg
         .get_str("link.cloud.gemini.location")
         .unwrap_or("global")
-        .to_owned();
-    let project = cfg
-        .get_str("link.cloud.gemini.project")
-        .unwrap_or("")
-        .trim()
         .to_owned();
     Ok(Box::new(GeminiConnector {
         provider,
@@ -4335,6 +4350,7 @@ mod tests {
             phase: LinkPhase::Degraded,
             error: Some(LinkError::Auth),
         }));
+        // 允许丢弃：本用例只断言槽级订阅者（port_rx）收到的两帧；sink 自己的通道不参与判定。
         let _ = rx.try_recv();
         let ev1 = port_rx.try_recv().expect("先发 degraded");
         let ev2 = port_rx.try_recv().expect("再发回退 local");
@@ -4350,7 +4366,11 @@ mod tests {
             InterpreterEvent::LinkState(s) => {
                 assert_eq!(s.scheme, Scheme::Local);
                 assert_eq!(s.phase, LinkPhase::Live);
-                assert_eq!(s.error, Some(LinkError::Auth), "回退本地必须保留真实降级原因码");
+                assert_eq!(
+                    s.error,
+                    Some(LinkError::Auth),
+                    "回退本地必须保留真实降级原因码"
+                );
             }
             other => panic!("unexpected ev2: {other:?}"),
         }

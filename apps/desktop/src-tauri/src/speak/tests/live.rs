@@ -610,8 +610,14 @@ fn speak_cfg_distinguishes_scheme_and_live_vad_defaults() {
     let cc = SpeakCfg::from_config(&cloud_cfg);
     assert_eq!(cc.scheme, SpeakScheme::Cloud);
     assert!(cc.is_cloud());
-    assert_eq!(cd.translate_route(), super::super::SpeakTranslateRoute::Local);
-    assert_eq!(ct.translate_route(), super::super::SpeakTranslateRoute::Text);
+    assert_eq!(
+        cd.translate_route(),
+        super::super::SpeakTranslateRoute::Local
+    );
+    assert_eq!(
+        ct.translate_route(),
+        super::super::SpeakTranslateRoute::Text
+    );
     assert_eq!(
         cc.translate_route(),
         super::super::SpeakTranslateRoute::CloudFallbackText

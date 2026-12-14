@@ -159,10 +159,15 @@ pub fn derive_system_audio_perm(
 /// 综合探测（设置/向导侧，`DeriveMode::Optimistic`）：预检优先，`Unavailable` 时按模式回退。
 pub fn probe_system_audio(p: &dyn SystemAudioPermProbe, mode: ProbeMode) -> PermState {
     let pre = p.preflight();
-    let tap = (pre == TccPreflight::Unavailable && mode == ProbeMode::Active)
-        .then(|| p.try_create_tap());
-    derive_system_audio_perm(pre, tap.as_ref(), p.live_signal_seen(), DeriveMode::Optimistic)
-        .into_perm_state()
+    let tap =
+        (pre == TccPreflight::Unavailable && mode == ProbeMode::Active).then(|| p.try_create_tap());
+    derive_system_audio_perm(
+        pre,
+        tap.as_ref(),
+        p.live_signal_seen(),
+        DeriveMode::Optimistic,
+    )
+    .into_perm_state()
 }
 
 #[cfg(test)]
@@ -311,8 +316,9 @@ mod tests {
         );
 
         // tap PermissionDenied + live_signal_seen: 同样按模式区分
-        let tap_denied: PResult<TapProbe> =
-            Err(PlatformError::PermissionDenied(crate::PermKind::SystemAudio));
+        let tap_denied: PResult<TapProbe> = Err(PlatformError::PermissionDenied(
+            crate::PermKind::SystemAudio,
+        ));
         assert_eq!(
             derive_system_audio_perm(
                 TccPreflight::Unavailable,
@@ -360,8 +366,7 @@ mod tests {
                 false,
                 mode,
             );
-            let not_det =
-                derive_system_audio_perm(TccPreflight::NotDetermined, None, false, mode);
+            let not_det = derive_system_audio_perm(TccPreflight::NotDetermined, None, false, mode);
 
             assert_eq!(unavail_no_tap, SystemAudioPerm::Unknown);
             assert_eq!(unavail_unverified, SystemAudioPerm::Unknown);

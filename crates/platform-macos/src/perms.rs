@@ -659,7 +659,8 @@ mod tests {
     }
 
     #[test]
-    fn state_of_uses_optimistic_derivation_for_denied_with_live_signal_and_unavailable_no_evidence() {
+    fn state_of_uses_optimistic_derivation_for_denied_with_live_signal_and_unavailable_no_evidence()
+    {
         struct LiveProbe {
             pre: TccPreflight,
             live: bool,

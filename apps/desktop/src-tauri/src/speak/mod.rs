@@ -1239,9 +1239,7 @@ pub fn vad_config_of(c: &Config) -> ptt_audio::VadConfig {
     let (speed_sil, speed_grace) = speed.vad_params();
     vad.threshold = f("listen.vad.threshold", vad.threshold);
     vad.min_silence_s = match c.get_f64("listen.vad.min_silence_s") {
-        Some(v) if (v as f32 - ptt_audio::SCHEMA_DEFAULT_MIN_SILENCE_S).abs() >= 1e-6 => {
-            v as f32
-        }
+        Some(v) if (v as f32 - ptt_audio::SCHEMA_DEFAULT_MIN_SILENCE_S).abs() >= 1e-6 => v as f32,
         _ => speed_sil,
     };
     vad.end_grace_ms = match c.get_i64("listen.vad.end_grace_ms") {
@@ -1266,9 +1264,9 @@ pub fn live_vad_config_of(c: &Config) -> ptt_audio::VadConfig {
 
     let mut vad = vad_config_of(c);
     let speed = ptt_audio::VadResponseSpeed::parse(c.get_str("listen.vad.response_speed"));
-    let custom_sil = c.get_f64("listen.vad.min_silence_s").is_some_and(|v| {
-        (v as f32 - ptt_audio::SCHEMA_DEFAULT_MIN_SILENCE_S).abs() >= 1e-6
-    });
+    let custom_sil = c
+        .get_f64("listen.vad.min_silence_s")
+        .is_some_and(|v| (v as f32 - ptt_audio::SCHEMA_DEFAULT_MIN_SILENCE_S).abs() >= 1e-6);
     let custom_grace = c
         .get_i64("listen.vad.end_grace_ms")
         .is_some_and(|v| v != i64::from(ptt_audio::SCHEMA_DEFAULT_END_GRACE_MS));

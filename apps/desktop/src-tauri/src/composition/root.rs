@@ -943,12 +943,7 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
         {
             let hp = Arc::clone(&engines.headphone);
             let room_mic = Arc::clone(&platform.room_mic);
-            move || {
-                crate::speak::aec_ref::tap(
-                    Arc::new(PcmSink::new(Arc::clone(&hp))),
-                    &room_mic,
-                )
-            }
+            move || crate::speak::aec_ref::tap(Arc::new(PcmSink::new(Arc::clone(&hp))), &room_mic)
         },
         // P1-4：云端发言译音走与本地译音同一个 `GatedOutput`——试讲时只进自己耳机、不写虚拟麦。
         {

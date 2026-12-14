@@ -291,6 +291,8 @@ mod rehearsal_gate {
                 cutter: None,
                 cloud: None,
                 cloud_gate: None,
+                // 演练链路不走 live 触发：不传 skip-trim 标志，PrepAsr 按默认口径裁剪。
+                asr_skip_trim: None,
             },
             SpeakCfg::new("zh", "en"),
         );

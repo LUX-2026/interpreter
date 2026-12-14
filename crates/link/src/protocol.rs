@@ -259,7 +259,12 @@ pub fn setup_message(cfg: &LiveConfig) -> Result<String, ConfigError> {
             "echoTargetLanguage": cfg.echo_target_language,
         });
     }
-    if let Some(voice) = cfg.voice.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(voice) = cfg
+        .voice
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         generation["speechConfig"] = json!({
             "voiceConfig": {
                 "prebuiltVoiceConfig": {

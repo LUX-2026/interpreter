@@ -91,20 +91,12 @@ struct Conv {
 
 /// VPIO 后端抽象：生产为 [`AecCapture`]，单测可注入假后端验证 5s 无数据监督与重启。
 pub(crate) trait VpioBackend: Send {
-    fn start(
-        &mut self,
-        device: Option<u32>,
-        frames: broadcast::Sender<AudioFrame>,
-    ) -> PResult<()>;
+    fn start(&mut self, device: Option<u32>, frames: broadcast::Sender<AudioFrame>) -> PResult<()>;
     fn stop(&mut self);
 }
 
 impl VpioBackend for AecCapture {
-    fn start(
-        &mut self,
-        device: Option<u32>,
-        frames: broadcast::Sender<AudioFrame>,
-    ) -> PResult<()> {
+    fn start(&mut self, device: Option<u32>, frames: broadcast::Sender<AudioFrame>) -> PResult<()> {
         AecCapture::start(self, device, frames)
     }
 

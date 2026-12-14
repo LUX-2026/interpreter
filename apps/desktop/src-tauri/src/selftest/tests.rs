@@ -1291,9 +1291,24 @@ async fn problem_implies_non_empty_issues_across_engine_and_overlay_sources() {
     // 3. items.rs::overlay_verdict 升级 verdict
     let cases: &[(&str, Mutator, &str, bool)] = &[
         // 来源 1 & 2：stage bad + Fail 级 issue → verdict=fail, problem 且 issues 非空
-        ("bad_perm_mic", |f| f.perm_mic = PermFact::Denied, "fail", true),
-        ("bad_perm_sys", |f| f.perm_sys = PermFact::Denied, "fail", true),
-        ("bad_bh_missing", |f| f.driver = DriverFact::Missing, "fail", true),
+        (
+            "bad_perm_mic",
+            |f| f.perm_mic = PermFact::Denied,
+            "fail",
+            true,
+        ),
+        (
+            "bad_perm_sys",
+            |f| f.perm_sys = PermFact::Denied,
+            "fail",
+            true,
+        ),
+        (
+            "bad_bh_missing",
+            |f| f.driver = DriverFact::Missing,
+            "fail",
+            true,
+        ),
         (
             "bad_out_is_bh",
             |f| {
@@ -1306,15 +1321,30 @@ async fn problem_implies_non_empty_issues_across_engine_and_overlay_sources() {
             true,
         ),
         ("bad_mic_silent", |f| f.mic = MicFact::Silent, "fail", true),
-        ("bad_models_broken", |f| f.models = ModelsFact::Broken, "fail", true),
+        (
+            "bad_models_broken",
+            |f| f.models = ModelsFact::Broken,
+            "fail",
+            true,
+        ),
         (
             "bad_asr_unavailable",
             |f| f.recog = RecogFact::AsrUnavailable,
             "fail",
             true,
         ),
-        ("bad_key_invalid", |f| f.tr = TranslateFact::KeyInvalid, "fail", true),
-        ("bad_quota_out", |f| f.tr = TranslateFact::Quota, "fail", true),
+        (
+            "bad_key_invalid",
+            |f| f.tr = TranslateFact::KeyInvalid,
+            "fail",
+            true,
+        ),
+        (
+            "bad_quota_out",
+            |f| f.tr = TranslateFact::Quota,
+            "fail",
+            true,
+        ),
         ("bad_net_down", |f| f.tr = TranslateFact::Down, "fail", true),
         // 来源 1：stage warn 但无 issue → done.verdict=step, issues=[], tray_snap 不能是 problem
         (
