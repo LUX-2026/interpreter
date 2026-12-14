@@ -316,6 +316,8 @@
   let volumeDraft = $state<number | null>(null);
   const volumeShown = $derived(volumeDraft ?? volume);
   const skipOld = $derived(getPath(view, 'voice.catchup.skip_to_latest') !== false);
+  const responseSpeed = $derived((getPath(view, 'listen.vad.response_speed') as string) ?? 'balanced');
+  const subtitleDensity = $derived((getPath(view, 'listen.vad.subtitle_density') as string) ?? 'dense');
 
   // ---- 性能（票面口径：1 行，含两项设置 + 恢复推荐）----
   const share = $derived((getPath(view, 'perf.asr_share') as string) ?? 'auto');
@@ -573,6 +575,47 @@
         {disabled}
         data-testid="set-more-skip-old-switch"
         onchange={(v) => void patch('voice.catchup.skip_to_latest', v, 'set-more-skip-old')}
+      />
+    </SettingRow>
+
+    <SettingRow
+      title={t('settings.v3.row.response_speed')}
+      help={t('settings.v3.row.response_speed_desc')}
+      testid="set-more-response-speed"
+      path="listen.vad.response_speed"
+      applies="next"
+    >
+      <Segmented
+        label={t('settings.v3.row.response_speed')}
+        options={[
+          { value: 'fast', label: t('settings.v3.response_speed.fast') },
+          { value: 'balanced', label: t('settings.v3.response_speed.balanced') },
+          { value: 'accurate', label: t('settings.v3.response_speed.accurate') },
+        ]}
+        value={responseSpeed}
+        controlled
+        onchange={(v) => void patch('listen.vad.response_speed', v, 'set-more-response-speed')}
+        {...{ 'data-testid': 'set-more-response-speed-seg', disabled }}
+      />
+    </SettingRow>
+
+    <SettingRow
+      title={t('settings.v3.row.subtitle_density')}
+      help={t('settings.v3.row.subtitle_density_desc')}
+      testid="set-more-subtitle-density"
+      path="listen.vad.subtitle_density"
+      applies="next"
+    >
+      <Segmented
+        label={t('settings.v3.row.subtitle_density')}
+        options={[
+          { value: 'dense', label: t('settings.v3.subtitle_density.dense') },
+          { value: 'sparse', label: t('settings.v3.subtitle_density.sparse') },
+        ]}
+        value={subtitleDensity}
+        controlled
+        onchange={(v) => void patch('listen.vad.subtitle_density', v, 'set-more-subtitle-density')}
+        {...{ 'data-testid': 'set-more-subtitle-density-seg', disabled }}
       />
     </SettingRow>
   </div>

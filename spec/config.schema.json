@@ -152,6 +152,16 @@
               "maximum": 0.5,
               "default": 0.3,
               "description": "语音段两侧保留的余量（秒）；起点侧要盖住 VAD 触发滞后，太小会吃掉首字（实测：0.1 每句少 1–2 字，0.3 全对）"
+            },
+            "response_speed": {
+              "enum": ["fast", "balanced", "accurate"],
+              "default": "balanced",
+              "description": "用户级响应速度（#18）：映射 min_silence_s 与 end_grace_ms；fast=更快出句，balanced=默认均衡，accurate=更稳少误切"
+            },
+            "subtitle_density": {
+              "enum": ["dense", "sparse"],
+              "default": "dense",
+              "description": "用户级字幕密度（#18）：映射 force_window_s；dense=更紧凑，sparse=更宽松；不改动 min_speech_s 与 speech_pad_s"
             }
           }
         },

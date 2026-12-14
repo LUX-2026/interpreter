@@ -623,8 +623,34 @@ mod tests {
         s.parse().unwrap()
     }
 
-    fn loopback_svc() -> LanCaptionsService {
-        LanCaptionsService::with_resolver(Box::new(|| Some(Ipv4Addr::new(127, 0, 0, 1))))
+    static SVC_LOG_TEST_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+    /// 持有读锁的测试服务包装：`LanCaptionsService` 先于读锁析构，防止无订阅者测试在
+    /// `token_address_and_subtitle_text_never_reach_logs` 期间把全局 callsite 缓存写回 `never`。
+    struct TestSvc {
+        svc: LanCaptionsService,
+        _guard: std::sync::RwLockReadGuard<'static, ()>,
+    }
+
+    impl std::ops::Deref for TestSvc {
+        type Target = LanCaptionsService;
+        fn deref(&self) -> &Self::Target {
+            &self.svc
+        }
+    }
+
+    fn test_svc(resolver: Box<dyn Fn() -> Option<Ipv4Addr> + Send + Sync>) -> TestSvc {
+        let guard = SVC_LOG_TEST_LOCK
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        TestSvc {
+            svc: LanCaptionsService::with_resolver(resolver),
+            _guard: guard,
+        }
+    }
+
+    fn loopback_svc() -> TestSvc {
+        test_svc(Box::new(|| Some(Ipv4Addr::new(127, 0, 0, 1))))
     }
 
     /// 从访问链接拆出 `(host:port, token)`。
@@ -785,7 +811,7 @@ mod tests {
 
     #[test]
     fn no_lan_address_reports_failed() {
-        let svc = LanCaptionsService::with_resolver(Box::new(|| None));
+        let svc = test_svc(Box::new(|| None));
         assert_eq!(
             svc.apply(true, 0),
             LanCaptionsState::Failed {
@@ -804,7 +830,7 @@ mod tests {
     fn ip_change_restarts_listener_with_new_address() {
         let current = Arc::new(Mutex::new(Some(Ipv4Addr::new(127, 0, 0, 1))));
         let cur_clone = Arc::clone(&current);
-        let svc = LanCaptionsService::with_resolver(Box::new(move || *cur_clone.lock().unwrap()));
+        let svc = test_svc(Box::new(move || *cur_clone.lock().unwrap()));
         let LanCaptionsState::On { address: addr1 } = svc.apply(true, 0) else {
             panic!("first apply should succeed");
         };
@@ -1062,13 +1088,16 @@ mod tests {
             }
         }
 
+        let _log_guard = SVC_LOG_TEST_LOCK
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let buf = LogBuf::default();
         let sub = tracing_subscriber::fmt()
             .with_max_level(tracing::Level::INFO)
             .with_ansi(false)
             .with_writer(buf.clone())
             .finish();
-        let svc = loopback_svc();
+        let svc = LanCaptionsService::with_resolver(Box::new(|| Some(Ipv4Addr::new(127, 0, 0, 1))));
         let (address, token) = tracing::subscriber::with_default(sub, || {
             tracing::callsite::rebuild_interest_cache();
             let LanCaptionsState::On { address } = svc.apply(true, 0) else {
@@ -1085,6 +1114,7 @@ mod tests {
             );
             svc.publish("subtitle_final", &dto);
             svc.publish("subtitle_patch", &patch_data(1, "LAN-SECRET-SENTINEL-补译"));
+            tracing::callsite::rebuild_interest_cache();
             svc.apply(false, 0);
             (address, token)
         });
@@ -1371,7 +1401,7 @@ mod tests {
         let held =
             TcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0)).unwrap();
         let port = held.local_addr().unwrap().port();
-        let svc = LanCaptionsService::with_resolver(Box::new(move || Some(ip)));
+        let svc = test_svc(Box::new(move || Some(ip)));
         assert_eq!(
             svc.apply(true, port),
             LanCaptionsState::Failed {

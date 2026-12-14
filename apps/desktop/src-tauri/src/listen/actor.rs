@@ -942,13 +942,8 @@ impl Cfg {
     fn from_config(c: &Config) -> Self {
         let lang = |p: &str, d: &str| Lang::new(c.get_str(p).unwrap_or(d));
         let n = |p: &str, d: i64| usize::try_from(c.get_i64(p).unwrap_or(d).max(0)).unwrap_or(0);
-        let mut vad = VadConfig::default();
         let f = |p: &str, d: f32| c.get_f64(p).map_or(d, |v| v as f32);
-        vad.threshold = f("listen.vad.threshold", vad.threshold);
-        vad.min_silence_s = f("listen.vad.min_silence_s", 0.6);
-        vad.end_grace_ms = u32::try_from(n("listen.vad.end_grace_ms", 800)).unwrap_or(800);
-        vad.max_speech_s = f("listen.vad.max_speech_s", 20.0);
-        vad.speech_pad_s = f("listen.vad.speech_pad_s", vad.speech_pad_s);
+        let vad = crate::speak::vad_config_of(c);
         Self {
             peer: lang("lang.peer", "en"),
             mine: lang("lang.mine", "zh"),

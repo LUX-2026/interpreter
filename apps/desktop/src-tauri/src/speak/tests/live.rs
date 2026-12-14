@@ -610,6 +610,40 @@ fn speak_cfg_distinguishes_scheme_and_live_vad_defaults() {
     let cc = SpeakCfg::from_config(&cloud_cfg);
     assert_eq!(cc.scheme, SpeakScheme::Cloud);
     assert!(cc.is_cloud());
+    assert_eq!(cd.translate_route(), super::super::SpeakTranslateRoute::Local);
+    assert_eq!(ct.translate_route(), super::super::SpeakTranslateRoute::Text);
+    assert_eq!(
+        cc.translate_route(),
+        super::super::SpeakTranslateRoute::CloudFallbackText
+    );
+}
+
+#[test]
+fn vad_config_of_maps_response_speed_and_subtitle_density() {
+    let fast_sparse = ptt_core::Config::from_value(serde_json::json!({
+        "listen": {"vad": {"response_speed": "fast", "subtitle_density": "sparse"}}
+    }))
+    .unwrap();
+    let v = super::super::vad_config_of(&fast_sparse);
+    assert!((v.min_silence_s - 0.3).abs() < 1e-6);
+    assert_eq!(v.end_grace_ms, 300);
+    assert!((v.force_window_s - 1.5).abs() < 1e-6);
+    // 不改动 min_speech_s 与 speech_pad_s
+    assert!((v.min_speech_s - 0.3).abs() < 1e-6);
+    assert!((v.speech_pad_s - 0.3).abs() < 1e-6);
+
+    let live = super::super::live_vad_config_of(&fast_sparse);
+    assert!((live.min_silence_s - 0.3).abs() < 1e-6);
+    assert_eq!(live.end_grace_ms, 300);
+
+    let accurate = ptt_core::Config::from_value(serde_json::json!({
+        "listen": {"vad": {"response_speed": "accurate", "subtitle_density": "dense"}}
+    }))
+    .unwrap();
+    let va = super::super::vad_config_of(&accurate);
+    assert!((va.min_silence_s - 0.9).abs() < 1e-6);
+    assert_eq!(va.end_grace_ms, 1200);
+    assert!((va.force_window_s - 3.0).abs() < 1e-6);
 }
 
 #[tokio::test]

@@ -112,7 +112,8 @@
         "model": "",
         "project": "",
         "session_resumption": true,
-        "target_language": ""
+        "target_language": "",
+        "voice": ""
       },
       "keepalive_ms": null,
       "provider": "gemini"
@@ -145,7 +146,9 @@
       "end_grace_ms": 800,
       "max_speech_s": 20,
       "min_silence_s": 0.6,
+      "response_speed": "balanced",
       "speech_pad_s": 0.3,
+      "subtitle_density": "dense",
       "threshold": 0.5
     },
     "voice": false,

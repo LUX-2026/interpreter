@@ -744,7 +744,16 @@ pub trait ListenReplay: Send + Sync {
 mod punct_tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Condvar, Mutex};
     use std::time::Instant;
+
+    #[derive(Default)]
+    struct GateState {
+        released: bool,
+        finished: bool,
+    }
+
+    type Gate = Arc<(Mutex<GateState>, Condvar)>;
 
     struct Raw(&'static str);
     impl ListenAsr for Raw {
@@ -760,6 +769,7 @@ mod punct_tests {
         out: Result<&'static str, ()>,
         sleep: Duration,
         calls: AtomicUsize,
+        gate: Option<Gate>,
     }
     impl Punct {
         fn new(out: Result<&'static str, ()>, sleep_ms: u64) -> Self {
@@ -767,6 +777,15 @@ mod punct_tests {
                 out,
                 sleep: Duration::from_millis(sleep_ms),
                 calls: AtomicUsize::new(0),
+                gate: None,
+            }
+        }
+        fn with_gate(out: Result<&'static str, ()>, gate: Gate) -> Self {
+            Self {
+                out,
+                sleep: Duration::ZERO,
+                calls: AtomicUsize::new(0),
+                gate: Some(gate),
             }
         }
     }
@@ -774,7 +793,18 @@ mod punct_tests {
         fn punctuate(&self, _text: &str) -> Result<String, AsrError> {
             // 只有第一次慢：后续调用立刻返回，便于验证 worker 在超时后仍可用。
             if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
-                std::thread::sleep(self.sleep);
+                if let Some(gate) = &self.gate {
+                    let (lock, cvar) = &**gate;
+                    let mut g = lock.lock().unwrap();
+                    let (guard, _) = cvar
+                        .wait_timeout_while(g, Duration::from_secs(5), |s| !s.released)
+                        .unwrap();
+                    g = guard;
+                    g.finished = true;
+                    cvar.notify_all();
+                } else {
+                    std::thread::sleep(self.sleep);
+                }
             }
             self.out
                 .map(str::to_string)
@@ -815,23 +845,23 @@ mod punct_tests {
 
     #[test]
     fn worker_is_idle_after_a_timed_out_call() {
-        let mut a = asr(Punct::new(Ok("hello, world."), 120), 30);
+        let gate: Gate = Arc::new((Mutex::new(GateState::default()), Condvar::new()));
+        let mut a = asr(Punct::with_gate(Ok("hello, world."), Arc::clone(&gate)), 100);
         assert_eq!(a.transcribe(&[0.0], 16_000).unwrap().text, "hello world");
-        // 需要等上一次推理真正跑完（120 ms 的模型调用 + 共享 runner 上的调度推迟）。
-        // 死等某个固定时长在慢机器上会不够（CI 曾因此抖动）——按截止时间轮询：
-        // worker 还能干活就一定等到它，真的卡死才在 3 s 后失败。
-        let deadline = Instant::now() + Duration::from_secs(3);
-        loop {
-            std::thread::sleep(Duration::from_millis(50));
-            let text = a.transcribe(&[0.0], 16_000).unwrap().text;
-            if text == "hello, world." {
-                break;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "worker 超时后一直没有恢复：最后返回 {text:?}"
-            );
+        // 用条件变量确定性地放行并等待首次推理退出，再验证下一次调用能正常拿到标点结果。
+        let (lock, cvar) = &*gate;
+        {
+            let mut g = lock.lock().unwrap();
+            g.released = true;
+            cvar.notify_all();
+            let (g, res) = cvar
+                .wait_timeout_while(g, Duration::from_secs(5), |s| !s.finished)
+                .unwrap();
+            assert!(!res.timed_out(), "首次超时推理未在 5s 内退出");
+            drop(g);
         }
+        let text = a.transcribe(&[0.0], 16_000).unwrap().text;
+        assert_eq!(text, "hello, world.");
     }
 
     #[test]

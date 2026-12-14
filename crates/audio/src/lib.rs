@@ -12,5 +12,6 @@ pub use chunking::{plan_pause_chunks, ChunkPlan};
 pub use pause_split::{PauseCfg, PauseSplitter};
 pub use vad::{
     pad_short, speech_span, Pause, Segment, Segmenter, SmoothedVad, TrimCfg, VadConfig, VadEngine,
-    VadError,
+    VadError, VadResponseSpeed, VadSubtitleDensity, SCHEMA_DEFAULT_END_GRACE_MS,
+    SCHEMA_DEFAULT_MIN_SILENCE_S,
 };

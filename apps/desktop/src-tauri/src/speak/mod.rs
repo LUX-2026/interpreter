@@ -791,13 +791,23 @@ struct ActorSink {
     /// 第一个增量前先发一次清空（同一句重试/重译）。
     reset_first: bool,
     reset_sent: std::sync::atomic::AtomicBool,
+    scheme: SpeakScheme,
+    route: SpeakTranslateRoute,
 }
 
 impl ptt_translate::StreamSink for ActorSink {
     fn delta(&self, text: &str) {
         if !self.first.swap(true, Ordering::SeqCst) {
             let ms = u32::try_from(self.t0.elapsed().as_millis()).unwrap_or(u32::MAX);
-            tracing::info!(target: "ptt::speak", stage = "latency_speak_translate_first_delta", utt = self.utt, ms, "latency");
+            tracing::info!(
+                target: "ptt::speak",
+                stage = "latency_speak_translate_first_delta",
+                utt = self.utt,
+                scheme = self.scheme.as_str(),
+                route = self.route.as_str(),
+                ms,
+                "latency"
+            );
         }
         if self.show {
             if self.reset_first && !self.reset_sent.swap(true, Ordering::SeqCst) {
@@ -816,7 +826,15 @@ impl ptt_translate::StreamSink for ActorSink {
     }
     fn reset(&self) {
         let ms = u32::try_from(self.t0.elapsed().as_millis()).unwrap_or(u32::MAX);
-        tracing::info!(target: "ptt::speak", stage = "latency_speak_translate_retry", utt = self.utt, ms, "latency");
+        tracing::info!(
+            target: "ptt::speak",
+            stage = "latency_speak_translate_retry",
+            utt = self.utt,
+            scheme = self.scheme.as_str(),
+            route = self.route.as_str(),
+            ms,
+            "latency"
+        );
         self.first.store(false, Ordering::SeqCst);
         if self.show {
             let _ = self.tx.send(Msg::TrDelta {
@@ -1049,9 +1067,39 @@ pub struct SpeakCfg {
     pub cloud_speak: bool,
 }
 
+/// 发言翻译调度路由：显式区分纯本地 / 云端文字 / 云端音到音回退，不再把 `Local` 与 `Text` 混为同一非云端路径。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SpeakTranslateRoute {
+    /// `link.speak.scheme = local`：纯本地翻译（本机模型 / 系统翻译）。
+    Local,
+    /// `link.speak.scheme = text`：云端文字翻译（音频不出本机，文本送云端）。
+    Text,
+    /// `link.speak.scheme = cloud`：云端音到音（正常由云端腿接管；降级/文本回退时走文字路由）。
+    CloudFallbackText,
+}
+
+impl SpeakTranslateRoute {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Local => "local",
+            Self::Text => "text",
+            Self::CloudFallbackText => "cloud_fallback_text",
+        }
+    }
+}
+
 impl SpeakCfg {
     pub fn is_cloud(&self) -> bool {
         self.scheme == SpeakScheme::Cloud || self.cloud_speak
+    }
+
+    /// 按 `SpeakScheme` 返回显式翻译调度路由（`Local` / `Text` / `CloudFallbackText`）。
+    pub fn translate_route(&self) -> SpeakTranslateRoute {
+        match self.scheme {
+            SpeakScheme::Local => SpeakTranslateRoute::Local,
+            SpeakScheme::Text => SpeakTranslateRoute::Text,
+            SpeakScheme::Cloud => SpeakTranslateRoute::CloudFallbackText,
+        }
     }
 }
 
@@ -1182,41 +1230,52 @@ fn build_hotwords(c: &SpeakCfg) -> (Option<Arc<HotwordCorrector<CratePinyin>>>, 
     (corrector, prompt)
 }
 
-/// `listen.vad.*` → `VadConfig`（旁听 `listen::actor::Cfg` 与发言前处理同口径；X-19）。
+/// `listen.vad.*` → `VadConfig`（旁听 `listen::actor::Cfg` 与发言前处理同口径；X-19 / #18）。
 pub fn vad_config_of(c: &Config) -> ptt_audio::VadConfig {
     let mut vad = ptt_audio::VadConfig::default();
     let f = |p: &str, d: f32| c.get_f64(p).map_or(d, |v| v as f32);
+    let speed = ptt_audio::VadResponseSpeed::parse(c.get_str("listen.vad.response_speed"));
+    let density = ptt_audio::VadSubtitleDensity::parse(c.get_str("listen.vad.subtitle_density"));
+    let (speed_sil, speed_grace) = speed.vad_params();
     vad.threshold = f("listen.vad.threshold", vad.threshold);
-    vad.min_silence_s = f("listen.vad.min_silence_s", vad.min_silence_s);
-    vad.end_grace_ms = c
-        .get_i64("listen.vad.end_grace_ms")
-        .and_then(|v| u32::try_from(v.max(0)).ok())
-        .unwrap_or(vad.end_grace_ms);
-    vad.max_speech_s = f("listen.vad.max_speech_s", vad.max_speech_s);
+    vad.min_silence_s = match c.get_f64("listen.vad.min_silence_s") {
+        Some(v) if (v as f32 - ptt_audio::SCHEMA_DEFAULT_MIN_SILENCE_S).abs() >= 1e-6 => {
+            v as f32
+        }
+        _ => speed_sil,
+    };
+    vad.end_grace_ms = match c.get_i64("listen.vad.end_grace_ms") {
+        Some(v) if v != i64::from(ptt_audio::SCHEMA_DEFAULT_END_GRACE_MS) => {
+            u32::try_from(v.max(0)).unwrap_or(speed_grace)
+        }
+        _ => speed_grace,
+    };
+    vad.max_speech_s = f("listen.vad.max_speech_s", 20.0);
     vad.speech_pad_s = f("listen.vad.speech_pad_s", vad.speech_pad_s);
+    vad.force_window_s = density.force_window_s();
     vad
 }
 
 /// 发言 `Trigger::Live` 切句器的敏捷默认 VAD 参数：当用户未显式覆盖 `listen.vad.*`
-/// （即缺省或仍为 schema 默认值 `0.6` / `800`）时，默认 `min_silence_s = 0.25`、`end_grace_ms = 200`，
-/// 减少说完后长达 0.8–1.4s 的静音等待；用户显式覆盖时尊重用户值。
+/// （即缺省或仍为 schema 默认值 `0.6` / `800` 且 `response_speed=balanced`）时，
+/// 默认 `min_silence_s = 0.25`、`end_grace_ms = 200`，
+/// 减少说完后长达 0.8–1.4s 的静音等待；用户显式覆盖或切换速度档位时尊重用户值。
 pub fn live_vad_config_of(c: &Config) -> ptt_audio::VadConfig {
-    const SCHEMA_DEFAULT_MIN_SILENCE_S: f64 = 0.6;
-    const SCHEMA_DEFAULT_END_GRACE_MS: i64 = 800;
     const LIVE_DEFAULT_MIN_SILENCE_S: f32 = 0.25;
     const LIVE_DEFAULT_END_GRACE_MS: u32 = 200;
 
     let mut vad = vad_config_of(c);
-    vad.min_silence_s = match c.get_f64("listen.vad.min_silence_s") {
-        Some(v) if (v - SCHEMA_DEFAULT_MIN_SILENCE_S).abs() >= 1e-6 => v as f32,
-        _ => LIVE_DEFAULT_MIN_SILENCE_S,
-    };
-    vad.end_grace_ms = match c.get_i64("listen.vad.end_grace_ms") {
-        Some(v) if v != SCHEMA_DEFAULT_END_GRACE_MS => {
-            u32::try_from(v.max(0)).unwrap_or(LIVE_DEFAULT_END_GRACE_MS)
-        }
-        _ => LIVE_DEFAULT_END_GRACE_MS,
-    };
+    let speed = ptt_audio::VadResponseSpeed::parse(c.get_str("listen.vad.response_speed"));
+    let custom_sil = c.get_f64("listen.vad.min_silence_s").is_some_and(|v| {
+        (v as f32 - ptt_audio::SCHEMA_DEFAULT_MIN_SILENCE_S).abs() >= 1e-6
+    });
+    let custom_grace = c
+        .get_i64("listen.vad.end_grace_ms")
+        .is_some_and(|v| v != i64::from(ptt_audio::SCHEMA_DEFAULT_END_GRACE_MS));
+    if speed == ptt_audio::VadResponseSpeed::Balanced && !custom_sil && !custom_grace {
+        vad.min_silence_s = LIVE_DEFAULT_MIN_SILENCE_S;
+        vad.end_grace_ms = LIVE_DEFAULT_END_GRACE_MS;
+    }
     vad
 }
 
@@ -4691,6 +4750,12 @@ impl Actor {
     /// 按下发言键即并行预热 LLM 连接（DNS/TLS/连接池）：用户还要说几秒，握手耗时藏在录音里。
     /// 不含任何用户文本；失败静默；10 s 内不重复。只记毫秒（`latency_speak_warm`）。
     fn warm_llm(&mut self) {
+        let route = self.cfg.translate_route();
+        let scheme = self.cfg.scheme;
+        if route == SpeakTranslateRoute::CloudFallbackText && self.cloud_mode() {
+            // 云端音到音方案处于激活态时，不预热文字翻译链路。
+            return;
+        }
         let now = tokio::time::Instant::now();
         if self
             .last_warm
@@ -4703,7 +4768,14 @@ impl Actor {
         tokio::spawn(async move {
             tr.warm().await;
             let ms = u32::try_from(now.elapsed().as_millis()).unwrap_or(u32::MAX);
-            tracing::info!(target: "ptt::speak", stage = "latency_speak_warm", ms, "latency");
+            tracing::info!(
+                target: "ptt::speak",
+                stage = "latency_speak_warm",
+                scheme = scheme.as_str(),
+                route = route.as_str(),
+                ms,
+                "latency"
+            );
         });
     }
 
@@ -4713,6 +4785,8 @@ impl Actor {
             self.tx.clone(),
             self.job.clone(),
         );
+        let scheme = self.cfg.scheme;
+        let route = self.cfg.translate_route();
         let req = build_request(
             tag.utt,
             Chain::Speak,
@@ -4749,16 +4823,31 @@ impl Actor {
                 first: std::sync::atomic::AtomicBool::new(false),
                 reset_first,
                 reset_sent: std::sync::atomic::AtomicBool::new(false),
+                scheme,
+                route,
+            };
+            // 按 `SpeakScheme` 显式分流：`Local`（纯本地）与 `Text`（云端文字）独立调度与记账，
+            // `CloudFallbackText` 为云端音到音降级到文字时的显式分支。
+            let policy = match route {
+                SpeakTranslateRoute::Local => ptt_translate::SpeakStreamPolicy::SPEAK,
+                SpeakTranslateRoute::Text => ptt_translate::SpeakStreamPolicy::SPEAK,
+                SpeakTranslateRoute::CloudFallbackText => ptt_translate::SpeakStreamPolicy::SPEAK,
             };
             // 流式 → 失败/超时则非流式重试一次，总预算 12 s（`translate_speak`）；取消 = drop future，立即中止 HTTP。
             let res = tokio::select! {
-                r = ptt_translate::stream::translate_speak(
-                    &*tr, &req, &sink, ptt_translate::SpeakStreamPolicy::SPEAK,
-                ) => r,
+                r = ptt_translate::stream::translate_speak(&*tr, &req, &sink, policy) => r,
                 () = tok.cancelled() => return,
             };
             let ms = u32::try_from(t0.elapsed().as_millis()).unwrap_or(u32::MAX);
-            tracing::info!(target: "ptt::speak", stage = "latency_speak_translate", utt, ms, "latency");
+            tracing::info!(
+                target: "ptt::speak",
+                stage = "latency_speak_translate",
+                utt,
+                scheme = scheme.as_str(),
+                route = route.as_str(),
+                ms,
+                "latency"
+            );
             let _ = tx.send(Msg::TrDone { tag, src, res });
         });
     }

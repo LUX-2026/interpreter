@@ -251,12 +251,15 @@ impl ReplayTranslator for ChatTranslator {
     }
 }
 
+/// 每次回放运行按需构造独立的说话人标注器，避免跨次或与实时会话共用状态。
+pub type TaggerFactory = Arc<dyn Fn() -> Option<Arc<dyn SpeakerTagger>> + Send + Sync>;
+
 /// 离线回放服务。
 pub struct ReplayHub {
     asr: Arc<dyn AsrFactory>,
     vad: Arc<dyn VadFactory>,
     translator: Arc<dyn Translator>,
-    tagger: Option<Arc<dyn SpeakerTagger>>,
+    tagger_factory: Option<TaggerFactory>,
     rt: tokio::runtime::Handle,
     runs: Mutex<HashMap<String, Arc<RunEntry>>>,
     seq: AtomicU64,
@@ -270,15 +273,28 @@ impl ReplayHub {
         tagger: Option<Arc<dyn SpeakerTagger>>,
         rt: tokio::runtime::Handle,
     ) -> Self {
+        let tagger_factory: Option<TaggerFactory> =
+            tagger.map(|t| Arc::new(move || Some(Arc::clone(&t))) as TaggerFactory);
         Self {
             asr,
             vad,
             translator,
-            tagger,
+            tagger_factory,
             rt,
             runs: Mutex::new(HashMap::new()),
             seq: AtomicU64::new(0),
         }
+    }
+
+    /// 注入每次运行构造独立说话人标注器的工厂（#26：避免跨次或与实时会话共用 Diarizer 状态）。
+    #[must_use]
+    pub fn with_tagger_factory(mut self, factory: TaggerFactory) -> Self {
+        self.tagger_factory = Some(factory);
+        self
+    }
+
+    fn make_tagger(&self) -> Option<Arc<dyn SpeakerTagger>> {
+        self.tagger_factory.as_ref().and_then(|f| f())
     }
 
     fn runs(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<RunEntry>>> {
@@ -348,19 +364,20 @@ impl ReplayHub {
             output_meta,
             alignment_digest,
         };
+        let run_tagger = self.make_tagger();
         let entry = Arc::new(RunEntry::new(spec));
         {
             let mut st = entry.lock_state();
             st.state = Some(ReplayState::Running);
             st.diarization = Some(
-                super::diarization_state(mode, self.tagger.as_ref().is_some_and(|t| t.enabled()))
+                super::diarization_state(mode, run_tagger.as_ref().is_some_and(|t| t.enabled()))
                     .to_string(),
             );
         }
         runs.insert(run_id.clone(), Arc::clone(&entry));
         drop(runs);
         // 线程没起来就没有 worker 去改写状态：撤掉记录，别把这次当作在跑。
-        if self.spawn(entry.clone(), None).is_err() {
+        if self.spawn(entry.clone(), None, run_tagger).is_err() {
             self.runs().remove(&run_id);
             return Err(ReplayError::Io);
         }
@@ -416,8 +433,9 @@ impl ReplayHub {
             st.next_index
         };
         entry.control.reset();
+        let run_tagger = self.make_tagger();
         // 线程没起来：退回 interrupted（还能再续跑），不留在 running 卡住入口。
-        if self.spawn(entry.clone(), Some(next)).is_err() {
+        if self.spawn(entry.clone(), Some(next), run_tagger).is_err() {
             entry.lock_state().state = Some(ReplayState::Interrupted);
             return Err(ReplayError::Io);
         }
@@ -523,12 +541,16 @@ impl ReplayHub {
         Ok(())
     }
 
-    fn spawn(&self, entry: Arc<RunEntry>, resume: Option<u64>) -> std::io::Result<()> {
+    fn spawn(
+        &self,
+        entry: Arc<RunEntry>,
+        resume: Option<u64>,
+        tagger: Option<Arc<dyn SpeakerTagger>>,
+    ) -> std::io::Result<()> {
         let worker = Arc::clone(&entry);
         let asr = Arc::clone(&self.asr);
         let vad = Arc::clone(&self.vad);
         let translator = Arc::clone(&self.translator);
-        let tagger = self.tagger.clone();
         let rt = self.rt.clone();
         let handle = std::thread::Builder::new()
             .name("ptt-replay".to_string())
@@ -737,5 +759,82 @@ mod tests {
             calls,
         }) as Arc<dyn SpeakerTagger>);
         assert!(diarizer_for(ReplayMode::Everything, tagger).is_none());
+    }
+
+    struct IsolatedTagger {
+        local_count: std::sync::atomic::AtomicUsize,
+    }
+
+    impl SpeakerTagger for IsolatedTagger {
+        fn tag(&self, _utt_id: u64, _pcm_16k: &[f32]) -> Option<String> {
+            let n = self
+                .local_count
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                + 1;
+            Some(format!("spk{n}"))
+        }
+        fn enabled(&self) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn tagger_factory_creates_independent_instance_per_call() {
+        struct NoopAsr;
+        impl AsrFactory for NoopAsr {
+            fn create(&self) -> Result<Box<dyn ListenAsr>, ptt_asr::AsrError> {
+                unreachable!()
+            }
+        }
+        struct NoopVad;
+        impl VadFactory for NoopVad {
+            fn create(&self) -> Result<Box<dyn VadEngine + Send>, ptt_audio::VadError> {
+                unreachable!()
+            }
+        }
+        struct NoopTr;
+        impl Translator for NoopTr {
+            fn translate<'a>(
+                &'a self,
+                _req: &'a ptt_translate::TranslateRequest,
+            ) -> std::pin::Pin<
+                Box<
+                    dyn std::future::Future<
+                            Output = Result<
+                                ptt_translate::TranslateResponse,
+                                ptt_translate::TranslateError,
+                            >,
+                        > + Send
+                        + 'a,
+                >,
+            > {
+                unreachable!()
+            }
+        }
+
+        let created = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let created2 = Arc::clone(&created);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let hub = ReplayHub::new(
+            Arc::new(NoopAsr),
+            Arc::new(NoopVad),
+            Arc::new(NoopTr),
+            None,
+            rt.handle().clone(),
+        )
+        .with_tagger_factory(Arc::new(move || {
+            created2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Some(Arc::new(IsolatedTagger {
+                local_count: std::sync::atomic::AtomicUsize::new(0),
+            }) as Arc<dyn SpeakerTagger>)
+        }));
+
+        let t1 = hub.make_tagger().expect("first tagger");
+        let t2 = hub.make_tagger().expect("second tagger");
+        assert_eq!(created.load(std::sync::atomic::Ordering::SeqCst), 2);
+        // 每次回放实例各自从 spk1 开始，互不串扰。
+        assert_eq!(t1.tag(0, &[0.1; 160]).as_deref(), Some("spk1"));
+        assert_eq!(t1.tag(1, &[0.1; 160]).as_deref(), Some("spk2"));
+        assert_eq!(t2.tag(0, &[0.1; 160]).as_deref(), Some("spk1"));
     }
 }

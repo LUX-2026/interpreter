@@ -479,6 +479,32 @@ pub(crate) fn set_run_enabled(app: &AppHandle, state: &AppState) -> bool {
     true
 }
 
+/// 把用户级 `listen.vad.response_speed` 补齐为对应的 `min_silence_s` / `end_grace_ms`（#18）；
+/// 若同一次 patch 已显式带了原始数值，则保留原始数值。
+pub(crate) fn expand_vad_user_presets(patch: &Value) -> Value {
+    let mut out = patch.clone();
+    let Some(vad) = out
+        .get_mut("listen")
+        .and_then(Value::as_object_mut)
+        .and_then(|l| l.get_mut("vad"))
+        .and_then(Value::as_object_mut)
+    else {
+        return out;
+    };
+    let Some(speed_str) = vad.get("response_speed").and_then(Value::as_str) else {
+        return out;
+    };
+    let (min_silence_s, end_grace_ms) =
+        ptt_audio::VadResponseSpeed::parse(Some(speed_str)).vad_params();
+    if !vad.contains_key("min_silence_s") {
+        vad.insert("min_silence_s".into(), json!(min_silence_s));
+    }
+    if !vad.contains_key("end_grace_ms") {
+        vad.insert("end_grace_ms".into(), json!(end_grace_ms));
+    }
+    out
+}
+
 /// `set_config` 的落盘路径：热键变化先预检（规格/冲突/向系统试注册），成功才保存；失败返回
 /// `E_HOTKEY_CONFLICT`（`detail=hotkey:<键名>:<原因>`），配置不变、旧键保持（T-0051，见 `meeting_ux::preflight_hotkeys`）。
 /// 平台热键服务未装配（测试/降级）时只做规格与冲突检查。
@@ -486,7 +512,8 @@ pub(crate) fn set_patch_with_hotkey_preflight(
     services: &crate::composition::Services,
     patch: &Value,
 ) -> Result<Config, AppError> {
-    services.config.set_patch_checked(patch, |old, new| {
+    let expanded = expand_vad_user_presets(patch);
+    services.config.set_patch_checked(&expanded, |old, new| {
         crate::meeting_ux::preflight_hotkeys(services.hotkey.get().map(|s| s.as_ref()), old, new)?;
         // 自听（N-1166）：只在「关 → 开」时校验实际输出是不是耳机类；外放拒绝开启（会把自己的译音再收回来）。
         // 泵未装配（单测/降级）时跳过，实际出声仍受 `GatedOutput` 的设备守卫约束。
@@ -3499,5 +3526,20 @@ mod model_list_tests {
             Some("saved-secret")
         );
         assert_eq!(merged.get_str("link.cloud.gemini.voice"), Some("Aoede"));
+    }
+
+    #[test]
+    fn expand_vad_user_presets_maps_speed_without_overriding_explicit_raw() {
+        let fast = super::expand_vad_user_presets(&json!({
+            "listen": { "vad": { "response_speed": "fast" } }
+        }));
+        assert_eq!(fast["listen"]["vad"]["min_silence_s"], json!(0.3_f32));
+        assert_eq!(fast["listen"]["vad"]["end_grace_ms"], json!(300));
+
+        let accurate = super::expand_vad_user_presets(&json!({
+            "listen": { "vad": { "response_speed": "accurate", "end_grace_ms": 1500 } }
+        }));
+        assert_eq!(accurate["listen"]["vad"]["min_silence_s"], json!(0.9_f32));
+        assert_eq!(accurate["listen"]["vad"]["end_grace_ms"], json!(1500));
     }
 }

@@ -879,15 +879,37 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
         rt,
     } = deps;
     let _enter = rt.enter();
-    // 离线回放（票 #135）：装配真实识别/VAD 工厂与当前翻译路由。每次回放新建独立引擎，
-    // 不和实时链路共用实例；识别/翻译仍走既有实现，不新增解码依赖。
-    let replay_hub = Arc::new(crate::replay::ReplayHub::new(
-        Arc::clone(&engines.asr),
-        Arc::clone(&engines.vad),
-        Arc::clone(&services.translator) as Arc<dyn ptt_translate::Translator>,
-        engines.tagger.clone(),
-        rt.clone(),
-    ));
+    // 离线回放（票 #135 / #26）：装配真实识别/VAD 工厂与当前翻译路由。每次回放新建独立引擎与
+    // 独立说话人分离器，不和实时链路或跨次回放共用状态；识别/翻译仍走既有实现，不新增解码依赖。
+    let replay_level = services
+        .config
+        .get()
+        .get_str("perf.diarization")
+        .and_then(ptt_diar::DiarLevel::parse)
+        .unwrap_or(ptt_diar::DiarLevel::Off);
+    let replay_models = services.model_roots.clone();
+    let replay_fallback = engines.tagger.clone();
+    let replay_tagger_factory: crate::replay::TaggerFactory = Arc::new(move || {
+        if replay_level == ptt_diar::DiarLevel::Off {
+            return replay_fallback.clone();
+        }
+        ptt_diar::Diarizer::new(
+            ptt_diar::DiarConfig::for_level(replay_level),
+            crate::listen::engines::embedding_extractor(&replay_models),
+        )
+        .ok()
+        .map(|d| Arc::new(crate::listen::diar::DiarTagger::new(d)) as Arc<dyn SpeakerTagger>)
+    });
+    let replay_hub = Arc::new(
+        crate::replay::ReplayHub::new(
+            Arc::clone(&engines.asr),
+            Arc::clone(&engines.vad),
+            Arc::clone(&services.translator) as Arc<dyn ptt_translate::Translator>,
+            None,
+            rt.clone(),
+        )
+        .with_tagger_factory(replay_tagger_factory),
+    );
     let _ = services.replay.set(replay_hub);
     // 启动档位探测（A/B/C 档位判定）：写 `device.detected_tier`，只作展示/诊断；
     // 用户手动档位 `perf.tier_override` 优先级更高。
@@ -903,14 +925,11 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
         Arc::new(move || u64::try_from(pass_t0.elapsed().as_millis()).unwrap_or(u64::MAX));
     let level_meter = LevelMeter::new(Arc::clone(&pass_now));
     let pcm_sink = Arc::new(PcmSink::new(Arc::clone(&engines.vmic)));
-    // AC-02：虚拟麦实际写入（含直通原声）就是房间麦的 AEC 参考；抽头在电平计外，覆盖所有写入。
-    let vmic_sink: Arc<dyn VirtualMicSink> = crate::speak::aec_ref::tap(
-        Arc::new(MeteredSink::new(
-            Arc::clone(&pcm_sink) as Arc<dyn VirtualMicSink>,
-            Arc::clone(&level_meter),
-        )),
-        &platform.room_mic,
-    );
+    // 虚拟麦写入（含原声直通）发往会议软件，不外放到本机扬声器，绝不混入 AEC 参考信号。
+    let vmic_sink: Arc<dyn VirtualMicSink> = Arc::new(MeteredSink::new(
+        Arc::clone(&pcm_sink) as Arc<dyn VirtualMicSink>,
+        Arc::clone(&level_meter),
+    ));
     // 云端腿（ADR-0020 卡 04b / 15b / 票 10）：两个方向各一个可热替换的腿槽；都本地时槽为空，
     // 运行中切云端按需建腿。`CloudLifecycle` 在每个配置快照里按 `link.*` 指纹热重建。
     // 试讲状态先取出来：云端发言译音与本地译音必须走同一个门控出口（票 79，P1-4）。
@@ -923,23 +942,27 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
         engines.cloud_connector.clone(),
         {
             let hp = Arc::clone(&engines.headphone);
-            move || Arc::new(PcmSink::new(Arc::clone(&hp))) as Arc<dyn VirtualMicSink>
+            let room_mic = Arc::clone(&platform.room_mic);
+            move || {
+                crate::speak::aec_ref::tap(
+                    Arc::new(PcmSink::new(Arc::clone(&hp))),
+                    &room_mic,
+                )
+            }
         },
         // P1-4：云端发言译音走与本地译音同一个 `GatedOutput`——试讲时只进自己耳机、不写虚拟麦。
         {
             let hp = Arc::clone(&engines.headphone);
             let vmic = Arc::clone(&vmic_sink);
             let reh = Arc::clone(&rehearsal);
-            let room_mic = Arc::clone(&platform.room_mic);
             move || {
                 Arc::new(
                     GatedOutput::new(
                         Arc::clone(&vmic) as Arc<dyn VirtualMicSink>,
                         Arc::clone(&reh),
                     )
-                    .with_monitor(crate::speak::aec_ref::tap(
-                        Arc::new(PcmSink::new(Arc::clone(&hp)).with_label("cloud-speak")),
-                        &room_mic,
+                    .with_monitor(Arc::new(
+                        PcmSink::new(Arc::clone(&hp)).with_label("cloud-speak"),
                     )),
                 ) as Arc<dyn VirtualMicSink>
             }
@@ -1079,9 +1102,8 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
             Arc::clone(&vmic_sink) as Arc<dyn VirtualMicSink>,
             Arc::clone(&rehearsal),
         )
-        .with_monitor(crate::speak::aec_ref::tap(
-            Arc::new(PcmSink::new(Arc::clone(&engines.headphone)).with_label("monitor")),
-            &platform.room_mic,
+        .with_monitor(Arc::new(
+            PcmSink::new(Arc::clone(&engines.headphone)).with_label("monitor"),
         ))
         // 自听（`speak.self_monitor`，N-1166）：只在设备守卫放行（实际输出是耳机类）时写监听口。
         .with_self_monitor(
@@ -1126,11 +1148,8 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
             translator: services.translator.clone(),
             tts: tts_hub.synth(),
             sink: output,
-            // 试听只写本机耳机（N-1121），与虚拟麦出口分开。
-            preview: crate::speak::aec_ref::tap(
-                Arc::new(PcmSink::new(Arc::clone(&engines.headphone)).with_label("preview")),
-                &platform.room_mic,
-            ),
+            // 试听只写本机耳机（N-1121），与虚拟麦出口分开，也不喂入 AEC 参考。
+            preview: Arc::new(PcmSink::new(Arc::clone(&engines.headphone)).with_label("preview")),
             clock: clock.clone(),
             gate: Arc::clone(&services.echo_gate),
             cutter: Some(Box::new(LazyCutter::new(
@@ -1456,10 +1475,7 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
         let st = state.clone();
         let slot = Arc::clone(&cue_block);
         let cue = crate::speak::cue::CuePlayer::new(
-            crate::speak::aec_ref::tap(
-                Arc::new(PcmSink::new(Arc::clone(&engines.headphone)).with_label("cue")),
-                &platform.room_mic,
-            ),
+            Arc::new(PcmSink::new(Arc::clone(&engines.headphone)).with_label("cue")),
             Arc::new(move || st.services().config.get()),
         )
         .with_block(Arc::new(move || {

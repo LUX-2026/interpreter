@@ -59,6 +59,79 @@ impl Default for VadConfig {
     }
 }
 
+/// `spec/config.schema.json` 中 `listen.vad.min_silence_s` 与 `end_grace_ms` 的默认值（用于判定是否显式覆盖）。
+pub const SCHEMA_DEFAULT_MIN_SILENCE_S: f32 = 0.6;
+pub const SCHEMA_DEFAULT_END_GRACE_MS: u32 = 800;
+
+/// 用户级「响应速度」（#18）：统一映射 `min_silence_s` 与 `end_grace_ms`。
+/// 默认 `Balanced` 与历史 schema 默认 `0.6s / 800ms` 保持一致。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VadResponseSpeed {
+    Fast,
+    #[default]
+    Balanced,
+    Accurate,
+}
+
+impl VadResponseSpeed {
+    pub fn parse(s: Option<&str>) -> Self {
+        match s.map(str::trim) {
+            Some("fast") => Self::Fast,
+            Some("accurate") => Self::Accurate,
+            _ => Self::Balanced,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Fast => "fast",
+            Self::Balanced => "balanced",
+            Self::Accurate => "accurate",
+        }
+    }
+
+    /// 返回 `(min_silence_s, end_grace_ms)`。
+    pub const fn vad_params(self) -> (f32, u32) {
+        match self {
+            Self::Fast => (0.3, 300),
+            Self::Balanced => (SCHEMA_DEFAULT_MIN_SILENCE_S, SCHEMA_DEFAULT_END_GRACE_MS),
+            Self::Accurate => (0.9, 1200),
+        }
+    }
+}
+
+/// 用户级「字幕密度」（#18）：统一映射 `force_window_s`（不改动 `min_speech_s` 与 `speech_pad_s`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VadSubtitleDensity {
+    #[default]
+    Dense,
+    Sparse,
+}
+
+impl VadSubtitleDensity {
+    pub fn parse(s: Option<&str>) -> Self {
+        match s.map(str::trim) {
+            Some("sparse") => Self::Sparse,
+            _ => Self::Dense,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Dense => "dense",
+            Self::Sparse => "sparse",
+        }
+    }
+
+    /// 返回 `force_window_s`。
+    pub const fn force_window_s(self) -> f32 {
+        match self {
+            Self::Dense => 3.0,
+            Self::Sparse => 1.5,
+        }
+    }
+}
+
 /// 概率滑动平均 + 滞回判决。
 pub struct SmoothedVad<E: VadEngine> {
     engine: E,
@@ -888,5 +961,29 @@ mod tests {
         let mut b = vec![0.1_f32; 16_000]; // 正好 1.0s：不补
         pad_short(&mut b, 16_000, 1.0, 1.25);
         assert_eq!(b.len(), 16_000);
+    }
+
+    #[test]
+    fn user_response_speed_and_subtitle_density_mappings() {
+        assert_eq!(VadResponseSpeed::parse(None), VadResponseSpeed::Balanced);
+        assert_eq!(
+            VadResponseSpeed::parse(Some("fast")),
+            VadResponseSpeed::Fast
+        );
+        assert_eq!(
+            VadResponseSpeed::parse(Some("accurate")),
+            VadResponseSpeed::Accurate
+        );
+        assert_eq!(VadResponseSpeed::Fast.vad_params(), (0.3, 300));
+        assert_eq!(VadResponseSpeed::Balanced.vad_params(), (0.6, 800));
+        assert_eq!(VadResponseSpeed::Accurate.vad_params(), (0.9, 1200));
+
+        assert_eq!(VadSubtitleDensity::parse(None), VadSubtitleDensity::Dense);
+        assert_eq!(
+            VadSubtitleDensity::parse(Some("sparse")),
+            VadSubtitleDensity::Sparse
+        );
+        assert!((VadSubtitleDensity::Dense.force_window_s() - 3.0).abs() < 1e-6);
+        assert!((VadSubtitleDensity::Sparse.force_window_s() - 1.5).abs() < 1e-6);
     }
 }
