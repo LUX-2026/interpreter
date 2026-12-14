@@ -116,6 +116,8 @@ EOF
     mkdir -p "$res/models/member-one" "$res/models/member-two"
     printf 'member one weights\n' > "$res/models/member-one/a.bin"
     printf 'member two weights\n' > "$res/models/member-two/b.bin"
+    # 单文件成员（真实推荐包里的 silero_vad.onnx 等），成员校验不能只认目录
+    printf 'vad weights\n' > "$res/models/silero_vad.onnx"
     printf '{"pack":"recommended","schema_version":2}\n' > "$res/model-pack.json"
     write_manifest "$res" "$res/bundle-manifest.json"
   }
@@ -388,21 +390,28 @@ else
       bad "清单与实际模型载荷不一致（多列/漏列）"
     fi
 
-    # 成员目录逐个存在（成员名只来自清单，不读计划槽位）
+    # 成员逐个存在（成员名只来自清单，不读计划槽位）。成员可以是目录（多文件模型），
+    # 也可以是单文件（如 silero_vad.onnx）；后者由上面的逐文件 sha256 校验保证内容。
     member_count=0
     member_bad=0
     while IFS= read -r m; do
       [ -n "$m" ] || continue
       member_count=$((member_count + 1))
-      [ -d "$RES/models/$m" ] && [ -n "$(find "$RES/models/$m" -type f -print -quit)" ] \
-        || { bad "推荐成员目录缺失或为空：models/${m}"; member_bad=1; }
+      member_path="$RES/models/$m"
+      if [ -d "$member_path" ]; then
+        [ -n "$(find "$member_path" -type f -print -quit)" ] \
+          || { bad "推荐成员目录为空：models/${m}"; member_bad=1; }
+      elif [ ! -s "$member_path" ]; then
+        bad "推荐成员缺失或为空：models/${m}"
+        member_bad=1
+      fi
     done <<EOF
 $(LC_ALL=C sort -u "$members_file")
 EOF
     if [ "$member_count" -gt 0 ] && [ "$member_bad" = 0 ]; then
       ok "推荐成员 ${member_count} 个：$(LC_ALL=C sort -u "$members_file" | tr '\n' ' ')"
     else
-      bad "推荐成员目录校验失败"
+      bad "推荐成员校验失败"
     fi
   fi
 fi
