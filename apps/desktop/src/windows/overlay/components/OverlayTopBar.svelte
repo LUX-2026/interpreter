@@ -1,0 +1,212 @@
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import { t, tf } from '$lib/i18n';
+  import type { PillLive } from '$lib/pill/live.svelte';
+  import DisplayPopover from '../DisplayPopover.svelte';
+  import OverlayChrome from '../OverlayChrome.svelte';
+  import SubtitleTopBar from '../SubtitleTopBar.svelte';
+  import type { SubtitleShow } from '../config';
+  import type { OverlayQuick } from '../quick';
+  import type { TopSlot, TopStatusTone } from '../topbar';
+
+  let {
+    chrome = $bindable<OverlayChrome | undefined>(undefined),
+    pillState,
+    announce,
+    collapsed,
+    latestText,
+    hotkeys,
+    listenActive,
+    schemeLabel,
+    phaseLine,
+    phaseWord,
+    translateOn,
+    voiceOn,
+    minutesOn,
+    aiConfigured = true,
+    recordOn,
+    narrow,
+    switchesIdle,
+    statusTone,
+    sceneName,
+    sceneFlash,
+    displayOpen,
+    unreadCount = 0,
+    show,
+    fontSize,
+    opacity,
+    quick,
+    minutesBadge,
+    slots,
+    failedCount,
+    onHide,
+    onExpand,
+    onPopoverChange,
+    onTranslate,
+    onVoice,
+    onMinutes,
+    onRecord,
+    onCollapse,
+    onTurnOffAll,
+    onFailed,
+    onDisplay,
+    onIconMinutes,
+    onFocusIn,
+    onPickShow,
+    onCollapseDisplay,
+    onResetPos,
+    onResetSize,
+    onOpenMore,
+    collapsedControls,
+  }: {
+    chrome?: OverlayChrome | undefined;
+    pillState: PillLive['state'];
+    announce: string;
+    collapsed: boolean;
+    latestText: string;
+    hotkeys: Record<string, string>;
+    listenActive: boolean;
+    schemeLabel: string;
+    phaseLine: string | null;
+    phaseWord: string;
+    translateOn: boolean;
+    voiceOn: boolean;
+    minutesOn: boolean;
+    aiConfigured?: boolean;
+    recordOn: boolean;
+    narrow: boolean;
+    switchesIdle: boolean;
+    statusTone: TopStatusTone;
+    sceneName: string | null;
+    sceneFlash: boolean;
+    displayOpen: boolean;
+    unreadCount?: number;
+    show: SubtitleShow;
+    fontSize: number;
+    opacity: number;
+    quick?: OverlayQuick;
+    minutesBadge: number | null;
+    slots: TopSlot[];
+    failedCount: number;
+    onHide: () => void;
+    onExpand: () => void;
+    onPopoverChange: (open: boolean) => void;
+    onTranslate: (on: boolean) => void;
+    onVoice: (on: boolean) => void;
+    onMinutes: (on: boolean) => void;
+    onRecord: () => void;
+    onCollapse: () => void;
+    onTurnOffAll: () => void;
+    onFailed: () => void;
+    onDisplay: () => void;
+    onIconMinutes: () => void;
+    onFocusIn: () => void;
+    onPickShow: (m: SubtitleShow) => void;
+    onCollapseDisplay: () => void;
+    onResetPos: () => void;
+    onResetSize: () => void;
+    onOpenMore: () => void;
+    collapsedControls?: Snippet;
+  } = $props();
+</script>
+
+<div class="topbar-anchor">
+  <OverlayChrome
+    bind:this={chrome}
+    state={pillState}
+    {announce}
+    {collapsed}
+    {latestText}
+    {hotkeys}
+    onhide={onHide}
+    onexpand={onExpand}
+    onpopoverchange={onPopoverChange}
+    {collapsedControls}
+  >
+    <SubtitleTopBar
+      title={t('overlay.region')}
+      {schemeLabel}
+      {phaseLine}
+      {phaseWord}
+      {translateOn}
+      {voiceOn}
+      {minutesOn}
+      {aiConfigured}
+      {recordOn}
+      {narrow}
+      {switchesIdle}
+      {listenActive}
+      {statusTone}
+      {sceneName}
+      {sceneFlash}
+      {displayOpen}
+      displayDisabled={false}
+      {minutesBadge}
+      {slots}
+      {onTranslate}
+      {onVoice}
+      {onMinutes}
+      {onRecord}
+      {onCollapse}
+      {onTurnOffAll}
+      {failedCount}
+      {onFailed}
+      {onDisplay}
+      {onIconMinutes}
+      {onFocusIn}
+    />
+  </OverlayChrome>
+  {#if displayOpen && !collapsed}
+    <div
+      class="hud-pop display-popover-anchor"
+      data-testid="display-popover-anchor"
+      data-anchored
+      role="region"
+      aria-label={t('hud.display')}
+    >
+      {#if unreadCount > 0}
+        <span class="display-unread" data-testid="bottom-unread">{tf('overlay.unspoken.count', { n: String(unreadCount) })}</span>
+      {/if}
+      <DisplayPopover
+        {show}
+        {fontSize}
+        {opacity}
+        writable={!!quick}
+        saveFailed={quick?.settings.saveFailed ?? false}
+        onshow={onPickShow}
+        onfont={(px) => void quick?.settings.setFontSize(px)}
+        onopacity={(pct) => void quick?.settings.setOpacity(pct / 100)}
+        oncollapse={onCollapseDisplay}
+        onresetpos={onResetPos}
+        onresetsize={onResetSize}
+        onmore={onOpenMore}
+        onretry={() => void quick?.settings.retryFailed()}
+      />
+    </div>
+  {/if}
+</div>
+
+<style>
+  .topbar-anchor {
+    position: relative;
+    flex: none;
+  }
+  .display-popover-anchor {
+    position: absolute;
+    right: 0;
+    top: 100%;
+    z-index: 30;
+    margin-top: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-3);
+    border-radius: var(--hud-r-lg);
+    background: var(--hud-pop-bg);
+    box-shadow: var(--shadow-hud);
+  }
+  .display-unread {
+    font-size: var(--hud-fs);
+    color: var(--hud-ink-2);
+  }
+</style>

@@ -1,0 +1,145 @@
+<script lang="ts">
+  import Mic from '@lucide/svelte/icons/mic';
+  import Radio from '@lucide/svelte/icons/radio';
+  import Send from '@lucide/svelte/icons/send';
+  import { rovingIndex } from '$lib/a11y/roving';
+  import { t } from '$lib/i18n';
+
+  export type SpeakModeVal = 'off' | 'hold' | 'auto';
+
+  let {
+    speakMode,
+    autoSend,
+    compact = false,
+    mini = false,
+    onRun,
+    onSetAutoSend,
+  }: {
+    speakMode: SpeakModeVal;
+    autoSend: boolean;
+    compact?: boolean;
+    mini?: boolean;
+    onRun: (cmd: string) => void;
+    onSetAutoSend: (on: boolean) => void;
+  } = $props();
+
+  let groupEl: HTMLElement | undefined = $state();
+  const focusableMode = $derived<'hold' | 'auto'>(speakMode === 'auto' ? 'auto' : 'hold');
+
+  function toggleMode(mode: 'hold' | 'auto'): void {
+    onRun(speakMode === mode ? 'cmd.speak_mode.off' : `cmd.speak_mode.${mode}`);
+  }
+
+  function onGroupKeyDown(e: KeyboardEvent): void {
+    if (!groupEl) return;
+    const btns = [...groupEl.querySelectorAll<HTMLButtonElement>('button')];
+    const cur = btns.indexOf(document.activeElement as HTMLButtonElement);
+    const next = rovingIndex(e.key, cur, btns.map((b) => b.disabled), 'horizontal');
+    if (next === null) return;
+    e.preventDefault();
+    btns[next]?.focus();
+  }
+</script>
+
+<div class="speak-controls" class:mini>
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <div
+    bind:this={groupEl}
+    class="hud-seg"
+    data-testid="speak-mode"
+    role="group"
+    aria-label={t('overlay.speakmode.label')}
+    onkeydown={onGroupKeyDown}
+  >
+    <button
+      type="button"
+      class="hud-seg-item"
+      data-testid="segmented-hold"
+      data-state={speakMode === 'hold' ? 'on' : 'off'}
+      aria-pressed={speakMode === 'hold'}
+      aria-label={t('overlay.speakmode.hold')}
+      tabindex={focusableMode === 'hold' ? 0 : -1}
+      onclick={() => toggleMode('hold')}
+    >
+      {#if compact}<Mic size={14} aria-hidden="true" />{:else}{t('overlay.speakmode.hold')}{/if}
+    </button>
+    <button
+      type="button"
+      class="hud-seg-item"
+      data-testid="segmented-auto"
+      data-state={speakMode === 'auto' ? 'on' : 'off'}
+      aria-pressed={speakMode === 'auto'}
+      aria-label={t('overlay.speakmode.auto')}
+      tabindex={focusableMode === 'auto' ? 0 : -1}
+      onclick={() => toggleMode('auto')}
+    >
+      {#if compact}<Radio size={14} aria-hidden="true" />{:else}{t('overlay.speakmode.auto')}{/if}
+    </button>
+  </div>
+  {#if speakMode === 'hold'}
+    <label
+      class="auto-send"
+      class:on={autoSend}
+      title={autoSend ? t('overlay.bottom.auto_send_on') : t('overlay.bottom.auto_send')}
+      data-testid="auto-send"
+    >
+      <input
+        type="checkbox"
+        checked={autoSend}
+        onchange={(e) => onSetAutoSend(e.currentTarget.checked)}
+      />
+      {#if compact}
+        <Send size={14} aria-hidden="true" />
+        <span class="sr-only">{autoSend ? t('overlay.bottom.auto_send_on') : t('overlay.bottom.auto_send')}</span>
+      {:else}
+        <span>{autoSend ? t('overlay.bottom.auto_send_on') : t('overlay.bottom.auto_send')}</span>
+      {/if}
+    </label>
+  {/if}
+</div>
+
+<style>
+  .speak-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .speak-controls.mini :global(.hud-seg-item) {
+    min-height: 24px;
+    padding: 0 8px;
+  }
+  .speak-controls.mini .auto-send {
+    min-height: 24px;
+    padding: 0 6px;
+  }
+  .auto-send {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: var(--hit-hud);
+    padding: 0 8px;
+    border-radius: var(--hud-r);
+    background: var(--hud-fill-faint);
+    color: var(--hud-ink-2);
+    font-size: var(--hud-fs);
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+  }
+  .auto-send.on {
+    color: var(--hud-ink);
+  }
+  .auto-send input {
+    margin: 0;
+    accent-color: var(--hud-speak);
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+</style>

@@ -1,0 +1,447 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "default_empty_config",
+      "description": "Empty {} config has no explicit local or cloud backend configured",
+      "config": {},
+      "expected": {
+        "ai_configured": false,
+        "local_text_configured": false,
+        "cloud_text_configured": false,
+        "translate_router_ok": true,
+        "minutes_router_ok": true
+      }
+    },
+    {
+      "id": "system_mt_without_backend_entry",
+      "description": "llm.local.primary=system_mt is valid even when llm.backends.system_mt is omitted",
+      "config": {
+        "llm": {
+          "local": { "primary": "system_mt" }
+        }
+      },
+      "expected": {
+        "ai_configured": true,
+        "local_text_configured": true,
+        "cloud_text_configured": false,
+        "translate_router_ok": true,
+        "minutes_router_ok": true
+      }
+    },
+    {
+      "id": "system_mt_with_backend_entry",
+      "description": "llm.local.primary=system_mt with explicit system_mt backend entry",
+      "config": {
+        "llm": {
+          "local": { "primary": "system_mt" },
+          "backends": {
+            "system_mt": { "kind": "system_mt" }
+          }
+        }
+      },
+      "expected": {
+        "ai_configured": true,
+        "local_text_configured": true,
+        "cloud_text_configured": false,
+        "translate_router_ok": false,
+        "minutes_router_ok": true
+      }
+    },
+    {
+      "id": "ollama_missing_base_url",
+      "description": "ollama backend with whitespace base_url is not configured",
+      "config": {
+        "llm": {
+          "local": { "primary": "ollama" },
+          "backends": {
+            "ollama": { "kind": "ollama", "base_url": "   ", "model": "qwen2.5" }
+          }
+        }
+      },
+      "expected": {
+        "ai_configured": false,
+        "local_text_configured": false,
+        "cloud_text_configured": false,
+        "translate_router_ok": false,
+        "minutes_router_ok": true
+      }
+    },
+    {
+      "id": "ollama_missing_model",
+      "description": "ollama backend with empty model is not configured",
+      "config": {
+        "llm": {
+          "local": { "primary": "ollama" },
+          "backends": {
+            "ollama": { "kind": "ollama", "base_url": "http://127.0.0.1:11434", "model": "" }
+          }
+        }
+      },
+      "expected": {
+        "ai_configured": false,
+        "local_text_configured": false,
+        "cloud_text_configured": false,
+        "translate_router_ok": false,
+        "minutes_router_ok": true
+      }
+    },
+    {
+      "id": "ollama_valid_local",
+      "description": "ollama backend with non-empty base_url and model is configured",
+      "config": {
+        "llm": {
+          "local": { "primary": "ollama" },
+          "backends": {
+            "ollama": { "kind": "ollama", "base_url": "http://127.0.0.1:11434", "model": "qwen2.5" }
+          }
+        }
+      },
+      "expected": {
+        "ai_configured": true,
+        "local_text_configured": true,
+        "cloud_text_configured": false,
+        "translate_router_ok": false,
+        "minutes_router_ok": true
+      }
+    },
+    {
+      "id": "cloud_whitespace_api_key",
+      "description": "cloud backend with whitespace-only api_key is not configured",
+      "config": {
+        "link": {
+          "listen": { "scheme": "text" },
+          "speak": { "scheme": "text" }
+        },
+        "llm": {
+          "tasks": {
+            "translate": { "mode": "cloud", "primary": "deepseek" }
+          },
+          "backends": {
+            "deepseek": {
+              "kind": "deepseek",
+              "base_url": "https://api.deepseek.com",
+              "model": "deepseek-chat",
+              "api_key": "   "
+            }
+          }
+        }
+      },
+      "expected": {
+        "ai_configured": false,
+        "local_text_configured": false,
+        "cloud_text_configured": false,
+        "translate_router_ok": true,
+        "minutes_router_ok": true
+      }
+    },
+    {
+      "id": "cloud_non_cloud_kind",
+      "description": "cloud route pointing to system_mt (not a cloud adapter kind) is rejected",
+      "config": {
+        "link": {
+          "listen": { "scheme": "text" },
+          "speak": { "scheme": "text" }
+        },
+        "llm": {
+          "tasks": {
+            "translate": { "mode": "cloud", "primary": "custom" }
+          },
+          "backends": {
+            "custom": {
+              "kind": "system_mt",
+              "base_url": "https://example.com/v1",
+              "model": "m",
+              "api_key": "sk-123"
+            }
+          }
+        }
+      },
+      "expected": {
+        "ai_configured": false,
+        "local_text_configured": false,
+        "cloud_text_configured": false,
+        "translate_router_ok": true,
+        "minutes_router_ok": true
+      }
+    },
+    {
+      "id": "mode_cloud_with_ollama_primary",
+      "description": "mode=cloud with local ollama primary is unconfigured and fails router validation",
+      "config": {
+        "link": {
+          "listen": { "scheme": "text" },
+          "speak": { "scheme": "text" }
+        },
+        "llm": {
+          "tasks": {
+            "translate": { "mode": "cloud", "primary": "ollama", "fallback": "deepseek" }
+          },
+          "backends": {
+            "ollama": { "kind": "ollama", "base_url": "http://127.0.0.1:11434", "model": "qwen2.5" },
+            "deepseek": {
+              "kind": "deepseek",
+              "base_url": "https://api.deepseek.com",
+              "model": "deepseek-chat",
+              "api_key": "sk-123"
+            }
+          }
+        }
+      },
+      "expected": {
+        "ai_configured": false,
+        "local_text_configured": false,
+        "cloud_text_configured": false,
+        "translate_router_ok": false,
+        "minutes_router_ok": true
+      }
+    },
+    {
+      "id": "mode_cloud_empty_primary_valid_fallback",
+      "description": "mode=cloud only checks primary; empty primary with valid fallback is unconfigured",
+      "config": {
+        "link": {
+          "listen": { "scheme": "text" },
+          "speak": { "scheme": "text" }
+        },
+        "llm": {
+          "tasks": {
+            "translate": { "mode": "cloud", "primary": "", "fallback": "deepseek" }
+          },
+          "backends": {
+            "deepseek": {
+              "kind": "deepseek",
+              "base_url": "https://api.deepseek.com",
+              "model": "deepseek-chat",
+              "api_key": "sk-123"
+            }
+          }
+        }
+      },
+      "expected": {
+        "ai_configured": false,
+        "local_text_configured": false,
+        "cloud_text_configured": false,
+        "translate_router_ok": false,
+        "minutes_router_ok": true
+      }
+    },
+    {
+      "id": "mode_primary_fallback_missing_fallback",
+      "description": "mode=primary_fallback with missing fallback fails router validation even if primary is valid",
+      "config": {
+        "link": {
+          "listen": { "scheme": "text" },
+          "speak": { "scheme": "text" }
+        },
+        "llm": {
+          "tasks": {
+            "translate": { "mode": "primary_fallback", "primary": "deepseek" }
+          },
+          "backends": {
+            "deepseek": {
+              "kind": "deepseek",
+              "base_url": "https://api.deepseek.com",
+              "model": "deepseek-chat",
+              "api_key": "sk-123"
+            }
+          }
+        }
+      },
+      "expected": {
+        "ai_configured": true,
+        "local_text_configured": false,
+        "cloud_text_configured": true,
+        "translate_router_ok": false,
+        "minutes_router_ok": true
+      }
+    },
+    {
+      "id": "minutes_follow_omitted",
+      "description": "minutes.follow omitted defaults to independent minutes route",
+      "config": {
+        "link": {
+          "listen": { "scheme": "text" },
+          "speak": { "scheme": "text" }
+        },
+        "llm": {
+          "tasks": {
+            "translate": { "mode": "cloud", "primary": "deepseek" },
+            "minutes": { "enabled": true, "mode": "cloud", "primary": "ollama" }
+          },
+          "backends": {
+            "ollama": { "kind": "ollama", "base_url": "http://127.0.0.1:11434", "model": "qwen2.5" },
+            "deepseek": {
+              "kind": "deepseek",
+              "base_url": "https://api.deepseek.com",
+              "model": "deepseek-chat",
+              "api_key": "sk-123"
+            }
+          }
+        }
+      },
+      "expected": {
+        "ai_configured": true,
+        "local_text_configured": false,
+        "cloud_text_configured": true,
+        "translate_router_ok": true,
+        "minutes_router_ok": false
+      }
+    },
+    {
+      "id": "minutes_follow_false",
+      "description": "minutes.follow=false uses independent minutes route",
+      "config": {
+        "link": {
+          "listen": { "scheme": "text" },
+          "speak": { "scheme": "text" }
+        },
+        "llm": {
+          "tasks": {
+            "translate": { "mode": "cloud", "primary": "deepseek" },
+            "minutes": { "enabled": true, "follow": false, "mode": "cloud", "primary": "ollama" }
+          },
+          "backends": {
+            "ollama": { "kind": "ollama", "base_url": "http://127.0.0.1:11434", "model": "qwen2.5" },
+            "deepseek": {
+              "kind": "deepseek",
+              "base_url": "https://api.deepseek.com",
+              "model": "deepseek-chat",
+              "api_key": "sk-123"
+            }
+          }
+        }
+      },
+      "expected": {
+        "ai_configured": true,
+        "local_text_configured": false,
+        "cloud_text_configured": true,
+        "translate_router_ok": true,
+        "minutes_router_ok": false
+      }
+    },
+    {
+      "id": "minutes_follow_true",
+      "description": "minutes.follow=true inherits translate route",
+      "config": {
+        "link": {
+          "listen": { "scheme": "text" },
+          "speak": { "scheme": "text" }
+        },
+        "llm": {
+          "tasks": {
+            "translate": { "mode": "cloud", "primary": "deepseek" },
+            "minutes": { "enabled": true, "follow": true, "mode": "cloud", "primary": "ollama" }
+          },
+          "backends": {
+            "ollama": { "kind": "ollama", "base_url": "http://127.0.0.1:11434", "model": "qwen2.5" },
+            "deepseek": {
+              "kind": "deepseek",
+              "base_url": "https://api.deepseek.com",
+              "model": "deepseek-chat",
+              "api_key": "sk-123"
+            }
+          }
+        }
+      },
+      "expected": {
+        "ai_configured": true,
+        "local_text_configured": false,
+        "cloud_text_configured": true,
+        "translate_router_ok": true,
+        "minutes_router_ok": true
+      }
+    },
+    {
+      "id": "never_cloud_fallback_with_system_mt",
+      "description": "never_cloud_fallback=true allows ollama -> system_mt fallback",
+      "config": {
+        "link": {
+          "listen": { "scheme": "text" },
+          "speak": { "scheme": "text" }
+        },
+        "llm": {
+          "never_cloud_fallback": true,
+          "tasks": {
+            "translate": { "mode": "primary_fallback", "primary": "ollama", "fallback": "system_mt" }
+          },
+          "backends": {
+            "ollama": { "kind": "ollama", "base_url": "http://127.0.0.1:11434", "model": "qwen2.5" },
+            "system_mt": { "kind": "system_mt" }
+          }
+        }
+      },
+      "expected": {
+        "ai_configured": true,
+        "local_text_configured": false,
+        "cloud_text_configured": true,
+        "translate_router_ok": true,
+        "minutes_router_ok": true
+      }
+    },
+    {
+      "id": "never_cloud_fallback_with_cloud",
+      "description": "never_cloud_fallback=true blocks unconfigured ollama -> valid cloud fallback",
+      "config": {
+        "link": {
+          "listen": { "scheme": "text" },
+          "speak": { "scheme": "text" }
+        },
+        "llm": {
+          "never_cloud_fallback": true,
+          "tasks": {
+            "translate": { "mode": "primary_fallback", "primary": "ollama", "fallback": "deepseek" }
+          },
+          "backends": {
+            "ollama": { "kind": "ollama", "base_url": "http://127.0.0.1:11434", "model": "" },
+            "deepseek": {
+              "kind": "deepseek",
+              "base_url": "https://api.deepseek.com",
+              "model": "deepseek-chat",
+              "api_key": "sk-123"
+            }
+          }
+        }
+      },
+      "expected": {
+        "ai_configured": false,
+        "local_text_configured": false,
+        "cloud_text_configured": false,
+        "translate_router_ok": true,
+        "minutes_router_ok": true
+      }
+    },
+    {
+      "id": "asymmetric_listen_local_speak_text",
+      "description": "listen=local (valid ollama) + speak=text (unconfigured deepseek) yields ai_configured=false",
+      "config": {
+        "link": {
+          "listen": { "scheme": "local" },
+          "speak": { "scheme": "text" }
+        },
+        "llm": {
+          "local": { "primary": "ollama" },
+          "tasks": {
+            "translate": { "mode": "cloud", "primary": "deepseek" }
+          },
+          "backends": {
+            "ollama": { "kind": "ollama", "base_url": "http://127.0.0.1:11434", "model": "qwen2.5" },
+            "deepseek": {
+              "kind": "deepseek",
+              "base_url": "https://api.deepseek.com",
+              "model": "deepseek-chat",
+              "api_key": ""
+            }
+          }
+        }
+      },
+      "expected": {
+        "ai_configured": false,
+        "local_text_configured": true,
+        "cloud_text_configured": false,
+        "translate_router_ok": true,
+        "minutes_router_ok": true
+      }
+    }
+  ]
+}

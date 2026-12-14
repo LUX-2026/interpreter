@@ -1,0 +1,447 @@
+<script lang="ts">
+  // 首次引导（票 35）：4 步（欢迎 → 权限 → 翻译服务 → 语言对），完成页不占步骤编号。
+  // 状态与外部能力全部经 `WizardServices`；纯判定在 `$lib/wizard/flow`；各步细节在 `steps/*.svelte`。
+  import { onDestroy, onMount, tick } from 'svelte';
+  import { t, tf, type MessageKey } from '$lib/i18n';
+  import { commands } from '$lib/bindings';
+  import Alert from '$lib/components/Alert.svelte';
+  import Button from '$lib/components/Button.svelte';
+  import { ModelsController } from '$lib/settings/models/controller.svelte';
+  import { idleModelsServices, type ModelsServices } from '$lib/settings/models/services';
+  import type { RealtimeView, TrChoice } from '$lib/wizard/StepTranslate.svelte';
+  import { friendlyMessage } from '$lib/wizard/logic';
+  import { backendEntry, translatePrimary } from '$lib/settings/ai/logic';
+  import type { ConfigView } from '$lib/settings/types';
+  import {
+    attachWindowCloseGuard, buildPersistedState, deriveModelSummary, deriveWizardCompletion, devWizardOverrides,
+    fetchRealtimeView, fetchSystemMtView, initialWizardSlices, localProbeView,
+    parseLangFromConfig, permFollowUp, reachedStep, realtimeReady, resolveConfigForm,
+    resolvePersistedBootstrap, translateReady, verifySavedCloudKey, WIZARD_DESCS, WIZARD_TITLES,
+    type WizardStepNo, WIZARD_TOTAL_STEPS,
+  } from '$lib/wizard/flow';
+  import { trapFocus } from '$lib/wizard/focusTrap';
+  import { parseWizardRoute } from '$lib/wizard/route';
+  import { notReadyServices } from '$lib/wizard/services';
+  import type { PermEntry, PermKind, PermState, PackStatus, WizardServices, VmicStatusView } from '$lib/wizard/types';
+  import type { VmicState } from '$lib/vmic/logic';
+  import WelcomeStep from './steps/WelcomeStep.svelte';
+  import AuthorizeStep from './steps/AuthorizeStep.svelte';
+  import TranslateStep, { type RtState, type TrState } from './steps/TranslateStep.svelte';
+  import LanguageStep, { type LangState } from './steps/LanguageStep.svelte';
+  import DoneStep from './steps/DoneStep.svelte';
+
+  let {
+    services = { ...notReadyServices, closeWindow: async () => { await commands.closeWindow('wizard'); } },
+    modelsSupply = idleModelsServices,
+  }: { services?: WizardServices; modelsSupply?: ModelsServices } = $props();
+
+  // svelte-ignore state_referenced_locally
+  const mctl = new ModelsController(modelsSupply, friendlyMessage);
+  const initSlices = initialWizardSlices();
+
+  let packStatus = $state<PackStatus | null>(null);
+  let modelLater = $state(false), step = $state<WizardStepNo>(1), maxReached = $state<WizardStepNo>(1), onCompletion = $state(false);
+  let notice = $state<string | null>(null), perms = $state<PermEntry[]>([]), permsLoading = $state(true), sysAudioRestart = $state(false);
+  let vmicStatus = $state<VmicStatusView | null>(null), vmicInstallerOpened = $state(false);
+  let doneSteps = $state<string[]>([]), laterSteps = $state<string[]>([]), loaded = $state(false), config = $state<ConfigView | null>(null);
+  let reviewMode = $state(false), originalDone = $state(false), closeHintSeen = $state<boolean | null>(null), showCloseHint = $state(false);
+
+  let tr = $state<TrState>(initSlices.tr);
+  let rt = $state<RtState>(initSlices.rt);
+  let lang = $state<LangState>(initSlices.lang);
+
+  let localProbeSeq = 0;
+  let savedVerifySeq = 0;
+  let lastCompletionSignature = '';
+  let closing = false;
+  let devPreview = false;
+  let translateStepRef = $state<{ cancelPendingKey: () => void; commit: () => Promise<boolean> } | undefined>(undefined);
+  let languageStepRef = $state<{ commit: () => Promise<boolean> } | undefined>(undefined);
+
+  const vmicState = $derived(vmicStatus ? (vmicStatus.state as VmicState) : null);
+  const modelSummary = $derived(deriveModelSummary(mctl, packStatus, modelLater, t('wizard.model.failed_item_fallback')));
+  const localKind = $derived<'ollama' | 'lmstudio'>(tr.localProvider === 'lmstudio' ? 'lmstudio' : 'ollama');
+  const localBaseUrl = $derived(config ? (backendEntry(config, tr.localProvider)?.baseUrl ?? null) : null);
+  const rtConsented = $derived(rt.consent[rt.provider] === true || rt.confirmedProvider === rt.provider);
+  const realtimeUsable = $derived(realtimeReady({ provider: rt.provider, auth: rt.auth, project: rt.project, keys: rt.keys, saved: rt.saved, adc: rt.adc }, rtConsented));
+  const realtimeView = $derived<RealtimeView>({ provider: rt.provider, auth: rt.auth, project: rt.project, keys: rt.keys, saved: rt.saved, adc: rt.adc, consent: rtConsented, clones: rt.clones });
+  const micRequired = $derived(perms.length === 0 || perms.some((p) => p.kind === 'microphone' && p.required));
+
+  const completionBundle = $derived(
+    deriveWizardCompletion({
+      perms, sysAudioRestart, micRequired, trChoice: tr.choice, trProvider: tr.provider, trLocalProvider: tr.localProvider,
+      localProbe: tr.localProbe, sysmtState: tr.sysmtState, realtimeUsable, rtBothCloud: rt.bothCloud, rtProvider: rt.provider,
+      keyVerified: tr.keyVerified, config, modelReady: modelSummary.modelReady, modelsUnreadable: mctl.loadError !== null,
+      vmicState, realtimeLabel: (p) => tf('wizard.tr.realtime_name', { provider: p }),
+    }),
+  );
+  const completion = $derived(completionBundle.completion);
+  const view = $derived(completionBundle.view);
+
+  const canNext = $derived(
+    step === 2 ? perms.length > 0 && perms.every((p) => !p.required || p.satisfied)
+      : step === 3 ? translateReady(tr.choice, tr.keyVerified === true, tr.sysmtState === 'installed', realtimeUsable)
+      : true,
+  );
+  const progress = $derived(tf('wizard.step.progress', { n: String(reachedStep(maxReached)), total: String(WIZARD_TOTAL_STEPS) }));
+  const stepKey = $derived(onCompletion ? 'done' : step);
+
+  async function verifySaved(pid: string): Promise<void> {
+    const mine = ++savedVerifySeq;
+    tr.keyBusy = true;
+    const res = await verifySavedCloudKey(services, pid, config, t('wizard.tr.fail_connect'));
+    if (mine === savedVerifySeq) {
+      if (tr.choice === 'cloud' && tr.provider === pid) {
+        tr.keyVerified = res.verified;
+        tr.keyFail = res.fail;
+      }
+      tr.keyBusy = false;
+    }
+  }
+
+  async function refreshConfig(applyForm = false): Promise<ConfigView | null> {
+    if (!services.loadConfig) return null;
+    try {
+      const cfg = await services.loadConfig();
+      config = cfg;
+      if (!cfg) return null;
+      const parsed = parseLangFromConfig(cfg, { originalDone, reviewMode, langUserTouched: lang.userTouched });
+      lang.mine = parsed.mine; lang.peer = parsed.peer; lang.saved = { mine: parsed.mine, peer: parsed.peer }; lang.needsAutoWrite = parsed.seedAuto;
+      const resolved = resolveConfigForm(cfg, { applyForm, currentProvider: tr.provider, currentLocalProvider: tr.localProvider, doneSteps });
+      tr.localProvider = resolved.localProvider;
+      tr.provider = resolved.provider;
+      if (resolved.baseUrl !== null) tr.baseUrl = resolved.baseUrl;
+      if (resolved.model !== null) tr.model = resolved.model;
+      tr.keySaved = resolved.keySaved;
+      if (tr.choice === 'cloud' && tr.provider === resolved.pid && tr.keySaved) {
+        if (resolved.trusted) tr.keyVerified = true;
+        else { tr.keyVerified = null; void verifySaved(resolved.pid); }
+      }
+      return cfg;
+    } catch (e) { notice = friendlyMessage(e); return null; }
+  }
+
+  function persistedNow(done: boolean, flowFinished: boolean, atStep: WizardStepNo = step, guided = false) {
+    return buildPersistedState({
+      step: atStep, reviewMode, originalDone, done, aiChoice: tr.choice,
+      doneSteps, laterSteps, flowFinished, guided, missing: completion.missing,
+    });
+  }
+
+  function focusTitle() { void tick().then(() => document.getElementById('wiz-title')?.focus()); }
+  async function tryNotice(fn: () => Promise<unknown>): Promise<boolean> {
+    try { await fn(); return true; } catch (e) { notice = friendlyMessage(e); return false; }
+  }
+  async function save(done = false, flowFinished = false, atStep: WizardStepNo = step, guided = false) {
+    return tryNotice(() => services.saveProgress(persistedNow(done, flowFinished, atStep, guided)));
+  }
+  async function refreshPerms() {
+    try { perms = await services.getPerms(); } catch (e) { notice = friendlyMessage(e); } finally { permsLoading = false; }
+  }
+  async function authorize(kind: PermKind) {
+    const before = perms.find((p) => p.kind === kind)?.state ?? 'not_determined';
+    await tryNotice(async () => {
+      const after = await services.authorize(kind);
+      await refreshPerms();
+      const follow = permFollowUp(kind, before, after);
+      if (follow === 'open_settings' || follow === 'retry') await services.openSystemSettings(kind);
+      if (follow === 'restart') sysAudioRestart = true;
+    });
+  }
+  async function refreshVmic() {
+    if (services.virtualMicStatus) try { vmicStatus = await services.virtualMicStatus(); } catch { /* ignore */ }
+  }
+  async function installVmic() {
+    if (services.openVmicInstaller) await tryNotice(async () => { await services.openVmicInstaller!(); vmicInstallerOpened = true; });
+  }
+  const restartApp = () => tryNotice(async () => { await services.restartApp?.(); }).then(() => undefined);
+  async function refreshPack() { try { packStatus = (await services.packStatus?.()) ?? null; } catch { packStatus = null; } }
+  const modelsRun = (fn: () => Promise<void>) => tryNotice(fn).then(() => undefined);
+
+  async function probeLocalNow(): Promise<void> {
+    if (!services.probeLocal) { tr.localProbe = null; return; }
+    const seq = ++localProbeSeq;
+    tr.localProbing = true;
+    try {
+      const r = await services.probeLocal(localKind, localBaseUrl);
+      if (seq === localProbeSeq) tr.localProbe = localProbeView(r);
+    } catch {
+      if (seq === localProbeSeq) tr.localProbe = { state: 'unknown', ready: false, model: null, action: 'recheck' };
+    } finally {
+      if (seq === localProbeSeq) tr.localProbing = false;
+    }
+  }
+
+  async function loadRealtime(applyDrafts: boolean) {
+    try {
+      const st = await fetchRealtimeView(services);
+      if (!st) { rt.loaded = false; return; }
+      rt.adc = st.adc; rt.saved = st.saved; rt.bothCloud = st.bothCloud; rt.clones = st.doubaoClones;
+      rt.consent = { gemini: st.consent.gemini, doubao: st.consent.doubao };
+      if (applyDrafts) { rt.provider = st.provider; rt.auth = st.auth; rt.project = st.project; }
+      rt.loaded = true;
+    } catch { rt.adc = 'unknown'; rt.loaded = false; }
+  }
+
+  async function loadSystemMt() {
+    const res = await fetchSystemMtView(
+      services,
+      (s) => t((s === 'installed' || s === 'supported' || s === 'unsupported' ? `settings.ai.sysmt.short.${s}` : 'settings.ai.sysmt.short.error') as MessageKey),
+      (speak, listen) => tf('settings.ai.sysmt.direction_detail', { speak, listen }),
+    );
+    tr.sysmtState = res.state;
+    tr.sysmtDetail = res.detail;
+  }
+
+  function goStep(n: WizardStepNo) {
+    if (step === 3 && n !== 3) { savedVerifySeq++; translateStepRef?.cancelPendingKey(); }
+    step = n;
+    if (n > maxReached) maxReached = n;
+    notice = null;
+    if (n === 3 && tr.choice === 'local') void probeLocalNow();
+    if (n === 3 && tr.choice === 'system_mt' && !tr.sysmtBusy) void loadSystemMt();
+    if (n === 3 && tr.choice === 'realtime' && rt.loaded) void loadRealtime(false);
+    focusTitle();
+  }
+  async function persistCompletion(force = false, guided = false): Promise<boolean> {
+    if (devPreview) return true;
+    const c = completion;
+    const signature = `${c.done}:${c.resume}:${c.missing.join(',')}:${doneSteps.join(',')}:${laterSteps.join(',')}`;
+    if (!force && signature === lastCompletionSignature) return true;
+    const ok = await save(c.done, true, c.done ? 4 : c.resume, guided);
+    if (ok) lastCompletionSignature = signature;
+    return ok;
+  }
+  async function enterCompletion() {
+    if (onCompletion) return;
+    if (tr.choice === 'local') await probeLocalNow();
+    await refreshConfig(false);
+    if (!(await persistCompletion(true))) return;
+    onCompletion = true;
+    notice = null;
+    focusTitle();
+  }
+
+  async function next() {
+    if (!canNext) return;
+    if (step === 3) {
+      savedVerifySeq++;
+      if (!(await (translateStepRef?.commit() ?? Promise.resolve(true)))) return;
+      if (!doneSteps.includes('ai')) doneSteps = [...doneSteps, 'ai'];
+    }
+    if (step === 4 && !(await (languageStepRef?.commit() ?? Promise.resolve(true)))) return;
+    if (step === 2 && !doneSteps.includes('perms')) doneSteps = [...doneSteps, 'perms'];
+    if (step < WIZARD_TOTAL_STEPS) { goStep((step + 1) as WizardStepNo); await save(false); }
+    else await enterCompletion();
+  }
+
+  async function back() {
+    if (!onCompletion && step > 1) { goStep((step - 1) as WizardStepNo); await save(false); }
+  }
+
+  $effect(() => {
+    if (!onCompletion) return;
+    void `${completion.done}:${completion.resume}:${completion.missing.join(',')}:${doneSteps.join(',')}:${laterSteps.join(',')}`;
+    void persistCompletion();
+  });
+
+  async function performClose() {
+    if (closing) return;
+    closing = true;
+    if (!(await tryNotice(() => services.closeWindow()))) closing = false;
+  }
+  async function requestClose(opts: { save: boolean }) {
+    if (closing) return;
+    if (showCloseHint) return acknowledgeCloseHint();
+    if (closeHintSeen === false) {
+      showCloseHint = true;
+      try { await services.markCloseHintSeen?.(); } catch { /* ignore */ }
+      if (opts.save) await (onCompletion ? persistCompletion(true) : save(false));
+      return;
+    }
+    if (opts.save) await (onCompletion ? persistCompletion(true) : save(false));
+    await performClose();
+  }
+  async function acknowledgeCloseHint() {
+    try { await services.markCloseHintSeen?.(); } catch { /* ignore */ }
+    closeHintSeen = true; showCloseHint = false;
+    await performClose();
+  }
+  async function skipTranslate() {
+    savedVerifySeq++; translateStepRef?.cancelPendingKey(); tr.keyBusy = false; tr.choice = 'later';
+    if (!laterSteps.includes('ai')) laterSteps = [...laterSteps, 'ai'];
+    goStep(4);
+    await save(false);
+  }
+  function focusFirstGap() {
+    const first = view.rows[0];
+    if (!first) return;
+    const row = document.querySelector<HTMLElement>(`[data-wizard-gap="${first}"]`);
+    row?.scrollIntoView?.({ block: 'nearest' }); row?.focus();
+  }
+  const finish = async () => { if (await persistCompletion(true, true)) await performClose(); };
+
+  let unsubOpen: (() => void) | undefined;
+  let unsubPerm: (() => void) | undefined;
+  let unCloseRequested: (() => void) | undefined;
+  let permRefreshTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const onReturn = () => {
+    void refreshPerms(); void refreshVmic(); void refreshConfig(false); void refreshPack();
+    if (tr.choice === 'realtime' && rt.loaded) void loadRealtime(false);
+    if ((tr.choice === 'system_mt' || translatePrimary(config) === 'system_mt') && !tr.sysmtBusy) void loadSystemMt();
+  };
+  const onVisible = () => { if (document.visibilityState === 'visible') onReturn(); };
+  const onKeydown = (e: KeyboardEvent) => { if (e.key === 'Escape') void requestClose({ save: !onCompletion }); };
+
+  function onPermChanged(kind: PermKind, state: PermState) {
+    if (kind !== 'microphone' && kind !== 'system_audio') return;
+    if (kind === 'system_audio' && state === 'granted' && perms.length > 0 && (perms.find((p) => p.kind === kind)?.state ?? 'not_determined') !== 'granted') {
+      sysAudioRestart = true;
+    }
+    clearTimeout(permRefreshTimer);
+    permRefreshTimer = setTimeout(() => void refreshPerms(), 250);
+  }
+
+  async function applyRoute(route: unknown): Promise<void> {
+    const target = parseWizardRoute(route);
+    if (!target) return;
+    if (target === 'reset') {
+      reviewMode = false; originalDone = false; doneSteps = []; laterSteps = []; tr.choice = null;
+      lang = initialWizardSlices().lang;
+      await tryNotice(async () => { await services.setLanguages?.({ per_sentence: true }); await refreshConfig(false); });
+      await tryNotice(() => services.saveProgress({ ...persistedNow(false, false, 1), guided: false, pending: [] }));
+      goStep(1);
+      return;
+    }
+    if (target === 'replay') { reviewMode = originalDone; goStep(1); return; }
+    goStep(2);
+  }
+
+  onMount(() => {
+    void (async () => {
+      let pending: string | null = null;
+      try {
+        const p = await services.loadPersisted?.();
+        pending = (await services.openPending?.()) ?? null;
+        const boot = resolvePersistedBootstrap(p, pending);
+        if (boot) {
+          step = boot.step; maxReached = boot.maxReached; onCompletion = boot.onCompletion; reviewMode = boot.reviewMode;
+          originalDone = boot.originalDone; doneSteps = boot.doneSteps; laterSteps = boot.laterSteps; modelLater = boot.modelLater;
+          if (boot.aiChoice) tr.choice = boot.aiChoice;
+        }
+        await refreshConfig(true);
+      } catch (e) { notice = friendlyMessage(e); }
+      if (import.meta.env.DEV) {
+        const dev = devWizardOverrides(location.search);
+        if (dev.wizdone) { onCompletion = true; devPreview = true; }
+        if (dev.provider) { tr.provider = dev.provider.id; tr.baseUrl = dev.provider.baseUrl; tr.model = dev.provider.model; }
+        if (dev.localProviderId) tr.localProvider = dev.localProviderId;
+        if (dev.choice) tr.choice = dev.choice as TrChoice;
+      }
+      if (pending) await applyRoute(pending);
+      if (tr.choice === 'system_mt' || translatePrimary(config) === 'system_mt') await loadSystemMt();
+      if (tr.choice === 'realtime') await loadRealtime(true);
+      if (tr.choice === 'local') void probeLocalNow();
+      try { closeHintSeen = (await services.closeHintSeen?.()) ?? true; } catch { closeHintSeen = true; }
+      loaded = true;
+      try { await services.runCheck(); } catch (e) { notice = friendlyMessage(e); }
+      await refreshPerms(); await refreshVmic(); await refreshPack();
+      void mctl.start();
+    })();
+    unsubOpen = services.onOpen?.((r) => void applyRoute(r));
+    unsubPerm = services.onPermChanged?.(onPermChanged);
+    void attachWindowCloseGuard(() => closing, () => void requestClose({ save: !onCompletion })).then((un) => { unCloseRequested = un; });
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onVisible);
+  });
+
+  onDestroy(() => {
+    unsubOpen?.(); unsubPerm?.(); unCloseRequested?.();
+    window.removeEventListener('focus', onReturn);
+    document.removeEventListener('visibilitychange', onVisible);
+    clearTimeout(permRefreshTimer);
+    savedVerifySeq++;
+    mctl.stop();
+  });
+
+  const trap = (node: HTMLElement) => trapFocus(node, { initial: true });
+  let bodyEl = $state<HTMLElement | null>(null);
+  let bodyMore = $state(false);
+  const syncBodyFade = () => { if (bodyEl) bodyMore = bodyEl.scrollHeight - bodyEl.clientHeight - bodyEl.scrollTop > 4; };
+  $effect(() => {
+    void step; void onCompletion; void perms; void permsLoading; void vmicStatus; void modelSummary.modelBlockKind;
+    const id = setTimeout(syncBodyFade, 0);
+    return () => clearTimeout(id);
+  });
+</script>
+
+<main class="flex h-screen w-full min-w-0 flex-col overflow-hidden bg-[var(--bg)] text-body text-[var(--ink)]" data-testid="wizard-root" data-step={onCompletion ? 'done' : step} data-loaded={loaded}>
+  <div class="flex min-h-0 min-w-0 flex-1 flex-col" role="dialog" aria-modal="true" aria-labelledby="wiz-title" tabindex="-1" use:trap onkeydown={onKeydown} data-testid="wizard-dialog">
+    <header class="flex shrink-0 flex-col gap-1 px-6 pt-5" data-testid="wizard-header">
+      <nav class="flex items-center gap-1.5">
+        {#each [1, 2, 3, 4] as n (n)}
+          <i class="progress-seg {n <= maxReached ? 'on' : ''}" aria-hidden="true" data-testid="wizard-dot-{n}"></i>
+        {/each}
+        <span class="ml-2 text-small text-[var(--ink-2)]" aria-hidden="true" data-testid="wizard-progress">{progress}</span>
+        <span class="sr-only">{progress}</span>
+      </nav>
+      {#if onCompletion || step > 1}
+        <h2 id="wiz-title" class="m-0 mt-2 text-display font-semibold" tabindex="-1" data-testid="wizard-title">
+          {t(onCompletion ? 'wizard.done.heading' : step === 2 && !micRequired ? 'wizard.perm.heading_listen' : WIZARD_TITLES[step])}
+        </h2>
+        {#if !onCompletion}<p class="m-0 text-body text-[var(--ink-2)]">{t(WIZARD_DESCS[step])}</p>{/if}
+      {/if}
+    </header>
+
+    <div class="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden break-words px-6 py-4 {!onCompletion && step === 1 ? 'flex flex-col' : ''}" class:body-fade={bodyMore} bind:this={bodyEl} onscroll={syncBodyFade} data-testid="wizard-body">
+      {#if notice}<Alert tone="info" role="status" class="mb-3 break-words" data-testid="wizard-notice">{notice}</Alert>{/if}
+      {#key stepKey}
+        <div class="step-panel {!onCompletion && step === 1 ? 'my-auto' : ''}" data-testid="wizard-step-panel">
+          {#if onCompletion}
+            <DoneStep {services} {mctl} {view} onNotice={(m) => (notice = m)} onAuthorize={authorize} onProbeLocal={probeLocalNow} onModelsRun={modelsRun} onInstallVmic={installVmic} onRefreshVmic={refreshVmic} onRefreshPerms={refreshPerms} onRestartApp={restartApp} />
+          {:else if step === 1}
+            <WelcomeStep />
+          {:else if step === 2}
+            <AuthorizeStep {services} {modelsSupply} {mctl} {perms} {permsLoading} {sysAudioRestart} bind:vmicStatus {vmicInstallerOpened} modelBlockKind={modelSummary.modelBlockKind} modelFailures={modelSummary.modelFailures} modelPausedBytes={modelSummary.modelPausedBytes} plan={packStatus?.plan ?? 'recommended'} onModelLater={(v) => (modelLater = v)} bind:laterSteps onNotice={(m) => (notice = m)} onRefreshPerms={refreshPerms} onRefreshVmic={refreshVmic} onRefreshPack={refreshPack} onAuthorize={authorize} onInstallVmic={installVmic} onRestartApp={restartApp} onSaveProgress={() => save(false)} onModelsRun={modelsRun} />
+          {:else if step === 3}
+            <TranslateStep bind:this={translateStepRef} {services} {config} bind:tr bind:rt {realtimeView} onNotice={(m) => (notice = m)} onRefreshConfig={refreshConfig} onProbeLocal={probeLocalNow} onLoadSystemMt={loadSystemMt} onLoadRealtime={loadRealtime} onVerifySaved={verifySaved} />
+          {:else}
+            <LanguageStep bind:this={languageStepRef} {services} bind:lang onNotice={(m) => (notice = m)} onLanguageChanged={() => { if (tr.choice === 'system_mt' || translatePrimary(config) === 'system_mt') void loadSystemMt(); }} />
+          {/if}
+        </div>
+      {/key}
+    </div>
+
+    {#if showCloseHint}
+      <div class="mx-6 mb-2 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-[var(--radius)] border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2 text-small" role="status" data-testid="wizard-close-hint">
+        <span class="min-w-0 flex-1 break-words text-[var(--ink-2)]">{t('wizard.done.close_hint')}</span>
+        <Button size="sm" onclick={() => void acknowledgeCloseHint()} data-testid="wizard-close-hint-ok">{t('wizard.done.close_hint_ok')}</Button>
+      </div>
+    {/if}
+
+    <footer class="flex min-h-16 shrink-0 flex-wrap items-center gap-3 border-t border-[var(--line)] px-6 py-3" data-testid="wizard-footer">
+      {#if onCompletion}
+        {#if view.ready}
+          <Button class="ml-auto" variant="primary" onclick={() => void finish()} data-testid="wizard-finish">{t('common.finish')}</Button>
+        {:else}
+          <Button variant="ghost" onclick={() => void finish()} data-testid="wizard-done-later">{t('wizard.done.later')}</Button>
+          <Button class="ml-auto" variant="primary" onclick={focusFirstGap} data-testid="wizard-done-fix">{t('wizard.done.action.fix')}</Button>
+        {/if}
+      {:else}
+        {#if step > 1}<Button variant="ghost" onclick={back} data-testid="wizard-back">{t('common.prev')}</Button>{/if}
+        {#if step === 3}<Button variant="ghost" onclick={() => void skipTranslate()} data-testid="wizard-tr-later">{t('wizard.tr.later')}</Button>{/if}
+        <Button class={step === 1 ? '' : 'ml-auto'} full={step === 1} variant="primary" disabled={!canNext} onclick={() => void next()} data-testid="wizard-next">{t(step === 1 ? 'wizard.welcome.start' : 'common.next')}</Button>
+      {/if}
+    </footer>
+  </div>
+</main>
+
+<style>
+  .progress-seg { display: inline-block; width: 36px; height: 3px; border-radius: 999px; background: var(--line); transition: background-color var(--dur) var(--ease); }
+  .progress-seg.on { background: var(--accent); }
+  .body-fade { mask-image: linear-gradient(to bottom, var(--canvas) calc(100% - 20px), transparent); -webkit-mask-image: linear-gradient(to bottom, var(--canvas) calc(100% - 20px), transparent); }
+  .step-panel { animation: wiz-in 150ms var(--ease) both; }
+  @keyframes wiz-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+  @media (prefers-reduced-motion: reduce) { .progress-seg { transition: none; } .step-panel { animation: none; } }
+</style>
