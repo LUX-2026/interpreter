@@ -37,8 +37,8 @@
 #               与 --e2e-ci-evidence 互斥。本地跑过 bash scripts/e2e.sh 时会自动读到同提交报告，通常不需要它。
 #               门禁引导期（从未有过真实 L3 记录）只警告不阻断；之后自动强制。最小包不检查。所有构建结束后都会断言发布 .app 不含 e2e 钩子。
 #   --dry-run   只打印将执行的步骤，不构建、不签名、不写 dist/、不安装。
-#   --selftest  离线自检：命名、推荐包暂存（含 tar 解压）、model-pack.json、bundle-manifest.json 双向校验、
-#               最小包否定断言、*.pkg 否定、资源叠加；不构建、不联网、不写 dist/。
+#   --selftest  离线自检：命名（含 DMG 临时名）、推荐包暂存（含 tar 解压）、model-pack.json、
+#               bundle-manifest.json 双向校验、最小包否定断言、*.pkg 否定、资源叠加；不构建、不联网、不写 dist/。
 #   许可文本：assets/licenses/ 先复制到每包自己的 staging，并在 staging 生成 third-party-notices.html，
 #              再整目录随包进 Contents/Resources/licenses/（两包都带）。同样经 tauri build --config 的临时 JSON
 #              （bundle.resources）叠加；构建后核对每份许可正文与 notices 存在且非空。
@@ -388,6 +388,14 @@ pack_artifact_basename() {
   printf 'TongChuanXiang-%s-%s-%s.dmg\n' "$1" "$2" "$3"
 }
 
+# 临时 DMG 路径：与产物同目录的隐藏文件，且必须以 .dmg 结尾（#54）。
+# man hdiutil：「Verbs that create images automatically append the correct extension to any
+# filenames if the extension is not already present.」临时名以 .tmp.<pid> 结尾时，镜像会被
+# 写到 <TMP>.dmg，命令仍退出 0，<TMP> 自身缺失或为空——成功与否的判据不能落在 <TMP> 上。
+pack_tmp_dmg_path() { # <最终 dmg 路径> <pid>
+  printf '%s/.%s.tmp.%s.dmg\n' "$(dirname "$1")" "$(basename "$1" .dmg)" "$2"
+}
+
 # 每包独立的输出目录、暂存目录与文件路径（构建前调用；构建前清空由 build_one_pack 负责）。
 setup_pack_paths() { # <minimal|recommended>
   PACK="$1"
@@ -536,7 +544,7 @@ stage_recommended_payload() { # <stage_plan 输出>
 
 # 离线自检：用临时 fixture 覆盖命名、暂存解压、标记、清单双向校验、最小包否定、pkg 否定、资源叠加。
 pack_selftest() {
-  local T failures=0 plan orig
+  local T failures=0 plan orig tmp_name dmg_tmp
   make_tmp_dir T
   st_fail() { printf '[selftest] FAIL: %s\n' "$*" >&2; failures=$((failures + 1)); }
   st_ok() { printf '[selftest] ok: %s\n' "$*"; }
@@ -549,6 +557,27 @@ pack_selftest() {
     st_ok "产物命名"
   else
     st_fail "产物命名"
+  fi
+
+  # 1b. 临时 DMG 名必须隐藏且以 .dmg 结尾：hdiutil 会给缺后缀的输出追加 .dmg（#54）。
+  tmp_name="$(pack_tmp_dmg_path "/d/TongChuanXiang-1.2.3-minimal-universal.dmg" 4321)"
+  if [ "$tmp_name" = "/d/.TongChuanXiang-1.2.3-minimal-universal.tmp.4321.dmg" ]; then
+    st_ok "临时 DMG 命名（隐藏、.dmg 后缀）"
+  else
+    st_fail "临时 DMG 命名（得到 ${tmp_name}）"
+  fi
+
+  # 1c. 真实 hdiutil 往返：用上面的临时名生成镜像，文件必须非空（#54 的机器判据）。
+  if command -v hdiutil >/dev/null 2>&1; then
+    mkdir -p "$T/dmg-stage" "$T/dmg-out"
+    printf 'dmg fixture\n' > "$T/dmg-stage/fixture.txt"
+    dmg_tmp="$(pack_tmp_dmg_path "$T/dmg-out/fixture.dmg" 4321)"
+    if hdiutil create -volname Fixture -srcfolder "$T/dmg-stage" -ov -format UDZO "$dmg_tmp" >/dev/null 2>&1 \
+      && [ -s "$dmg_tmp" ]; then
+      st_ok "hdiutil 临时名往返（镜像非空）"
+    else
+      st_fail "hdiutil 临时名往返（镜像缺失或为空：${dmg_tmp}）"
+    fi
   fi
 
   # 2. fixture：vad 文件 + asr 归档（只留归档，强制走解压）
@@ -779,16 +808,31 @@ build_one_pack() { # <minimal|recommended>
   safe_rm_rf "$STAGE" "$PACK_DIST" || die "拒绝清理 $STAGE"
   mkdir -p "$STAGE"
   register_cleanup "$STAGE" "$PACK_DIST"
-  TMP_DMG="$PACK_DIST/.$(basename "$PACK_DMG").tmp.$$"
+  TMP_DMG="$(pack_tmp_dmg_path "$PACK_DMG" "$$")"
   register_cleanup "$TMP_DMG" "$PACK_DIST"
   ditto "$APP" "$STAGE/$APP_DISPLAY_NAME.app"
   ln -s /Applications "$STAGE/Applications"
   cp "$FIRST_OPEN_SRC" "$STAGE/首次打开.txt" || die "复制《首次打开.txt》进 DMG staging 失败：${FIRST_OPEN_SRC}"
   [ -s "$STAGE/首次打开.txt" ] || die "DMG staging 里的《首次打开.txt》为空：${FIRST_OPEN_SRC}"
   verify_no_installers "$STAGE" || die "DMG staging 出现第三方安装包（*.pkg）；BlackHole 官方 pkg 不得再分发。"
-  hdiutil create -volname "$APP_DISPLAY_NAME" -srcfolder "$STAGE" -ov -format UDZO "$TMP_DMG" >/dev/null \
-    || die "hdiutil 打 dmg 失败（磁盘空间不足？）。上一次的 ${PACK_DMG} 未被改动。"
-  [ -s "$TMP_DMG" ] || die "生成的 dmg 为空。上一次的 ${PACK_DMG} 未被改动。"
+  # hdiutil 的 stdout 只在失败时回显：它成功时会打印 created: <路径>，日常构建不需要这行噪声；
+  # 失败时原始输出（含它实际写入的路径）是排查磁盘/权限/扩展名问题的唯一线索。
+  hdiutil_rc=0
+  hdiutil_out="$(hdiutil create -volname "$APP_DISPLAY_NAME" -srcfolder "$STAGE" -ov -format UDZO "$TMP_DMG" 2>&1)" \
+    || hdiutil_rc=$?
+  if [ "$hdiutil_rc" -ne 0 ] || [ ! -s "$TMP_DMG" ]; then
+    {
+      printf 'hdiutil create 退出码：%s\n' "$hdiutil_rc"
+      printf 'hdiutil 输出：\n%s\n' "${hdiutil_out:-（无输出）}"
+      ls -l "$TMP_DMG" "${TMP_DMG}.dmg" 2>/dev/null || true
+      if [ -s "${TMP_DMG}.dmg" ]; then
+        printf '提示：镜像出现在 %s.dmg——hdiutil 给缺 .dmg 后缀的输出自动追加了扩展名。\n' "${TMP_DMG}"
+      fi
+      df -h "$PACK_DIST" 2>/dev/null || true
+    } >&2
+    die "hdiutil 打 dmg 失败（退出码 ${hdiutil_rc}）或生成的 dmg 为空。上一次的 ${PACK_DMG} 未被改动。"
+  fi
+  say "hdiutil create：${hdiutil_out:-（无输出）}"
   mv -f "$TMP_DMG" "$PACK_DMG"
   ( cd "$PACK_DIST" && shasum -a 256 "$(basename "$PACK_DMG")" > "$(basename "$PACK_DMG").sha256" )
   say "DMG：${PACK_DMG}（$(du -h "$PACK_DMG" | cut -f1)）"
