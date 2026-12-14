@@ -24,8 +24,9 @@ if (enabled) {
   async function collectViolations(
     page: import('@playwright/test').Page,
     fixedHeight: boolean,
+    checkTopClip: boolean,
   ): Promise<Violation[]> {
-    return page.evaluate((checkPageHeight) => {
+    return page.evaluate(({ checkPageHeight, checkScrollTopClip }) => {
       const out: { kind: string; selector: string; detail: string }[] = [];
       const describe = (el: Element): string => {
         const id = el.getAttribute('data-testid');
@@ -158,6 +159,50 @@ if (enabled) {
         }
       }
 
+      // 4b. 滚动容器顶部不得把带文字的元素裁成半行（issue #47）。
+      // 面板中部滚动区的上边缘紧贴固定的设备组；滚到分组中间时，组标题曾被裁得只剩上半截，
+      // 既没有省略号也不换行，看起来像一行坏掉的标签而不是分组标题。
+      // 判定：文字元素跨过某个滚动容器的顶边、且顶边以上被裁掉一部分即为违规。
+      // 底部被裁是滚动内容的正常形态（有底部渐隐提示），这里不判。
+      if (checkScrollTopClip) {
+        const scrollers = Array.from(document.querySelectorAll<HTMLElement>('*')).filter((el) => {
+          const cs = getComputedStyle(el);
+          return (
+            (cs.overflowY === 'auto' || cs.overflowY === 'scroll') &&
+            el.scrollHeight > el.clientHeight + 1
+          );
+        });
+        for (const el of Array.from(document.querySelectorAll<HTMLElement>('*'))) {
+          if (!textOf(el)) continue;
+          const cs = getComputedStyle(el);
+          // 行内元素用 client rect 判边界会误伤多行文本；这里只判块级文字块。
+          if (cs.display === 'inline' || cs.display === 'none' || cs.visibility === 'hidden') continue;
+          if (cs.textOverflow === 'ellipsis') continue;
+          const r = el.getBoundingClientRect();
+          if (r.width <= 1 || r.height <= 1) continue;
+          for (const sc of scrollers) {
+            if (!sc.contains(el)) continue;
+            const sr = sc.getBoundingClientRect();
+            const top = sr.top + sc.clientTop;
+            const bottom = top + sc.clientHeight;
+            // 只判「跨过顶边」：上边缘在滚动视口外、下边缘仍在视口内。
+            if (r.top >= top - 0.5 || r.bottom <= top + 0.5 || r.bottom > bottom + 0.5) continue;
+            // 被不透明吸顶标题盖住的部分不算渲染出来：命中测试确认该处最上层是谁。
+            const hit = document.elementFromPoint(
+              Math.min(r.right - 1, Math.max(r.left + 1, r.left + r.width / 2)),
+              top + 1,
+            );
+            if (hit && !(hit === el || el.contains(hit) || hit.contains(el))) continue;
+            out.push({
+              kind: 'text-clipped-at-scroll-top',
+              selector: describe(el),
+              detail: `top ${r.top.toFixed(1)} above scroll top ${top.toFixed(1)}; only ${(Math.min(r.bottom, bottom) - top).toFixed(1)}px of ${r.height.toFixed(1)}px visible`,
+            });
+            break;
+          }
+        }
+      }
+
       // 滚动区里被裁掉的部分不算可见；重叠与出界都按裁剪后的矩形判定。
       const clipRect = (el: Element): DOMRect | null => {
         const r = el.getBoundingClientRect();
@@ -221,7 +266,7 @@ if (enabled) {
         }
       }
       return out.slice(0, 50);
-    }, fixedHeight);
+    }, { checkPageHeight: fixedHeight, checkScrollTopClip: checkTopClip });
   }
 
   test.describe.configure({ timeout: 600_000 });
@@ -238,7 +283,8 @@ if (enabled) {
           await revealShot(page, shot);
           // 面板高度随内容自适应（窗口 setSize 上限 = 屏幕可用高 − 48），640 只是默认值，
           // 不按固定高度判纵向出界；横向、截断与重叠仍然判定。
-          const violations = await collectViolations(page, name !== 'panel');
+          // 滚动区顶边裁字只在快捷面板判：那里固定区直接压着滚动区，半截标题会冒充固定区标签。
+          const violations = await collectViolations(page, name !== 'panel', name === 'panel');
           if (violations.length > 0) {
             const label = `${name}/${shot.name} @ ${vw}x${vh}`;
             throw new Error(
