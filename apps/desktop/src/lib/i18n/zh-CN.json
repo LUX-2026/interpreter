@@ -2445,7 +2445,6 @@
   "wizard.vmic.testing": "正在测试同传箱麦克风…",
   "wizard.vmic.repairing": "正在重启系统声音服务，声音会短暂中断 1–2 秒…",
   "wizard.vmic.loopback_failed": "同传箱麦克风测试没收到声音，请再试一次。",
-  "wizard.vmic.retest": "重新测试",
   "wizard.vmic.retry": "重试",
   "wizard.vmic.fallback_installer": "手动安装",
   "wizard.vmic.install_err.download": "下载失败，请检查网络后重试。",
