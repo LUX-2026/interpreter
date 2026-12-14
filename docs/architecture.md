@@ -42,7 +42,7 @@
 |---|---|---|
 | `ptt-core` | 状态机、会话编排、上下文、热词、配置模型、事件总线；只依赖 trait 与共享类型 | 具体平台 API、模型推理、数据库 |
 | `ptt-platform` | 平台 trait、错误类型、`PlatformCaps`；`feature = "mock"` 提供内存实现 | 任何系统 API |
-| `ptt-platform-macos` | v1 平台实现：CoreAudio process tap、麦克风、虚拟麦写入、热键、权限、NSPanel、托盘、系统朗读、系统翻译 helper | 业务规则 |
+| `ptt-platform-macos` | macOS 平台实现：CoreAudio process tap、麦克风、虚拟麦写入、热键、权限、NSPanel、托盘、系统朗读、系统翻译 helper | 业务规则 |
 | `ptt-platform-windows` | 占位实现：能力返回 `Unsupported`，为未来平台保留位置 | — |
 | `ptt-audio` | 重采样、环形缓冲、抖动缓冲、降噪、冷却防回灌、分段与 VAD 前后处理（纯算法） | 设备 IO |
 | `ptt-asr` | `AsrProvider` 与 sherpa-onnx 实现：VAD、流式草稿、定稿、标点 | 翻译与界面 |
