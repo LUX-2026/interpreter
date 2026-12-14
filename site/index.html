@@ -175,7 +175,7 @@
   <main class="wrap">
     <section class="hero">
       <div class="hero-top">
-        <div class="eyebrow" id="hero-version">macOS Universal · 14.0+</div>
+        <div class="eyebrow" id="hero-version">macOS 15.0+ · Universal</div>
         <h1>开会听懂每一句，开口即刻传进会场</h1>
         <p class="hero-desc">
           面向跨语言远程会议的 macOS 实时同声传译桌面端。系统音频直采出双语字幕与译音，按住说话或一直说实时译入会议麦克风；支持纯本地离线、云端文字与端到端实时同传。
@@ -301,7 +301,7 @@
       const anyDmg = (rel.assets || []).find((a) => a.name.endsWith('.dmg'));
       const primary = rec || min || anyDmg;
 
-      document.getElementById('hero-version').textContent = `macOS Universal · ${rel.tag_name}`;
+      document.getElementById('hero-version').textContent = `macOS 15.0+ · Universal · ${rel.tag_name}`;
       document.getElementById('dl-subtitle').textContent = `当前最新：${rel.tag_name}（发布于 ${fmtDate(rel.published_at)}）`;
 
       if (primary) {
