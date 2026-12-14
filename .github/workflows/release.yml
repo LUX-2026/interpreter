@@ -156,6 +156,9 @@ jobs:
       - name: Fetch bundled models
         if: matrix.pack == 'recommended'
         run: bash scripts/fetch-models.sh
+      # build-dmg.sh preflight needs cargo-about to render the bundled third-party notices (locally from bootstrap.sh --with-dev-tools).
+      - name: Install cargo-about
+        run: cargo install cargo-about --version 0.6.6 --locked
       - name: Build DMG
         run: |
           flags=(--pack "${{ matrix.pack }}" --adhoc --arch universal)
