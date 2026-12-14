@@ -15,19 +15,19 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - 引导收为四步骨架，完成页按四项地基给结论；`guided` 只在用户选择出口时写入，重启仍回到完成页。
 - 推荐包成员就地读取；删除失败回滚组合并把偏好同步到运行期声音；面板确认卡只在真正发言后出现，读取/下载/重启中不再给出错误结论；旁听说话人标注改为异步，定稿不再等标注，标注晚到只补称呼与不确定标记，开启说话人区分时相邻短句不再合并、各自成行。
 
+## [0.0.1] - 2026-12-14
+
+First downloadable release. Universal minimal and recommended DMGs for macOS 15+, each with a matching `.sha256`, plus `SHA256SUMS`, SBOM and build provenance on the release. README now carries download/install, checksum and Gatekeeper steps and product screenshots, and states processing facts instead of privacy slogans.
+
 ## [1.0.0] - 2026-12-04
 
 First public release.
 
 ### Added
 
-- 旁听：系统声音 → VAD → 本地识别 → 翻译 → 双语字幕，可选朗读。
-- 发言：按住说话 / 一直说 / 点击开始结束，本地合成后写入虚拟麦克风；支持确认后发送。
-- 说话人区分、内置多音色 TTS、术语表与常用语。
-- 历史记录与增量纪要；译文可修正。
-- 设备能力报告与一键体检；原声直通。
-- 可选：同网络字幕页、云端实时同传。
-- 源码公开，PolyForm Noncommercial 1.0.0（仅限非商业使用）；提供构建、测试、契约检查与打包脚本。
+- 旁听与发言：系统声音 → VAD → 本地识别 → 翻译 → 双语字幕，可选朗读；按住说话 / 一直说 / 点击开始结束，本地合成后写入虚拟麦克风，支持确认后发送。
+- 说话人区分、内置多音色 TTS、术语表与常用语；历史记录与增量纪要，译文可修正；设备能力报告与一键体检；原声直通。
+- 可选同网络字幕页与云端实时同传；源码公开，PolyForm Noncommercial 1.0.0（仅限非商业使用）；提供构建、测试、契约检查与打包脚本。
 
 ## Pre-release history
 
