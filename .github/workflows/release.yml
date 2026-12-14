@@ -282,13 +282,17 @@ jobs:
             exit 1
           fi
           cat notes.md
-      - name: Create draft release
+      - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
         run: |
-          flags=(--draft --verify-tag --title "同传箱 $TAG" --notes-file notes.md)
-          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          flags=(--verify-tag --title "同传箱 $TAG" --notes-file notes.md)
+          if [ "$PRERELEASE" = true ]; then
+            flags+=(--prerelease)
+          else
+            flags+=(--latest)
+          fi
           gh release create "$TAG" dist/TongChuanXiang-*.dmg dist/TongChuanXiang-*.dmg.sha256 \
             dist/SHA256SUMS dist/sbom.spdx.json --repo "$GITHUB_REPOSITORY" "${flags[@]}"

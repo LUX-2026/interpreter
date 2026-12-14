@@ -241,6 +241,7 @@
       "docs",
       "migrations",
       "scripts",
+      "site",
       "spec",
       "tests"
     ],
