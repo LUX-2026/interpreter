@@ -1,8 +1,22 @@
 # 同传箱（PTT Interpreter）
 
-macOS 上的双向会议翻译工具：旁听会议时显示双语字幕；按住快捷键说话，松手后用内置音色把译文送进会议。产品定位、目标用户与设计原则见 [产品说明](PRODUCT.md)。
+macOS 上的双向会议翻译工具：旁听会议时显示双语字幕；按住快捷键说话，松手后用内置音色把译文送进会议。目标用户与设计原则见 [PRODUCT.md](PRODUCT.md)。
 
-会议音频默认不出本机：语音活动检测、识别、说话人区分与语音合成全部在本地运行。默认唯一的外联是你自己配置的翻译服务，且只发送**文字**；显式选择「云端实时同传」后，会议音频才会发给所选服务商。
+<p align="center">
+  <img src="docs/images/ui-main.png" width="49%" alt="主窗口：设备状态"><img src="docs/images/ui-settings.png" width="49%" alt="设置">
+</p>
+<p align="center"><img src="docs/images/ui-overlay.png" width="98%" alt="会议中悬浮的双语字幕"><br><sub>主窗口 · 设置 · 会议中悬浮的双语字幕（合成演示数据渲染，不含真实会议内容）</sub></p>
+
+## 下载安装
+
+从 [Releases](https://github.com/LUX-2026/interpreter/releases/latest) 下载 DMG：
+
+| 包 | 说明 |
+| --- | --- |
+| `TongChuanXiang-<版本>-minimal-universal.dmg` | 体积小，不含语音模型，首次启动时下载 |
+| `TongChuanXiang-<版本>-recommended-universal.dmg` | 语音模型随包，装好即可离线使用 |
+
+应用为本地签名、未做 Apple 公证，首次打开需要按[「首次启动（Gatekeeper）」](#首次启动gatekeeper)放行。每个 DMG 旁附同名 `.sha256`，校验方法见[「校验下载」](#校验下载)。
 
 ## 功能
 
@@ -25,18 +39,11 @@ macOS 上的双向会议翻译工具：旁听会议时显示双语字幕；按�
 
 两条链路共用句级流水线、取消、背压与降级规则。crate 划分、数据流与平台抽象见 [docs/architecture.md](docs/architecture.md)。
 
+识别、说话人区分与语音合成都在本机执行；翻译请求发给你自己配置的翻译服务，默认只发送文字。显式选择「云端实时同传」时音频才发给所选服务商，首次选择会告知，界面常驻方案标识。应用无遥测、无账号体系，API Key 只存本地配置文件（权限 `0600`），不进日志、诊断包或配置导出。
+
 ## 技术栈
 
 Rust 2021 + Tauri v2 + Svelte 5（TypeScript、Vite、Tailwind CSS v4）；本地语音基于 sherpa-onnx（识别/合成）、Silero VAD 与 rtrb 环形缓冲；IPC 类型由 tauri-specta 从 Rust 生成。
-
-## 隐私承诺
-
-- 默认方案下，会议音频、识别、说话人区分、语音合成全部在本机完成。
-- 默认外联是发往**你自己配置**的翻译服务的文字请求。
-- 只有显式选择「云端实时同传」时，会议音频才发送给所选服务商；首次选择会告知，界面常驻方案标识。
-- 局域网字幕页只在本机局域网内传文本，默认关闭。
-- 无遥测、无统计、无账号体系。
-- API Key 只存本地配置文件（权限 `0600`），不进日志、诊断包或配置导出。
 
 ## 系统要求
 
@@ -48,7 +55,7 @@ Rust 2021 + Tauri v2 + Svelte 5（TypeScript、Vite、Tailwind CSS v4）；本�
 ## 从源码构建与运行
 
 ```bash
-git clone <仓库地址> ptt-interpreter-app
+git clone https://github.com/LUX-2026/interpreter.git ptt-interpreter-app
 cd ptt-interpreter-app
 
 # 工具链检查 → 前端依赖 → 本地模型 → 基础检查（可重复运行）
@@ -145,12 +152,6 @@ codesign -dv --verbose=4 "/Applications/同传箱.app"
 ```
 
 输出里的 `Signature=adhoc`（或本机自签证书名）与 `TeamIdentifier=not set` 说明这是本地签名；`Identifier=com.local.tongchuanxiang` 应与应用一致。放行后仍需在「系统设置 → 隐私与安全性」授予麦克风与「屏幕与系统音频录制」权限，否则旁听与发言链路无法工作。
-
-## 界面截图
-
-![字幕窗运行中（演示数据）](docs/images/subtitles.png)
-
-字幕窗在听链路运行时的样子：对方的话实时翻译成字幕，自己说的话翻译后发出。截图用合成演示数据渲染，不含真实会议内容。
 
 ## 排查问题
 
