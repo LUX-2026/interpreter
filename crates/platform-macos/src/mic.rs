@@ -580,4 +580,49 @@ mod tests {
             "停止后不应保留设备选择"
         );
     }
+
+    #[test]
+    fn mic_converter_preserves_energy_across_three_seconds_for_macos_rates_and_channels() {
+        for &(rate, ch) in &[(48_000u32, 1u16), (48_000, 2), (44_100, 1), (44_100, 2)] {
+            let mut conv = MicConverter::new();
+            let frame_frames = (rate as usize * 20) / 1000;
+            let mut all_16k = Vec::new();
+            let mut out = Vec::new();
+            // 150 * 20ms = 3.0s continuous 440Hz tone
+            let mut sample_idx = 0usize;
+            for _ in 0..150 {
+                let mut buf = Vec::with_capacity(frame_frames * usize::from(ch));
+                for _ in 0..frame_frames {
+                    let ph = 2.0 * std::f32::consts::PI * 440.0 * sample_idx as f32 / rate as f32;
+                    let v = 0.25 * ph.sin();
+                    for _ in 0..ch {
+                        buf.push(v);
+                    }
+                    sample_idx += 1;
+                }
+                out.clear();
+                conv.convert(&buf, rate, ch, &mut out);
+                all_16k.extend_from_slice(&out);
+            }
+            assert_eq!(conv.faults(), 0, "rate={rate} ch={ch}");
+            // > 300ms (4800 samples @ 16kHz) head vs tail energy must both be preserved
+            let head = 4_800usize;
+            assert!(
+                all_16k.len() > 45_000,
+                "rate={rate} ch={ch} got {} samples",
+                all_16k.len()
+            );
+            let rms = |s: &[f32]| (s.iter().map(|x| x * x).sum::<f32>() / s.len() as f32).sqrt();
+            let head_rms = rms(&all_16k[..head]);
+            let tail_rms = rms(&all_16k[head..]);
+            assert!(
+                head_rms > 0.10,
+                "rate={rate} ch={ch} head_rms={head_rms} too low"
+            );
+            assert!(
+                tail_rms > 0.15,
+                "rate={rate} ch={ch} tail_rms={tail_rms} lost energy after pre_roll"
+            );
+        }
+    }
 }

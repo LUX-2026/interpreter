@@ -342,3 +342,30 @@ async fn discard_in_await_confirm_never_speaks() {
     assert_eq!(h.synth.calls(), 0);
     assert!(h.saw(|n| matches!(n, Notice::Ui(UiEvent::Discarded { .. }))));
 }
+
+#[tokio::test(start_paused = true)]
+async fn ptt_hold_2_5s_preserves_energy_after_pre_roll_when_not_playing() {
+    let mut h = harness(vec![Ok("测试长按说话")], vec![Step::ok("Testing hold")]);
+    // 1. Pre-roll frames before pressing PTT (400ms)
+    for _ in 0..20 {
+        h.h.send(Harness::tone_frame(20));
+        tokio::time::advance(Duration::from_millis(20)).await;
+    }
+    h.settle().await;
+
+    // 2. Press PTT and hold for 2.5s while sending 20ms mic frames
+    h.press();
+    h.settle().await;
+    for _ in 0..125 {
+        h.h.send(Harness::tone_frame(20));
+        tokio::time::advance(Duration::from_millis(20)).await;
+        h.settle().await;
+    }
+    h.release(2_500);
+    h.wait_for(|n| matches!(n, Notice::ConfirmRequest { .. }))
+        .await;
+
+    // EchoGate must never mute mic when not playing
+    assert_eq!(h.h.gate().muted_counts(), (0, 0));
+    assert_eq!(h.asr.lock().unwrap().calls, 1);
+}

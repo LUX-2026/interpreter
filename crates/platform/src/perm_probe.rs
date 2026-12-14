@@ -80,24 +80,89 @@ pub fn verify_system_audio(p: &dyn SystemAudioPermProbe, passive: PermState) -> 
     }
 }
 
-/// 综合探测：预检优先，`Unavailable` 时按模式回退。
-pub fn probe_system_audio(p: &dyn SystemAudioPermProbe, mode: ProbeMode) -> PermState {
-    match p.preflight() {
-        TccPreflight::Granted => PermState::Granted,
-        TccPreflight::Denied => PermState::Denied,
-        TccPreflight::NotDetermined => PermState::NotDetermined,
-        TccPreflight::Unavailable => match mode {
-            ProbeMode::Passive => PermState::NotDetermined,
-            ProbeMode::Active => match p.try_create_tap() {
-                Ok(TapProbe::Verified) => PermState::Granted,
-                // 创建成功但数据未验证（无权限时 tap 也可能创建成功但全零）：不能断言 Granted
-                Ok(TapProbe::Unverified) => PermState::NotDetermined,
-                Err(PlatformError::PermissionDenied(_)) => PermState::Denied,
-                // 其他错误（设备缺失、Os 错误等）不能断言权限状态
-                Err(_) => PermState::NotDetermined,
-            },
-        },
+/// 系统音频权限的派生意图模式（Issue #22：统一设置/向导侧与监听实时快照侧的判断表）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeriveMode {
+    /// 设置/向导侧（乐观）：本进程已收到非零系统音频样本（`live_signal_seen`）时，
+    /// 即使私有 preflight / tap 返回 `Denied` 或 `NotDetermined`，也视为 `Granted`
+    /// （私有预检在签名/条目陈旧时可能误报）。
+    Optimistic,
+    /// 监听实时快照侧（严格）：`Denied`（无论来自 tap 还是 preflight）不被历史
+    /// `live_signal_seen` 翻案，防止运行中被撤权后仍被历史信号掩盖为 `Granted`。
+    Strict,
+}
+
+/// 系统音频权限派生结果：显式区分 `NotDetermined`（未询问，可弹窗）与 `Unknown`（预检不可用且无证据）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SystemAudioPerm {
+    Granted,
+    Denied,
+    NotDetermined,
+    Unknown,
+}
+
+impl SystemAudioPerm {
+    /// 映射到通用 `PermState`（设置/向导侧无 `Unknown` 变体，无证据时退回 `NotDetermined`
+    /// 以允许用户触发一次授权/检测）。
+    pub fn into_perm_state(self) -> PermState {
+        match self {
+            Self::Granted => PermState::Granted,
+            Self::Denied => PermState::Denied,
+            Self::NotDetermined | Self::Unknown => PermState::NotDetermined,
+        }
     }
+}
+
+/// 单一系统音频权限派生入口（Issue #22）：共享同一张判断表，按 [`DeriveMode`] 区分意图。
+///
+/// 优先级（逐行第一匹配）：
+/// 1. `tap == Some(Err(PermissionDenied(_)))` → `Strict` 下恒 `Denied`；`Optimistic` 下若 `live_signal_seen` 则 `Granted`，否则 `Denied`；
+/// 2. `preflight == Denied` → `Strict` 下恒 `Denied`；`Optimistic` 下若 `live_signal_seen` 则 `Granted`，否则 `Denied`；
+/// 3. `preflight == Granted` → `Granted`；
+/// 4. `preflight == NotDetermined` → `live_signal_seen` 则 `Granted`，否则 `NotDetermined`；
+/// 5. `preflight == Unavailable` → `live_signal_seen` 或 `tap == Some(Ok(Verified))` 则 `Granted`，否则 `Unknown`。
+pub fn derive_system_audio_perm(
+    preflight: TccPreflight,
+    tap: Option<&PResult<TapProbe>>,
+    live_signal_seen: bool,
+    mode: DeriveMode,
+) -> SystemAudioPerm {
+    let denied = |live: bool| match mode {
+        DeriveMode::Optimistic if live => SystemAudioPerm::Granted,
+        DeriveMode::Optimistic | DeriveMode::Strict => SystemAudioPerm::Denied,
+    };
+
+    if matches!(tap, Some(Err(PlatformError::PermissionDenied(_)))) {
+        return denied(live_signal_seen);
+    }
+
+    match preflight {
+        TccPreflight::Denied => denied(live_signal_seen),
+        TccPreflight::Granted => SystemAudioPerm::Granted,
+        TccPreflight::NotDetermined => {
+            if live_signal_seen {
+                SystemAudioPerm::Granted
+            } else {
+                SystemAudioPerm::NotDetermined
+            }
+        }
+        TccPreflight::Unavailable => {
+            if live_signal_seen || matches!(tap, Some(Ok(TapProbe::Verified))) {
+                SystemAudioPerm::Granted
+            } else {
+                SystemAudioPerm::Unknown
+            }
+        }
+    }
+}
+
+/// 综合探测（设置/向导侧，`DeriveMode::Optimistic`）：预检优先，`Unavailable` 时按模式回退。
+pub fn probe_system_audio(p: &dyn SystemAudioPermProbe, mode: ProbeMode) -> PermState {
+    let pre = p.preflight();
+    let tap = (pre == TccPreflight::Unavailable && mode == ProbeMode::Active)
+        .then(|| p.try_create_tap());
+    derive_system_audio_perm(pre, tap.as_ref(), p.live_signal_seen(), DeriveMode::Optimistic)
+        .into_perm_state()
 }
 
 #[cfg(test)]
@@ -229,5 +294,114 @@ mod tests {
             PermState::NotDetermined
         );
         assert_eq!(f.tap_calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn derive_modes_diverge_on_denied_with_live_signal() {
+        // preflight Denied + live_signal_seen:
+        // - Optimistic（设置/向导侧）视为 Granted（私有预检陈旧）
+        // - Strict（监听实时快照侧）保持 Denied（不被历史信号翻案）
+        assert_eq!(
+            derive_system_audio_perm(TccPreflight::Denied, None, true, DeriveMode::Optimistic),
+            SystemAudioPerm::Granted
+        );
+        assert_eq!(
+            derive_system_audio_perm(TccPreflight::Denied, None, true, DeriveMode::Strict),
+            SystemAudioPerm::Denied
+        );
+
+        // tap PermissionDenied + live_signal_seen: 同样按模式区分
+        let tap_denied: PResult<TapProbe> =
+            Err(PlatformError::PermissionDenied(crate::PermKind::SystemAudio));
+        assert_eq!(
+            derive_system_audio_perm(
+                TccPreflight::Unavailable,
+                Some(&tap_denied),
+                true,
+                DeriveMode::Optimistic,
+            ),
+            SystemAudioPerm::Granted
+        );
+        assert_eq!(
+            derive_system_audio_perm(
+                TccPreflight::Unavailable,
+                Some(&tap_denied),
+                true,
+                DeriveMode::Strict,
+            ),
+            SystemAudioPerm::Denied
+        );
+
+        // 无 live_signal 时两种模式均为 Denied
+        assert_eq!(
+            derive_system_audio_perm(TccPreflight::Denied, None, false, DeriveMode::Optimistic),
+            SystemAudioPerm::Denied
+        );
+        assert_eq!(
+            derive_system_audio_perm(TccPreflight::Denied, None, false, DeriveMode::Strict),
+            SystemAudioPerm::Denied
+        );
+    }
+
+    #[test]
+    fn unavailable_with_no_evidence_is_unknown_and_distinct_from_not_determined() {
+        for mode in [DeriveMode::Optimistic, DeriveMode::Strict] {
+            let unavail_no_tap =
+                derive_system_audio_perm(TccPreflight::Unavailable, None, false, mode);
+            let unavail_unverified = derive_system_audio_perm(
+                TccPreflight::Unavailable,
+                Some(&Ok(TapProbe::Unverified)),
+                false,
+                mode,
+            );
+            let unavail_other_err = derive_system_audio_perm(
+                TccPreflight::Unavailable,
+                Some(&Err(PlatformError::DeviceLost)),
+                false,
+                mode,
+            );
+            let not_det =
+                derive_system_audio_perm(TccPreflight::NotDetermined, None, false, mode);
+
+            assert_eq!(unavail_no_tap, SystemAudioPerm::Unknown);
+            assert_eq!(unavail_unverified, SystemAudioPerm::Unknown);
+            assert_eq!(unavail_other_err, SystemAudioPerm::Unknown);
+            assert_eq!(not_det, SystemAudioPerm::NotDetermined);
+            assert_ne!(unavail_no_tap, not_det);
+            // 映射到 PermState（设置/向导侧无 Unknown）时均落 NotDetermined
+            assert_eq!(unavail_no_tap.into_perm_state(), PermState::NotDetermined);
+            assert_eq!(not_det.into_perm_state(), PermState::NotDetermined);
+        }
+    }
+
+    #[test]
+    fn probe_system_audio_respects_live_signal_in_optimistic_mode() {
+        struct LiveFake(TccPreflight, bool);
+        impl SystemAudioPermProbe for LiveFake {
+            fn preflight(&self) -> TccPreflight {
+                self.0
+            }
+            fn try_create_tap(&self) -> PResult<TapProbe> {
+                Ok(TapProbe::Unverified)
+            }
+            fn live_signal_seen(&self) -> bool {
+                self.1
+            }
+        }
+        assert_eq!(
+            probe_system_audio(&LiveFake(TccPreflight::Denied, true), ProbeMode::Passive),
+            PermState::Granted
+        );
+        assert_eq!(
+            probe_system_audio(&LiveFake(TccPreflight::Denied, false), ProbeMode::Passive),
+            PermState::Denied
+        );
+        assert_eq!(
+            probe_system_audio(
+                &LiveFake(TccPreflight::Unavailable, false),
+                ProbeMode::Passive
+            ),
+            PermState::NotDetermined
+        );
     }
 }

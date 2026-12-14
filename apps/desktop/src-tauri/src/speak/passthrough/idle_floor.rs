@@ -30,11 +30,14 @@ pub const GAP_MS: u64 = 30;
 pub const BACKOFF_MS: u64 = 2_000;
 /// Single wake-up catch-up cap (4 * 20ms = 80ms) so waking from OS sleep does not flood the ring.
 const CATCHUP_MAX_BLOCKS: usize = 4;
+/// Extra cushion blocks primed when entering active idle (2 * 20ms = 40ms, absorbing ~5ms
+/// resampler startup delay + 1024-frame CoreAudio callbacks + OS sleep jitter without underrunning).
+const PRIME_CUSHION_BLOCKS: usize = 2;
 
 /// Wall-clock pacer for [`IdleFloor`]: anchors writes to a fixed 20ms schedule instead of
 /// `sleep(20ms)` after each write (which drifts behind real-time and underruns `VmicWriter`).
-/// Primes one extra cushion block when entering active idle so the first CoreAudio render callback
-/// does not underrun on an empty ring.
+/// Primes cushion blocks when entering active idle so CoreAudio render callbacks
+/// do not underrun on a nearly empty ring.
 pub(crate) struct FloorPacer {
     next_due_ms: Option<u64>,
     primed: bool,
@@ -77,11 +80,16 @@ impl FloorPacer {
                 }
             }
         }
-        // Prime at most one cushion block, and only when this burst still has budget.
-        if writes > 0 && !self.primed && writes < CATCHUP_MAX_BLOCKS {
+        // Prime cushion blocks while this burst still has catch-up budget.
+        if writes > 0 && !self.primed {
             self.primed = true;
-            if worker.tick(now_ms) != FloorTick::Wrote {
-                self.primed = false;
+            let mut extra = 0usize;
+            while extra < PRIME_CUSHION_BLOCKS && writes + extra < CATCHUP_MAX_BLOCKS {
+                if worker.tick(now_ms) != FloorTick::Wrote {
+                    self.primed = false;
+                    break;
+                }
+                extra += 1;
             }
         }
         // `max(now_ms)` keeps a tick that is due right now from being skipped to now + TICK.
@@ -201,11 +209,16 @@ impl IdleFloor {
                 let mut pacer = FloorPacer::new();
                 while !stop2.load(Ordering::Acquire) {
                     // One clock only: the same injected monotonic millis the pacer schedules on.
-                    let mut remaining = pacer.step(&mut w, now());
-                    while remaining > 0 && !stop2.load(Ordering::Acquire) {
-                        let chunk = remaining.min(TICK_MS);
+                    let t0 = now();
+                    let wait_ms = pacer.step(&mut w, t0);
+                    let deadline = t0.saturating_add(wait_ms);
+                    while !stop2.load(Ordering::Acquire) {
+                        let cur = now();
+                        if cur >= deadline {
+                            break;
+                        }
+                        let chunk = (deadline - cur).min(TICK_MS);
                         std::thread::sleep(Duration::from_millis(chunk));
-                        remaining -= chunk;
                     }
                 }
             })
@@ -443,14 +456,14 @@ mod tests {
             "one burst wrote {} blocks",
             after - before
         );
-        // A full OS-sleep stall (>= one catch-up window) restarts and re-primes a cushion.
+        // A full OS-sleep stall (>= one catch-up window) restarts and re-primes cushion blocks.
         t.store(1_500, Ordering::SeqCst);
         let _ = pacer.step(&mut w, 1_500);
         let stalled = rec.0.lock().unwrap().len();
         assert_eq!(
             stalled - after,
-            2,
-            "stall should restart and re-prime one block"
+            1 + PRIME_CUSHION_BLOCKS,
+            "stall should restart and re-prime cushion blocks"
         );
     }
 
@@ -460,25 +473,48 @@ mod tests {
         let mut pacer = FloorPacer::new();
         t.store(1_000, Ordering::SeqCst);
         let _ = pacer.step(&mut w, 1_000);
-        // Entering active idle primes 1 extra cushion block (2 blocks total).
-        assert_eq!(rec.0.lock().unwrap().len(), 2);
+        // Entering active idle primes cushion blocks (1 + PRIME_CUSHION_BLOCKS total).
+        let primed_len = 1 + PRIME_CUSHION_BLOCKS;
+        assert_eq!(rec.0.lock().unwrap().len(), primed_len);
 
         // Real speech arrives at t=1_020 -> pacer yields without accumulating debt.
         t.store(1_020, Ordering::SeqCst);
         meter.feed_out(&[0.1; 8]);
         let wait = pacer.step(&mut w, 1_020);
         assert_eq!(wait, TICK_MS);
-        assert_eq!(rec.0.lock().unwrap().len(), 2);
+        assert_eq!(rec.0.lock().unwrap().len(), primed_len);
 
         // Still within GAP_MS at 1_040 -> Busy.
         t.store(1_040, Ordering::SeqCst);
         let wait = pacer.step(&mut w, 1_040);
         assert_eq!(wait, TICK_MS);
-        assert_eq!(rec.0.lock().unwrap().len(), 2);
+        assert_eq!(rec.0.lock().unwrap().len(), primed_len);
 
-        // After GAP_MS elapses, resuming idle at due=1_060 re-primes 2 blocks.
+        // After GAP_MS elapses, resuming idle at due=1_060 re-primes.
         t.store(1_060, Ordering::SeqCst);
         let _ = pacer.step(&mut w, 1_060);
-        assert_eq!(rec.0.lock().unwrap().len(), 4);
+        assert_eq!(rec.0.lock().unwrap().len(), primed_len * 2);
+    }
+
+    #[test]
+    fn pacer_keeps_cushion_above_single_callback_under_heavy_jitter() {
+        let (mut w, _ctrl, _meter, rec, t, _running) = rig();
+        let mut pacer = FloorPacer::new();
+        let mut now_ms = 1_000u64;
+        // Simulate 15ms timer jitter (wake-ups up to 35ms apart) over 2 seconds:
+        // written_ms must always stay at least 20ms ahead of elapsed_ms so a 21.3ms
+        // (1024-frame @ 48kHz) CoreAudio callback never underruns.
+        for i in 0..80 {
+            t.store(now_ms, Ordering::SeqCst);
+            let wait = pacer.step(&mut w, now_ms);
+            let written_ms = rec.0.lock().unwrap().len() as u64 * BLOCK_MS;
+            let elapsed_ms = now_ms - 1_000;
+            assert!(
+                written_ms >= elapsed_ms + 25,
+                "cushion too thin at step {i}: written={written_ms}ms elapsed={elapsed_ms}ms"
+            );
+            let jitter = if i % 3 == 0 { 15 } else { 3 };
+            now_ms += wait + jitter;
+        }
     }
 }
