@@ -74,24 +74,100 @@ describe('完成页主结论（2026-12-06）', () => {
     expect(screen.getByTestId('wizard-vmic-install')).toHaveTextContent('去安装');
   });
 
-  it('点「去安装」后在同一建议块里给重启 / 回来自检提示', async () => {
-    render(StepFinish, { view: { ...base, vmicHint: true, vmicSuggestion: true }, ...actions });
+  it('点「去安装」触发 onVmicInstall；仅在 Unsupported 降级打开外部安装页后显示重启提示', async () => {
+    const onVmicInstall = vi.fn();
+    const { rerender } = render(StepFinish, { view: { ...base, vmicHint: true, vmicSuggestion: true }, ...actions, onVmicInstall });
     expect(screen.queryByTestId('wizard-vmic-after-install')).toBeNull();
     await fireEvent.click(screen.getByTestId('wizard-vmic-install'));
+    expect(onVmicInstall).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('wizard-vmic-after-install')).toBeNull();
+
+    await rerender({ view: { ...base, vmicHint: true, vmicSuggestion: true }, ...actions, onVmicInstall, vmicInstallerOpened: true });
     const block = screen.getByTestId('wizard-vmic-suggest');
     expect(block).toContainElement(screen.getByTestId('wizard-vmic-after-install'));
     expect(screen.getByTestId('wizard-vmic-after-install')).toHaveTextContent('装完后重启电脑，回来会再检查。');
   });
 
-  it('驱动已在盘、系统未加载：结论写重启后再检查，给「重新检查」而不是「去安装」', async () => {
+  it('虚拟麦安装四态（安装中 / 等待设备 / 回环测试中 / 回环失败）在完成页正确呈现', async () => {
+    const onVmicLoopback = vi.fn();
+    const { rerender } = render(StepFinish, {
+      view: { ...base, vmicHint: true, vmicSuggestion: true },
+      ...actions,
+      onVmicLoopback,
+      vmicOp: { phase: 'installing', error: null, unsupported: false },
+    });
+    expect(screen.getByTestId('wizard-vmic-installing')).toHaveTextContent('正在安装同传箱麦克风');
+    expect(screen.getByTestId('wizard-vmic-install')).toBeDisabled();
+
+    await rerender({
+      view: { ...base, vmicHint: true, vmicSuggestion: true },
+      ...actions,
+      onVmicLoopback,
+      vmicOp: { phase: 'waiting_device', error: null, unsupported: false },
+    });
+    expect(screen.getByTestId('wizard-vmic-waiting')).toHaveTextContent('正在等待系统认出同传箱麦克风');
+    expect(screen.getByTestId('wizard-vmic-recheck')).toBeInTheDocument();
+
+    await rerender({
+      view: { ...base, vmicHint: true, vmicSuggestion: true },
+      ...actions,
+      onVmicLoopback,
+      vmicOp: { phase: 'testing', error: null, unsupported: false },
+    });
+    expect(screen.getByTestId('wizard-vmic-testing')).toHaveTextContent('正在测试同传箱麦克风');
+    expect(screen.getByTestId('wizard-vmic-install')).toBeDisabled();
+
+    await rerender({
+      view: { ...base, vmicHint: true, vmicSuggestion: true },
+      ...actions,
+      onVmicLoopback,
+      vmicOp: { phase: 'loopback_failed', error: null, unsupported: false },
+    });
+    expect(screen.getByTestId('wizard-vmic-loopback-failed')).toHaveTextContent('没收到声音');
+    await fireEvent.click(screen.getByTestId('wizard-vmic-loopback-retry'));
+    expect(onVmicLoopback).toHaveBeenCalledTimes(1);
+  });
+
+  it('虚拟麦安装失败：非 Unsupported 不显示外部安装降级入口；Unsupported 才显示', async () => {
+    const onVmicInstall = vi.fn();
+    const onVmicFallbackInstall = vi.fn();
+    const { rerender } = render(StepFinish, {
+      view: { ...base, vmicHint: true, vmicSuggestion: true },
+      ...actions,
+      onVmicInstall,
+      onVmicFallbackInstall,
+      vmicOp: { phase: 'failed', error: '下载失败，请检查网络后重试。', unsupported: false },
+    });
+    expect(screen.getByTestId('wizard-vmic-error')).toHaveTextContent('下载失败，请检查网络后重试。');
+    expect(screen.queryByTestId('wizard-vmic-fallback-installer')).toBeNull();
+    await fireEvent.click(screen.getByTestId('wizard-vmic-retry'));
+    expect(onVmicInstall).toHaveBeenCalledTimes(1);
+
+    await rerender({
+      view: { ...base, vmicHint: true, vmicSuggestion: true },
+      ...actions,
+      onVmicInstall,
+      onVmicFallbackInstall,
+      vmicOp: { phase: 'failed', error: '这台电脑暂时无法一键安装驱动，请按引导手动安装。', unsupported: true },
+    });
+    expect(screen.getByTestId('wizard-vmic-error')).toHaveTextContent('这台电脑暂时无法一键安装驱动');
+    const fallback = screen.getByTestId('wizard-vmic-fallback-installer');
+    await fireEvent.click(fallback);
+    expect(onVmicFallbackInstall).toHaveBeenCalledTimes(1);
+  });
+
+  it('驱动已在盘、系统未加载：提供「一键修复」调用 onVmicRepair，并保留「重新检查」', async () => {
     const onVmicRetry = vi.fn();
-    render(StepFinish, { view: { ...base, vmicRestart: true }, ...actions, onVmicRetry });
+    const onVmicRepair = vi.fn();
+    render(StepFinish, { view: { ...base, vmicRestart: true }, ...actions, onVmicRetry, onVmicRepair });
     expect(screen.getByTestId('wizard-verdict-ready')).toHaveTextContent('还差一步 · 重启电脑后再检查麦克风');
     expect(screen.queryByTestId('wizard-vmic-install')).toBeNull();
     expect(screen.queryByTestId('wizard-vmic-suggest')).toBeNull();
     expect(screen.queryByTestId('wizard-vmic-hint')).toBeNull();
     expect(screen.getByText('装好了，但系统还没加载它')).toBeInTheDocument();
     expect(screen.getByText('先重启电脑一次，让系统认出这个麦克风。')).toBeInTheDocument();
+    await fireEvent.click(screen.getByTestId('wizard-vmic-repair'));
+    expect(onVmicRepair).toHaveBeenCalledTimes(1);
     await fireEvent.click(screen.getByTestId('wizard-vmic-recheck'));
     expect(onVmicRetry).toHaveBeenCalledTimes(1);
   });

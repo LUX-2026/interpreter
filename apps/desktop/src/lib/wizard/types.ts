@@ -90,8 +90,8 @@ export type DiskVerdict =
 export type StepStatus = 'pending' | 'done' | 'later' | 'hidden';
 
 /** `onboarding_set` 载荷，与 `wizard_steps::Persisted` 一致（写入 `onboarding.*`）；来自 bindings。 */
-import type { Persisted, SystemMtPrepareDto, SystemMtStatusDto } from '../bindings';
-export type { Persisted, SystemMtPrepareDto, SystemMtStatusDto };
+import type { DriverLoopback, DriverStatus, Persisted, SystemMtPrepareDto, SystemMtStatusDto } from '../bindings';
+export type { DriverLoopback, DriverStatus, Persisted, SystemMtPrepareDto, SystemMtStatusDto };
 
 /** 包型 + 当前组合 + 核心就绪（后端 `pack_status`；前端不猜包型）。 */
 export interface PackStatus {
@@ -128,7 +128,15 @@ export interface WizardServices {
   /** 选择虚拟麦目标（uid/name 来自设备清单）；物理输出由后端拒绝并给白话原因。 */
   virtualMicSetTarget?(uid: string, name: string): Promise<VmicStatusView>;
   /** 一次性确认（`devices.virtual_mic_ack=true`）：确认后不再出现。 */
-  /** 「去安装」：打开清单里的官方下载页（不静默、不代填管理员密码，WA-6）。 */
+  /** 一键安装虚拟麦驱动（下载 → 校验 → 提权安装）；用户取消返回 `phase: 'explain'`，不支持/失败抛 `E_DRIVER_INSTALL`。 */
+  driverInstall?(): Promise<DriverStatus>;
+  /** 一键修复（仅驱动在盘未枚举时重启系统音频服务）；用户取消返回原阶段。 */
+  driverRepair?(): Promise<DriverStatus>;
+  /** 轮询或重探驱动安装状态。 */
+  driverStatus?(fresh?: boolean): Promise<DriverStatus>;
+  /** 回环测试虚拟麦克风，通过才算完成。 */
+  driverLoopbackTest?(): Promise<DriverLoopback>;
+  /** 「去安装」降级入口：仅在 `Unsupported` 失败时打开清单里的官方下载页（不静默、不代填密码，WA-6）。 */
   openVmicInstaller?(): Promise<void>;
   /** 「重启同传箱」：系统声音刚授权 / 虚拟麦刚装好时生效（WA-5）。 */
   restartApp?(): Promise<void>;

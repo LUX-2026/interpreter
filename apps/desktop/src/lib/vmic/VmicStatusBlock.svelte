@@ -29,6 +29,7 @@
     showPickHint = true,
     onRecheck = () => {},
     onInstall = () => {},
+    onRepair,
     onSetTarget = () => {},
     onRestartApp = () => {},
   }: {
@@ -42,6 +43,7 @@
     showPickHint?: boolean;
     onRecheck?: () => void;
     onInstall?: () => void;
+    onRepair?: () => void;
     onSetTarget?: (uid: string, name: string) => void;
     onRestartApp?: () => void;
   } = $props();
@@ -179,9 +181,15 @@
         </div>
       {/if}
       <div class="flex flex-wrap gap-2">
-        <Button size="sm" disabled={busy || status.read_only} onclick={onInstall} data-testid="vmic-install">
-          {t('vmic.install')}
-        </Button>
+        {#if status.state === 'driver_on_disk_not_visible' && onRepair}
+          <Button size="sm" disabled={busy || status.read_only} onclick={onRepair} data-testid="vmic-repair">
+            {t('vmic.repair')}
+          </Button>
+        {:else}
+          <Button size="sm" disabled={busy || status.read_only} onclick={onInstall} data-testid="vmic-install">
+            {t('vmic.install')}
+          </Button>
+        {/if}
         <Button size="sm" variant="secondary" disabled={busy} onclick={onRecheck} data-testid="vmic-recheck">
           {t('vmic.recheck')}
         </Button>

@@ -22,7 +22,8 @@
   import { trapFocus } from '$lib/wizard/focusTrap';
   import { parseWizardRoute } from '$lib/wizard/route';
   import { notReadyServices } from '$lib/wizard/services';
-  import type { PermEntry, PermKind, PermState, PackStatus, WizardServices, VmicStatusView } from '$lib/wizard/types';
+  import type { DriverStatus, PermEntry, PermKind, PermState, PackStatus, WizardServices, VmicStatusView } from '$lib/wizard/types';
+  import { driverInstallErrorInfo, INITIAL_VMIC_OP, isVmicOpBusy, type VmicOpState } from '$lib/wizard/vmicInstall';
   import type { VmicState } from '$lib/vmic/logic';
   import WelcomeStep from './steps/WelcomeStep.svelte';
   import AuthorizeStep from './steps/AuthorizeStep.svelte';
@@ -43,6 +44,7 @@
   let modelLater = $state(false), step = $state<WizardStepNo>(1), maxReached = $state<WizardStepNo>(1), onCompletion = $state(false);
   let notice = $state<string | null>(null), perms = $state<PermEntry[]>([]), permsLoading = $state(true), sysAudioRestart = $state(false);
   let vmicStatus = $state<VmicStatusView | null>(null), vmicInstallerOpened = $state(false);
+  let vmicOp = $state<VmicOpState>(INITIAL_VMIC_OP);
   let doneSteps = $state<string[]>([]), laterSteps = $state<string[]>([]), loaded = $state(false), config = $state<ConfigView | null>(null);
   let reviewMode = $state(false), originalDone = $state(false), closeHintSeen = $state<boolean | null>(null), showCloseHint = $state(false);
 
@@ -54,6 +56,7 @@
   let savedVerifySeq = 0;
   let lastCompletionSignature = '';
   let closing = false;
+  let destroyed = false;
   let devPreview = false;
   let translateStepRef = $state<{ cancelPendingKey: () => void; commit: () => Promise<boolean> } | undefined>(undefined);
   let languageStepRef = $state<{ commit: () => Promise<boolean> } | undefined>(undefined);
@@ -151,7 +154,109 @@
   async function refreshVmic() {
     if (services.virtualMicStatus) try { vmicStatus = await services.virtualMicStatus(); } catch { /* ignore */ }
   }
+  function clearVmicPoll() {
+    clearTimeout(vmicPollTimer);
+    vmicPollTimer = undefined;
+  }
+  function scheduleVmicPoll() {
+    clearVmicPoll();
+    if (destroyed || !services.driverStatus) return;
+    vmicPollTimer = setTimeout(() => { void pollVmicStatus(); }, 1000);
+  }
+  async function pollVmicStatus() {
+    if (destroyed || vmicOp.phase !== 'waiting_device' || !services.driverStatus) return;
+    try {
+      const st = await services.driverStatus(false);
+      if (!destroyed) await applyDriverStatus(st);
+    } catch {
+      if (!destroyed) vmicOp = INITIAL_VMIC_OP;
+    }
+  }
+  async function loopbackVmic() {
+    if (!services.driverLoopbackTest) {
+      vmicOp = INITIAL_VMIC_OP;
+      await refreshVmic();
+      return;
+    }
+    vmicOp = { phase: 'testing', error: null, unsupported: false };
+    try {
+      const lb = await services.driverLoopbackTest();
+      if (destroyed) return;
+      if (lb.phase === 'ready' || lb.result === 'level') {
+        vmicOp = INITIAL_VMIC_OP;
+        await refreshVmic();
+      } else if (lb.phase === 'loopback_failed' || lb.result === 'silent' || lb.result === 'no_device') {
+        vmicOp = { phase: 'loopback_failed', error: null, unsupported: false };
+      } else {
+        vmicOp = INITIAL_VMIC_OP;
+        await refreshVmic();
+      }
+    } catch (e) {
+      if (!destroyed) {
+        const info = driverInstallErrorInfo(e);
+        vmicOp = { phase: 'failed', error: info.message, unsupported: info.unsupported };
+      }
+    }
+  }
+  async function applyDriverStatus(st: DriverStatus) {
+    if (st.phase === 'explain') {
+      vmicOp = INITIAL_VMIC_OP;
+      return;
+    }
+    if (st.phase === 'waiting_device') {
+      vmicOp = { phase: 'waiting_device', error: null, unsupported: false };
+      scheduleVmicPoll();
+      return;
+    }
+    if (st.phase === 'ready_to_test') {
+      await loopbackVmic();
+      return;
+    }
+    if (st.phase === 'loopback_failed') {
+      vmicOp = { phase: 'loopback_failed', error: null, unsupported: false };
+      return;
+    }
+    vmicOp = INITIAL_VMIC_OP;
+    await refreshVmic();
+  }
   async function installVmic() {
+    if (isVmicOpBusy(vmicOp) || !services.driverInstall) return;
+    clearVmicPoll();
+    vmicOp = { phase: 'installing', error: null, unsupported: false };
+    try {
+      const st = await services.driverInstall();
+      if (!destroyed) await applyDriverStatus(st);
+    } catch (e) {
+      if (!destroyed) {
+        const info = driverInstallErrorInfo(e);
+        vmicOp = { phase: 'failed', error: info.message, unsupported: info.unsupported };
+      }
+    }
+  }
+  async function repairVmic() {
+    if (isVmicOpBusy(vmicOp) || !services.driverRepair) return;
+    clearVmicPoll();
+    vmicOp = { phase: 'repairing', error: null, unsupported: false };
+    try {
+      const st = await services.driverRepair();
+      if (destroyed) return;
+      if (st.phase === 'device_missing') {
+        vmicOp = INITIAL_VMIC_OP;
+        return;
+      }
+      if (st.phase === 'reboot_required') {
+        vmicOp = { phase: 'failed', error: t('wizard.vmic.install_err.installer'), unsupported: false };
+        return;
+      }
+      await applyDriverStatus(st);
+    } catch (e) {
+      if (!destroyed) {
+        const info = driverInstallErrorInfo(e);
+        vmicOp = { phase: 'failed', error: info.message, unsupported: info.unsupported };
+      }
+    }
+  }
+  async function fallbackInstallVmic() {
     if (services.openVmicInstaller) await tryNotice(async () => { await services.openVmicInstaller!(); vmicInstallerOpened = true; });
   }
   const restartApp = () => tryNotice(async () => { await services.restartApp?.(); }).then(() => undefined);
@@ -285,6 +390,7 @@
   let unsubPerm: (() => void) | undefined;
   let unCloseRequested: (() => void) | undefined;
   let permRefreshTimer: ReturnType<typeof setTimeout> | undefined;
+  let vmicPollTimer: ReturnType<typeof setTimeout> | undefined;
 
   const onReturn = () => {
     void refreshPerms(); void refreshVmic(); void refreshConfig(false); void refreshPack();
@@ -357,10 +463,12 @@
   });
 
   onDestroy(() => {
+    destroyed = true;
     unsubOpen?.(); unsubPerm?.(); unCloseRequested?.();
     window.removeEventListener('focus', onReturn);
     document.removeEventListener('visibilitychange', onVisible);
     clearTimeout(permRefreshTimer);
+    clearVmicPoll();
     savedVerifySeq++;
     mctl.stop();
   });
@@ -399,11 +507,11 @@
       {#key stepKey}
         <div class="step-panel {!onCompletion && step === 1 ? 'my-auto' : ''}" data-testid="wizard-step-panel">
           {#if onCompletion}
-            <DoneStep {services} {mctl} {view} onNotice={(m) => (notice = m)} onAuthorize={authorize} onProbeLocal={probeLocalNow} onModelsRun={modelsRun} onInstallVmic={installVmic} onRefreshVmic={refreshVmic} onRefreshPerms={refreshPerms} onRestartApp={restartApp} />
+            <DoneStep {services} {mctl} {view} {vmicOp} {vmicInstallerOpened} onNotice={(m) => (notice = m)} onAuthorize={authorize} onProbeLocal={probeLocalNow} onModelsRun={modelsRun} onInstallVmic={installVmic} onRepairVmic={repairVmic} onFallbackInstallVmic={fallbackInstallVmic} onLoopbackVmic={loopbackVmic} onRefreshVmic={refreshVmic} onRefreshPerms={refreshPerms} onRestartApp={restartApp} />
           {:else if step === 1}
             <WelcomeStep />
           {:else if step === 2}
-            <AuthorizeStep {services} {modelsSupply} {mctl} {perms} {permsLoading} {sysAudioRestart} bind:vmicStatus {vmicInstallerOpened} modelBlockKind={modelSummary.modelBlockKind} modelFailures={modelSummary.modelFailures} modelPausedBytes={modelSummary.modelPausedBytes} plan={packStatus?.plan ?? 'recommended'} onModelLater={(v) => (modelLater = v)} bind:laterSteps onNotice={(m) => (notice = m)} onRefreshPerms={refreshPerms} onRefreshVmic={refreshVmic} onRefreshPack={refreshPack} onAuthorize={authorize} onInstallVmic={installVmic} onRestartApp={restartApp} onSaveProgress={() => save(false)} onModelsRun={modelsRun} />
+            <AuthorizeStep {services} {modelsSupply} {mctl} {perms} {permsLoading} {sysAudioRestart} bind:vmicStatus {vmicInstallerOpened} {vmicOp} modelBlockKind={modelSummary.modelBlockKind} modelFailures={modelSummary.modelFailures} modelPausedBytes={modelSummary.modelPausedBytes} plan={packStatus?.plan ?? 'recommended'} onModelLater={(v) => (modelLater = v)} bind:laterSteps onNotice={(m) => (notice = m)} onRefreshPerms={refreshPerms} onRefreshVmic={refreshVmic} onRefreshPack={refreshPack} onAuthorize={authorize} onInstallVmic={installVmic} onRepairVmic={repairVmic} onFallbackInstallVmic={fallbackInstallVmic} onLoopbackVmic={loopbackVmic} onRestartApp={restartApp} onSaveProgress={() => save(false)} onModelsRun={modelsRun} />
           {:else if step === 3}
             <TranslateStep bind:this={translateStepRef} {services} {config} bind:tr bind:rt {realtimeView} onNotice={(m) => (notice = m)} onRefreshConfig={refreshConfig} onProbeLocal={probeLocalNow} onLoadSystemMt={loadSystemMt} onLoadRealtime={loadRealtime} onVerifySaved={verifySaved} />
           {:else}

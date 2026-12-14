@@ -183,6 +183,31 @@ describe('向导真实服务', () => {
     expect(virtualMicOpenInstaller).toHaveBeenCalledOnce();
   });
 
+  it('虚拟麦一键安装/修复/轮询/回环：转发 driver_* 命令并保留 E_DRIVER_INSTALL detail', async () => {
+    const driverStatus = vi.fn(() => ok(drv('ready_to_test')));
+    const driverInstall = vi.fn(() => ok(drv('waiting_device', ['正在安装'])));
+    const driverRepair = vi.fn(() => ok(drv('waiting_device')));
+    const driverLoopbackTest = vi.fn(() => ok({ result: 'level', peak_dbfs: -18, phase: 'ready' }));
+    const s = createWizardServices(fakeApi({ driverStatus, driverInstall, driverRepair, driverLoopbackTest }), fakeAi());
+    await expect(s.driverInstall?.()).resolves.toMatchObject({ phase: 'waiting_device' });
+    expect(driverInstall).toHaveBeenCalledOnce();
+    await expect(s.driverStatus?.(true)).resolves.toMatchObject({ phase: 'ready_to_test' });
+    expect(driverStatus).toHaveBeenCalledWith(true);
+    await expect(s.driverRepair?.()).resolves.toMatchObject({ phase: 'waiting_device' });
+    expect(driverRepair).toHaveBeenCalledOnce();
+    await expect(s.driverLoopbackTest?.()).resolves.toEqual({ result: 'level', peak_dbfs: -18, phase: 'ready' });
+    expect(driverLoopbackTest).toHaveBeenCalledOnce();
+
+    const failApi = fakeApi({
+      driverInstall: vi.fn(async () => ({
+        status: 'error' as const,
+        error: { code: 'E_DRIVER_INSTALL', user_message: '下载失败', buttons: ['重试'], retryable: true, detail: 'driver.download' },
+      })),
+    });
+    const sFail = createWizardServices(failApi, fakeAi());
+    await expect(sFail.driverInstall?.()).rejects.toMatchObject({ dto: { code: 'E_DRIVER_INSTALL', detail: 'driver.download' } });
+  });
+
   it('重启同传箱走 app_restart', async () => {
     const appRestart = vi.fn(() => Promise.resolve());
     const s = createWizardServices(fakeApi({ appRestart }), fakeAi());

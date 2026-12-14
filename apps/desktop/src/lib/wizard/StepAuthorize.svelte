@@ -17,6 +17,7 @@
   import HelpTip from '$lib/components/HelpTip.svelte';
   import type { PermEntry, PermKind, PermState, VmicStatusView } from './types';
   import { permIsOk, type ModelBlockKind } from './flow';
+  import { INITIAL_VMIC_OP, isVmicOpBusy, type VmicOpState } from './vmicInstall';
   import VmicStatusBlock from '$lib/vmic/VmicStatusBlock.svelte';
 
   let {
@@ -25,6 +26,7 @@
     sysAudioRestart,
     vmicStatus,
     vmicInstallerOpened,
+    vmicOp = INITIAL_VMIC_OP,
     modelBlock,
     modelFailures,
     modelPausedBytes,
@@ -34,6 +36,9 @@
     onRetry,
     onRestartApp,
     onVmicInstall,
+    onVmicRepair,
+    onVmicFallbackInstall,
+    onVmicLoopback,
     onVmicSetTarget,
     onVmicRecheck,
     onModelDownload,
@@ -51,8 +56,10 @@
     sysAudioRestart: boolean;
     /** 同传箱麦克风四态快照；null = 还在检测/读不到，不占位。 */
     vmicStatus: VmicStatusView | null;
-    /** 已点过「去安装」：提示装完重启并给动作。 */
+    /** 已点过外部安装页降级入口：提示装完重启并给动作。 */
     vmicInstallerOpened: boolean;
+    /** 虚拟麦一键安装 / 修复状态。 */
+    vmicOp?: VmicOpState;
     /** 模型块分支（按包型分流，工单 07）：隐藏 / 组合选择 / 下载中 / 失败 / 找到已下载 / 稍后 / 坏包。 */
     modelBlock: ModelBlockKind;
     /** 失败模型逐条原因（名称 + 白话原因）。 */
@@ -67,6 +74,9 @@
     onRetry: () => void;
     onRestartApp: () => void;
     onVmicInstall: () => void;
+    onVmicRepair?: () => void;
+    onVmicFallbackInstall?: () => void;
+    onVmicLoopback?: () => void;
     onVmicSetTarget: (uid: string, name: string) => void;
     onVmicRecheck: () => void;
     /** 模型未就绪三动作（WA-10）：下载 / 重试 / 换镜像。 */
@@ -175,17 +185,49 @@
   </Card>
 
   {#if vmicStatus}
-    <Card padded={false} data-testid="wizard-vmic" data-state={vmicStatus.state}>
+    <Card padded={false} data-testid="wizard-vmic" data-state={vmicStatus.state} data-op-phase={vmicOp.phase}>
       <div class="flex flex-col gap-2 px-3.5 py-3">
         <VmicStatusBlock
           status={vmicStatus}
           compact
-          busy={false}
+          busy={isVmicOpBusy(vmicOp)}
           onRecheck={onVmicRecheck}
           onInstall={onVmicInstall}
+          onRepair={onVmicRepair}
           onSetTarget={onVmicSetTarget}
           onRestartApp={onRestartApp}
         />
+        {#if vmicOp.phase === 'installing'}
+          <span class="text-small text-[var(--ink-2)]" role="status" data-testid="wizard-vmic-installing">{t('wizard.vmic.installing')}</span>
+        {:else if vmicOp.phase === 'repairing'}
+          <span class="text-small text-[var(--ink-2)]" role="status" data-testid="wizard-vmic-repairing">{t('wizard.vmic.repairing')}</span>
+        {:else if vmicOp.phase === 'waiting_device'}
+          <span class="text-small text-[var(--ink-2)]" role="status" data-testid="wizard-vmic-waiting">{t('wizard.vmic.waiting_device')}</span>
+        {:else if vmicOp.phase === 'testing'}
+          <span class="text-small text-[var(--ink-2)]" role="status" data-testid="wizard-vmic-testing">{t('wizard.vmic.testing')}</span>
+        {:else if vmicOp.phase === 'loopback_failed'}
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-small text-[var(--bad)]" role="alert" data-testid="wizard-vmic-loopback-failed">{t('wizard.vmic.loopback_failed')}</span>
+            <Button size="sm" variant="secondary" onclick={onVmicLoopback ?? onVmicRecheck} data-testid="wizard-vmic-loopback-retry">{t('wizard.vmic.retest')}</Button>
+          </div>
+        {:else if vmicOp.phase === 'failed' && vmicOp.error}
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-small text-[var(--bad)]" role="alert" data-testid="wizard-vmic-error">{vmicOp.error}</span>
+            <Button
+              size="sm"
+              variant="secondary"
+              onclick={vmicStatus.state === 'driver_on_disk_not_visible' && onVmicRepair ? onVmicRepair : onVmicInstall}
+              data-testid="wizard-vmic-retry"
+            >
+              {t('wizard.vmic.retry')}
+            </Button>
+            {#if vmicOp.unsupported && onVmicFallbackInstall}
+              <Button size="sm" variant="ghost" onclick={onVmicFallbackInstall} data-testid="wizard-vmic-fallback-installer">
+                {t('wizard.vmic.fallback_installer')}
+              </Button>
+            {/if}
+          </div>
+        {/if}
         {#if vmicInstallerOpened && vmicStatus.state !== 'ready'}
           <span class="text-small text-[var(--ink-2)]" data-testid="wizard-vmic-after-install">{t('wizard.vmic2.after_install')}</span>
         {/if}
