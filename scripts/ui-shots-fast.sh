@@ -8,7 +8,9 @@
 # 截完自动拼带标签的宫格图（grids/grid-<窗口>.png）；给 --baseline 时再出改前/改后/红框三栏 Diff，未变跳过。
 # 每个窗口只跑它真实会渲染的场景（清单见 apps/desktop/e2e/shots-data.ts）；--windows 选窗口，--only 按场景名子串过滤，
 # --all-sizes 额外补每个窗口的最小尺寸。
-# 依赖：apps/desktop/node_modules；dev server 由 apps/desktop/playwright.config.ts 自动拉起（1420 端口）。
+# 依赖：apps/desktop/node_modules；dev server 由 apps/desktop/playwright.config.ts 自动拉起。
+# 端口默认 1420，被占用（tauri dev / 另一个 worktree）时自动改用系统空闲端口，不会误连别人的检出；
+# 需要固定端口时 export PTT_UI_PORT=<端口>。
 # 退出码：0 成功；1 失败（含几何断言）；2 用法错误。
 set -euo pipefail
 . "$(dirname "$0")/lib/common.sh"
@@ -35,6 +37,8 @@ enter_root
 need_cmd pnpm "安装 pnpm 后重试（见 CONTRIBUTING.md「环境要求」）"
 need_cmd python3 "安装 Python 3（Diff/宫格与脚本门禁用）"
 [ -d apps/desktop/node_modules ] || die "缺 apps/desktop/node_modules。下一步：pnpm -C apps/desktop install"
+# 1420 被别的 dev server 占用时自动换空闲端口（见 common.sh 的 ui_port），Playwright 配置会读这个变量。
+export PTT_UI_PORT="$(ui_port)"
 # 宫格与 Diff 依赖 Pillow；在几何与截图之前先查，避免跑完才失败。--no-grid 且无基线时可跳过。
 if [ "$GRID" = 1 ] || [ -n "$BASELINE" ]; then
   python3 -c 'import PIL' 2>/dev/null ||

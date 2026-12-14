@@ -33,9 +33,18 @@
     border-top: 1px solid var(--line);
   }
 
-  /* 卡片小标题：13px 加粗，明确区分于行内辅助说明。 */
+  /* 卡片小标题：13px 加粗，明确区分于行内辅助说明。
+     顶部/底部固定区的组没有滚动祖先，吸顶不生效；中部滚动区里滚动到分组中间时，
+     标题停在滚动区顶部而不是被裁成半个字（issue #47）。
+     负外边距 + 等量内边距撑满组的内边距：不吸顶时与原排版逐像素一致；
+     不透明底色在吸顶时盖住下方滚过的内容，底部的 8px 正好等于组内 gap。 */
   .title {
-    margin: 0;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin: -10px -14px -8px;
+    padding: 10px 14px 8px;
+    background: var(--surface);
     color: var(--ink);
     font-size: var(--fs-body, 13px);
     font-weight: 600;

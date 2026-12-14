@@ -2,6 +2,33 @@
 import { expect, type Page } from '@playwright/test';
 import type { Shot } from './shots-data';
 
+/**
+ * 面板中部滚动区停在分组边界上（票 21「不从半截分组开始」，issue #47）。
+ *
+ * 面板滚动区的高只有 ~160px，而各分组都有标题。mock 点击、浏览器聚焦或居中滚动会把 scrollTop
+ * 留在任意偏移上，顶边正好切过一行时，分组标题只剩上半截，既没有省略号也不换行，
+ * 看起来像固定设备组下面挂了一行坏标签。产品自身的程序化滚动（记录组定位）本来就按分组对齐；
+ * 快照与几何断言也按同一静止态取景，既不会拍到半行，也不会让这类回归悄悄溜过。
+ */
+async function alignPanelScroll(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const scroller = document.querySelector<HTMLElement>('[data-testid="panel-scroll"]');
+    if (!scroller) return;
+    const groups = Array.from(scroller.querySelectorAll<HTMLElement>('[data-group]'));
+    if (groups.length === 0) return;
+    const top = scroller.getBoundingClientRect().top + scroller.clientTop;
+    // 取「当前顶边所在的最后一个分组」：顶边正好在分组边界时取该分组，未滚动时取第一个。
+    let current = groups[0]!;
+    for (const group of groups) {
+      if (group.getBoundingClientRect().top > top + 1) break;
+      current = group;
+    }
+    scroller.scrollTop += current.getBoundingClientRect().top - top;
+  });
+  // 等滚动与吸顶标题落定，避免在过渡帧里截图。
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+}
+
 export async function revealShot(page: Page, shot: Shot): Promise<void> {
   if (shot.click) {
     await page.locator(shot.click).first().click();
@@ -35,4 +62,5 @@ export async function revealShot(page: Page, shot: Shot): Promise<void> {
     }, shot.scroll);
     await page.waitForTimeout(300);
   }
+  await alignPanelScroll(page);
 }

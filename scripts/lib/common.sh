@@ -250,6 +250,36 @@ is_apple_silicon() { [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = 
 native_arch() { if is_apple_silicon; then echo arm64; else uname -m; fi; }
 is_rosetta() { [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = "1" ]; }
 
+# ---- Playwright/Vite 端口（多 worktree / tauri dev 共存）
+# 本地同一时间可能有别的 dev server 占着 1420（tauri dev、另一个 worktree 的 vite）。
+# 调用方在跑 Playwright 前 `export PTT_UI_PORT="$(ui_port)"`；显式设置的值优先。
+# 1420 空闲就用 1420；被占用则向系统要一个空闲端口，避免误连到别的检出。
+ui_port() {
+  if [ -n "${PTT_UI_PORT:-}" ]; then
+    case "$PTT_UI_PORT" in *[!0-9]*) die "PTT_UI_PORT 必须是端口号：$PTT_UI_PORT" ;; esac
+    printf '%s\n' "$PTT_UI_PORT"; return 0
+  fi
+  need_cmd python3 "安装 Python 3（端口探测与快照宫格都依赖它）"
+  python3 - <<'PY'
+import socket
+
+def available(port):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind(("127.0.0.1", port))
+            return True
+        except OSError:
+            return False
+
+if available(1420):
+    print(1420)
+else:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        print(s.getsockname()[1])
+PY
+}
+
 # ---- pnpm 依赖检查（N-153 / N-1045）
 # worktree 里 node_modules 是指向主仓库的软链，pnpm 的 verify-deps-before-run 会认为“需要重装”并尝试清空 modules 目录
 # （无 TTY 报 ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY；有 TTY 则可能真的清掉主仓库的 node_modules）。
