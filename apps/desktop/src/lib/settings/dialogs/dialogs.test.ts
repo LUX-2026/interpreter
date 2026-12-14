@@ -346,4 +346,27 @@ describe('云端音到音设置弹框', () => {
       expect(screen.getByTestId('set-s2s-test-result')).toHaveTextContent('鉴权被拒绝'),
     );
   });
+
+  it('测试在途切换服务商或改动字段后，旧响应被丢弃且不重新显示', async () => {
+    const view = cfg();
+    let resolveTest!: (v: { ok: boolean; latency_ms: number | null; error: string | null }) => void;
+    const onTest = vi.fn(
+      () =>
+        new Promise<{ ok: boolean; latency_ms: number | null; error: string | null }>((r) => {
+          resolveTest = r;
+        }),
+    );
+    render(CloudS2SDialog, {
+      props: { open: true, initial: cloudDraft(view), view, status, onTest, onsave: vi.fn(), onclose: vi.fn() },
+    });
+    await fireEvent.click(screen.getByTestId('set-s2s-test-btn'));
+    expect(screen.getByTestId('set-s2s-test-result')).toHaveTextContent('测试中');
+    await fireEvent.change(screen.getByTestId('set-s2s-provider-select'), { target: { value: 'doubao' } });
+    expect(screen.getByTestId('set-s2s-test-result')).toHaveTextContent('');
+    resolveTest({ ok: true, latency_ms: 88, error: null });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(screen.getByTestId('set-s2s-test-result')).not.toHaveTextContent('连接成功');
+    expect(screen.getByTestId('set-s2s-test-result')).toHaveTextContent('');
+  });
 });

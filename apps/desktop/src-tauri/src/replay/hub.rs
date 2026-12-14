@@ -115,15 +115,18 @@ struct RunEntry {
     state: Mutex<RunState>,
     control: Arc<ReplayControl>,
     thread: Mutex<Option<JoinHandle<()>>>,
+    /// 首次启动时创建的标注器；续跑复用同一实例以保持聚类编号连续。
+    tagger: Option<Arc<dyn SpeakerTagger>>,
 }
 
 impl RunEntry {
-    fn new(spec: RunSpec) -> Self {
+    fn new(spec: RunSpec, tagger: Option<Arc<dyn SpeakerTagger>>) -> Self {
         Self {
             spec,
             state: Mutex::new(RunState::default()),
             control: Arc::new(ReplayControl::default()),
             thread: Mutex::new(None),
+            tagger,
         }
     }
 
@@ -365,7 +368,7 @@ impl ReplayHub {
             alignment_digest,
         };
         let run_tagger = self.make_tagger();
-        let entry = Arc::new(RunEntry::new(spec));
+        let entry = Arc::new(RunEntry::new(spec, run_tagger.clone()));
         {
             let mut st = entry.lock_state();
             st.state = Some(ReplayState::Running);
@@ -433,7 +436,8 @@ impl ReplayHub {
             st.next_index
         };
         entry.control.reset();
-        let run_tagger = self.make_tagger();
+        // 续跑沿用首次启动时的标注器，避免聚类从头编号导致同一说话人跨段标签漂移。
+        let run_tagger = entry.tagger.clone();
         // 线程没起来：退回 interrupted（还能再续跑），不留在 running 卡住入口。
         if self.spawn(entry.clone(), Some(next), run_tagger).is_err() {
             entry.lock_state().state = Some(ReplayState::Interrupted);
@@ -722,17 +726,20 @@ mod tests {
     /// `done` 是已写出的句数：空段不产句子、index 会跳号，不能拿 index+1 当句数。
     #[test]
     fn done_counts_written_rows_not_segment_index() {
-        let entry = RunEntry::new(RunSpec {
-            wav: PathBuf::from("/x/s.wav"),
-            mode: ReplayMode::RecognizeTranslate,
-            transcript: None,
-            settings: ReplaySettings::default(),
-            vad: ptt_audio::VadConfig::default(),
-            run_id: "r1".to_string(),
-            output_jsonl: PathBuf::from("/x/s.wav.replay-r1.jsonl"),
-            output_meta: PathBuf::from("/x/s.wav.replay-r1.meta.json"),
-            alignment_digest: [0; 32],
-        });
+        let entry = RunEntry::new(
+            RunSpec {
+                wav: PathBuf::from("/x/s.wav"),
+                mode: ReplayMode::RecognizeTranslate,
+                transcript: None,
+                settings: ReplaySettings::default(),
+                vad: ptt_audio::VadConfig::default(),
+                run_id: "r1".to_string(),
+                output_jsonl: PathBuf::from("/x/s.wav.replay-r1.jsonl"),
+                output_meta: PathBuf::from("/x/s.wav.replay-r1.meta.json"),
+                alignment_digest: [0; 32],
+            },
+            None,
+        );
         let line = |index: u64| ReplayLine {
             index,
             start_sample: 0,

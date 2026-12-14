@@ -951,8 +951,6 @@ pub struct SpeakDeps {
     pub cloud: Option<Arc<dyn Interpreter>>,
     /// 云端发言译音闸（15b/票 79）：`cloud` 为 Some 且 `speak.confirm` 生效时，同一个对象也装配在云腿播放线程上。
     pub cloud_gate: Option<Arc<dyn CloudVoiceGate>>,
-    /// `Trigger::Live` 时置 true，通知 `PrepAsr` 跳过冗余的二次 `SmoothedVad` 裁剪。
-    pub asr_skip_trim: Option<Arc<AtomicBool>>,
 }
 
 /// 可试听的一句（`speak_preview{utt_id}` 的校验快照，IPC 侧同步读取）。
@@ -1923,9 +1921,6 @@ impl Actor {
     ) -> Self {
         let ux = ux::MeetingUx::new(&cfg.dst_lang);
         let cutter = deps.cutter.take();
-        if let Some(skip) = &deps.asr_skip_trim {
-            skip.store(cfg.step.trigger == Trigger::Live, Ordering::Relaxed);
-        }
         let (corrector, prompt_hotwords) = build_hotwords(&cfg);
         Self {
             corrector,
@@ -3255,9 +3250,6 @@ impl Actor {
             (self.corrector, self.prompt_hotwords) = build_hotwords(&c);
         }
         self.cfg = SpeakCfg { ptt, ..c };
-        if let Some(skip) = &self.deps.asr_skip_trim {
-            skip.store(self.cfg.step.trigger == Trigger::Live, Ordering::Relaxed);
-        }
         if room_blocked_after {
             // 同室收音互斥（ADR-0023）：切到 room/both 立即停连续发言（本地/云端），在途单句不打断。
             self.auto_live_pending = false;
@@ -4495,6 +4487,13 @@ impl Actor {
                 let mut orphans: Vec<_> = self.live_sent.drain().collect();
                 orphans.sort_by_key(|(u, _)| u.0);
                 for (u, e) in orphans {
+                    // 原文已随早期 `SpeakSrc` 上屏成草稿；取消时也要收尾，否则字幕草稿会停在屏上。
+                    self.notify(Notice::SpeakFinal {
+                        utt_id: u,
+                        src: SecretText(e.src.clone()),
+                        dst: e.dst.clone().map(SecretText),
+                        engine: e.engine.clone(),
+                    });
                     self.notify(Notice::PersistText {
                         utt_id: u,
                         src: SecretText(e.src),
@@ -4671,6 +4670,9 @@ impl Actor {
             self.job.clone(),
         );
         let utt = tag.utt.0;
+        // 每个 ASR 作业提交时快照不可变前处理策略：Live 切句器切出的 PCM 跳过二次裁剪；
+        // 之后切换模式只影响新作业，不会改动已排队作业的策略。
+        let skip_trim = self.cfg.step.trigger == Trigger::Live;
         tokio::spawn(async move {
             let peak = pcm.iter().fold(0.0_f32, |m, s| m.max(s.abs()));
             let res = if pcm.is_empty() || peak < SILENCE_PEAK {
@@ -4683,7 +4685,7 @@ impl Actor {
                     Ok(mut e) => {
                         let t0 = tokio::time::Instant::now();
                         // 09c：文本与内置语种标签来自同一次解码（固定语种/模型 LID 不可用时标签为 None）。
-                        let r = e.transcribe_labeled(&pcm, ASR_RATE);
+                        let r = e.transcribe_labeled_with_trim(&pcm, ASR_RATE, skip_trim);
                         let ms = u32::try_from(t0.elapsed().as_millis()).unwrap_or(u32::MAX);
                         tracing::info!(target: "ptt::speak", stage = "latency_speak_asr_infer", utt, ms, "latency");
                         r
@@ -4863,10 +4865,10 @@ impl Actor {
             speed,
         };
         let utt = tag.utt.0;
-        // 句级流水线（`speak.chunked_send`）：单句与 live/后台句均允许首块就绪即入队开播；
-        // live 句仍通过 `live_play` 按 `utt_id` 顺序出队，并保留首块 deadline 防卡死。
+        // 句级流水线（`speak.chunked_send`）：按 audio-pipeline §7.9，整句合成完才播的路径
+        // 保留给旁听朗读/live/`chunked_send=false`，因此 live/后台句不走分块流水线。
         let live = self.is_live_utt(tag.utt) || self.is_bg_utt(tag.utt);
-        if self.cfg.chunked_send {
+        if self.cfg.chunked_send && !live {
             tokio::spawn(run_tts_pipeline(
                 tts,
                 req,

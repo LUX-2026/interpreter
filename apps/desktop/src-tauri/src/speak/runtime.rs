@@ -405,7 +405,6 @@ mod tests {
             cutter,
             cloud: None,
             cloud_gate: None,
-            asr_skip_trim: None,
         };
         let quick = Arc::new(QuickSpeak::new(tr, clock.clone()));
         let events = Arc::new(RecordingEvents::default());
@@ -840,7 +839,6 @@ mod tests {
                     cutter: None,
                     cloud: None,
                     cloud_gate: None,
-                    asr_skip_trim: None,
                 };
                 let slot = Arc::new(OnceLock::new());
                 let events = Arc::new(ReEnter {

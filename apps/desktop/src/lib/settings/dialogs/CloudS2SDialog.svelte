@@ -115,9 +115,23 @@
     return typeof v === 'number' ? v : null;
   }
 
+  /// 丢弃当前测试状态并让仍在路上的测试响应失效。
+  function resetTest(): void {
+    testSeq += 1;
+    testState = 'idle';
+    testResult = null;
+    testError = null;
+  }
+
+  function markEdited(): void {
+    localError = null;
+    resetTest();
+  }
+
   $effect(() => {
     if (!open) {
       seeded = '';
+      resetTest();
       return;
     }
     const key = JSON.stringify(initial);
@@ -128,9 +142,7 @@
     keepaliveMs = numOrNull('link.cloud.keepalive_ms');
     localError = null;
     editing = {};
-    testState = 'idle';
-    testResult = null;
-    testError = null;
+    resetTest();
   });
 
   const provider = $derived<Provider>(draft.provider);
@@ -248,10 +260,7 @@
 
   function chooseProvider(next: Provider) {
     draft = { ...draft, provider: next };
-    localError = null;
-    testState = 'idle';
-    testResult = null;
-    testError = null;
+    markEdited();
   }
 
   function buildTestDraft(): CloudTestDraft {
@@ -305,6 +314,7 @@
 
   function cancelConsent() {
     draft = { ...draft, provider: initial.provider };
+    markEdited();
   }
 
   function save() {
@@ -377,7 +387,10 @@
           { value: 'adc', label: 'ADC' },
           { value: 'api_key', label: 'API Key' },
         ]}
-        onchange={(e) => (draft.gemini.auth = e.currentTarget.value as 'adc' | 'api_key')}
+        onchange={(e) => {
+          draft.gemini.auth = e.currentTarget.value as 'adc' | 'api_key';
+          markEdited();
+        }}
       />
     {/if}
   </SettingRow>
@@ -412,7 +425,7 @@
           placeholder={t('settings.ai.key.placeholder')}
           data-testid="set-s2s-doubao-key-input"
           bind:value={doubao.apiKey}
-          oninput={() => (localError = null)}
+          oninput={() => markEdited()}
         />
         {#if editing.doubaoKey}
           <Button size="sm" variant="ghost" data-testid="set-s2s-doubao-key-cancel" onclick={() => ((editing.doubaoKey = false), (doubao.apiKey = ''))}>
@@ -437,7 +450,7 @@
           placeholder={t('settings.ai.key.placeholder')}
           data-testid="set-s2s-appkey-input"
           bind:value={doubao.appKey}
-          oninput={() => (localError = null)}
+          oninput={() => markEdited()}
         />
         {#if editing.appKey}
           <Button size="sm" variant="ghost" data-testid="set-s2s-appkey-cancel" onclick={() => ((editing.appKey = false), (doubao.appKey = ''))}>
@@ -462,7 +475,7 @@
           placeholder={t('settings.ai.key.placeholder')}
           data-testid="set-s2s-accesskey-input"
           bind:value={doubao.accessKey}
-          oninput={() => (localError = null)}
+          oninput={() => markEdited()}
         />
         {#if editing.accessKey}
           <Button size="sm" variant="ghost" data-testid="set-s2s-accesskey-cancel" onclick={() => ((editing.accessKey = false), (doubao.accessKey = ''))}>
@@ -484,7 +497,10 @@
         data-testid="set-s2s-voice-select"
         value={doubao.voice}
         options={voiceOptions}
-        onchange={(e) => (draft.doubao.voice = e.currentTarget.value)}
+        onchange={(e) => {
+          draft.doubao.voice = e.currentTarget.value;
+          markEdited();
+        }}
       />
     </SettingRow>
   {:else if gemini.auth === 'api_key'}
@@ -507,7 +523,7 @@
           placeholder={t('settings.ai.key.placeholder')}
           data-testid="set-s2s-gemini-key-input"
           bind:value={gemini.apiKey}
-          oninput={() => (localError = null)}
+          oninput={() => markEdited()}
         />
         {#if editing.geminiKey}
           <Button size="sm" variant="ghost" data-testid="set-s2s-gemini-key-cancel" onclick={() => ((editing.geminiKey = false), (gemini.apiKey = ''))}>
@@ -525,7 +541,7 @@
         aria-label={t('settings.cloud.project')}
         data-testid="set-s2s-project-input"
         bind:value={gemini.project}
-        oninput={() => (localError = null)}
+        oninput={() => markEdited()}
       />
     </SettingRow>
     <SettingRow
@@ -539,12 +555,15 @@
         aria-label={t('settings.cloud.model')}
         data-testid="set-s2s-model-input"
         bind:value={gemini.model}
-        oninput={() => (localError = null)}
+        oninput={() => markEdited()}
       />
       <ModelPickerButton
         presets={modelChoices}
         hint={t('settings.cloud.model.builtin_hint')}
-        onPick={(name) => (draft.gemini.model = name)}
+        onPick={(name) => {
+          draft.gemini.model = name;
+          markEdited();
+        }}
       />
     </SettingRow>
     <SettingRow
@@ -559,7 +578,10 @@
         data-testid="set-s2s-gemini-voice-select"
         value={gemini.voice}
         options={geminiVoiceOptions}
-        onchange={(e) => (draft.gemini.voice = e.currentTarget.value)}
+        onchange={(e) => {
+          draft.gemini.voice = e.currentTarget.value;
+          markEdited();
+        }}
       />
       <Button
         size="sm"
@@ -629,7 +651,7 @@
       onchange={(e) => {
         if (isDoubao) draft.doubao.mode = e.currentTarget.value;
         else draft.gemini.mode = e.currentTarget.value;
-        localError = null;
+        markEdited();
       }}
     />
   </SettingRow>

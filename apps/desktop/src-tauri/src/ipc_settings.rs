@@ -1748,8 +1748,13 @@ fn merge_cloud_test_config(
         {
             gemini.insert("api_key".into(), Value::String(v.to_owned()));
         }
-        if let Some(v) = d.gemini_project {
-            gemini.insert("project".into(), Value::String(v.trim().to_owned()));
+        if let Some(v) = d
+            .gemini_project
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            gemini.insert("project".into(), Value::String(v.to_owned()));
         }
         if let Some(v) = d
             .gemini_location
@@ -1759,8 +1764,13 @@ fn merge_cloud_test_config(
         {
             gemini.insert("location".into(), Value::String(v.to_owned()));
         }
-        if let Some(v) = d.gemini_model {
-            gemini.insert("model".into(), Value::String(v.trim().to_owned()));
+        if let Some(v) = d
+            .gemini_model
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            gemini.insert("model".into(), Value::String(v.to_owned()));
         }
         if let Some(v) = d
             .gemini_mode
@@ -1770,8 +1780,13 @@ fn merge_cloud_test_config(
         {
             gemini.insert("mode".into(), Value::String(v.to_owned()));
         }
-        if let Some(v) = d.gemini_voice {
-            gemini.insert("voice".into(), Value::String(v.trim().to_owned()));
+        if let Some(v) = d
+            .gemini_voice
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            gemini.insert("voice".into(), Value::String(v.to_owned()));
         }
     }
     if let Some(doubao) = cloud.get_mut("doubao").and_then(|v| v.as_object_mut()) {
@@ -1807,11 +1822,36 @@ fn merge_cloud_test_config(
         {
             doubao.insert("mode".into(), Value::String(v.to_owned()));
         }
-        if let Some(v) = d.doubao_voice {
-            doubao.insert("voice".into(), Value::String(v.trim().to_owned()));
+        if let Some(v) = d
+            .doubao_voice
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            doubao.insert("voice".into(), Value::String(v.to_owned()));
         }
     }
     Config::from_value(root).map_err(|_| "草稿参数不合法".to_owned())
+}
+
+/// 连通性测试使用的 Gemini WebSocket 凭据形态：API Key 走 `?key=` 且不附带项目配额头；
+/// ADC 走 Bearer token + `x-goog-user-project`。
+#[derive(Debug, PartialEq, Eq)]
+enum CloudTestCredential<'a> {
+    ApiKey(&'a str),
+    Adc { token: &'a str, project: &'a str },
+}
+
+fn cloud_test_credential<'a>(
+    auth: &str,
+    token: &'a str,
+    project: &'a str,
+) -> CloudTestCredential<'a> {
+    if auth == "api_key" {
+        CloudTestCredential::ApiKey(token)
+    } else {
+        CloudTestCredential::Adc { token, project }
+    }
 }
 
 fn cloud_test_failure_message(f: ptt_link::error::LinkFailure) -> String {
@@ -1942,12 +1982,24 @@ pub(crate) async fn cloud_test_with_cfg(
         } else {
             AdcTokenProvider::from_default_path()?.token().await?
         };
-        let transport = ptt_link::ws::connect_with_project(
-            &location,
-            ptt_link::ws::WsCredential::Bearer(&token),
-            Some(&live_cfg.project),
-        )
-        .await?;
+        let transport = match cloud_test_credential(auth, &token, &live_cfg.project) {
+            CloudTestCredential::ApiKey(key) => {
+                ptt_link::ws::connect_with_project(
+                    &location,
+                    ptt_link::ws::WsCredential::ApiKey(key),
+                    None,
+                )
+                .await?
+            }
+            CloudTestCredential::Adc { token, project } => {
+                ptt_link::ws::connect_with_project(
+                    &location,
+                    ptt_link::ws::WsCredential::Bearer(token),
+                    Some(project),
+                )
+                .await?
+            }
+        };
         let mut session = ptt_link::session::Session::with_wire(transport, Box::new(wire));
         session.handshake().await
     };
@@ -3563,6 +3615,54 @@ mod model_list_tests {
             Some("saved-secret")
         );
         assert_eq!(merged.get_str("link.cloud.gemini.voice"), Some("Aoede"));
+    }
+
+    #[test]
+    fn cloud_test_draft_blank_fields_keep_saved_values() {
+        let cfg = Config::from_value(serde_json::json!({
+            "link": {
+                "cloud": {
+                    "provider": "gemini",
+                    "gemini": {
+                        "project": "p1",
+                        "model": "m1",
+                        "voice": "Puck"
+                    },
+                    "doubao": { "voice": "v1" }
+                }
+            }
+        }))
+        .unwrap();
+        let merged = super::merge_cloud_test_config(
+            &cfg,
+            Some(super::CloudTestDraftDto {
+                gemini_project: Some("".into()),
+                gemini_model: Some("  ".into()),
+                gemini_voice: Some("".into()),
+                doubao_voice: Some("".into()),
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+        assert_eq!(merged.get_str("link.cloud.gemini.project"), Some("p1"));
+        assert_eq!(merged.get_str("link.cloud.gemini.model"), Some("m1"));
+        assert_eq!(merged.get_str("link.cloud.gemini.voice"), Some("Puck"));
+        assert_eq!(merged.get_str("link.cloud.doubao.voice"), Some("v1"));
+    }
+
+    #[test]
+    fn cloud_test_selects_ws_credential_form() {
+        assert_eq!(
+            super::cloud_test_credential("api_key", "secret-key", "proj"),
+            super::CloudTestCredential::ApiKey("secret-key")
+        );
+        assert_eq!(
+            super::cloud_test_credential("adc", "oauth-token", "proj"),
+            super::CloudTestCredential::Adc {
+                token: "oauth-token",
+                project: "proj"
+            }
+        );
     }
 
     #[test]

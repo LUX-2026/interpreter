@@ -34,6 +34,7 @@ pub fn migrate_config(mut v: Value, from: u32) -> Result<Value, MigrateError> {
             4 => migrate_v4_to_v5(v)?,
             5 => migrate_v5_to_v6(v)?,
             6 => migrate_v6_to_v7(v)?,
+            7 => migrate_v7_to_v8(v)?,
             n => return Err(MigrateError::UnknownVersion(n)),
         };
         ver += 1;
@@ -552,6 +553,22 @@ pub fn migrate_v6_to_v7(mut v: Value) -> Result<Value, MigrateError> {
     Ok(v)
 }
 
+/// v7 → v8：新增 `listen.response_speed`、`listen.subtitle_density`、`link.cloud.gemini.voice`
+/// 等键（由 `fill_defaults` 补齐默认值，已有值原样保留）。
+///
+/// 必须递增 `schema_version`：旧读取方（最高认 v7）遇到未知键会按 schema 判为损坏，
+/// 备份后用推荐配置覆盖活动文件（含默认重新打开会议历史保存等隐私键）；
+/// 升到 v8 后旧读取方走 `ReadOnlyNewer`（只读、不动原文件），回滚不破坏用户配置。
+pub fn migrate_v7_to_v8(mut v: Value) -> Result<Value, MigrateError> {
+    if v.as_object().is_none() {
+        return Err(MigrateError::NotObject);
+    }
+    if let Some(root) = v.as_object_mut() {
+        root.insert("schema_version".into(), json!(8));
+    }
+    Ok(v)
+}
+
 /// 按 schema 的 `properties` 递归剔除不认识的键；`additionalProperties` 为对象 schema
 /// （map 型节点，如 `llm.backends`）时只递归、不剔除。
 fn prune_unknown(v: &mut Value, s: &Value) {
@@ -671,14 +688,7 @@ mod tests {
             // 幂等 + 能被 schema 接受
             assert_eq!(migrate_v2_to_v3(out.clone()).unwrap(), out, "{name} 幂等");
             assert!(
-                Config::from_value(
-                    migrate_v6_to_v7(
-                        migrate_v5_to_v6(migrate_v4_to_v5(migrate_v3_to_v4(out).unwrap()).unwrap())
-                            .unwrap()
-                    )
-                    .unwrap()
-                )
-                .is_ok(),
+                Config::from_value(migrate_config(out, 3).unwrap()).is_ok(),
                 "{name} schema"
             );
         }
@@ -709,10 +719,7 @@ mod tests {
         );
         assert_eq!(out["onboarding"]["later_steps"], json!(["voice"]));
         // 幂等：版本已是 4 时 `migrate_config` 不再调用；直接再跑一次映射也必须只在 v3 输入上生效（守卫在调用方）
-        assert!(Config::from_value(
-            migrate_v6_to_v7(migrate_v5_to_v6(migrate_v4_to_v5(out).unwrap()).unwrap()).unwrap()
-        )
-        .is_ok());
+        assert!(Config::from_value(migrate_config(out, 5).unwrap()).is_ok());
     }
 
     /// 没有 onboarding 段或 step 缺省：只升版本号，不凭空写入向导进度。
@@ -747,8 +754,7 @@ mod tests {
             ),
         ] {
             let out = migrate_v4_to_v5(input).unwrap();
-            let cfg = Config::from_value(migrate_v6_to_v7(migrate_v5_to_v6(out).unwrap()).unwrap())
-                .unwrap();
+            let cfg = Config::from_value(migrate_config(out, 5).unwrap()).unwrap();
             assert_eq!(cfg.get_str("speak.voice"), Some(want));
         }
         assert_eq!(migrate_v4_to_v5(json!([])), Err(MigrateError::NotObject));
@@ -757,7 +763,7 @@ mod tests {
     #[test]
     fn chain_from_v1_reaches_current() {
         let out = migrate_config(v1(), 1).unwrap();
-        assert_eq!(out["schema_version"], 7);
+        assert_eq!(out["schema_version"], 8);
         assert_eq!(out["speak"]["mode"], "hold");
     }
 
@@ -783,17 +789,7 @@ mod tests {
         assert_eq!(out["subtitle"].get("click_through"), None);
         assert_eq!(out["subtitle"]["max_lines"], 4);
         assert_eq!(out["speak"]["max_record_s"], 90);
-        assert!(Config::from_value(
-            migrate_v6_to_v7(
-                migrate_v5_to_v6(
-                    migrate_v4_to_v5(migrate_v3_to_v4(migrate_v2_to_v3(out).unwrap()).unwrap())
-                        .unwrap()
-                )
-                .unwrap()
-            )
-            .unwrap()
-        )
-        .is_ok());
+        assert!(Config::from_value(migrate_config(out, 2).unwrap()).is_ok());
     }
 
     #[test]
@@ -814,17 +810,7 @@ mod tests {
         let out = migrate_v1_to_v2(a).unwrap();
         assert_eq!(out["llm"]["backends"]["fallback"]["kind"], "ollama");
         assert_eq!(out["llm"]["tasks"]["translate"]["fallback"], "fallback");
-        assert!(Config::from_value(
-            migrate_v6_to_v7(
-                migrate_v5_to_v6(
-                    migrate_v4_to_v5(migrate_v3_to_v4(migrate_v2_to_v3(out).unwrap()).unwrap())
-                        .unwrap()
-                )
-                .unwrap()
-            )
-            .unwrap()
-        )
-        .is_ok());
+        assert!(Config::from_value(migrate_config(out, 2).unwrap()).is_ok());
 
         let mut b = v1();
         b["translate"]["fallback"] = json!("deepseek-reasoner");
@@ -858,17 +844,7 @@ mod tests {
     fn empty_v1_gets_only_version_bump() {
         let out = migrate_v1_to_v2(json!({"schema_version":1})).unwrap();
         assert_eq!(out, json!({"schema_version":2}));
-        assert!(Config::from_value(
-            migrate_v6_to_v7(
-                migrate_v5_to_v6(
-                    migrate_v4_to_v5(migrate_v3_to_v4(migrate_v2_to_v3(out).unwrap()).unwrap())
-                        .unwrap()
-                )
-                .unwrap()
-            )
-            .unwrap()
-        )
-        .is_ok());
+        assert!(Config::from_value(migrate_config(out, 2).unwrap()).is_ok());
     }
 
     #[test]
@@ -894,7 +870,7 @@ mod tests {
             Err(MigrateError::UnknownVersion(0))
         );
         // 已是当前版本：原样返回，不追加键
-        assert_eq!(migrate_config(json!({"a":1}), 7), Ok(json!({"a":1})));
+        assert_eq!(migrate_config(json!({"a":1}), 8), Ok(json!({"a":1})));
     }
 
     #[test]
@@ -949,23 +925,13 @@ mod tests {
         assert_eq!(v["subtitle"]["enabled"], true);
         assert_eq!(v["hotkeys"]["cancel"], "x");
         assert!(!strip_legacy_key_refs(&mut v));
-        assert!(Config::from_value(
-            migrate_v6_to_v7(
-                migrate_v5_to_v6(
-                    migrate_v4_to_v5(migrate_v3_to_v4(migrate_v2_to_v3(v).unwrap()).unwrap())
-                        .unwrap()
-                )
-                .unwrap()
-            )
-            .unwrap()
-        )
-        .is_ok());
+        assert!(Config::from_value(migrate_config(v, 2).unwrap()).is_ok());
     }
 
     /// 已是当前版本（v5）的旧配置也带球键：加载入口必须先剔除，否则 schema 判 unknown → 配置损坏。
     #[test]
     fn strip_legacy_key_refs_cleans_current_version_ball_keys() {
-        let mut v = json!({"schema_version":7,"subtitle":{"ball":{"enabled":true,"hidden":true}},"hotkeys":{"toggle_ball":"Ctrl+Alt+B"}});
+        let mut v = json!({"schema_version":8,"subtitle":{"ball":{"enabled":true,"hidden":true}},"hotkeys":{"toggle_ball":"Ctrl+Alt+B"}});
         assert!(strip_legacy_key_refs(&mut v));
         assert!(Config::from_value(v).is_ok());
     }
@@ -973,12 +939,12 @@ mod tests {
     /// 2026-11-25 删除 `translate.auto_terms` 后，已落盘的当前版本配置仍带该键：清理幂等，且校验入口直接吃掉。
     #[test]
     fn strip_legacy_key_refs_cleans_current_version_removed_auto_terms() {
-        let mut v = json!({"schema_version":7,"translate":{"auto_terms":true,"timeout_s":15}});
+        let mut v = json!({"schema_version":8,"translate":{"auto_terms":true,"timeout_s":15}});
         assert!(strip_legacy_key_refs(&mut v));
         assert!(v["translate"].get("auto_terms").is_none());
         assert_eq!(v["translate"]["timeout_s"], 15);
         assert!(!strip_legacy_key_refs(&mut v));
-        let ok = Config::from_value(json!({"schema_version":7,"translate":{"auto_terms":true}}))
+        let ok = Config::from_value(json!({"schema_version":8,"translate":{"auto_terms":true}}))
             .expect("removed key must not fail validation");
         assert!(ok.get("translate.auto_terms").is_none());
     }
@@ -1020,7 +986,7 @@ mod tests {
             ),
         ];
         for (name, listen, want_enabled, want_voice) in cases {
-            let mut v = json!({"schema_version": 7, "listen": listen});
+            let mut v = json!({"schema_version": 8, "listen": listen});
             assert!(apply_listen_consumer_migration(&mut v), "{name}");
             assert!(v["listen"].get("output").is_none(), "{name}");
             let c = Config::from_value(v.clone()).expect(name);
@@ -1044,7 +1010,7 @@ mod tests {
     /// 已有 `listen.voice` 的新配置不被旧 `output` 覆盖；经真实加载入口也不判损坏。
     #[test]
     fn listen_output_migration_keeps_existing_voice_and_loads_clean() {
-        let mut v = json!({"schema_version": 7,
+        let mut v = json!({"schema_version": 8,
             "listen": {"enabled": true, "voice": false, "output": "both"}});
         assert!(apply_listen_consumer_migration(&mut v));
         assert_eq!(v["listen"]["voice"], false, "显式 voice 优先");
@@ -1064,7 +1030,7 @@ mod tests {
     #[test]
     fn strip_legacy_key_refs_cleans_removed_dead_controls() {
         let mut v = json!({
-            "schema_version": 7,
+            "schema_version": 8,
             "voice": {"listen_speed": 1.75, "speed": 1.1},
             "perf": {"asr_tier": "high", "asr_share": "auto"},
             "tier_defaults": {
@@ -1082,7 +1048,7 @@ mod tests {
         assert!(v["tier_defaults"]["B"].get("asr_tier").is_none());
         assert!(!strip_legacy_key_refs(&mut v), "清理必须幂等");
         let ok = Config::from_value(json!({
-            "schema_version": 7,
+            "schema_version": 8,
             "voice": {"listen_speed": 2.0},
             "perf": {"asr_tier": "high"}
         }))
@@ -1096,7 +1062,7 @@ mod tests {
     #[test]
     fn strip_legacy_key_refs_cleans_removed_cloud_tuning_keys() {
         let mut v = json!({
-            "schema_version": 7,
+            "schema_version": 8,
             "link": {"cloud": {
                 "keepalive_ms": 5000,
                 "idle_ms": 6000,
@@ -1112,7 +1078,7 @@ mod tests {
         assert_eq!(cloud["fallback_local"], false);
         assert!(!strip_legacy_key_refs(&mut v), "清理必须幂等");
         let ok = Config::from_value(json!({
-            "schema_version": 7,
+            "schema_version": 8,
             "link": {"cloud": {"idle_ms": 3000, "max_reconnects": 2}}
         }))
         .expect("removed keys must not fail validation");
@@ -1123,7 +1089,7 @@ mod tests {
     #[test]
     fn chain_from_v1() {
         let out = migrate_config(v1(), 1).unwrap();
-        assert_eq!(out["schema_version"], 7);
+        assert_eq!(out["schema_version"], 8);
     }
 
     /// `subtitle.enabled` 缺键按 schema 默认 **true**（2026-11-25「说话并入字幕」——字幕窗默认显示；

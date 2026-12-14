@@ -229,17 +229,28 @@ fn start_locked(
     inner: &mut Inner,
     port: u16,
 ) -> LanCaptionsState {
-    let ip = resolver();
-    if let (Some(r), Some(current_ip)) = (&inner.running, ip) {
-        if r.requested_port == port && r.ip == current_ip {
-            return LanCaptionsState::On {
-                address: r.address.clone(),
-            };
+    let probed = resolver();
+    if let Some(r) = &inner.running {
+        if r.requested_port == port {
+            match probed {
+                // 探测暂时不可用 ≠ 地址已变化：沿用现有监听与令牌，不中断已打开的页面。
+                None => {
+                    return LanCaptionsState::On {
+                        address: r.address.clone(),
+                    };
+                }
+                Some(current_ip) if r.ip == current_ip => {
+                    return LanCaptionsState::On {
+                        address: r.address.clone(),
+                    };
+                }
+                Some(_) => {} // 确认地址变化：重绑换新地址与新令牌。
+            }
         }
     }
     // 改端口/重开/切网换 IP：先停旧服务；旧令牌随之作废（spec/ipc/20「轮换」）。
     stop_locked(inner);
-    let Some(ip) = ip else {
+    let Some(ip) = probed else {
         tracing::warn!(
             target: "ptt::app",
             reason = LanCaptionsFailure::NoLanAddress.as_str(),
@@ -843,6 +854,23 @@ mod tests {
         };
         assert!(addr2.starts_with("http://192.168.2.20:"), "{addr2}");
         assert_ne!(addr1, addr2);
+        svc.stop();
+    }
+
+    #[test]
+    fn probe_unavailable_on_same_port_keeps_running_listener_and_token() {
+        let current = Arc::new(Mutex::new(Some(Ipv4Addr::new(127, 0, 0, 1))));
+        let cur_clone = Arc::clone(&current);
+        let svc = test_svc(Box::new(move || *cur_clone.lock().unwrap()));
+        let LanCaptionsState::On { address: addr1 } = svc.apply(true, 0) else {
+            panic!("first apply should succeed");
+        };
+        // 瞬时探测失败（如切网过程中）：无证据证明地址变了，必须保留现有监听与访问链接。
+        *current.lock().unwrap() = None;
+        let LanCaptionsState::On { address: addr2 } = svc.apply(true, 0) else {
+            panic!("probe unavailable must keep existing listener");
+        };
+        assert_eq!(addr1, addr2);
         svc.stop();
     }
 

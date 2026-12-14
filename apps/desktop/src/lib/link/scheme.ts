@@ -165,10 +165,17 @@ export function badgeText(view: LinkConfigView, runtime: RuntimeLinkState | null
     return `${providerLabel(provider)} · ${modeLabel(provider, mode)}`;
   };
 
-  const listenScheme = directionScheme(view, 'listen', runtime);
-  const speakScheme = directionScheme(view, 'speak', runtime);
-  const listenEff = listenScheme === 'cloud' ? 'cloud' : view.listenScheme;
-  const speakEff = speakScheme === 'cloud' ? 'cloud' : view.speakScheme;
+  const effective = (direction: Direction): 'local' | 'text' | 'cloud' => {
+    const configured = direction === 'listen' ? view.listenScheme : view.speakScheme;
+    const live = runtime?.[direction];
+    if (live && live.phase !== 'stopped') {
+      // 运行时已明确跑在本地时，不能被配置里的 cloud 覆盖；只保留 text/local 的区分。
+      return asScheme(live.scheme) === 'cloud' ? 'cloud' : configured === 'text' ? 'text' : 'local';
+    }
+    return configured === 'cloud' ? 'cloud' : configured === 'text' ? 'text' : 'local';
+  };
+  const listenEff = effective('listen');
+  const speakEff = effective('speak');
 
   if (listenEff === 'local' && speakEff === 'local') return t('scheme.badge.local');
   if (listenEff === 'text' && speakEff === 'text') return t('scheme.badge.text');

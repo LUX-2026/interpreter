@@ -154,6 +154,23 @@
   async function refreshVmic() {
     if (services.virtualMicStatus) try { vmicStatus = await services.virtualMicStatus(); } catch { /* ignore */ }
   }
+  /// 驱动恢复按钮统一走 `fresh=true`：重新探测并重置驱动流程，避免停留在旧阶段。
+  async function recheckVmic() {
+    if (!services.driverStatus) {
+      await refreshVmic();
+      return;
+    }
+    try {
+      const st = await services.driverStatus(true);
+      if (!destroyed) await applyDriverStatus(st);
+    } catch (e) {
+      if (!destroyed) {
+        const info = driverInstallErrorInfo(e);
+        vmicOp = { phase: 'failed', error: info.message, unsupported: info.unsupported };
+      }
+    }
+    if (!destroyed) await refreshVmic();
+  }
   function clearVmicPoll() {
     clearTimeout(vmicPollTimer);
     vmicPollTimer = undefined;
@@ -182,10 +199,15 @@
     try {
       const lb = await services.driverLoopbackTest();
       if (destroyed) return;
-      if (lb.phase === 'ready' || lb.result === 'level') {
+      if (lb.phase === 'ready') {
         vmicOp = INITIAL_VMIC_OP;
         await refreshVmic();
-      } else if (lb.phase === 'loopback_failed' || lb.result === 'silent' || lb.result === 'no_device') {
+      } else if (lb.phase === 'device_missing' || lb.result === 'no_device') {
+        // 设备消失与“没收到声音”分开：重试必须先 fresh 重探并重建驱动会话。
+        vmicOp = { phase: 'device_missing', error: null, unsupported: false };
+      } else if (lb.phase === 'reboot_required') {
+        vmicOp = { phase: 'reboot_required', error: null, unsupported: false };
+      } else if (lb.phase === 'loopback_failed' || lb.result === 'silent') {
         vmicOp = { phase: 'loopback_failed', error: null, unsupported: false };
       } else {
         vmicOp = INITIAL_VMIC_OP;
@@ -216,6 +238,14 @@
       vmicOp = { phase: 'loopback_failed', error: null, unsupported: false };
       return;
     }
+    if (st.phase === 'device_missing') {
+      vmicOp = { phase: 'device_missing', error: null, unsupported: false };
+      return;
+    }
+    if (st.phase === 'reboot_required') {
+      vmicOp = { phase: 'reboot_required', error: null, unsupported: false };
+      return;
+    }
     vmicOp = INITIAL_VMIC_OP;
     await refreshVmic();
   }
@@ -236,6 +266,23 @@
   async function repairVmic() {
     if (isVmicOpBusy(vmicOp) || !services.driverRepair) return;
     clearVmicPoll();
+    // 后端 `driver_repair` 只在 `device_missing` 阶段可用；先 fresh 初始化会话并确认阶段。
+    if (services.driverStatus) {
+      try {
+        const pre = await services.driverStatus(true);
+        if (destroyed) return;
+        if (pre.phase !== 'device_missing') {
+          await applyDriverStatus(pre);
+          return;
+        }
+      } catch (e) {
+        if (!destroyed) {
+          const info = driverInstallErrorInfo(e);
+          vmicOp = { phase: 'failed', error: info.message, unsupported: info.unsupported };
+        }
+        return;
+      }
+    }
     vmicOp = { phase: 'repairing', error: null, unsupported: false };
     try {
       const st = await services.driverRepair();
@@ -507,11 +554,11 @@
       {#key stepKey}
         <div class="step-panel {!onCompletion && step === 1 ? 'my-auto' : ''}" data-testid="wizard-step-panel">
           {#if onCompletion}
-            <DoneStep {services} {mctl} {view} {vmicOp} {vmicInstallerOpened} onNotice={(m) => (notice = m)} onAuthorize={authorize} onProbeLocal={probeLocalNow} onModelsRun={modelsRun} onInstallVmic={installVmic} onRepairVmic={repairVmic} onFallbackInstallVmic={fallbackInstallVmic} onLoopbackVmic={loopbackVmic} onRefreshVmic={refreshVmic} onRefreshPerms={refreshPerms} onRestartApp={restartApp} />
+            <DoneStep {services} {mctl} {view} {vmicOp} {vmicInstallerOpened} onNotice={(m) => (notice = m)} onAuthorize={authorize} onProbeLocal={probeLocalNow} onModelsRun={modelsRun} onInstallVmic={installVmic} onRepairVmic={repairVmic} onFallbackInstallVmic={fallbackInstallVmic} onLoopbackVmic={loopbackVmic} onRefreshVmic={recheckVmic} onRefreshPerms={refreshPerms} onRestartApp={restartApp} />
           {:else if step === 1}
             <WelcomeStep />
           {:else if step === 2}
-            <AuthorizeStep {services} {modelsSupply} {mctl} {perms} {permsLoading} {sysAudioRestart} bind:vmicStatus {vmicInstallerOpened} {vmicOp} modelBlockKind={modelSummary.modelBlockKind} modelFailures={modelSummary.modelFailures} modelPausedBytes={modelSummary.modelPausedBytes} plan={packStatus?.plan ?? 'recommended'} onModelLater={(v) => (modelLater = v)} bind:laterSteps onNotice={(m) => (notice = m)} onRefreshPerms={refreshPerms} onRefreshVmic={refreshVmic} onRefreshPack={refreshPack} onAuthorize={authorize} onInstallVmic={installVmic} onRepairVmic={repairVmic} onFallbackInstallVmic={fallbackInstallVmic} onLoopbackVmic={loopbackVmic} onRestartApp={restartApp} onSaveProgress={() => save(false)} onModelsRun={modelsRun} />
+            <AuthorizeStep {services} {modelsSupply} {mctl} {perms} {permsLoading} {sysAudioRestart} bind:vmicStatus {vmicInstallerOpened} {vmicOp} modelBlockKind={modelSummary.modelBlockKind} modelFailures={modelSummary.modelFailures} modelPausedBytes={modelSummary.modelPausedBytes} plan={packStatus?.plan ?? 'recommended'} onModelLater={(v) => (modelLater = v)} bind:laterSteps onNotice={(m) => (notice = m)} onRefreshPerms={refreshPerms} onRefreshVmic={recheckVmic} onRefreshPack={refreshPack} onAuthorize={authorize} onInstallVmic={installVmic} onRepairVmic={repairVmic} onFallbackInstallVmic={fallbackInstallVmic} onLoopbackVmic={loopbackVmic} onRestartApp={restartApp} onSaveProgress={() => save(false)} onModelsRun={modelsRun} />
           {:else if step === 3}
             <TranslateStep bind:this={translateStepRef} {services} {config} bind:tr bind:rt {realtimeView} onNotice={(m) => (notice = m)} onRefreshConfig={refreshConfig} onProbeLocal={probeLocalNow} onLoadSystemMt={loadSystemMt} onLoadRealtime={loadRealtime} onVerifySaved={verifySaved} />
           {:else}

@@ -1258,12 +1258,11 @@ fn tray_snap_enforces_problem_implies_non_empty_issues() {
     let cases: &[(&str, &[&str], &[&str], &str)] = &[
         ("ok", &[], &[], "ok"),
         ("ok", &[], &["out"], "unverified"),
-        // 来源 1/3：stage warn/bad 或 overlay_verdict 产出 step/fail 但无 issues 时，不能是 problem
-        ("step", &[], &[], "ok"),
-        ("step", &[], &["listen"], "unverified"),
-        ("fail", &[], &[], "ok"),
-        ("fail", &[], &["out"], "unverified"),
-        // 有 issue 时按 problem 上报
+        // spec/ipc/16：step/fail 一律是 problem（即使 issues 为空），由数据源头补 issue，不在此降级。
+        ("step", &[], &[], "problem"),
+        ("step", &[], &["listen"], "problem"),
+        ("fail", &[], &[], "problem"),
+        ("fail", &[], &["out"], "problem"),
         ("step", &["muted"], &[], "problem"),
         ("fail", &["perm_mic"], &[], "problem"),
     ];
@@ -1274,10 +1273,6 @@ fn tray_snap_enforces_problem_implies_non_empty_issues() {
             snap.verdict.as_deref(),
             Some(*expected),
             "verdict={verdict} issues={issue_ids:?} unverified={unverified:?}"
-        );
-        assert!(
-            snap.verdict.as_deref() != Some("problem") || !snap.issues.is_empty(),
-            "invariant violated: {snap:?}"
         );
     }
 }
@@ -1351,19 +1346,19 @@ async fn problem_implies_non_empty_issues_across_engine_and_overlay_sources() {
             "warn_recog_mismatch",
             |f| f.recog = RecogFact::Mismatch { ms: 200 },
             "step",
-            false,
+            true,
         ),
         (
             "warn_models_preparing",
             |f| f.models = ModelsFact::Preparing,
             "step",
-            false,
+            true,
         ),
         (
             "warn_tr_unset",
             |f| f.tr = TranslateFact::Unset { needed: true },
             "step",
-            false,
+            true,
         ),
         // 来源 3：overlay_verdict 升级为 step/fail 但 engine issues 为空 → tray_snap 不能是 problem
         (
@@ -1378,7 +1373,7 @@ async fn problem_implies_non_empty_issues_across_engine_and_overlay_sources() {
                 });
             },
             "step",
-            false,
+            true,
         ),
         (
             "overlay_missing_model_roles",
@@ -1386,7 +1381,7 @@ async fn problem_implies_non_empty_issues_across_engine_and_overlay_sources() {
                 f.missing_roles = vec![crate::ipc_models::ModelRoleDto::Tts];
             },
             "fail",
-            false,
+            true,
         ),
         (
             "overlay_capture_start_failed_non_perm",
@@ -1399,7 +1394,7 @@ async fn problem_implies_non_empty_issues_across_engine_and_overlay_sources() {
                 f.pcap = Some(probes::CaptureProbe::StartFailed { permission: false });
             },
             "fail",
-            false,
+            true,
         ),
     ];
 
@@ -1409,16 +1404,10 @@ async fn problem_implies_non_empty_issues_across_engine_and_overlay_sources() {
         let (r, _) = run_fake(f).await;
         assert_eq!(r.done.verdict, *expected_done_verdict, "{name}");
         let snap = tray_snap(&r);
-        assert!(
-            snap.verdict.as_deref() != Some("problem") || !snap.issues.is_empty(),
-            "{name}: invariant violated: {snap:?}"
-        );
         if *expect_problem {
             assert_eq!(snap.verdict.as_deref(), Some("problem"), "{name}: {snap:?}");
-            assert!(!snap.issues.is_empty(), "{name}: {snap:?}");
         } else {
             assert_ne!(snap.verdict.as_deref(), Some("problem"), "{name}: {snap:?}");
-            assert!(snap.issues.is_empty(), "{name}: {snap:?}");
         }
     }
 }

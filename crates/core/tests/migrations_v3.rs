@@ -109,8 +109,8 @@ fn corrupt_version_is_not_migrated_but_reported() {
 
 #[test]
 fn newer_version_is_read_only_not_migrated() {
-    match Config::load_str(r#"{"schema_version":8,"speak":{"mode":"future"}}"#) {
-        LoadOutcome::ReadOnlyNewer { found, .. } => assert_eq!(found, 8),
+    match Config::load_str(r#"{"schema_version":9,"speak":{"mode":"future"}}"#) {
+        LoadOutcome::ReadOnlyNewer { found, .. } => assert_eq!(found, 9),
         other => panic!("{other:?}"),
     }
 }

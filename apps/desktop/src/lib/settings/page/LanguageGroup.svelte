@@ -359,13 +359,25 @@
 
   async function applyMethodToBoth(target: TranslateMethod): Promise<void> {
     if (applyingBoth) return;
+    if (!interactive) {
+      noteDisabled(target);
+      return;
+    }
+    if (!configured[target]) {
+      noteDisabled(target);
+      return;
+    }
     applyingBoth = true;
     try {
       const linkPatch: Record<string, { scheme: TranslateMethod }> = {};
       if (listenMethod !== target) linkPatch.listen = { scheme: target };
       if (speakMethod !== target) linkPatch.speak = { scheme: target };
       if (Object.keys(linkPatch).length > 0) {
-        await patch('link', linkPatch, 'set-lang-apply-both');
+        const ok = await patch('link', linkPatch, 'set-lang-apply-both');
+        if (ok === false) {
+          hint = failReason('set-lang-apply-both');
+          return;
+        }
       }
       applyHint = null;
     } finally {

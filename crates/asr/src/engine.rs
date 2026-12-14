@@ -35,6 +35,18 @@ pub trait AsrEngine {
             lang: None,
         })
     }
+
+    /// 带调用方不可变前处理策略的定稿识别（发言链路：`skip_trim=true` 表示音频已由
+    /// Live 切句器切好，跳过二次 VAD 裁剪，仅保留短音频补零）。默认等价于 [`Self::transcribe_labeled`]。
+    fn transcribe_labeled_with_trim(
+        &mut self,
+        samples: &[f32],
+        sample_rate: u32,
+        skip_trim: bool,
+    ) -> Result<Transcription, AsrError> {
+        let _ = skip_trim;
+        self.transcribe_labeled(samples, sample_rate)
+    }
 }
 
 /// 流式草稿识别（x-asr zipformer 等）。句尾取结果前调用方须补 ≥0.5s 静音（见 spec 实测补充）。

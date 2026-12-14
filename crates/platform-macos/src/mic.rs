@@ -211,11 +211,18 @@ impl<B: TapBackend> MacMic<B> {
                                 g.stop();
                             }
                             aec_running = false;
-                            if !std::mem::replace(&mut degraded, true) {
+                            let d = recovery.on_trigger(Trigger::DataTimeout);
+                            if matches!(d, Decision::Degraded)
+                                && !std::mem::replace(&mut degraded, true)
+                            {
                                 inner.emit_event(CaptureEvent::Snapshot);
                             }
-                            let _ = recovery.on_trigger(Trigger::DataTimeout);
-                            retry_at = Some(std::time::Instant::now());
+                            let wait = match d {
+                                Decision::RebuildNow => Duration::ZERO,
+                                Decision::RebuildAfter(w) => w,
+                                Decision::Degraded => cfg.slow_retry,
+                            };
+                            retry_at = Some(std::time::Instant::now() + wait);
                             continue;
                         }
                     } else if retry_at.is_some_and(|t| std::time::Instant::now() >= t) {
@@ -851,20 +858,24 @@ mod tests {
             .unwrap();
         assert_eq!(vpio.starts.load(Ordering::SeqCst), 1);
 
-        // 无有效帧超过 data_timeout：必须发故障事件并重启 VPIO，绝不回退普通采音。
-        wait_until("vpio restart", || vpio.starts.load(Ordering::SeqCst) >= 2);
+        // 无有效帧超过 data_timeout：按退避重启；退避用尽转慢轮询时发一次 Snapshot，绝不回退普通采音。
+        let mut saw_fault = false;
+        wait_until("vpio degraded snapshot", || {
+            while let Ok(e) = ev.try_recv() {
+                if e == CaptureEvent::Snapshot {
+                    saw_fault = true;
+                }
+            }
+            saw_fault
+        });
+        assert!(vpio.starts.load(Ordering::SeqCst) >= 2);
         assert!(vpio.stops.load(Ordering::SeqCst) >= 1);
         assert_eq!(sh.opens.load(Ordering::SeqCst), 0, "不得回退普通采音");
 
-        let mut saw_fault = false;
-        while let Ok(e) = ev.try_recv() {
-            if e == CaptureEvent::Snapshot {
-                saw_fault = true;
-            }
-        }
-        assert!(saw_fault, "5 秒无有效帧必须触发故障事件 Snapshot");
-
-        // 重启后恢复有效帧：发 Recovered 且帧正常广播。
+        // 慢轮询重启后再送有效帧：发 Recovered 且帧正常广播。
+        wait_until("vpio slow restart", || {
+            vpio.starts.load(Ordering::SeqCst) >= 3
+        });
         let tx = vpio.frames_tx.lock().unwrap().clone().expect("restarted");
         tx.send(AudioFrame {
             samples: Arc::from(vec![0.2_f32; 320].as_slice()),

@@ -3752,5 +3752,7 @@
   "settings.sub.aec.row": "房间麦克风回声消除",
   "settings.sub.aec.help": "外放时用正在播放的声音做参考，去掉会议室麦克风里的回声；耳机时不启用。",
   "settings.models.download_recommended": "一键下载推荐模型",
-  "wizard.model.downloading_progress": "正在下载语音模型 {percent}%（{ready}/{total}）"
+  "wizard.model.downloading_progress": "正在下载语音模型 {percent}%（{ready}/{total}）",
+  "wizard.vmic.device_missing": "没检测到同传箱麦克风，请检查虚拟声卡状态后重新检测。",
+  "wizard.vmic.reboot_required": "需要重启电脑后才能继续，请重启后重新检测。"
 }

@@ -210,6 +210,13 @@
             <span class="text-small text-[var(--bad)]" role="alert" data-testid="wizard-vmic-loopback-failed">{t('wizard.vmic.loopback_failed')}</span>
             <Button size="sm" variant="secondary" onclick={onVmicLoopback ?? onVmicRecheck} data-testid="wizard-vmic-loopback-retry">{t('wizard.vmic.retest')}</Button>
           </div>
+        {:else if vmicOp.phase === 'device_missing' || vmicOp.phase === 'reboot_required'}
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-small text-[var(--bad)]" role="alert" data-testid={vmicOp.phase === 'device_missing' ? 'wizard-vmic-device-missing' : 'wizard-vmic-reboot-required'}>
+              {t(vmicOp.phase === 'device_missing' ? 'wizard.vmic.device_missing' : 'wizard.vmic.reboot_required')}
+            </span>
+            <Button size="sm" variant="secondary" onclick={onVmicRecheck} data-testid="wizard-vmic-recheck">{t('wizard.done.vmic_recheck')}</Button>
+          </div>
         {:else if vmicOp.phase === 'failed' && vmicOp.error}
           <div class="flex flex-wrap items-center gap-2">
             <span class="text-small text-[var(--bad)]" role="alert" data-testid="wizard-vmic-error">{vmicOp.error}</span>

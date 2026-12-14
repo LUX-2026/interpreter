@@ -237,6 +237,20 @@ export function focusProblemRow(id: string | null): boolean {
   target.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
   const action = target.querySelector<HTMLElement>('button.link:not(:disabled), button:not(:disabled), a[href]');
   const focusTarget = action ?? target;
+  if (action) {
+    // 把动作按钮和所在行的标题/状态关联起来，读屏聚焦时能听出修的是哪一项。
+    const title = target.querySelector<HTMLElement>('.name, .name-cell');
+    const status = target.querySelector<HTMLElement>('.status, .status-cell');
+    const key = target.dataset.statusRow ?? target.dataset.statusRowItem ?? String(rows.indexOf(target));
+    if (title) {
+      if (!title.id) title.id = `status-row-title-${key}`;
+    }
+    if (status) {
+      if (!status.id) status.id = `status-row-status-${key}`;
+    }
+    const ids = [title?.id, status?.id, focusTarget.getAttribute('aria-describedby')].filter(Boolean).join(' ');
+    if (ids !== '') focusTarget.setAttribute('aria-describedby', ids);
+  }
   focusTarget.focus();
   return document.activeElement === focusTarget;
 }

@@ -324,10 +324,25 @@ mod tests {
             *net = off;
             *f.net_polls.0.lock().unwrap()
         };
-        // 等至少 2 次轮询（排除改写前已在途的那次），确保变更被采到且未重复发射。
+        // 等事件到达（轮询线程在 network() 计数之后才 send，不能只看计数）。
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let got = loop {
+            match rx.try_recv() {
+                Ok(e) => break e,
+                Err(_) => {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "2s 内未收到 NetworkChanged"
+                    );
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+        };
+        assert_eq!(got, PowerEvent::NetworkChanged(off));
+        // 再等 2 次轮询 + 一个周期，确认不会重复发射。
         f.wait_net_polls(after_write + 2);
-        assert_eq!(rx.try_recv().unwrap(), PowerEvent::NetworkChanged(off));
-        assert!(rx.try_recv().is_err());
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(rx.try_recv().is_err(), "变化只应发一次");
     }
 
     /// 真机：读热状态/网络并拿放防睡眠断言（不弹窗、无副作用）。

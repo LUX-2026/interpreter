@@ -950,14 +950,16 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
             let hp = Arc::clone(&engines.headphone);
             let vmic = Arc::clone(&vmic_sink);
             let reh = Arc::clone(&rehearsal);
+            let room_mic = Arc::clone(&platform.room_mic);
             move || {
                 Arc::new(
                     GatedOutput::new(
                         Arc::clone(&vmic) as Arc<dyn VirtualMicSink>,
                         Arc::clone(&reh),
                     )
-                    .with_monitor(Arc::new(
-                        PcmSink::new(Arc::clone(&hp)).with_label("cloud-speak"),
+                    .with_monitor(crate::speak::aec_ref::tap(
+                        Arc::new(PcmSink::new(Arc::clone(&hp)).with_label("cloud-speak")),
+                        &room_mic,
                     )),
                 ) as Arc<dyn VirtualMicSink>
             }
@@ -1097,8 +1099,9 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
             Arc::clone(&vmic_sink) as Arc<dyn VirtualMicSink>,
             Arc::clone(&rehearsal),
         )
-        .with_monitor(Arc::new(
-            PcmSink::new(Arc::clone(&engines.headphone)).with_label("monitor"),
+        .with_monitor(crate::speak::aec_ref::tap(
+            Arc::new(PcmSink::new(Arc::clone(&engines.headphone)).with_label("monitor")),
+            &platform.room_mic,
         ))
         // 自听（`speak.self_monitor`，N-1166）：只在设备守卫放行（实际输出是耳机类）时写监听口。
         .with_self_monitor(
@@ -1113,17 +1116,12 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
     // 发言识别引擎（枢纽槽）；“我”的本地识别共用它（已按句切好，不裁静音）；发言 actor 用的是前面再包一层“裁首尾静音/补零”（§2c）。
     let speak_asr: Arc<Mutex<dyn ptt_asr::AsrEngine + Send>> =
         Arc::new(Mutex::new(asr_hub.speak_engine()));
-    let speak_asr_skip_trim = Arc::new(std::sync::atomic::AtomicBool::new(
-        cfg.step_cfg().trigger == ptt_core::state::Trigger::Live,
-    ));
-    let speak_asr_prepped: Arc<Mutex<dyn ptt_asr::AsrEngine + Send>> = Arc::new(Mutex::new(
-        super::asr_prep::PrepAsr::new(
+    let speak_asr_prepped: Arc<Mutex<dyn ptt_asr::AsrEngine + Send>> =
+        Arc::new(Mutex::new(super::asr_prep::PrepAsr::new(
             Arc::clone(&speak_asr),
             Arc::clone(&engines.vad),
             crate::speak::vad_config_of(&cfg),
-        )
-        .with_skip_trim(Arc::clone(&speak_asr_skip_trim)),
-    ));
+        )));
     // 「我」的本地识别：与发言共用同一识别引擎（off 模式下发言不会同时识别），切句器独立一份。
     let self_rec = {
         let (vad, vcfg) = (Arc::clone(&engines.vad), crate::speak::vad_config_of(&cfg));
@@ -1143,15 +1141,17 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
             translator: services.translator.clone(),
             tts: tts_hub.synth(),
             sink: output,
-            // 试听只写本机耳机（N-1121），与虚拟麦出口分开，也不喂入 AEC 参考。
-            preview: Arc::new(PcmSink::new(Arc::clone(&engines.headphone)).with_label("preview")),
+            // 试听只写本机耳机（N-1121），与虚拟麦出口分开；耳机可能实为扬声器，仍喂 AEC 参考。
+            preview: crate::speak::aec_ref::tap(
+                Arc::new(PcmSink::new(Arc::clone(&engines.headphone)).with_label("preview")),
+                &platform.room_mic,
+            ),
             clock: clock.clone(),
             gate: Arc::clone(&services.echo_gate),
             cutter: Some(Box::new(LazyCutter::new(
                 Arc::clone(&engines.vad),
                 crate::speak::live_vad_config_of(&cfg),
             ))),
-            asr_skip_trim: Some(speak_asr_skip_trim),
             // 15b：发言方向云端腿槽（`link.speak.scheme=cloud` 时由生命周期按需建腿/热重建）。
             // actor 只在本腿当前方案为 cloud 时把麦克风 16k 直接喂它，不走本地 ASR/翻译/TTS。
             cloud: Some(Arc::clone(&cloud.speak) as Arc<dyn ptt_core::interpreter::Interpreter>),
@@ -1470,7 +1470,10 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
         let st = state.clone();
         let slot = Arc::clone(&cue_block);
         let cue = crate::speak::cue::CuePlayer::new(
-            Arc::new(PcmSink::new(Arc::clone(&engines.headphone)).with_label("cue")),
+            crate::speak::aec_ref::tap(
+                Arc::new(PcmSink::new(Arc::clone(&engines.headphone)).with_label("cue")),
+                &platform.room_mic,
+            ),
             Arc::new(move || st.services().config.get()),
         )
         .with_block(Arc::new(move || {

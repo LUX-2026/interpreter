@@ -33,6 +33,7 @@
   import { FollowLatest } from './followLatest.svelte';
   import { deriveTopStatus, topStatusTone } from './topbar';
   import OverlayBannerStack from './components/OverlayBannerStack.svelte';
+import HudToastHost from '$lib/quick/HudToastHost.svelte';
   import OverlayBottomBar from './components/OverlayBottomBar.svelte';
   import OverlayFeed from './components/OverlayFeed.svelte';
   import OverlayTopBar from './components/OverlayTopBar.svelte';
@@ -253,9 +254,23 @@
   const reveal = new HandleReveal(() => getHudDriver(), async () => { await svelteTick(); }, () => reduceMotion.current);
   $effect(() => { untrack(() => reveal.reset()); });
   let popoverOpen = $state(false);
+  const collapsedSpeak = $derived(collapsed && !barMode && (store.confirm !== null || mine.utt !== null || chains.speak !== 'idle'));
 
   $effect(() => { const c = modelCfg; untrack(() => store.setCfg(c)); });
-  $effect(() => { const c = collapsed; if (!barMode) untrack(() => void collapse?.apply(c)); });
+  $effect(() => {
+    const c = collapsed;
+    if (barMode) return;
+    // 收起态出现发言控件时按内容高度撑开窗口，避免被 72px 固定高度裁掉。
+    void collapsedSpeak; void store.notice; void store.busy; void store.undoWindow; void store.mine; void store.confirm;
+    untrack(() => void svelteTick().then(() => {
+      let h: number | undefined;
+      if (c && collapsedSpeak && shellEl) {
+        const measured = Math.ceil(shellEl.scrollHeight);
+        if (measured > 0) h = measured;
+      }
+      void collapse?.apply(c, h);
+    }));
+  });
   // 统一时间线跟底：新句/草稿更新且处于实时跟底态时，立即置底。
   $effect(() => {
     const count = streamRows.length;
@@ -552,6 +567,7 @@
           replayKey={hotkeys.replay ?? null}
           onAction={speakAction}
         />
+        <HudToastHost toasts={quick.controller.toasts} />
       {/if}
     </div>
   {/if}

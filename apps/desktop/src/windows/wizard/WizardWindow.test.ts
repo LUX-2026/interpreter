@@ -2109,7 +2109,13 @@ describe('虚拟麦一键安装与修复（Issue #25）', () => {
         ? vmic({ state: 'ready', device_id: 'bh', device_name: 'BlackHole 2ch', steps: [], needs_admin: false })
         : vmic({ state: 'driver_on_disk_not_visible' }),
     );
-    const { s } = fakeServices({ virtualMicStatus, driverRepair, driverLoopbackTest });
+    const driverStatus = vi.fn(async () => ({
+      phase: 'device_missing',
+      steps: [],
+      needs_admin: true,
+      display_name: 'BlackHole 2ch',
+    }));
+    const { s } = fakeServices({ virtualMicStatus, driverStatus, driverRepair, driverLoopbackTest });
     mount(s);
     await start();
 

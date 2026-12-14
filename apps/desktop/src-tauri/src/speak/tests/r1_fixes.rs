@@ -39,7 +39,6 @@ fn actor() -> (Actor, mpsc::UnboundedReceiver<Notice>) {
         cutter: None,
         cloud: None,
         cloud_gate: None,
-        asr_skip_trim: None,
     };
     let (tx, _rx) = mpsc::unbounded_channel();
     let (ntx, nrx) = mpsc::unbounded_channel();

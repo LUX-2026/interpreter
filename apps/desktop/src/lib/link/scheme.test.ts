@@ -157,6 +157,11 @@ describe('字幕窗方案标识（唯一一处常驻结论）', () => {
     ).toBe('听: 豆包 · 字幕 · 说: 本地');
   });
 
+  it('配置云端但运行时已回本地 → 显示本地，不停留在云端待开始', () => {
+    const view = readLinkConfig(cfg({ listen: { scheme: 'cloud' } }));
+    expect(badgeText(view, { listen: state({ scheme: 'local', phase: 'live' }), speak: null })).toBe('本地方案');
+  });
+
   it('发言运行时报了云端、听为本地 → 并列标明两方向', () => {
     const view = readLinkConfig(cfg({ speak: { scheme: 'cloud' } }));
     expect(badgeText(view, { listen: null, speak: state({ direction: 'speak' }) })).toBe('听: 本地 · 说: Gemini · 翻译');

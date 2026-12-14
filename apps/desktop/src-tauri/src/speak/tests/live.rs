@@ -681,5 +681,13 @@ async fn live_mode_emits_speak_src_before_translation_and_streams_tts_in_order()
     }
     assert!(src_texts.contains(&"第一句".to_string()), "{src_texts:?}");
     assert!(src_texts.contains(&"第二句".to_string()), "{src_texts:?}");
+    // SpeakFinal 在合成任务启动前就已发出，等合成调用真正落实后再断言。
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while h.synth.calls() < 2 {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("synth calls did not reach 2");
     assert_eq!(h.synth.calls(), 2);
 }

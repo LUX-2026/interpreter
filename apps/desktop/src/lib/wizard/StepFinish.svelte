@@ -299,6 +299,10 @@
           <p class="suggest-hint" role="status" data-testid="wizard-vmic-testing">{t('wizard.vmic.testing')}</p>
         {:else if vmicOp.phase === 'loopback_failed'}
           <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-loopback-failed">{t('wizard.vmic.loopback_failed')}</p>
+        {:else if vmicOp.phase === 'device_missing'}
+          <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-device-missing">{t('wizard.vmic.device_missing')}</p>
+        {:else if vmicOp.phase === 'reboot_required'}
+          <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-reboot-required">{t('wizard.vmic.reboot_required')}</p>
         {:else if vmicOp.phase === 'failed' && vmicOp.error}
           <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-error">{vmicOp.error}</p>
         {/if}
@@ -332,6 +336,40 @@
     </div>
   {/if}
 
+  {#if !view.vmicRestart && !view.vmicSuggestion && vmicOp.phase !== 'idle'}
+    <div class="suggest" data-testid="wizard-vmic-recovery" data-op-phase={vmicOp.phase}>
+      <div class="suggest-copy">
+        <p class="suggest-text">{t('wizard.done.vmic_suggest')}</p>
+        {#if vmicOp.phase === 'installing'}
+          <p class="suggest-hint" role="status" data-testid="wizard-vmic-installing">{t('wizard.vmic.installing')}</p>
+        {:else if vmicOp.phase === 'repairing'}
+          <p class="suggest-hint" role="status" data-testid="wizard-vmic-repairing">{t('wizard.vmic.repairing')}</p>
+        {:else if vmicOp.phase === 'waiting_device'}
+          <p class="suggest-hint" role="status" data-testid="wizard-vmic-waiting">{t('wizard.vmic.waiting_device')}</p>
+        {:else if vmicOp.phase === 'testing'}
+          <p class="suggest-hint" role="status" data-testid="wizard-vmic-testing">{t('wizard.vmic.testing')}</p>
+        {:else if vmicOp.phase === 'loopback_failed'}
+          <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-loopback-failed">{t('wizard.vmic.loopback_failed')}</p>
+        {:else if vmicOp.phase === 'device_missing'}
+          <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-device-missing">{t('wizard.vmic.device_missing')}</p>
+        {:else if vmicOp.phase === 'reboot_required'}
+          <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-reboot-required">{t('wizard.vmic.reboot_required')}</p>
+        {:else if vmicOp.phase === 'failed' && vmicOp.error}
+          <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-error">{vmicOp.error}</p>
+        {/if}
+      </div>
+      <div class="suggest-actions">
+        {#if vmicOp.phase === 'loopback_failed'}
+          <Button size="sm" variant="secondary" class="shrink-0" onclick={onVmicLoopback ?? onVmicRetry} data-testid="wizard-vmic-loopback-retry">{t('wizard.vmic.retest')}</Button>
+        {:else if vmicOp.phase === 'failed'}
+          <Button size="sm" variant="secondary" class="shrink-0" disabled={vmicBusy} onclick={onVmicInstall} data-testid="wizard-vmic-retry">{t('wizard.vmic.retry')}</Button>
+        {:else}
+          <Button size="sm" variant="secondary" class="shrink-0" disabled={vmicBusy} onclick={onVmicRetry} data-testid="wizard-vmic-recheck">{t('wizard.done.vmic_recheck')}</Button>
+        {/if}
+      </div>
+    </div>
+  {/if}
+
   {#if view.vmicSuggestion}
     <div class="suggest" data-testid="wizard-vmic-suggest" data-op-phase={vmicOp.phase}>
       <div class="suggest-copy">
@@ -344,6 +382,10 @@
           <p class="suggest-hint" role="status" data-testid="wizard-vmic-testing">{t('wizard.vmic.testing')}</p>
         {:else if vmicOp.phase === 'loopback_failed'}
           <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-loopback-failed">{t('wizard.vmic.loopback_failed')}</p>
+        {:else if vmicOp.phase === 'device_missing'}
+          <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-device-missing">{t('wizard.vmic.device_missing')}</p>
+        {:else if vmicOp.phase === 'reboot_required'}
+          <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-reboot-required">{t('wizard.vmic.reboot_required')}</p>
         {:else if vmicOp.phase === 'failed' && vmicOp.error}
           <p class="suggest-hint suggest-err" role="alert" data-testid="wizard-vmic-error">{vmicOp.error}</p>
         {/if}
@@ -359,6 +401,8 @@
           {/if}
         {:else if vmicOp.phase === 'loopback_failed'}
           <Button size="sm" variant="secondary" class="shrink-0" onclick={onVmicLoopback ?? onVmicRetry} data-testid="wizard-vmic-loopback-retry">{t('wizard.vmic.retest')}</Button>
+        {:else if vmicOp.phase === 'device_missing' || vmicOp.phase === 'reboot_required'}
+          <Button size="sm" variant="secondary" class="shrink-0" onclick={onVmicRetry} data-testid="wizard-vmic-recheck">{t('wizard.done.vmic_recheck')}</Button>
         {:else if vmicOp.phase === 'waiting_device'}
           <Button size="sm" variant="secondary" class="shrink-0" onclick={onVmicRetry} data-testid="wizard-vmic-recheck">{t('wizard.done.vmic_recheck')}</Button>
         {:else}

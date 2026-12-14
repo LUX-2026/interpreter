@@ -10,6 +10,8 @@ export type VmicOpPhase =
   | 'testing'
   | 'repairing'
   | 'loopback_failed'
+  | 'device_missing'
+  | 'reboot_required'
   | 'failed';
 
 export interface VmicOpState {

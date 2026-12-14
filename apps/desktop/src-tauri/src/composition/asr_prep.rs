@@ -3,7 +3,6 @@
 //! VAD 不可用/出错/没找到语音 → 原样送识别（绝不因前处理丢话）。
 
 use std::borrow::Cow;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -73,8 +72,6 @@ pub struct PrepAsr {
     inner: Arc<Mutex<dyn AsrEngine + Send>>,
     vad: Mutex<LazyTrimVad>,
     trim: TrimCfg,
-    /// `Trigger::Live` 下 `VadCutter` 已切过一次句，跳过冗余的二次 `SmoothedVad` 裁剪（仅保留短音频补零）。
-    skip_trim: Arc<AtomicBool>,
 }
 
 impl PrepAsr {
@@ -92,13 +89,7 @@ impl PrepAsr {
                 failed_at: None,
             }),
             trim: TrimCfg::default(),
-            skip_trim: Arc::new(AtomicBool::new(false)),
         }
-    }
-
-    pub fn with_skip_trim(mut self, skip_trim: Arc<AtomicBool>) -> Self {
-        self.skip_trim = skip_trim;
-        self
     }
 }
 
@@ -113,6 +104,16 @@ impl AsrEngine for PrepAsr {
         samples: &[f32],
         sample_rate: u32,
     ) -> Result<ptt_asr::Transcription, AsrError> {
+        self.transcribe_labeled_with_trim(samples, sample_rate, false)
+    }
+
+    /// 前处理策略随作业传入：`skip_trim=true` 跳过二次 VAD 裁剪（仅补零），不再读共享可变开关。
+    fn transcribe_labeled_with_trim(
+        &mut self,
+        samples: &[f32],
+        sample_rate: u32,
+        skip_trim: bool,
+    ) -> Result<ptt_asr::Transcription, AsrError> {
         // 只处理 16k（发言链路恒 16k）；其它采样率原样透传。
         if sample_rate != RATE {
             return self
@@ -123,7 +124,7 @@ impl AsrEngine for PrepAsr {
         }
         let t0 = Instant::now();
         let (in_peak, in_rms) = peak_and_rms(samples);
-        let (pcm, cut) = if self.skip_trim.load(Ordering::Relaxed) {
+        let (pcm, cut) = if skip_trim {
             prepare::<DynVad>(None, samples, &self.trim)
         } else {
             let mut g = self.vad.lock().unwrap_or_else(PoisonError::into_inner);
@@ -273,17 +274,21 @@ mod tests {
             }
         }
         let inner: Arc<Mutex<dyn AsrEngine + Send>> = Arc::new(Mutex::new(LenAsr));
-        let skip = Arc::new(AtomicBool::new(true));
-        let mut p =
-            PrepAsr::new(inner, Arc::new(EnergyVadFactory), vcfg()).with_skip_trim(skip.clone());
+        let mut p = PrepAsr::new(inner, Arc::new(EnergyVadFactory), vcfg());
         let pcm = sig(1.5, 2.0, 1.5);
         assert_eq!(
-            p.transcribe(&pcm, RATE).unwrap(),
+            p.transcribe_labeled_with_trim(&pcm, RATE, true)
+                .unwrap()
+                .text,
             format!("{}", pcm.len()),
             "skip_trim=true 时应跳过二次 VAD 裁剪"
         );
-        skip.store(false, Ordering::Relaxed);
-        let trimmed: usize = p.transcribe(&pcm, RATE).unwrap().parse().unwrap();
+        let trimmed: usize = p
+            .transcribe_labeled_with_trim(&pcm, RATE, false)
+            .unwrap()
+            .text
+            .parse()
+            .unwrap();
         assert!(trimmed < pcm.len(), "skip_trim=false 时应正常裁剪静音");
     }
 }

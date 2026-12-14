@@ -217,7 +217,7 @@
         <div class="split-copy">
           <h3>一套配置界面，理顺说听与设备状态</h3>
           <p>
-            内置一键连通性测试、实时拉取可用模型与音色、响应速度与字幕密度调节，以及应用内虚拟麦安装修复；屏幕共享时自动隐身，日志严格脱敏。
+            内置一键连通性测试、实时拉取可用模型与音色、响应速度与字幕密度调节，以及应用内虚拟麦安装修复；日志严格脱敏。
           </p>
         </div>
         <div class="split-shot">
@@ -278,6 +278,7 @@
   <script>
     const REPO = 'LUX-2026/interpreter';
     const API = `https://api.github.com/repos/${REPO}/releases?per_page=30`;
+    const LATEST_API = `https://api.github.com/repos/${REPO}/releases/latest`;
     const SEMVER_TAG = /^v\d+\.\d+\.\d+/;
 
     const fmtSize = (b) => {
@@ -347,14 +348,35 @@
       }
     }
 
-    fetch(API, { headers: { Accept: 'application/vnd.github+json' } })
-      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
-      .then((all) => {
+    const headers = { Accept: 'application/vnd.github+json' };
+    async function fetchAllReleases() {
+      const all = [];
+      for (let page = 1; ; page += 1) {
+        const r = await fetch(`${API}&page=${page}`, { headers });
+        if (!r.ok) throw r.status;
+        const batch = await r.json();
+        if (!Array.isArray(batch)) throw new Error('unexpected releases payload');
+        all.push(...batch);
+        if (batch.length < 30) break;
+      }
+      return all;
+    }
+    const validRelease = (r) =>
+      r && !r.draft && SEMVER_TAG.test(r.tag_name) && (r.assets || []).some((a) => a.name.endsWith('.dmg'));
+    const fetchMarkedLatest = () =>
+      fetch(LATEST_API, { headers })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null);
+
+    Promise.all([fetchAllReleases(), fetchMarkedLatest()])
+      .then(([all, markedLatest]) => {
         // 只保留真正的语义化版本且含 .dmg 安装包的 Release，过滤掉 evidence-* 等 CI 截图 tag
-        const valid = all.filter(
-          (r) => !r.draft && SEMVER_TAG.test(r.tag_name) && (r.assets || []).some((a) => a.name.endsWith('.dmg')),
-        );
-        const latest = valid.find((r) => !r.prerelease) || valid[0];
+        const valid = all.filter(validRelease);
+        // 优先遵循 GitHub Releases 的 latest 标记（可由维护者指定），否则退回最新的稳定版/预发布版。
+        const latest =
+          (validRelease(markedLatest) && valid.find((r) => r.tag_name === markedLatest.tag_name)) ||
+          valid.find((r) => !r.prerelease) ||
+          valid[0];
         if (latest) {
           applyLatest(latest);
           applyHistory(valid);
