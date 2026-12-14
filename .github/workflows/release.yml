@@ -159,6 +159,10 @@ jobs:
       # build-dmg.sh preflight needs cargo-about to render the bundled third-party notices (locally from bootstrap.sh --with-dev-tools).
       - name: Install cargo-about
         run: cargo install cargo-about --version 0.6.6 --locked
+      # Offline license rendering (cargo about --offline in scripts/gen-licenses.sh) reads the
+      # dependency sources from the cargo cache, which a fresh runner does not have; fetch them first.
+      - name: Fetch cargo dependencies
+        run: cargo fetch --locked
       - name: Build DMG
         run: |
           flags=(--pack "${{ matrix.pack }}" --adhoc --arch universal)
