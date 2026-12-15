@@ -41,6 +41,63 @@ fn auto() -> Opts {
     }
 }
 
+/// 在隔离临时目录造齐清单所需的稀疏占位模型文件，使测试不依赖开发机或 CI 的 `.cache/models`。
+fn seed_models(root: &std::path::Path) {
+    use std::io::Write;
+    let write_payload = |path: &std::path::Path, size: u64| {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        let mut f = std::fs::File::create(path).unwrap();
+        if path.extension().and_then(|s| s.to_str()) == Some("onnx") {
+            f.write_all(&[0x08, 0x07, 0x12, 0x00]).unwrap();
+        } else {
+            f.write_all(b"<pad>\n<unk>\n<blank>\n").unwrap();
+        }
+        if size > 0 {
+            f.set_len(size).unwrap();
+        }
+    };
+
+    let manifest = ptt_models::manifest::Manifest::parse(include_str!(
+        "../../../../spec/models-manifest.json"
+    ))
+    .expect("embedded models-manifest.json should parse");
+    for e in &manifest.models {
+        let target_bytes = e.size_bytes.unwrap_or(1024).max(1024);
+        if e.marker_files.is_empty() {
+            if let Some(fname) = e
+                .urls
+                .values()
+                .flatten()
+                .filter_map(|u| u.rsplit('/').next())
+                .find(|n| !n.ends_with(".tar.bz2") && !n.ends_with(".zip"))
+            {
+                write_payload(&root.join(fname), target_bytes);
+                continue;
+            }
+        }
+        let dir = root.join(e.dir_name());
+        std::fs::create_dir_all(&dir).unwrap();
+        if e.marker_files.is_empty() {
+            write_payload(&dir.join("placeholder.bin"), target_bytes);
+        } else {
+            for (idx, f) in e.marker_files.iter().enumerate() {
+                let sz = if idx == 0 { target_bytes } else { 1024 };
+                write_payload(&dir.join(f), sz);
+            }
+        }
+    }
+}
+
+fn auto_with_models(models: &std::path::Path) -> Opts {
+    seed_models(models);
+    Opts {
+        model_root: Some(models.to_path_buf()),
+        ..auto()
+    }
+}
+
 fn done(r: &Rig) -> Vec<ptt_app::selftest::SelftestDoneData> {
     r.events()
         .into_iter()
@@ -165,7 +222,8 @@ async fn e2e_wiring_selftest_fix_listen_resume_only_for_system_pause_never_for_u
 
 #[tokio::test]
 async fn e2e_wiring_selftest_fix_net_retry_reconnects_through_the_real_translator() {
-    let r = rig(auto()).await;
+    let models = tempfile::tempdir().unwrap();
+    let r = rig(auto_with_models(models.path())).await;
     let base = boot(&r, false).await;
     // 事件驱动、不靠墙钟：翻译服务对前 3 个请求回 500，之后恢复。
     // 3 = 自测里“一次翻译往返”在翻译器内部的全部尝试（首次 + `RetryPolicy::max_retries`=2 次内部重试，各自打到服务），
@@ -206,7 +264,8 @@ async fn e2e_wiring_selftest_fix_net_retry_reconnects_through_the_real_translato
 
 #[tokio::test]
 async fn e2e_wiring_selftest_fix_net_retry_gives_up_after_three_tries() {
-    let r = rig(auto()).await;
+    let models = tempfile::tempdir().unwrap();
+    let r = rig(auto_with_models(models.path())).await;
     let base = boot(&r, false).await;
     r.srv.reset().await;
     translate_500().mount(&r.srv).await;
@@ -458,7 +517,8 @@ async fn e2e_wiring_selftest_trigger_wake_and_startup_once() {
 
 #[tokio::test]
 async fn e2e_wiring_selftest_auto_pass_is_silent_and_failure_reaches_tray_state_and_badge() {
-    let r = rig(auto()).await;
+    let models = tempfile::tempdir().unwrap();
+    let r = rig(auto_with_models(models.path())).await;
     let base = boot(&r, false).await;
     let t = trig(&r);
     // 通过 = 只写 selftest.last：无 toast、无角标

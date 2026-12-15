@@ -5,388 +5,474 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="page-type" content="software" />
   <meta name="site-kind" content="software" />
-  <title>同传箱 Interpreter — 本地优先的实时会议同声传译</title>
-  <meta name="description" content="同传箱（Interpreter）：开会听对方外语实时字幕与译音，说话实时翻译注入会议麦克风。支持纯本机离线、云端文字与 Gemini / 豆包实时同传。" />
-  <style>
-    :root {
-      --bg: #09090b;
-      --surface: #111114;
-      --line: rgba(255, 255, 255, 0.08);
-      --line-hover: rgba(255, 255, 255, 0.2);
-      --ink: #fafafa;
-      --ink-2: #a1a1aa;
-      --ink-3: #71717a;
-      --accent: #e4e4e7;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    }
-    * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; background: var(--bg); color: var(--ink); }
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Segoe UI", sans-serif;
-      line-height: 1.6;
-      -webkit-font-smoothing: antialiased;
-    }
-    a { color: inherit; text-decoration: none; }
-    img { display: block; max-width: 100%; height: auto; }
-    .wrap { max-width: 1080px; margin: 0 auto; padding: 0 28px; }
-
-    /* Header */
-    header {
-      position: sticky; top: 0; z-index: 20;
-      background: rgba(9, 9, 11, 0.8);
-      backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--line);
-    }
-    .nav {
-      display: flex; align-items: center; justify-content: space-between;
-      height: 60px;
-    }
-    .brand { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
-    .nav-links { display: flex; align-items: center; gap: 28px; font-size: 14px; color: var(--ink-2); }
-    .nav-links a { transition: color 0.15s ease; }
-    .nav-links a:hover { color: var(--ink); }
-
-    /* Hero */
-    .hero { padding: 88px 0 72px; }
-    .hero-top { max-width: 680px; }
-    .eyebrow {
-      font-size: 13px; color: var(--ink-3); font-family: var(--mono);
-      letter-spacing: 0.02em; margin-bottom: 18px;
-    }
-    h1 {
-      margin: 0 0 18px;
-      font-size: clamp(34px, 5vw, 52px);
-      font-weight: 600; line-height: 1.12; letter-spacing: -0.03em;
-    }
-    .hero-desc {
-      margin: 0 0 32px;
-      font-size: 17px; color: var(--ink-2); line-height: 1.65;
-    }
-    .cta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-    .btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-      height: 44px; padding: 0 22px; border-radius: 9px;
-      font-size: 14.5px; font-weight: 500;
-      border: 1px solid var(--line); background: var(--surface); color: var(--ink);
-      transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
-    }
-    .btn:hover { transform: translateY(-1px); border-color: var(--line-hover); }
-    .btn-primary { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
-    .btn-primary:hover { background: #e4e4e7; border-color: #e4e4e7; }
-    .meta-note { margin-top: 14px; font-size: 13px; color: var(--ink-3); }
-
-    .hero-shot {
-      margin-top: 52px;
-      border-radius: 14px; overflow: hidden;
-      border: 1px solid var(--line);
-      background: var(--surface);
-      box-shadow: 0 32px 80px rgba(0, 0, 0, 0.65);
-    }
-
-    /* Feature Rows */
-    .section { padding: 80px 0; border-top: 1px solid var(--line); }
-    .section-title {
-      margin: 0 0 12px;
-      font-size: 28px; font-weight: 600; letter-spacing: -0.025em;
-    }
-    .section-sub { margin: 0 0 44px; font-size: 16px; color: var(--ink-2); max-width: 580px; }
-
-    .features {
-      display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px;
-    }
-    .feat h3 { margin: 0 0 8px; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
-    .feat p { margin: 0; font-size: 14.5px; color: var(--ink-2); line-height: 1.65; }
-
-    .split {
-      margin-top: 56px;
-      display: grid; grid-template-columns: 1fr 1.35fr; gap: 44px; align-items: center;
-    }
-    .split-copy h3 { margin: 0 0 12px; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
-    .split-copy p { margin: 0; font-size: 15px; color: var(--ink-2); line-height: 1.7; }
-    .split-shot {
-      border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: var(--surface);
-    }
-
-    /* Downloads */
-    .dl-box {
-      display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px;
-    }
-    .dl-item {
-      padding: 24px; border-radius: 12px;
-      border: 1px solid var(--line); background: var(--surface);
-      display: flex; flex-direction: column; justify-content: space-between; gap: 20px;
-    }
-    .dl-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-    .dl-name { font-size: 17px; font-weight: 600; }
-    .dl-size { font-size: 13px; color: var(--ink-3); font-family: var(--mono); }
-    .dl-desc { margin: 8px 0 0; font-size: 14px; color: var(--ink-2); }
-    .dl-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-
-    .history-wrap { margin-top: 28px; }
-    .history-toggle {
-      background: none; border: 0; padding: 8px 0; color: var(--ink-2);
-      font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
-    }
-    .history-toggle:hover { color: var(--ink); }
-    .history-list {
-      margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
-      display: none;
-    }
-    .history-list.open { display: block; }
-    .h-row {
-      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
-      padding: 14px 18px; background: var(--surface); border-bottom: 1px solid var(--line);
-      font-size: 14px;
-    }
-    .h-row:last-child { border-bottom: 0; }
-    .h-ver { font-family: var(--mono); font-weight: 600; }
-    .h-date { color: var(--ink-3); margin-left: 12px; font-size: 13px; }
-    .h-links { display: flex; align-items: center; gap: 16px; font-size: 13.5px; }
-    .h-links a { color: var(--ink-2); }
-    .h-links a:hover { color: var(--ink); text-decoration: underline; }
-
-    footer {
-      padding: 36px 0 48px; border-top: 1px solid var(--line);
-      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
-      font-size: 13px; color: var(--ink-3);
-    }
-    footer a:hover { color: var(--ink-2); }
-
-    @media (max-width: 840px) {
-      .features, .dl-box, .split { grid-template-columns: 1fr; }
-      .hero { padding: 56px 0 48px; }
-      .section { padding: 56px 0; }
-    }
-  </style>
+  <meta name="theme-color" content="#0c1214" />
+  <title>同传箱 Interpreter — 本地优先的 macOS 实时会议同声传译</title>
+  <meta name="description" content="同传箱（Interpreter）：macOS 实时会议同声传译桌面端。系统音频直采双语字幕与译音，按住说话经虚拟麦克风译入 Zoom / Teams / 飞书；支持纯本地离线、云端文字与 Gemini Live / 豆包同传 2.0。" />
+  <meta property="og:title" content="同传箱 Interpreter — 本地优先的实时会议同声传译" />
+  <meta property="og:description" content="听会字幕与译音、按住说话虚拟麦注入、局域网手机扫码同屏。支持纯本地离线与三路引擎热切换。" />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content="assets/overlay-live.webp" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='4' fill='%230c1214'/><path d='M3.5 6h5M3.5 10h8' stroke='%233ecfb2' stroke-width='1.8' stroke-linecap='round'/><circle cx='12' cy='6' r='1.4' fill='%23e8a33d'/></svg>" />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <header>
-    <div class="wrap nav">
-      <a class="brand" href="#">同传箱 Interpreter</a>
-      <nav class="nav-links">
-        <a href="#features">功能</a>
-        <a href="#download">下载</a>
-        <a href="https://github.com/LUX-2026/interpreter" target="_blank" rel="noreferrer">GitHub</a>
+  <a class="skip-link" href="#main" data-i18n="skip">跳到正文</a>
+
+  <header class="site-header">
+    <div class="wrap nav-bar">
+      <a class="brand" href="#">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+            <rect x="1.5" y="2.5" width="13" height="11" rx="2.5" stroke="#e8f0ee" stroke-width="1.4" />
+            <path d="M4.2 6.5h4.8M4.2 9.5h7.6" stroke="#3ecfb2" stroke-width="1.5" stroke-linecap="round" />
+            <circle cx="11.6" cy="6.5" r="1.2" fill="#e8a33d" />
+          </svg>
+        </span>
+        <span data-i18n="brand">同传箱 Interpreter</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#speak" data-i18n="nav.speak">按住说话</a>
+        <a href="#engines" data-i18n="nav.engines">三路引擎</a>
+        <a href="#download" data-i18n="nav.download">下载与校验</a>
+        <a href="https://github.com/LUX-2026/interpreter" target="_blank" rel="noreferrer">GitHub ↗</a>
       </nav>
+
+      <div class="nav-actions">
+        <button type="button" class="lang-btn" id="lang-toggle" aria-label="Switch language">
+          <span id="lang-label">EN</span>
+        </button>
+        <a class="nav-cta" id="nav-dl-btn" href="#download" data-i18n="nav.cta">下载 macOS 版</a>
+      </div>
     </div>
   </header>
 
-  <main class="wrap">
-    <section class="hero">
-      <div class="hero-top">
-        <div class="eyebrow" id="hero-version">macOS 15.0+ · Universal</div>
-        <h1>开会听懂每一句，开口即刻传进会场</h1>
-        <p class="hero-desc">
-          面向跨语言远程会议的 macOS 实时同声传译桌面端。系统音频直采出双语字幕与译音，按住说话或一直说实时译入会议麦克风；支持纯本地离线、云端文字与端到端实时同传。
-        </p>
-        <div class="cta-row">
-          <a id="hero-dl-btn" class="btn btn-primary" href="https://github.com/LUX-2026/interpreter/releases/latest" target="_blank" rel="noreferrer">
-            下载 macOS 最新版
-          </a>
-          <a class="btn" href="#download">选择版本与安装包</a>
+  <main id="main">
+    <!-- Screen 1: Hero + Live Bilingual HUD & LAN QR Mirror -->
+    <section class="hero" data-enter>
+      <div class="wrap hero-grid">
+        <div>
+          <div class="eyebrow">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            <span id="hero-version">macOS 15.0+ · Universal</span>
+          </div>
+          <h1 class="hero-title" data-i18n-html="hero.title">
+            开会<span class="listen-hl">听懂每一句</span>，<br />开口即刻传进会场
+          </h1>
+          <p class="hero-desc" data-i18n="hero.desc">
+            面向跨语言远程会议的 macOS 实时同声传译桌面端。系统音频直采出双语字幕与译音，按住说话经虚拟麦克风译入 Zoom、Teams 与飞书；支持纯本地离线、云端文字与端到端实时同传。
+          </p>
+          <div class="hero-actions">
+            <a id="hero-dl-btn" class="btn btn-primary" href="https://github.com/LUX-2026/interpreter/releases/latest" target="_blank" rel="noreferrer" data-i18n="hero.primary">
+              下载 macOS 最新版
+            </a>
+            <a class="btn" href="#download" data-i18n="hero.secondary">版本与 SHA256 校验</a>
+          </div>
+          <div class="hero-facts">
+            <span id="hero-meta" data-i18n="hero.fact1">Apple Silicon &amp; Intel Universal DMG</span>
+            <span id="hero-stars" hidden></span>
+            <span data-i18n="hero.fact2">PolyForm Noncommercial 1.0.0</span>
+          </div>
         </div>
-        <div class="meta-note" id="hero-meta">Apple Silicon &amp; Intel Universal DMG · 开源免费</div>
-      </div>
 
-      <div class="hero-shot">
-        <img src="assets/ui-overlay.png" alt="" />
+        <!-- Replica 1: OverlayWindow HUD + LAN QR / Vertical Smartphone Mirror -->
+        <div class="replica-stage" aria-label="Interactive live HUD preview">
+          <div class="stage-toolbar">
+            <div class="stage-tabs" role="tablist" aria-label="Preview mode">
+              <button type="button" class="stage-tab" role="tab" id="tab-hud" aria-selected="true" aria-controls="panel-hud" data-i18n="replica1.tabHud">
+                桌面双语浮窗
+              </button>
+              <button type="button" class="stage-tab" role="tab" id="tab-lan" aria-selected="false" aria-controls="panel-lan" data-i18n="replica1.tabLan">
+                局域网手机同屏
+              </button>
+            </div>
+          </div>
+
+          <div id="panel-hud" class="hud-panel" role="tabpanel" aria-labelledby="tab-hud">
+            <div class="hud-window" id="hud-window" data-show="both" data-size="md">
+              <div class="hud-expanded" id="hud-expanded">
+                <div class="hud-topbar">
+                  <div class="hud-status-group">
+                    <span class="hud-dot" aria-hidden="true"></span>
+                    <span class="hud-status-text" data-i18n="hud.status">字幕：开</span>
+                    <span class="hud-scheme" data-i18n="hud.scheme">纯本地离线</span>
+                  </div>
+                  <div class="hud-controls">
+                    <button type="button" class="hud-chip-btn" id="sw-trans" aria-pressed="true" data-i18n="hud.swTrans">译</button>
+                    <button type="button" class="hud-chip-btn" id="sw-voice" aria-pressed="true" data-i18n="hud.swVoice">音</button>
+                    <button type="button" class="hud-chip-btn" id="sw-min" aria-pressed="false" data-i18n="hud.swMin">纪</button>
+                    <button type="button" class="hud-chip-btn" id="aa-toggle" aria-expanded="false" aria-controls="aa-popover">Aa</button>
+                    <button type="button" class="hud-chip-btn" id="collapse-btn" data-i18n="hud.collapse">收起</button>
+                  </div>
+                </div>
+
+                <div class="hud-popover" id="aa-popover" hidden>
+                  <div class="pop-row">
+                    <div class="pop-label"><span data-i18n="hud.displayMode">显示内容</span></div>
+                    <div class="seg-group">
+                      <button type="button" class="seg-btn" data-hud-show="both" aria-pressed="true" data-i18n="hud.modeBoth">双语</button>
+                      <button type="button" class="seg-btn" data-hud-show="trans" aria-pressed="false" data-i18n="hud.modeTrans">仅译文</button>
+                      <button type="button" class="seg-btn" data-hud-show="orig" aria-pressed="false" data-i18n="hud.modeOrig">仅原文</button>
+                    </div>
+                  </div>
+                  <div class="pop-row">
+                    <div class="pop-label"><span data-i18n="hud.fontSize">字号</span></div>
+                    <div class="seg-group">
+                      <button type="button" class="seg-btn" data-hud-size="sm" aria-pressed="false" data-i18n="hud.sizeSm">小</button>
+                      <button type="button" class="seg-btn" data-hud-size="md" aria-pressed="true" data-i18n="hud.sizeMd">中</button>
+                      <button type="button" class="seg-btn" data-hud-size="lg" aria-pressed="false" data-i18n="hud.sizeLg">大</button>
+                    </div>
+                  </div>
+                  <div class="pop-row">
+                    <label class="pop-label" for="hud-opacity-range">
+                      <span data-i18n="hud.opacity">不透明度</span>
+                      <span id="hud-opacity-val">84%</span>
+                    </label>
+                    <input class="pop-range" id="hud-opacity-range" type="range" min="70" max="100" value="84" />
+                  </div>
+                </div>
+
+                <div class="hud-body">
+                  <div class="sub-row">
+                    <div class="sub-speaker">
+                      <span class="speaker-pill peer" data-i18n="hud.peer">对方</span>
+                      <span data-i18n="hud.peerMeta">EN → ZH</span>
+                    </div>
+                    <div class="sub-orig">Can we move the European launch to next Tuesday so the retail partners are ready?</div>
+                    <div class="sub-trans">我们可以把欧洲上线改到下周二吗？这样零售合作伙伴也能同步就绪。</div>
+                  </div>
+                  <div class="sub-row is-me">
+                    <div class="sub-speaker">
+                      <span data-i18n="hud.meMeta">ZH → EN</span>
+                      <span class="speaker-pill me" data-i18n="hud.me">我</span>
+                    </div>
+                    <div class="sub-orig">没问题，我们今天下午就把新版物料和定价表发给欧洲团队。</div>
+                    <div class="sub-trans">Sure, we’ll send the updated assets and pricing sheet to the Europe team this afternoon.</div>
+                  </div>
+                </div>
+
+                <div class="hud-footer">
+                  <span data-i18n="hud.hintLeft">实时双语字幕</span>
+                  <span data-i18n="hud.hintRight">点击 Aa 调整显示 · 收起可折叠成小条</span>
+                </div>
+              </div>
+
+              <div class="hud-collapsed" id="hud-collapsed" hidden>
+                <div class="hud-status-group">
+                  <span class="hud-dot" aria-hidden="true"></span>
+                  <span class="hud-status-text" data-i18n="hud.collapsedStatus">在听 · 字幕已收起</span>
+                </div>
+                <div class="hud-controls">
+                  <span class="speaker-pill me" data-i18n="hud.collapsedPtt">按住 Option 说话</span>
+                  <button type="button" class="hud-chip-btn" id="expand-btn" data-i18n="hud.expand">展开字幕</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="panel-lan" class="lan-mirror-grid" role="tabpanel" aria-labelledby="tab-lan" hidden>
+            <div class="qr-card">
+              <div class="qr-box" aria-label="LAN caption QR code">
+                <svg viewBox="0 0 21 21" width="100" height="100" shape-rendering="crispEdges">
+                  <rect width="21" height="21" fill="#e8f0ee" />
+                  <path fill="#0c1214" d="M1,1h7v7h-7zM2,2v5h5v-5zM3,3h3v3h-3zM13,1h7v7h-7zM14,2v5h5v-5zM15,3h3v3h-3zM1,13h7v7h-7zM2,14v5h5v-5zM3,15h3v3h-3zM9,2h2v2h-2zM9,6h1v3h-1zM11,4h1v4h-1zM2,9h3v1h-3zM6,10h3v2h-3zM10,10h3v1h-3zM14,9h2v2h-2zM17,10h3v1h-3zM10,13h2v2h-2zM13,12h2v3h-2zM16,13h4v2h-4zM9,16h3v3h-3zM13,16h2v4h-2zM16,17h2v2h-2zM19,16h1v4h-1z" />
+                </svg>
+              </div>
+              <span class="qr-caption" data-i18n="lan.qrNote">同一 Wi-Fi · 扫码即看 · 无需安装 App</span>
+            </div>
+            <div class="phone-mirror">
+              <div class="phone-notch" aria-hidden="true"></div>
+              <div class="phone-status">
+                <span>9:41</span>
+                <span class="sync-live">
+                  <span class="sync-pulse" aria-hidden="true"></span>
+                  <span data-i18n="lan.liveSync">同步字幕中</span>
+                </span>
+              </div>
+              <div class="phone-feed">
+                <div class="sub-row">
+                  <div class="sub-orig" style="font-size: 12px;">Can we move the European launch to next Tuesday so the retail partners are ready?</div>
+                  <div class="sub-trans" style="font-size: 15px;">我们可以把欧洲上线改到下周二吗？这样零售合作伙伴也能同步就绪。</div>
+                </div>
+                <div class="sub-row is-me">
+                  <div class="sub-orig" style="font-size: 12px;">没问题，我们今天下午就把新版物料和定价表发给欧洲团队。</div>
+                  <div class="sub-trans" style="font-size: 14px;">Sure, we’ll send the updated assets and pricing sheet to the Europe team this afternoon.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
-    <section id="features" class="section">
-      <h2 class="section-title">为真实会议而设计</h2>
-      <p class="section-sub">听与说双通道完全隔离，不强绑定单一引擎，按网络、隐私与延迟要求自由组合。</p>
-
-      <div class="features">
-        <div class="feat">
-          <h3>实时听会字幕与译音</h3>
-          <p>直接采集系统输出音频，外语发言实时转写并翻译为双语浮窗字幕与低延迟语音；手机同一 Wi-Fi 扫码即可同步看字幕。</p>
-        </div>
-        <div class="feat">
-          <h3>按住说话与一直说</h3>
-          <p>支持热键按住说话与连续一直说，识别翻译后直入同传箱虚拟麦克风送进 Zoom / Teams / 飞书；收起字幕态仍可就地确认发送。</p>
-        </div>
-        <div class="feat">
-          <h3>三通道自由切换</h3>
-          <p>纯本地离线（零费用、隐私不出本机）、云端文字（高性价比大模型）、云端音到音（Gemini Live / 豆包同传 2.0）按方向独立配置。</p>
-        </div>
-      </div>
-
-      <div class="split">
-        <div class="split-copy">
-          <h3>一套配置界面，理顺说听与设备状态</h3>
-          <p>
-            内置一键连通性测试、实时拉取可用模型与音色、响应速度与字幕密度调节，以及应用内虚拟麦安装修复；日志严格脱敏。
+    <!-- Screen 2: PTT Virtual-Mic Capsule State Machine + Real OverlayWindow Media -->
+    <section id="speak" class="section">
+      <div class="wrap">
+        <div class="section-head">
+          <div class="section-kicker is-speak" data-i18n="speak.kicker">SPEAK &amp; VIRTUAL MIC</div>
+          <h2 class="section-title" data-i18n="speak.title">按住说话，确认后再注进会场麦克风</h2>
+          <p class="section-sub" data-i18n="speak.sub">
+            听与说双通道完全隔离。按住热键收音、松手先看译文预览再确认发送，避免误触把半句话播进会议；也可切换「一直说」连续同传。
           </p>
         </div>
-        <div class="split-shot">
-          <img src="assets/ui-settings.png" alt="" />
+
+        <div class="split-2">
+          <!-- Replica 2: Apple-grade macOS Shortcut + Waveform Capsule -->
+          <div class="card">
+            <div class="ptt-capsule" id="ptt-capsule" data-state="idle">
+              <div class="ptt-header">
+                <strong data-i18n="ptt.title">按住热键说话</strong>
+                <span class="ptt-state-pill" id="ptt-state-label">待命</span>
+              </div>
+
+              <div class="shortcut-capsule">
+                <button type="button" class="keycap-btn" id="ptt-hold-btn" aria-label="Simulate macOS push-to-talk shortcut">
+                  <kbd class="mac-key">⌃</kbd>
+                  <kbd class="mac-key">⌥</kbd>
+                  <kbd class="mac-key" data-i18n="ptt.spaceKey">Space</kbd>
+                </button>
+                <div class="waveform-bars" aria-hidden="true">
+                  <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+                </div>
+              </div>
+
+              <div class="ptt-meter" aria-hidden="true">
+                <div class="ptt-meter-fill" id="ptt-meter-fill"></div>
+              </div>
+
+              <div class="ptt-transcript">
+                <div class="sub-orig" id="ptt-orig" data-i18n="ptt.idleOrig">点击左侧 macOS 快捷键组合，体验中文发言实时转为英文译音并注进会场。</div>
+                <div class="sub-trans" id="ptt-trans" style="font-size: 15px;" data-i18n="ptt.idleTrans">松手先看译文预览，确认后再通过虚拟麦克风播出。</div>
+              </div>
+
+              <div class="ptt-actions" id="ptt-actions">
+                <button type="button" class="btn btn-speak btn-sm" id="ptt-confirm-btn" hidden data-i18n="ptt.btnConfirm">发送注入</button>
+                <button type="button" class="btn btn-sm" id="ptt-discard-btn" hidden data-i18n="ptt.btnDiscard">放弃</button>
+              </div>
+
+              <div class="pulse-line" aria-hidden="true"></div>
+              <div class="vmic-targets">
+                <div class="vmic-node"><span>Zoom</span><span class="metric-label" data-i18n="ptt.micTag">麦克风</span></div>
+                <div class="vmic-node"><span>Teams</span><span class="metric-label" data-i18n="ptt.micTag">麦克风</span></div>
+                <div class="vmic-node"><span data-i18n="ptt.feishu">飞书会议</span><span class="metric-label" data-i18n="ptt.micTag">麦克风</span></div>
+              </div>
+            </div>
+            <div class="metric-label" data-i18n="ptt.footnote">
+              内置回声消除（AEC）参考轨与说话前门限，防止把对方译音再次收进自己的麦克风。
+            </div>
+          </div>
+
+          <!-- Real Mocked OverlayWindow Video -->
+          <div class="media-frame">
+            <div class="media-bar">
+              <span data-i18n="media.overlayTitle">实机录制 · OverlayWindow 字幕浮窗</span>
+              <button type="button" class="media-toggle" data-video-toggle="overlay-video" data-i18n="media.pause">暂停</button>
+            </div>
+            <div class="media-viewport">
+              <video id="overlay-video" autoplay loop muted playsinline poster="assets/overlay-live.webp" width="720" height="280">
+                <source src="assets/overlay-loop.webm" type="video/webm" />
+              </video>
+            </div>
+          </div>
         </div>
       </div>
     </section>
 
+    <!-- Screen 3: 3-Way Engine Switcher + Real PanelWindow Media -->
+    <section id="engines" class="section">
+      <div class="wrap">
+        <div class="section-head">
+          <div class="section-kicker" data-i18n="engines.kicker">PRIVACY &amp; ROUTING</div>
+          <h2 class="section-title" data-i18n="engines.title">三条通道独立切换，音频边界一目了然</h2>
+          <p class="section-sub" data-i18n="engines.sub">
+            会议音频默认不出本机。只有当你显式选择「云端实时同传」并完成首次隐私告知后，音频才会外发；平时可自由混搭纯本地或云端文字通道。
+          </p>
+        </div>
+
+        <div class="split-2">
+          <!-- Real Mocked PanelWindow Video -->
+          <div class="media-frame">
+            <div class="media-bar">
+              <span data-i18n="media.panelTitle">实机录制 · PanelWindow 快捷面板</span>
+              <button type="button" class="media-toggle" data-video-toggle="panel-video" data-i18n="media.pause">暂停</button>
+            </div>
+            <div class="media-viewport">
+              <video id="panel-video" autoplay loop muted playsinline poster="assets/panel-live.webp" width="420" height="600" style="max-width: 340px;">
+                <source src="assets/panel-loop.webm" type="video/webm" />
+              </video>
+            </div>
+          </div>
+
+          <!-- Replica 3: 3-Way Engine Switcher -->
+          <div class="card">
+            <div class="engine-tabs" role="tablist" aria-label="Translation engines">
+              <button type="button" class="engine-tab" role="tab" data-engine="local" aria-selected="true">
+                <strong data-i18n="eng.local.name">纯本地离线</strong>
+                <span>Local · $0</span>
+              </button>
+              <button type="button" class="engine-tab" role="tab" data-engine="cloud-text" aria-selected="false">
+                <strong data-i18n="eng.text.name">云端文字</strong>
+                <span>Local ASR + LLM</span>
+              </button>
+              <button type="button" class="engine-tab" role="tab" data-engine="cloud-s2s" aria-selected="false">
+                <strong data-i18n="eng.s2s.name">云端音到音</strong>
+                <span>Gemini / Doubao</span>
+              </button>
+            </div>
+
+            <div class="engine-detail" id="engine-detail">
+              <div class="boundary-badges" id="engine-badges"></div>
+              <p class="section-sub" id="engine-summary" style="font-size: 14.5px;"></p>
+
+              <!-- SVG Data Boundary Diagram -->
+              <svg viewBox="0 0 520 96" width="100%" height="96" role="img" aria-label="Audio data boundary diagram">
+                <rect x="2" y="12" width="136" height="72" rx="10" fill="#141c1e" stroke="rgba(255,255,255,0.16)" />
+                <text x="70" y="44" text-anchor="middle" fill="#e8f0ee" font-size="12" font-weight="600" id="diag-node1">本机系统音频</text>
+                <text x="70" y="64" text-anchor="middle" fill="#a3b5b0" font-size="10.5" id="diag-sub1">AEC + VAD</text>
+
+                <line x1="138" y1="48" x2="188" y2="48" stroke="#3ecfb2" stroke-width="2" stroke-dasharray="4 3" id="diag-line1" />
+
+                <rect x="188" y="12" width="144" height="72" rx="10" fill="#141c1e" stroke="#3ecfb2" id="diag-box2" />
+                <text x="260" y="44" text-anchor="middle" fill="#e8f0ee" font-size="12" font-weight="600" id="diag-node2">本地 ASR + 翻译</text>
+                <text x="260" y="64" text-anchor="middle" fill="#3ecfb2" font-size="10.5" id="diag-sub2">音频零上传</text>
+
+                <line x1="332" y1="48" x2="382" y2="48" stroke="#7c8f8a" stroke-width="2" id="diag-line2" />
+
+                <rect x="382" y="12" width="136" height="72" rx="10" fill="#141c1e" stroke="rgba(255,255,255,0.16)" id="diag-box3" />
+                <text x="450" y="44" text-anchor="middle" fill="#e8f0ee" font-size="12" font-weight="600" id="diag-node3">本地浮窗 / 虚拟麦</text>
+                <text x="450" y="64" text-anchor="middle" fill="#a3b5b0" font-size="10.5" id="diag-sub3">无外网依赖</text>
+              </svg>
+
+              <div class="engine-metrics">
+                <div class="metric-cell">
+                  <span class="metric-label" data-i18n="eng.mPrivacy">音频隐私</span>
+                  <span class="metric-val" id="engine-privacy"></span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-label" data-i18n="eng.mCost">调用成本</span>
+                  <span class="metric-val" id="engine-cost"></span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-label" data-i18n="eng.mLatency">典型延迟</span>
+                  <span class="metric-val" id="engine-latency"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Screen 4: 100% Live GitHub Releases Download & Attestation -->
     <section id="download" class="section">
-      <h2 class="section-title">下载同传箱</h2>
-      <p class="section-sub" id="dl-subtitle">正在同步 GitHub Releases 最新版本…</p>
+      <div class="wrap">
+        <div class="section-head">
+          <div class="section-kicker" data-i18n="dl.kicker">RELEASES &amp; VERIFICATION</div>
+          <h2 class="section-title" data-i18n="dl.title">下载 macOS 安装包与校验清单</h2>
+          <p class="section-sub" id="dl-subtitle" data-i18n="dl.loading">正在实时同步 GitHub Releases…</p>
+        </div>
 
-      <div class="dl-box">
-        <div class="dl-item">
-          <div>
-            <div class="dl-head">
-              <span class="dl-name">标准推荐版（Recommended）</span>
-              <span class="dl-size" id="rec-size">Universal DMG</span>
+        <div class="repo-stats" id="repo-stats" hidden>
+          <span class="stat-pill" id="stat-stars"></span>
+          <span class="stat-pill" id="stat-downloads"></span>
+          <span class="stat-pill" id="stat-release-tag"></span>
+        </div>
+
+        <div class="dl-grid">
+          <div class="dl-card is-primary">
+            <div>
+              <div class="dl-head">
+                <span class="dl-name" data-i18n="dl.recName">标准推荐版（Recommended）</span>
+                <span class="dl-size" id="rec-size">Universal DMG</span>
+              </div>
+              <p class="dl-desc" data-i18n="dl.recDesc">
+                内置本地语音识别、标点与合成模型，断网即可纯本机离线运行，适合多数用户。
+              </p>
             </div>
-            <p class="dl-desc">内置本地语音识别、标点与合成模型，断网也可离线使用，适合多数用户。</p>
+            <div class="dl-foot">
+              <a id="rec-btn" class="btn btn-primary" href="https://github.com/LUX-2026/interpreter/releases/latest" target="_blank" rel="noreferrer" data-i18n="dl.recBtn">
+                下载标准版 DMG
+              </a>
+              <a id="rec-notes" class="metric-label" href="https://github.com/LUX-2026/interpreter/releases/latest" target="_blank" rel="noreferrer" data-i18n="dl.notes">
+                发行说明 ↗
+              </a>
+            </div>
           </div>
-          <div class="dl-foot">
-            <a id="rec-btn" class="btn btn-primary" href="https://github.com/LUX-2026/interpreter/releases/latest" target="_blank" rel="noreferrer">下载标准版</a>
-            <a id="rec-notes" class="muted" href="https://github.com/LUX-2026/interpreter/releases/latest" target="_blank" rel="noreferrer" style="font-size:13px; color:var(--ink-3)">发行说明 ↗</a>
+
+          <div class="dl-card">
+            <div>
+              <div class="dl-head">
+                <span class="dl-name" data-i18n="dl.minName">轻量版（Minimal）</span>
+                <span class="dl-size" id="min-size">Universal DMG</span>
+              </div>
+              <p class="dl-desc" data-i18n="dl.minDesc">
+                不含预置离线大模型，安装包体积小，适合直接接入云端或按需下载模型。
+              </p>
+            </div>
+            <div class="dl-foot">
+              <a id="min-btn" class="btn" href="https://github.com/LUX-2026/interpreter/releases/latest" target="_blank" rel="noreferrer" data-i18n="dl.minBtn">
+                下载轻量版 DMG
+              </a>
+              <a id="min-notes" class="metric-label" href="https://github.com/LUX-2026/interpreter/releases/latest" target="_blank" rel="noreferrer" data-i18n="dl.notes">
+                发行说明 ↗
+              </a>
+            </div>
           </div>
         </div>
 
-        <div class="dl-item">
-          <div>
-            <div class="dl-head">
-              <span class="dl-name">轻量版（Minimal）</span>
-              <span class="dl-size" id="min-size">Universal DMG</span>
+        <div class="verify-box" id="verify-box">
+          <div class="dl-head">
+            <strong data-i18n="dl.verifyTitle">构建溯源与完整性校验</strong>
+            <div class="verify-variant-tabs" role="group" aria-label="Installer variant for verification">
+              <button type="button" class="verify-variant-btn" data-verify-pack="recommended" aria-pressed="true" data-i18n="dl.packRec">标准版</button>
+              <button type="button" class="verify-variant-btn" data-verify-pack="minimal" aria-pressed="false" data-i18n="dl.packMin">轻量版</button>
             </div>
-            <p class="dl-desc">不含预置离线大模型，安装包极小，适合直接走云端或按需下载模型。</p>
           </div>
-          <div class="dl-foot">
-            <a id="min-btn" class="btn" href="https://github.com/LUX-2026/interpreter/releases/latest" target="_blank" rel="noreferrer">下载轻量版</a>
-            <a id="min-notes" class="muted" href="https://github.com/LUX-2026/interpreter/releases/latest" target="_blank" rel="noreferrer" style="font-size:13px; color:var(--ink-3)">发行说明 ↗</a>
+          <div class="verify-links" id="verify-links">
+            <a id="link-sha256sums" href="https://github.com/LUX-2026/interpreter/releases/latest" target="_blank" rel="noreferrer" hidden>SHA256SUMS ↗</a>
+            <a id="link-rec-sha" href="https://github.com/LUX-2026/interpreter/releases/latest" target="_blank" rel="noreferrer" hidden>recommended.sha256 ↗</a>
+            <a id="link-sbom" href="https://github.com/LUX-2026/interpreter/releases/latest" target="_blank" rel="noreferrer" hidden>sbom.spdx.json ↗</a>
+          </div>
+          <div class="attest-row">
+            <code id="attest-cmd">gh attestation verify &lt;dmg-file&gt; --repo LUX-2026/interpreter</code>
+            <button type="button" class="media-toggle" id="copy-attest-btn" data-i18n="dl.copy">复制命令</button>
           </div>
         </div>
-      </div>
 
-      <div class="history-wrap" id="history-wrap" hidden>
-        <button type="button" class="history-toggle" id="history-toggle" aria-expanded="false">
-          <span id="history-label">查看全部版本</span>
-          <span aria-hidden="true">▾</span>
-        </button>
-        <div class="history-list" id="history-list"></div>
+        <div class="release-notes-box" id="release-highlights" hidden></div>
+
+        <div class="history-wrap" id="history-wrap" hidden>
+          <button type="button" class="history-toggle" id="history-toggle" aria-expanded="false">
+            <span id="history-label" data-i18n="dl.history">查看全部历史版本</span>
+            <span aria-hidden="true">▾</span>
+          </button>
+          <div class="history-list" id="history-list"></div>
+        </div>
       </div>
     </section>
-
-    <footer>
-      <span>同传箱 Interpreter · Open Source (MIT / Apache-2.0)</span>
-      <a href="https://github.com/LUX-2026/interpreter/releases" target="_blank" rel="noreferrer">GitHub Releases ↗</a>
-    </footer>
   </main>
 
-  <script>
-    const REPO = 'LUX-2026/interpreter';
-    const API = `https://api.github.com/repos/${REPO}/releases?per_page=30`;
-    const LATEST_API = `https://api.github.com/repos/${REPO}/releases/latest`;
-    const SEMVER_TAG = /^v\d+\.\d+\.\d+/;
+  <footer class="wrap site-footer">
+    <div>
+      <span data-i18n="footer.licensePrefix">同传箱 Interpreter · 开源协议：</span>
+      <a href="https://github.com/LUX-2026/interpreter/blob/main/LICENSE" target="_blank" rel="noreferrer" style="color: var(--ink-2); text-decoration: underline;">PolyForm Noncommercial 1.0.0</a>
+    </div>
+    <div class="footer-links">
+      <a href="https://polyformproject.org/licenses/noncommercial/1.0.0" target="_blank" rel="noreferrer" data-i18n="footer.licenseTerms">许可条款 ↗</a>
+      <a href="https://github.com/LUX-2026/interpreter/blob/main/SECURITY.md" target="_blank" rel="noreferrer" data-i18n="footer.security">安全说明 ↗</a>
+      <a href="https://github.com/LUX-2026/interpreter/releases" target="_blank" rel="noreferrer">GitHub Releases ↗</a>
+    </div>
+  </footer>
 
-    const fmtSize = (b) => {
-      if (!b) return 'Universal DMG';
-      const mb = b / (1024 * 1024);
-      return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(0)} MB`;
-    };
-    const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString('zh-CN') : '');
-    const pickDmg = (assets, pack) =>
-      (assets || []).find((a) => a.name.endsWith('.dmg') && a.name.includes(`-${pack}-`));
+  <!-- Mobile sticky download bar -->
+  <div class="mobile-bar" id="mobile-bar" aria-label="Quick download">
+    <div>
+      <div style="font-size: 13px; font-weight: 600;" data-i18n="brand">同传箱 Interpreter</div>
+      <div style="font-size: 11.5px; color: var(--ink-2); font-family: var(--font-mono);" id="mobile-bar-ver">macOS 15.0+</div>
+    </div>
+    <a class="nav-cta" id="mobile-dl-btn" href="#download" data-i18n="nav.cta">下载 macOS 版</a>
+  </div>
 
-    document.getElementById('history-toggle').addEventListener('click', (e) => {
-      const list = document.getElementById('history-list');
-      const open = list.classList.toggle('open');
-      e.currentTarget.setAttribute('aria-expanded', String(open));
-    });
-
-    function applyLatest(rel) {
-      const rec = pickDmg(rel.assets, 'recommended');
-      const min = pickDmg(rel.assets, 'minimal');
-      const anyDmg = (rel.assets || []).find((a) => a.name.endsWith('.dmg'));
-      const primary = rec || min || anyDmg;
-
-      document.getElementById('hero-version').textContent = `macOS 15.0+ · Universal · ${rel.tag_name}`;
-      document.getElementById('dl-subtitle').textContent = `当前最新：${rel.tag_name}（发布于 ${fmtDate(rel.published_at)}）`;
-
-      if (primary) {
-        const heroBtn = document.getElementById('hero-dl-btn');
-        heroBtn.href = primary.browser_download_url;
-        heroBtn.textContent = `下载 macOS 版 (${rel.tag_name})`;
-        document.getElementById('hero-meta').textContent = `${primary.name} · ${fmtSize(primary.size)}`;
-      }
-      if (rec) {
-        document.getElementById('rec-btn').href = rec.browser_download_url;
-        document.getElementById('rec-size').textContent = fmtSize(rec.size);
-      }
-      if (min) {
-        document.getElementById('min-btn').href = min.browser_download_url;
-        document.getElementById('min-size').textContent = fmtSize(min.size);
-      }
-      document.getElementById('rec-notes').href = rel.html_url;
-      document.getElementById('min-notes').href = rel.html_url;
-    }
-
-    function applyHistory(releases) {
-      if (!releases.length) return;
-      document.getElementById('history-wrap').hidden = false;
-      document.getElementById('history-label').textContent = `查看全部版本（${releases.length}）`;
-      const list = document.getElementById('history-list');
-      list.innerHTML = '';
-      for (const rel of releases) {
-        const rec = pickDmg(rel.assets, 'recommended');
-        const min = pickDmg(rel.assets, 'minimal');
-        const row = document.createElement('div');
-        row.className = 'h-row';
-        row.innerHTML = `
-          <div>
-            <span class="h-ver">${rel.tag_name}</span>
-            <span class="h-date">${fmtDate(rel.published_at)}${rel.prerelease ? ' · 预发布' : ''}</span>
-          </div>
-          <div class="h-links">
-            ${rec ? `<a href="${rec.browser_download_url}">标准版 (${fmtSize(rec.size)})</a>` : ''}
-            ${min ? `<a href="${min.browser_download_url}">轻量版 (${fmtSize(min.size)})</a>` : ''}
-            <a href="${rel.html_url}" target="_blank" rel="noreferrer">发行说明 ↗</a>
-          </div>`;
-        list.appendChild(row);
-      }
-    }
-
-    const headers = { Accept: 'application/vnd.github+json' };
-    async function fetchAllReleases() {
-      const all = [];
-      for (let page = 1; ; page += 1) {
-        const r = await fetch(`${API}&page=${page}`, { headers });
-        if (!r.ok) throw r.status;
-        const batch = await r.json();
-        if (!Array.isArray(batch)) throw new Error('unexpected releases payload');
-        all.push(...batch);
-        if (batch.length < 30) break;
-      }
-      return all;
-    }
-    const validRelease = (r) =>
-      r && !r.draft && SEMVER_TAG.test(r.tag_name) && (r.assets || []).some((a) => a.name.endsWith('.dmg'));
-    const fetchMarkedLatest = () =>
-      fetch(LATEST_API, { headers })
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null);
-
-    Promise.all([fetchAllReleases(), fetchMarkedLatest()])
-      .then(([all, markedLatest]) => {
-        // 只保留真正的语义化版本且含 .dmg 安装包的 Release，过滤掉 evidence-* 等 CI 截图 tag
-        const valid = all.filter(validRelease);
-        // 优先遵循 GitHub Releases 的 latest 标记（可由维护者指定），否则退回最新的稳定版/预发布版。
-        const latest =
-          (validRelease(markedLatest) && valid.find((r) => r.tag_name === markedLatest.tag_name)) ||
-          valid.find((r) => !r.prerelease) ||
-          valid[0];
-        if (latest) {
-          applyLatest(latest);
-          applyHistory(valid);
-        } else {
-          document.getElementById('dl-subtitle').textContent = '当前尚未发布公开 DMG 安装包，可前往 GitHub Releases 查看。';
-        }
-      })
-      .catch(() => {
-        document.getElementById('dl-subtitle').textContent = '直接前往 GitHub Releases 下载最新版本。';
-      });
-  </script>
+  <script src="app.js" defer></script>
 </body>
 </html>
