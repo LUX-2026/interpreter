@@ -194,7 +194,7 @@ run_collect() {
   # cargo tree -e normal,build evaluates build-deps for the host triple (e.g. linux-raw-sys on
   # Linux), whereas about.toml targets macOS. Run the tree cross-check on macOS or when LIC_ROOT
   # is overridden (--selftest); on Linux, cargo-about still verifies the macOS targets byte-for-byte.
-  if [ "$(uname -s)" = "Darwin" ] || [ -n "${LIC_ROOT:-}" ]; then
+  if [ "$(uname -s)" = "Darwin" ] || [ -n "$LIC_ROOT_ENV" ]; then
     tree_list "$members" "$tree_final" || return 1
     compare_sets "$about_final" "$tree_final" || return 1
   fi
