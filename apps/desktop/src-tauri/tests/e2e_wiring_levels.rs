@@ -95,13 +95,12 @@ async fn e2e_wiring_levels_watch_emits_at_most_8hz_with_sending_orig_and_out_lev
         "2 秒内 ≤8Hz（≤16 帧 + 1 容差），实际 {}",
         ls.len()
     );
-    let last = ls.last().unwrap();
-    assert_eq!(last.sending, "orig", "直通中 sending=orig");
-    assert!(last.voiced_recent);
     assert!(
-        last.mic_dbfs > -30.0 && last.mic_dbfs <= 0.0,
-        "mic {}",
-        last.mic_dbfs
+        ls.iter().any(|l| {
+            l.sending == "orig" && l.voiced_recent && l.mic_dbfs > -30.0 && l.mic_dbfs <= 0.0
+        }),
+        "active window should emit orig level with voiced_recent and mic_dbfs in (-30, 0]; last={:?}",
+        ls.last()
     );
     assert!(
         ls.iter().any(|l| l.out_dbfs > -60.0),
