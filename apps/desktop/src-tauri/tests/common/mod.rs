@@ -628,7 +628,11 @@ pub async fn rig(o: Opts) -> Rig {
         Some(p) => ModelRoots::new(p.clone()),
         None => {
             let resolved = ptt_app::composition::model_roots::for_app(None, None);
-            if resolved.dev_override.is_some() {
+            let active_root = resolved
+                .dev_override
+                .as_deref()
+                .unwrap_or(&resolved.user_root);
+            if active_root.join("silero_vad.onnx").is_file() {
                 resolved
             } else {
                 let dir = tempfile::tempdir().unwrap();

@@ -182,7 +182,7 @@ jobs:
 
       - name: Python 3.13 for the evidence gate
         if: needs.prepare.outputs.has_recommended == 'true'
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.13"
 
@@ -241,7 +241,7 @@ jobs:
         with:
           target: ${{ needs.prepare.outputs.rust_targets }}
           cache: false
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: release-${{ needs.prepare.outputs.arch }}
           save-if: ${{ github.event_name != 'pull_request' }}
@@ -442,6 +442,11 @@ jobs:
             flags=(--verify-tag --title "同传箱 $TAG" --notes-file notes.md)
           else
             TAG="v${VER}"
+            existing_sha="$(git ls-remote --tags origin "refs/tags/$TAG^{}" "refs/tags/$TAG" | awk 'END { print $1 }')"
+            if [ -n "$existing_sha" ] && [ "$existing_sha" != "$SHA" ]; then
+              echo "::error::Tag $TAG already exists at $existing_sha, refusing to attach $SHA artifacts." >&2
+              exit 1
+            fi
             flags=(--target "$SHA" --title "同传箱 $TAG" --notes-file notes.md)
           fi
           if [ "$PRERELEASE" = true ]; then

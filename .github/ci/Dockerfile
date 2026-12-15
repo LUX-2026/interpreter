@@ -32,7 +32,7 @@ ENV RUSTUP_HOME=/usr/local/rustup \
     PATH=/usr/local/cargo/bin:$PATH
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
       | sh -s -- -y --default-toolchain stable --profile minimal --component rustfmt,clippy \
-    && curl -fsSL https://github.com/taiki-e/cargo-binstall/releases/latest/download/cargo-binstall-x86_64-unknown-linux-musl.tgz \
+    && curl -fsSL https://github.com/cargo-bins/cargo-binstall/releases/latest/download/cargo-binstall-x86_64-unknown-linux-musl.tgz \
       | tar -xz -C /usr/local/cargo/bin \
-    && cargo binstall -y --no-confirm cargo-deny cargo-nextest "cargo-about@${CARGO_ABOUT_VERSION}" \
+    && cargo binstall -y cargo-deny cargo-nextest "cargo-about@${CARGO_ABOUT_VERSION}" \
     && rm -rf /usr/local/cargo/registry /usr/local/cargo/git

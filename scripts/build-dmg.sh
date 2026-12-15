@@ -847,8 +847,8 @@ build_one_pack() { # <minimal|recommended>
   say "DMG：${PACK_DMG}（$(du -h "$PACK_DMG" | cut -f1)）"
   cat "$PACK_DMG.sha256"
   # --pack both 时立即清理本包 staging，避免推荐包 ~1.3GB 暂存残留把 runner 磁盘撑爆。
-  safe_rm_rf "$STAGE" "$PACK_DIST" || true
-  safe_rm_rf "$PACK_CACHE" "$STAGE_ROOT" || true
+  safe_rm_rf "$STAGE" "$PACK_DIST" || warn "清理 DMG staging 失败：$STAGE"
+  safe_rm_rf "$PACK_CACHE" "$STAGE_ROOT" || warn "清理 bundle-staging 失败：$PACK_CACHE"
 }
 
 # 安装：--install 只允许单包构建（解析阶段已拒绝 both）。
