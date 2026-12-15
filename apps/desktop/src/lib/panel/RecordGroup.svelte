@@ -46,6 +46,9 @@
       onchange={(v: boolean) => onToggleMinutes(v)}
     />
   </div>
+  {#if !minutesAvailable}
+    <p class="status" data-testid="panel-minutes-hint">{t('minutes.need_text_llm')}</p>
+  {/if}
 </Group>
 
 <style>

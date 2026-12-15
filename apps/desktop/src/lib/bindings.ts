@@ -867,6 +867,13 @@ export type Change = {
 	after: Value,
 };
 
+export type ChannelsSnap = {
+	listen_scheme: string,
+	speak_scheme: string,
+	cloud_provider: string,
+	cloud_mode?: string | null,
+};
+
 export type CheckItem = {
 	id: string,
 	/**  `env|auth|setup` */
@@ -883,26 +890,9 @@ export type CheckItem = {
 	fix: SelftestAction | null,
 };
 
-/**  单个云端实时服务商的可用性（票 05）：只读、不联网、不读凭据内容。 */
-export type CloudProviderStatusDto = {
-	/**  当前配置下能否选云端实时。 */
-	available: boolean,
-	/**
-	 *  不可用原因代号（按旁听→发言取第一个失败原因）：
-	 *  Gemini `adc_missing` / `api_key_missing` / `project_missing` /
-	 *  `location_unsupported` / `model_missing`；
-	 *  豆包 `key_missing` / `credential_incomplete` / `lang_invalid` /
-	 *  `s2s_needs_chinese` / `voice_unsupported` / `voice_unknown` /
-	 *  `config_invalid` / `not_wired`。
-	 *  可用时为 `None`。
-	 */
-	reason: string | null,
-};
-
-/**  云端实时方案可用性（票 05）：按服务商返回，供首页 / 面板灰显与原因说明。 */
+/**  云端实时方案可用性（票 05）：按服务商 ID 映射返回，供首页 / 面板灰显与原因说明。 */
 export type CloudStatusDto = {
-	gemini: CloudProviderStatusDto,
-	doubao: CloudProviderStatusDto,
+	providers: { [key in string]: ProviderAvailability },
 };
 
 /**  云端音到音连通性测试草稿（可选；未传的字段沿用已保存配置，空密钥沿用已保存密钥）。 */
@@ -2423,6 +2413,22 @@ export type PresetSnap = {
 	degraded: boolean,
 };
 
+/**  单个云端实时服务商的可用性（票 05）：只读、不联网、不读凭据内容。 */
+export type ProviderAvailability = {
+	/**  当前配置下能否选云端实时。 */
+	available: boolean,
+	/**
+	 *  不可用原因代号（按旁听→发言取第一个失败原因）：
+	 *  Gemini `adc_missing` / `api_key_missing` / `project_missing` /
+	 *  `location_unsupported` / `model_missing`；
+	 *  豆包 `key_missing` / `credential_incomplete` / `lang_invalid` /
+	 *  `s2s_needs_chinese` / `voice_unsupported` / `voice_unknown` /
+	 *  `config_invalid` / `not_wired`。
+	 *  可用时为 `None`。
+	 */
+	reason: string | null,
+};
+
 /**  要求调用方打开主窗口某页（不可用项的“出路”）。 */
 export type QuickOpen = {
 	/**  恒为 `main`。 */
@@ -3506,6 +3512,8 @@ export type TrayState = {
 	scene_active?: SceneActive | null,
 	/**  上一场已保存会话（FT-106）：重启后菜单「本场已保存 · 查看」仍可用，历史页据此按 id 选中。 */
 	last_session?: LastSession | null,
+	/**  旁听/发言渠道快照（供托盘 tooltip 与 HUD 共享）。 */
+	channels?: ChannelsSnap | null,
 };
 
 export type TrayStateEvent = {

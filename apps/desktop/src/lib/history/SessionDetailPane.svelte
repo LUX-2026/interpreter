@@ -43,6 +43,7 @@
     readOnly,
     speakerColors,
     provider,
+    minutesAvailable = true,
     query,
     searchActive,
     hitsEmpty,
@@ -69,6 +70,7 @@
     readOnly: boolean;
     speakerColors: 'auto' | 'off';
     provider: string;
+    minutesAvailable?: boolean;
     query: string;
     searchActive: boolean;
     hitsEmpty: boolean;
@@ -607,6 +609,7 @@
         {timely}
         {lines}
         {provider}
+        {minutesAvailable}
         generating={genBusy}
         failed={genFailed}
         bind:panel={genPanel}

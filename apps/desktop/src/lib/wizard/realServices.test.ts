@@ -26,8 +26,10 @@ function fakeApi(over: Partial<WizardApi> = {}): WizardApi {
     onboardingSet: () => ok(null),
     cloudStatus: () =>
       Promise.resolve({
-        gemini: { available: true, reason: null },
-        doubao: { available: false, reason: 'key_missing' },
+        providers: {
+          gemini: { available: true, reason: null },
+          doubao: { available: false, reason: 'key_missing' },
+        },
       }),
     closeWindow: () => ok(null),
     benchRun: () => ok({ outcome: 'passed', tier: 'B', os_version: '15.1', measured: false }),

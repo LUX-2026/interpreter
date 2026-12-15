@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { CloudStatusDto } from '$lib/bindings';
 import { ADC_LOGIN_COMMAND, AUTH_LABEL_KEY, adcState, apiKeyState } from './cloud.logic';
 
-const s = (over: Partial<CloudStatusDto> = {}): CloudStatusDto => ({
-  gemini: { available: false, reason: null },
-  doubao: { available: false, reason: null },
-  ...over,
+const s = (over: Partial<CloudStatusDto['providers']> = {}): CloudStatusDto => ({
+  providers: {
+    gemini: { available: false, reason: null },
+    doubao: { available: false, reason: null },
+    ...over,
+  },
 });
 
 describe('云端认证状态', () => {

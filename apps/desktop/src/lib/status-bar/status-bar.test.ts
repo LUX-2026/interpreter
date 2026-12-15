@@ -58,8 +58,10 @@ describe('结论优先级（受限 > 翻译断了 > 还差一步 > 正在检查 
       setup(),
     ];
     const rt = deriveTranslateRealtime(config, items, {
-      gemini: { available: true, reason: null },
-      doubao: { available: false, reason: null },
+      providers: {
+        gemini: { available: true, reason: null },
+        doubao: { available: false, reason: null },
+      },
     });
     expect(rt).toEqual({ kind: 'in_use', reason: 'ready', text: '云端实时 · 不需要本地翻译服务' });
     expect(deriveStatusBar({ checking: false, items, translateKind: rt?.kind })).toMatchObject({

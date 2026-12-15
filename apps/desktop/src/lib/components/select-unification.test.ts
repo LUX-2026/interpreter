@@ -51,10 +51,12 @@ describe('静态守卫：裸 select 只剩统一实现底座', () => {
 
 type Expect = { values: string[]; labels: string[]; selected: string };
 
-const status = (over: Partial<CloudStatusDto> = {}): CloudStatusDto => ({
-  gemini: { available: true, reason: null },
-  doubao: { available: false, reason: 'key_missing' },
-  ...over,
+const status = (over: Partial<CloudStatusDto['providers']> = {}): CloudStatusDto => ({
+  providers: {
+    gemini: { available: true, reason: null },
+    doubao: { available: false, reason: 'key_missing' },
+    ...over,
+  },
 });
 
 const cases: { name: string; setup: () => void; testid: string; expected: Expect }[] = [

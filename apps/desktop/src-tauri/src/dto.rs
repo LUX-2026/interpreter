@@ -591,7 +591,7 @@ pub struct CloudUsageLine {
 
 /// 单个云端实时服务商的可用性（票 05）：只读、不联网、不读凭据内容。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
-pub struct CloudProviderStatusDto {
+pub struct ProviderAvailability {
     /// 当前配置下能否选云端实时。
     pub available: bool,
     /// 不可用原因代号（按旁听→发言取第一个失败原因）：
@@ -604,11 +604,10 @@ pub struct CloudProviderStatusDto {
     pub reason: Option<String>,
 }
 
-/// 云端实时方案可用性（票 05）：按服务商返回，供首页 / 面板灰显与原因说明。
+/// 云端实时方案可用性（票 05）：按服务商 ID 映射返回，供首页 / 面板灰显与原因说明。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct CloudStatusDto {
-    pub gemini: CloudProviderStatusDto,
-    pub doubao: CloudProviderStatusDto,
+    pub providers: std::collections::HashMap<String, ProviderAvailability>,
 }
 
 impl From<CoreCloudLine> for CloudUsageLine {

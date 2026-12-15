@@ -20,11 +20,12 @@ import {
   validateTextDraft,
 } from './translateSettings';
 
-const status = (gemini: boolean, doubao = false): CloudStatusDto =>
-  ({
+const status = (gemini: boolean, doubao = false): CloudStatusDto => ({
+  providers: {
     gemini: { available: gemini, reason: gemini ? null : 'adc_missing' },
     doubao: { available: doubao, reason: doubao ? null : 'credentials_missing' },
-  }) as CloudStatusDto;
+  },
+});
 
 type LinkPatch = {
   cloud: {

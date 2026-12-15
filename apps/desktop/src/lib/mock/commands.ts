@@ -535,9 +535,19 @@ export function handlers(sc: Scenario, config: Record<string, unknown>, emit: Em
       const mode = new URLSearchParams(location.search).get('cloud');
       if (mode !== 'unavailable' && mode !== 'available') return null;
       if (mode === 'unavailable') {
-        return { gemini: { available: false, reason: 'adc_missing' }, doubao: { available: false, reason: 'key_missing' } };
+        return {
+          providers: {
+            gemini: { available: false, reason: 'adc_missing' },
+            doubao: { available: false, reason: 'key_missing' },
+          },
+        };
       }
-      return { gemini: { available: true, reason: null }, doubao: { available: false, reason: 'key_missing' } };
+      return {
+        providers: {
+          gemini: { available: true, reason: null },
+          doubao: { available: false, reason: 'key_missing' },
+        },
+      };
     },
     // N-1180 截图：`?usage=fail` 让用量读取真失败（失败态 + 重试按钮）；缺省返回两行演示用量。
     usage_get: (a) => {

@@ -95,13 +95,13 @@ describe('config://changed 全局订阅', () => {
     const b = makeBackend(BASE_CONFIG, trayFixture());
     const store = createSharedState(b.api);
     await store.init();
-    expect(store.derived.listen.text).toBe('没在听');
+    expect(store.derived.listen.text).toBe('旁听已关');
 
     b.state.config = { ...BASE_CONFIG, llm: { tasks: { minutes: { enabled: true } } } };
     b.emitConfig(['llm.tasks.minutes.enabled']);
     await tick();
 
-    expect(store.derived.listen.text).toBe('在听 · 翻译字幕、及时总结');
+    expect(store.derived.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译字幕、及时总结');
     store.dispose();
   });
 
@@ -126,7 +126,7 @@ describe('获焦重读兜底（漏掉广播也要自愈）', () => {
     const b = makeBackend(BASE_CONFIG, trayFixture({ record_on: false }));
     const store = createSharedState(b.api);
     await store.init();
-    expect(store.derived.listen.text).toBe('没在听');
+    expect(store.derived.listen.text).toBe('旁听已关');
 
     // 模拟窗口失焦期间的变化：后端已更新，但 config://changed / tray_state 都没送达。
     b.state.config = { ...BASE_CONFIG, listen: { enabled: true, voice: false } };
@@ -136,7 +136,7 @@ describe('获焦重读兜底（漏掉广播也要自愈）', () => {
     b.focus();
     await tick();
 
-    expect(store.derived.listen.text).toBe('在听 · 翻译字幕、记录');
+    expect(store.derived.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译字幕、记录');
     // 票 29：获焦 / 从隐藏恢复也是面板重新定位记录组的真实显示信号。
     expect(store.displaySeq).toBe(1);
     store.dispose();
@@ -178,8 +178,8 @@ describe('两窗口以后端到达值为准', () => {
     await tick();
 
     expect(stores.map((s) => s.derived.listen.text)).toEqual([
-      '在听 · 翻译字幕、及时总结',
-      '在听 · 翻译字幕、及时总结',
+      '正在接收对方声音（系统声音）→ 翻译字幕、及时总结',
+      '正在接收对方声音（系统声音）→ 翻译字幕、及时总结',
     ]);
     stores.forEach((s) => s.dispose());
   });

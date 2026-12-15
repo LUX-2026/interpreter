@@ -6,10 +6,12 @@ import SchemePicker from './SchemePicker.svelte';
 
 afterEach(cleanup);
 
-const status = (over: Partial<CloudStatusDto> = {}): CloudStatusDto => ({
-  gemini: { available: true, reason: null },
-  doubao: { available: false, reason: 'key_missing' },
-  ...over,
+const status = (over: Partial<CloudStatusDto['providers']> = {}): CloudStatusDto => ({
+  providers: {
+    gemini: { available: true, reason: null },
+    doubao: { available: false, reason: 'key_missing' },
+    ...over,
+  },
 });
 
 const noConsent = { gemini: false, doubao: false };

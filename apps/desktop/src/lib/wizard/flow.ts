@@ -237,22 +237,25 @@ export function completionView(input: {
   localKind?: 'ollama' | 'lmstudio' | null;
   /** 本机 AI 已可用时的当前模型名。 */
   localModel?: string | null;
+  /** 是否开启了发言（`speak.mode !== 'off'`）；纯旁听时完成页不误报虚拟麦阻塞。 */
+  speakEnabled?: boolean;
 }): CompletionView {
   const rows = FOUNDATION_ORDER.filter((k) => input.missing.includes(k));
   const ready = rows.length === 0;
-  const vmicNotInstalled = input.vmicState === 'not_installed';
+  const speakActive = input.speakEnabled !== false;
+  const vmicNotInstalled = speakActive && input.vmicState === 'not_installed';
   return {
     ready,
     rows,
     trial: trialState(rows),
-    // 只有四态里的「未装」才出能力提示；驱动在盘 / 读取失败都不能冒充未装。
+    // 只有四态里的「未装」才出能力提示；驱动在盘 / 读取失败都不能冒充未装；纯旁听不报虚拟麦。
     vmicHint: vmicNotInstalled,
     // 只有「四项全通、仅虚拟麦未装」这一支才提前建议装机（WA-9 / WA-12）。
     vmicSuggestion: ready && vmicNotInstalled,
     // 驱动在盘但系统未加载：重启后再检查，不给安装（spec/ipc/05a:28、errors.md:62）。
-    vmicRestart: ready && input.vmicState === 'driver_on_disk_not_visible',
+    vmicRestart: speakActive && ready && input.vmicState === 'driver_on_disk_not_visible',
     // 读设备失败：状态待确认，给重新检查，不写未安装。
-    vmicUnknown: ready && input.vmicState === 'read_failed',
+    vmicUnknown: speakActive && ready && input.vmicState === 'read_failed',
     reinstallModels: rows.includes('models') && input.modelsUnreadable === true,
     systemAudioRestart: input.systemAudioRestart === true,
     translateProvider: input.translateProviderName ?? null,
@@ -697,9 +700,11 @@ export function deriveWizardCompletion(input: {
     models: input.modelReady,
   };
   const completion = foundationCompletion(foundations);
+  const speakOn = input.config ? getPath(input.config, 'speak.mode') !== 'off' : true;
   const view = completionView({
     missing: completion.missing,
     vmicState: input.vmicState,
+    speakEnabled: speakOn,
     modelsUnreadable: input.modelsUnreadable,
     translateProviderName:
       configuredTranslateName(input.config, input.realtimeLabel) ??

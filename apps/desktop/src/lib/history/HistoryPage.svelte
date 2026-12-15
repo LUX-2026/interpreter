@@ -37,6 +37,7 @@
     speakersApi,
     readOnly: readOnlyProp,
     replayApi,
+    minutesAvailable = true,
   }: {
     recording: boolean;
     recBusy?: boolean;
@@ -49,6 +50,7 @@
     speakersApi?: SpeakersApi;
     readOnly?: boolean;
     replayApi?: ReplayApi;
+    minutesAvailable?: boolean;
   } = $props();
 
   const replay = new ReplayController(untrack(() => replayApi) ?? realReplayApi);
@@ -392,6 +394,7 @@
       {#snippet detail()}
         <SessionDetailPane
           {svc}
+          {minutesAvailable}
           {sessions}
           {selected}
           {selectedLive}

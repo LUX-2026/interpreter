@@ -109,11 +109,11 @@ describe('设置单页六组', () => {
     expect(within(g).queryByText('测试并保存')).toBeNull();
   });
 
-  it('组二：默认直通说明 / 原声送出 / 发言方式三态 / 发送前确认 / 这几种先问我 / 自我监听 / 高级折叠', () => {
+  it('组二：默认直通说明 / 原声送出 / 发言方式三态 / 发送前确认 / 这几种先问我 / 自我监听（off 时隐藏降噪与高级采集）', () => {
     render(SettingsShell, { props: { config: cfg(), languages: langs, onPatch: vi.fn(async () => undefined) } });
     const g = screen.getByTestId('settings-group-speak');
     const rows = Array.from(g.querySelectorAll<HTMLElement>('[data-setting-row]'));
-    expect(rows).toHaveLength(7);
+    expect(rows).toHaveLength(6);
     expect(within(g).getByTestId('set-speak-baseline')).toHaveTextContent('默认原声送出');
     // 票 23：原声直通（speak.passthrough）进「说话方式」，三态下拉。
     expect(within(g).getByTestId('set-speak-passthrough')).toHaveTextContent('原声送出');
@@ -167,7 +167,7 @@ describe('设置单页六组', () => {
       devices.querySelectorAll('[data-setting-row]').length +
       tools.querySelectorAll('[data-setting-row]').length +
       about.querySelectorAll('[data-setting-row]').length;
-    expect(totalRows).toBe(23);
+    expect(totalRows).toBe(24);
     for (const id of ['models', 'shortcuts', 'scenes', 'terms', 'phrases', 'advanced']) {
       expect(within(tools).getByTestId(`set-more-entry-${id}`)).toBeInTheDocument();
     }
@@ -334,5 +334,59 @@ describe('票 20：更多组行尾动作', () => {
       expect(el.className).toContain('border-[var(--line-strong)]');
       expect(el.className).toContain('h-7');
     }
+  });
+
+  it('Y-v2 通道解耦：双 cloud 收起本机管线并保留展开配置；speak.mode=off 折叠虚拟麦、非 off 显示降噪；工具组按能力显示胶囊', () => {
+    const bothCloudCfg = cfg({
+      link: {
+        listen: { scheme: 'cloud' },
+        speak: { scheme: 'cloud' },
+        cloud: { provider: 'gemini', gemini: { mode: 'translate' }, fallback_local: true },
+      },
+      speak: { mode: 'hold', confirm: true, auto_send_guard: true },
+    });
+    render(SettingsShell, {
+      props: {
+        config: bothCloudCfg,
+        languages: langs,
+        onPatch: vi.fn(async () => undefined),
+        cloudStatus: { providers: { gemini: { available: true, reason: null }, doubao: { available: false, reason: 'key_missing' } } },
+      },
+    });
+    expect(screen.getByTestId('set-more-local-pipeline-expand')).toHaveTextContent('展开配置');
+    expect(screen.queryByTestId('set-more-mic-fold')).toBeNull();
+    expect(screen.getByTestId('set-speak-denoise')).toHaveTextContent('仅发言麦克风');
+    expect(screen.getByTestId('cap-pill-set-more-entry-terms')).toHaveTextContent('当前云端模式不生效');
+  });
+
+  it('LanguageGroup：关闭 CloudS2SDialog 后再次跳 section=link-cloud 仍能重新打开', async () => {
+    const view = cfg();
+    const r = render(SettingsShell, {
+      props: {
+        config: view,
+        languages: langs,
+        section: 'link-cloud',
+        onPatch: vi.fn(async () => undefined),
+        cloudStatus: { providers: { gemini: { available: true, reason: null }, doubao: { available: false, reason: 'key_missing' } } },
+      },
+    });
+    await waitFor(() => expect(screen.getByTestId('set-lang-dialog-cloud')).toBeInTheDocument());
+    await fireEvent.click(within(screen.getByTestId('set-lang-dialog-cloud')).getAllByRole('button', { name: '取消' }).at(-1)!);
+    await waitFor(() => expect(screen.queryByTestId('set-lang-dialog-cloud')).toBeNull());
+    await r.rerender({
+      config: view,
+      languages: langs,
+      section: null,
+      onPatch: vi.fn(async () => undefined),
+      cloudStatus: { providers: { gemini: { available: true, reason: null }, doubao: { available: false, reason: 'key_missing' } } },
+    });
+    await r.rerender({
+      config: view,
+      languages: langs,
+      section: 'link-cloud',
+      onPatch: vi.fn(async () => undefined),
+      cloudStatus: { providers: { gemini: { available: true, reason: null }, doubao: { available: false, reason: 'key_missing' } } },
+    });
+    await waitFor(() => expect(screen.getByTestId('set-lang-dialog-cloud')).toBeInTheDocument());
   });
 });

@@ -12,8 +12,10 @@ import { HomeStore } from './home.svelte';
 import { fakeHome } from './testkit';
 
 const status = (available: boolean): CloudStatusDto => ({
-  gemini: { available, reason: available ? null : 'key_missing' },
-  doubao: { available: false, reason: 'key_missing' },
+  providers: {
+    gemini: { available, reason: available ? null : 'key_missing' },
+    doubao: { available: false, reason: 'key_missing' },
+  },
 });
 
 describe('HomeStore.refreshCloudStatus', () => {
@@ -39,10 +41,10 @@ describe('HomeStore.refreshCloudStatus', () => {
     const p2 = home.refreshCloudStatus();
     resolveSecond(status(true));
     await p2;
-    expect(home.cloudStatus?.gemini.available).toBe(true);
+    expect(home.cloudStatus?.providers.gemini?.available).toBe(true);
 
     resolveFirst(status(false));
     await p1;
-    expect(home.cloudStatus?.gemini.available).toBe(true);
+    expect(home.cloudStatus?.providers.gemini?.available).toBe(true);
   });
 });

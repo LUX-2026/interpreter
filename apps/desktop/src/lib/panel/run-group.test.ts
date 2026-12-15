@@ -100,7 +100,7 @@ describe('RunGroup 组件', () => {
     expect(onToggleRun).toHaveBeenLastCalledWith(true);
   });
 
-  it('运行开：行名「运行中」，正常态不常显七态，在听仍在', () => {
+  it('运行开：行名「运行中」，合并主状态展示正在接收对方声音', () => {
     render(RunGroup, {
       runEnabled: true,
       state: deriveSharedState(input(true)),
@@ -108,18 +108,18 @@ describe('RunGroup 组件', () => {
     });
     expect(screen.getByTestId('panel-run-label').textContent).toBe('运行中');
     expect(screen.queryByTestId('panel-run-status')).toBeNull();
-    expect(screen.getByTestId('panel-run-listen')).toHaveTextContent('在听 · 翻译字幕');
+    expect(screen.getByTestId('panel-run-conclusion')).toHaveTextContent('正在接收对方声音（系统声音）→ 翻译字幕');
   });
 
   // AUD-4 / 契约 v7 §4：仅 when 系统腿没在收、由麦克风兜底时加括注；room 听源不加。
-  it('AUD-4：麦克风兜底的在听行写「在听（麦克风） · 翻译字幕」，仍是 active', () => {
+  it('AUD-4：麦克风兜底的合并主状态写「正在接收对方声音（房间麦）→ 翻译字幕」，仍是 active', () => {
     render(RunGroup, {
       runEnabled: true,
       state: deriveSharedState(input(true, { micFallback: true })),
       onToggleRun: vi.fn(),
     });
-    const line = screen.getByTestId('panel-run-listen');
-    expect(line).toHaveTextContent('在听（麦克风） · 翻译字幕');
+    const line = screen.getByTestId('panel-run-conclusion');
+    expect(line).toHaveTextContent('正在接收对方声音（房间麦）→ 翻译字幕');
     expect(line).toHaveAttribute('data-listening', 'true');
   });
 });

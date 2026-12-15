@@ -58,9 +58,111 @@ const PROVIDER_LABEL: Record<Provider, MessageKey> = {
   doubao: 'scheme.provider.doubao',
 };
 
+export type LiveAuthKind = 'adc_or_api_key' | 'api_key_or_pair';
+
+export interface LiveProviderDescriptor {
+  id: Provider;
+  labelKey: MessageKey;
+  authKind: LiveAuthKind;
+  defaultMode: string;
+  modes: readonly string[];
+  /** 显式静态配置路径映射（禁止动态拼接，保证通过 check-config-truth.sh）。 */
+  paths: {
+    auth: string;
+    mode: string;
+    voice: string;
+    apiKey: string;
+    appKey?: string;
+    accessKey?: string;
+    project?: string;
+    location?: string;
+    model?: string;
+    keepalive?: string;
+  };
+  caps: {
+    maxGlossaryEntries: number;
+    supportsMisheard: boolean;
+    supportsBackground: boolean;
+    supportsDiarization: boolean;
+    supportsVoiceClone: boolean;
+    supportsLocation: boolean;
+    supportsProject: boolean;
+    supportsModelPicker: boolean;
+    supportsCatalogRefresh: boolean;
+    supportsKeepalive: boolean;
+  };
+  showsCloneConsent?: (mode: string, voice: string) => boolean;
+}
+
+export const LIVE_PROVIDER_DESCRIPTORS: Record<Provider, LiveProviderDescriptor> = {
+  gemini: {
+    id: 'gemini',
+    labelKey: 'scheme.provider.gemini',
+    authKind: 'adc_or_api_key',
+    defaultMode: 'translate',
+    modes: ['translate', 'live'],
+    paths: {
+      auth: 'link.cloud.gemini.auth',
+      mode: 'link.cloud.gemini.mode',
+      voice: 'link.cloud.gemini.voice',
+      apiKey: 'link.cloud.gemini.api_key',
+      project: 'link.cloud.gemini.project',
+      location: 'link.cloud.gemini.location',
+      model: 'link.cloud.gemini.model',
+      keepalive: 'link.cloud.keepalive_ms',
+    },
+    caps: {
+      maxGlossaryEntries: 200,
+      supportsMisheard: true,
+      supportsBackground: true,
+      supportsDiarization: false,
+      supportsVoiceClone: false,
+      supportsLocation: true,
+      supportsProject: true,
+      supportsModelPicker: true,
+      supportsCatalogRefresh: true,
+      supportsKeepalive: true,
+    },
+  },
+  doubao: {
+    id: 'doubao',
+    labelKey: 'scheme.provider.doubao',
+    authKind: 'api_key_or_pair',
+    defaultMode: 's2s',
+    modes: ['s2s', 's2t'],
+    paths: {
+      auth: 'link.cloud.doubao',
+      mode: 'link.cloud.doubao.mode',
+      voice: 'link.cloud.doubao.voice',
+      apiKey: 'link.cloud.doubao.api_key',
+      appKey: 'link.cloud.doubao.app_key',
+      accessKey: 'link.cloud.doubao.access_key',
+    },
+    caps: {
+      maxGlossaryEntries: 200,
+      supportsMisheard: true,
+      supportsBackground: false,
+      supportsDiarization: true,
+      supportsVoiceClone: true,
+      supportsLocation: false,
+      supportsProject: false,
+      supportsModelPicker: false,
+      supportsCatalogRefresh: false,
+      supportsKeepalive: false,
+    },
+    showsCloneConsent: (mode, voice) => mode === 's2s' && voice === '',
+  },
+};
+
+export const LIVE_PROVIDER_LIST: readonly LiveProviderDescriptor[] = Object.values(LIVE_PROVIDER_DESCRIPTORS);
+
+export function providerDescriptor(provider: Provider): LiveProviderDescriptor {
+  return LIVE_PROVIDER_DESCRIPTORS[provider];
+}
+
 export const MODE_OPTIONS: Record<Provider, readonly string[]> = {
-  gemini: ['translate', 'live'],
-  doubao: ['s2s', 's2t'],
+  gemini: LIVE_PROVIDER_DESCRIPTORS.gemini.modes,
+  doubao: LIVE_PROVIDER_DESCRIPTORS.doubao.modes,
 };
 
 export const asScheme = (v: unknown): Scheme => (v === 'cloud' ? 'cloud' : 'local');
@@ -222,9 +324,11 @@ export function canConfigure(code: string | null | undefined): boolean {
   return code !== null && code !== undefined && code !== 'not_wired' && code !== 'lang_invalid';
 }
 
-export function providerStatus(status: CloudStatusDto | null, provider: Provider): { available: boolean; reason: string | null } | null {
-  if (!status) return null;
-  return provider === 'doubao' ? status.doubao : status.gemini;
+export function providerStatus(
+  status: CloudStatusDto | null | undefined,
+  provider: Provider,
+): { available: boolean; reason: string | null } | null {
+  return status?.providers?.[provider] ?? null;
 }
 
 /** 云端方案当前配置的模型名（票 76）：只读 `link.cloud.*`；空 = 用供应商默认，不猜。 */

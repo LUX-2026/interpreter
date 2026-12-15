@@ -135,6 +135,8 @@
   );
   const listenMethod = $derived(methodOf(view, 'listen'));
   const speakMethod = $derived(methodOf(view, 'speak'));
+  const anyLocal = $derived(listenMethod === 'local' || speakMethod === 'local');
+  const methodActive = (m: TranslateMethod): boolean => listenMethod === m || speakMethod === m;
   const lock = $derived(sessionLock(sessionRunning));
   /** 弹框保存写到的键都属于会话中不重建的链路类（llm.*）；link.* 云端配置照常可存。 */
   const localLocked = $derived(lock.locked('llm.local.primary'));
@@ -179,11 +181,15 @@
     })();
   });
 
-  // `settings?section=link-cloud`：直接打开云端音到音配置弹框。
+  // `settings?section=link-cloud`：直接打开云端音到音配置弹框（关闭或离开 section 后重置，支持二次跳转打开）。
   let cloudSeen = '';
   $effect(() => {
     const id = section;
-    if (id !== 'link-cloud' || !ready) return;
+    if (id !== 'link-cloud') {
+      cloudSeen = '';
+      return;
+    }
+    if (!ready) return;
     if (cloudSeen === id) return;
     cloudSeen = id;
     cloudError = null;
@@ -478,6 +484,7 @@
           type="button"
           class="config-btn"
           data-testid={`set-lang-config-${m}`}
+          data-in-use={methodActive(m) ? 'true' : 'false'}
           aria-label={`${t(CONFIG_LABEL[m])} · ${t(dotLabel(m))}`}
           disabled={disabled}
           onclick={() => openConfig(m)}
@@ -559,16 +566,18 @@
         />
       </SettingRow>
 
-      <SettingRow title={t('settings.tr.never_cloud.row')} description={t('settings.tr.never_cloud.desc')} help={t('settings.tr.never_cloud.help')} testid="set-adv-local-never-cloud" path="llm.never_cloud_fallback">
-        <Switch
-          label={t('settings.tr.never_cloud.row')}
-          checked={getPath(view, 'llm.never_cloud_fallback') === true}
-          controlled
-          {disabled}
-          data-testid="set-adv-local-never-cloud-switch"
-          onchange={(v) => void patch('llm.never_cloud_fallback', v, 'set-adv-local-never-cloud')}
-        />
-      </SettingRow>
+      {#if anyLocal}
+        <SettingRow title={t('settings.tr.never_cloud.row')} description={t('settings.tr.never_cloud.desc')} help={t('settings.tr.never_cloud.help')} testid="set-adv-local-never-cloud" path="llm.never_cloud_fallback">
+          <Switch
+            label={t('settings.tr.never_cloud.row')}
+            checked={getPath(view, 'llm.never_cloud_fallback') === true}
+            controlled
+            {disabled}
+            data-testid="set-adv-local-never-cloud-switch"
+            onchange={(v) => void patch('llm.never_cloud_fallback', v, 'set-adv-local-never-cloud')}
+          />
+        </SettingRow>
+      {/if}
 
       <SessionMemorySection {view} {ready} {patch} {languages} />
     </div>
@@ -610,7 +619,10 @@
   locked={false}
   onRecheck={onRecheckCloud}
   onsave={saveCloud}
-  onclose={() => (cloudError = null)}
+  onclose={() => {
+    cloudError = null;
+    cloudSeen = '';
+  }}
 />
 
 <style>

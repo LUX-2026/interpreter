@@ -10,23 +10,23 @@ const base: TopStatusInput = {
 };
 
 describe('字幕窗顶栏状态位（GD-3 / UX-7）', () => {
-  it('没有任何额外事实时，只显示唯一的常驻位「没在听 / 在听」', () => {
-    expect(deriveTopStatus(base)).toEqual([{ kind: 'listen', text: '没在听' }]);
-    expect(deriveTopStatus({ ...base, listenOn: true })).toEqual([{ kind: 'listen', text: '在听' }]);
+  it('没有任何额外事实时，只显示唯一的常驻位「旁听已关 / 正在接收对方声音」', () => {
+    expect(deriveTopStatus(base)).toEqual([{ kind: 'listen', text: '旁听已关' }]);
+    expect(deriveTopStatus({ ...base, listenOn: true })).toEqual([{ kind: 'listen', text: '正在接收对方声音' }]);
   });
 
   it('记录中：多一个最小记录指示，且同屏最多两项', () => {
     const slots = deriveTopStatus({ ...base, listenOn: true, recordOn: true });
     expect(slots).toHaveLength(2);
     expect(slots[0]).toEqual({ kind: 'record', text: '● 记录中' });
-    expect(slots[1]).toEqual({ kind: 'listen', text: '在听' });
+    expect(slots[1]).toEqual({ kind: 'listen', text: '正在接收对方声音' });
   });
 
   it('优先级：能不能用 > 在不在记 > 在不在听（翻译断了压过记录中）', () => {
     const slots = deriveTopStatus({ ...base, listenOn: true, recordOn: true, translateBroken: true });
     expect(slots).toHaveLength(2);
     expect(slots[0]).toEqual({ kind: 'unusable', text: '翻译服务好像断了' });
-    expect(slots[1]).toEqual({ kind: 'listen', text: '在听' });
+    expect(slots[1]).toEqual({ kind: 'listen', text: '正在接收对方声音' });
     expect(slots.some((s) => s.kind === 'record')).toBe(false);
   });
 
@@ -34,33 +34,33 @@ describe('字幕窗顶栏状态位（GD-3 / UX-7）', () => {
     const slots = deriveTopStatus({ ...base, recordOn: true, restricted: true });
     expect(slots).toEqual([
       { kind: 'unusable', text: '受限' },
-      { kind: 'listen', text: '没在听' },
+      { kind: 'listen', text: '旁听已关' },
     ]);
     expect(deriveTopStatus({ ...base, recordOn: true }).some((s) => s.text.includes('受限'))).toBe(false);
   });
 
-  it('L2-09 / N-1098：受限时即使旁听事实为开，常驻位也必须是「没在听」，且受限不被翻译健康挤掉', () => {
+  it('L2-09 / N-1098：受限时即使旁听事实为开，常驻位也必须是「旁听已关」，且受限不被翻译健康挤掉', () => {
     expect(deriveTopStatus({ ...base, listenOn: true, restricted: true })).toEqual([
       { kind: 'unusable', text: '受限' },
-      { kind: 'listen', text: '没在听' },
+      { kind: 'listen', text: '旁听已关' },
     ]);
     expect(deriveTopStatus({ ...base, listenOn: true, restricted: true, translateBroken: true })).toEqual([
       { kind: 'unusable', text: '受限' },
-      { kind: 'listen', text: '没在听' },
+      { kind: 'listen', text: '旁听已关' },
     ]);
   });
 
-  it('运行总闸关掉 = 没在听，且不再报记录中 / 受限等额外事实', () => {
+  it('运行总闸关掉 = 旁听已关，且不再报记录中 / 受限等额外事实', () => {
     const slots = deriveTopStatus({ ...base, runEnabled: false, listenOn: true, recordOn: true, restricted: true });
-    expect(slots).toEqual([{ kind: 'listen', text: '没在听' }]);
+    expect(slots).toEqual([{ kind: 'listen', text: '旁听已关' }]);
   });
 
   // AUD-4 / 契约 v7 §4：新 fact kind「只收麦克风」，排在翻译健康之后、记录之前；与受限互斥。
-  it('AUD-4：麦克风兜底出「只收麦克风」，仍在听；与受限互斥，不同时出现', () => {
+  it('AUD-4：麦克风兜底出「只收麦克风」，仍在接收；与受限互斥，不同时出现', () => {
     const slots = deriveTopStatus({ ...base, listenOn: true, micOnly: true, recordOn: true });
     expect(slots).toEqual([
       { kind: 'mic_only', text: '只收麦克风' },
-      { kind: 'listen', text: '在听' },
+      { kind: 'listen', text: '正在接收对方声音' },
     ]);
     expect(slots.some((s) => s.kind === 'unusable')).toBe(false);
 
@@ -68,7 +68,7 @@ describe('字幕窗顶栏状态位（GD-3 / UX-7）', () => {
     const both = deriveTopStatus({ ...base, listenOn: true, micOnly: true, restricted: true });
     expect(both).toEqual([
       { kind: 'unusable', text: '受限' },
-      { kind: 'listen', text: '没在听' },
+      { kind: 'listen', text: '旁听已关' },
     ]);
     expect(both.some((s) => s.kind === 'mic_only')).toBe(false);
   });

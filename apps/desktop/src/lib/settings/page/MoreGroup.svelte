@@ -37,6 +37,13 @@
   import { realSubpageServices, type VmicStatusView } from '../subpages/services';
   import type { ConfigView, PatchFn } from '../types';
   import SettingRow from '../SettingRow.svelte';
+  import CollapsibleSection from '$lib/components/CollapsibleSection.svelte';
+  import AutoOverrideField from '$lib/components/AutoOverrideField.svelte';
+  import { effectiveTier, perfOverride, perfPatch, tierDefault, type PerfKey } from '../perf/logic';
+  import { realAutoServices } from '../perf/services';
+  import type { AutoTier, TierLetter } from '../perf/types';
+  import { capabilitiesFor } from '$lib/link/capabilities';
+  import { modeOf, readLinkConfig } from '$lib/link/scheme';
   import { useSaveStates } from '../saveState.svelte';
   import LanCaptionsSettingsRow from '$lib/lan-captions/LanCaptionsSettingsRow.svelte';
   import AppScopeRow from './AppScopeRow.svelte';
@@ -94,19 +101,83 @@
   }
   const inputOptions = $derived(withSavedDevice(devices?.inputs, getString(view, 'devices.mic') || null));
   const outputOptions = $derived(withSavedDevice(devices?.outputs, getString(view, 'devices.tts_out') || null));
-  const inputFollowLabel = $derived(
-    devices?.inputs?.[0]?.name
-      ? tf('home.device.follow_input_with', { name: devices.inputs[0].name })
-      : t('home.device.follow_input'),
+  const inputFollowLabel = $derived(t('home.device.follow_input'));
+  const outputFollowLabel = $derived(t('home.device.follow_output'));
+  const inputDefaultName = $derived(devices?.inputs?.[0]?.name ?? '');
+  const outputDefaultName = $derived(devices?.auto_selected_output?.name ?? '');
+  const inputDefaultDesc = $derived(
+    getString(view, 'devices.mic') === '' && inputDefaultName
+      ? tf('settings.v3.devices.default_current', { name: inputDefaultName })
+      : '',
   );
-  const outputFollowLabel = $derived(
-    devices?.auto_selected_output?.name
-      ? tf('home.device.follow_output_with', { name: devices.auto_selected_output.name })
-      : t('home.device.follow_output'),
+  const outputDefaultDesc = $derived(
+    getString(view, 'devices.tts_out') === '' && outputDefaultName
+      ? tf('settings.v3.devices.default_current', { name: outputDefaultName })
+      : '',
   );
   const listenSource = $derived(getString(view, 'link.listen.source'));
   const roomBlocked = $derived(listenSource === 'room' || listenSource === 'both');
   const autoDefaultInputOn = $derived(getPath(view, 'devices.auto_default_input') === true);
+
+  // ---- 通道解耦（Y-v2）：按 listen/speak 方案与 speak.mode 控制本机 TTS / 旁听识别调优 / 虚拟麦显隐 ----
+  const linkView = $derived(readLinkConfig(view as Record<string, unknown> | null));
+  const listenScheme = $derived(linkView.listenScheme);
+  const speakScheme = $derived(linkView.speakScheme);
+  const speakMode = $derived(getString(view, 'speak.mode', 'off'));
+  const speakActive = $derived(speakMode !== 'off');
+  const fallbackLocal = $derived(getPath(view, 'link.cloud.fallback_local') !== false);
+  const listenUsesTts = $derived(listenScheme === 'local' || listenScheme === 'text');
+  const speakUsesTts = $derived((speakScheme === 'local' || speakScheme === 'text') && speakActive);
+  const showLocalTts = $derived(listenUsesTts || speakUsesTts);
+  const ttsScopeBadge = $derived(
+    listenUsesTts && speakUsesTts
+      ? t('settings.scope.both_tts')
+      : listenUsesTts
+        ? t('settings.scope.listen_tts')
+        : speakUsesTts
+          ? t('settings.scope.speak_tts')
+          : undefined,
+  );
+  const showListenAsrTuning = $derived(listenScheme === 'local' || listenScheme === 'text' || fallbackLocal);
+  const listenAsrBadge = $derived(t('settings.scope.listen_only'));
+  const bothCloud = $derived(listenScheme === 'cloud' && speakScheme === 'cloud');
+  let localPipelineOpen = $state(false);
+
+  // ---- 说话人区分精度（perf.diarization，主归属第 1 组「设备与声音」） ----
+  let autoTierState = $state<AutoTier | null>(null);
+  const autoTierLetter = $derived<TierLetter | null>(autoTierState?.source === 'auto' ? autoTierState.tier : null);
+  const tier = $derived<TierLetter | null>(effectiveTier(view, autoTierLetter));
+  const TIER_NAME = { A: 'auto.tier.a', B: 'auto.tier.b', C: 'auto.tier.c' } as const;
+  const tierName = (v: TierLetter): string => t(TIER_NAME[v]);
+  const diarText: Record<string, string> = {
+    high: t('auto.perf.diar.high'),
+    mid: t('auto.perf.diar.mid'),
+    low: t('auto.perf.diar.low'),
+    off: t('auto.perf.diar.off'),
+  };
+  const diarOptions = Object.entries(diarText).map(([value, label]) => ({ value, label }));
+  const diarDef = $derived(tier ? tierDefault(view, tier, 'diarization' as PerfKey) : undefined);
+  const diarOv = $derived(perfOverride(view, tier, 'diarization'));
+  function perfInner(p: Record<string, unknown> | null): Record<string, unknown> | null {
+    if (!p) return null;
+    const v = p.perf;
+    return v && typeof v === 'object' ? (v as Record<string, unknown>) : null;
+  }
+
+  // ---- 第 5 组工具能力胶囊（仅有限制/不生效时渲染，正常全支持零噪音） ----
+  const activeCloudCaps = $derived(
+    listenScheme === 'cloud' || speakScheme === 'cloud'
+      ? capabilitiesFor(linkView.provider, modeOf(linkView))
+      : null,
+  );
+  function toolCapPill(id: string): { label: string; warn?: boolean } | null {
+    if (id === 'terms' && activeCloudCaps) {
+      const g = activeCloudCaps.caps.glossary;
+      if (g.state === 'no') return { label: t('settings.cap.cloud_unsupported') };
+      if (g.noteKey) return { label: tf('settings.cap.cloud_limit', { note: t(g.noteKey as Parameters<typeof t>[0]) }) };
+    }
+    return null;
+  }
 
   function setInput(name: string) {
     const uid = devices?.inputs.find((d) => d.name === name)?.uid ?? '';
@@ -169,6 +240,14 @@
         modelRows = [];
       });
     void probeTapCaps();
+    void realAutoServices
+      .autoTier()
+      .then((a: AutoTier | null) => {
+        autoTierState = a;
+      })
+      .catch(() => {
+        autoTierState = null;
+      });
     const unlisteners: (() => void)[] = [];
     let disposed = false;
     const bind = (p: Promise<() => void>) => {
@@ -334,58 +413,7 @@
 </script>
 
 {#if part === 'all' || part === 'devices'}
-<SettingsGroupSection title={t('settings.v3.group.devices')} testid="settings-group-devices" id="sec-more">
-  <div data-testid="set-more-devices">
-    <SettingRow title={t('home.device.input')} help={t('home.device.input_desc')} testid="set-device-mic" path="devices.mic,devices.mic_uid">
-      <SelectField
-        class="w-56"
-        aria-label={t('home.device.input')}
-        data-testid="set-device-mic-select"
-        {disabled}
-        value={getString(view, 'devices.mic')}
-        onchange={(e) => setInput(e.currentTarget.value)}
-      >
-        <option value="">{inputFollowLabel}</option>
-        {#each inputOptions as d (d.uid || d.name)}
-          <option value={d.name}>{d.name}</option>
-        {/each}
-      </SelectField>
-    </SettingRow>
-
-    <SettingRow
-      title={t('home.device.auto_default_input')}
-      description={roomBlocked ? t('home.device.auto_default_input_room') : ''}
-      help={t('home.device.auto_default_input_desc')}
-      testid="set-device-auto-default-input"
-      path="devices.auto_default_input"
-    >
-      <Switch
-        label={t('home.device.auto_default_input')}
-        controlled
-        checked={autoDefaultInputOn}
-        disabled={disabled || roomBlocked}
-        data-testid="set-device-auto-default-input-switch"
-        onchange={(on) => void patch('devices.auto_default_input', on, 'set-device-auto-default-input')}
-      />
-    </SettingRow>
-
-    <SettingRow title={t('home.device.output')} help={t('home.device.output_desc')} testid="set-device-tts-out" path="devices.tts_out,devices.tts_out_uid">
-      <SelectField
-        class="w-56"
-        aria-label={t('home.device.output')}
-        data-testid="set-device-tts-out-select"
-        {disabled}
-        value={getString(view, 'devices.tts_out')}
-        onchange={(e) => setOutput(e.currentTarget.value)}
-      >
-        <option value="">{outputFollowLabel}</option>
-        {#each outputOptions as d (d.uid || d.name)}
-          <option value={d.name}>{d.name}</option>
-        {/each}
-      </SelectField>
-    </SettingRow>
-  </div>
-
+{#snippet vmicRow()}
   <SettingRow title={t('settings.v3.row.virtual_mic')} help={t('settings.v3.row.virtual_mic_desc')} testid="set-more-mic" path="devices.virtual_mic,devices.virtual_mic_uid">
     {#if micPhase === 'loading'}
       <span class="text-small" style="color: var(--ink-2)" data-testid="set-more-mic-loading">{t('common.loading')}</span>
@@ -463,162 +491,301 @@
       {/if}
     {/snippet}
   </SettingRow>
+{/snippet}
+<!-- 票 23：朗读与旁听识别小节（按通道显隐 + 作用域角标；双 cloud 时收起并保留 [展开配置]） -->
+{#snippet localPipelineContent(forceShow: boolean)}
+  {#if forceShow || showLocalTts}
+    <div data-testid="set-more-readaloud">
+      <div class="flex items-center justify-between border-b border-[var(--line)] pb-1 pt-3 text-small font-medium" style="color: var(--ink-2)">
+        <span>{t('settings.v3.more.readaloud')}</span>
+        {#if onNavigate}
+          <Button size="sm" variant="ghost" data-testid="set-more-models-shortcut" onclick={() => onNavigate?.('settings?modal=models')}>
+            {t('settings.v3.devices.models_shortcut')}
+          </Button>
+        {/if}
+      </div>
+
+      <SettingRow title={t('voice.slot.zh')} scopeBadge={ttsScopeBadge} testid="set-voice-zh" path="voice.zh_engine,voice.zh_kokoro_voice">
+        <SelectField
+          class="w-56"
+          aria-label={t('voice.slot.zh')}
+          data-testid="set-voice-zh-select"
+          {disabled}
+          value={zhVoiceValue}
+          onchange={(e) => void pickVoice('zh', e.currentTarget.value)}
+        >
+          <option value="system">{t('voice.slot.system')}</option>
+          {#each zhVoiceItems as item (item.key)}
+            <option value={item.key}>{item.name}</option>
+          {/each}
+        </SelectField>
+      </SettingRow>
+
+      <SettingRow title={t('voice.slot.en')} scopeBadge={ttsScopeBadge} testid="set-voice-en" path="voice.en_engine,voice.en_kokoro_voice,voice.vctk_sid">
+        <SelectField
+          class="w-56"
+          aria-label={t('voice.slot.en')}
+          data-testid="set-voice-en-select"
+          {disabled}
+          value={enVoiceValue}
+          onchange={(e) => void pickVoice('en', e.currentTarget.value)}
+        >
+          <option value="system">{t('voice.slot.system')}</option>
+          {#each enVoiceItems as item (item.key)}
+            <option value={item.key}>{item.name}</option>
+          {/each}
+        </SelectField>
+      </SettingRow>
+
+      <SettingRow title={t('settings.voice.speed.row')} scopeBadge={ttsScopeBadge} help={t('settings.voice.speed.desc')} testid="set-voice-speed" path="voice.speed" applies="next">
+        <div class="flex w-full min-w-[200px] max-w-xs items-center gap-3">
+          <Slider
+            label={t('settings.voice.speed.row')}
+            hideLabel
+            min={0.8}
+            max={1.3}
+            step={0.05}
+            value={speedShown}
+            format={(v: number) => `${v.toFixed(2)}×`}
+            disabled={disabled}
+            onchange={(v: number) => (speedDraft = v)}
+            oncommit={(v: number) => {
+              speedDraft = null;
+              void patch('voice.speed', Math.round(v * 100) / 100, 'set-voice-speed');
+            }}
+            data-testid="set-voice-speed-slider"
+          />
+        </div>
+      </SettingRow>
+
+      <SettingRow title={t('settings.voice.volume.row')} help={t('settings.voice.volume.desc')} testid="set-voice-volume" path="listen.voice_volume" applies="next">
+        <div class="flex w-full min-w-[200px] max-w-xs items-center gap-3">
+          <Slider
+            label={t('settings.voice.volume.row')}
+            hideLabel
+            min={0}
+            max={1.5}
+            step={0.05}
+            value={volumeShown}
+            format={(v: number) => `${Math.round(v * 100)}%`}
+            disabled={disabled}
+            onchange={(v: number) => (volumeDraft = v)}
+            oncommit={(v: number) => {
+              volumeDraft = null;
+              void patch('listen.voice_volume', Math.round(v * 100) / 100, 'set-voice-volume');
+            }}
+            data-testid="set-voice-volume-slider"
+          />
+        </div>
+      </SettingRow>
+
+      <SettingRow
+        title={t('settings.voice.catchup.row')}
+        help={t('settings.voice.catchup.desc')}
+        testid="set-voice-catchup-rate"
+        path="voice.catchup.max_rate"
+        applies="next"
+      >
+        <NumberField
+          value={num('voice.catchup.max_rate', 1.3)}
+          min={VOICE_RANGES.catchupMaxRate.minimum}
+          max={VOICE_RANGES.catchupMaxRate.maximum}
+          step={0.05}
+          integer={false}
+          testid="set-voice-catchup-rate-input"
+          ariaLabelledby="lbl-set-voice-catchup-rate"
+          {disabled}
+          onSave={(n) => (n === null || n === num('voice.catchup.max_rate', 1.3) ? undefined : patch('voice.catchup.max_rate', n, 'set-voice-catchup-rate'))}
+        />
+      </SettingRow>
+
+      <SettingRow title={t('settings.v3.row.skip_old')} testid="set-more-skip-old" path="voice.catchup.skip_to_latest" applies="next">
+        <Switch
+          label={t('settings.v3.row.skip_old')}
+          controlled
+          checked={skipOld}
+          {disabled}
+          data-testid="set-more-skip-old-switch"
+          onchange={(v) => void patch('voice.catchup.skip_to_latest', v, 'set-more-skip-old')}
+        />
+      </SettingRow>
+
+      {#if forceShow || showListenAsrTuning}
+        <SettingRow
+          title={t('settings.v3.row.response_speed')}
+          scopeBadge={listenAsrBadge}
+          help={t('settings.v3.row.response_speed_desc')}
+          testid="set-more-response-speed"
+          path="listen.vad.response_speed"
+          applies="next"
+        >
+          <Segmented
+            label={t('settings.v3.row.response_speed')}
+            options={[
+              { value: 'fast', label: t('settings.v3.response_speed.fast') },
+              { value: 'balanced', label: t('settings.v3.response_speed.balanced') },
+              { value: 'accurate', label: t('settings.v3.response_speed.accurate') },
+            ]}
+            value={responseSpeed}
+            controlled
+            onchange={(v) => void patch('listen.vad.response_speed', v, 'set-more-response-speed')}
+            {...{ 'data-testid': 'set-more-response-speed-seg', disabled }}
+          />
+        </SettingRow>
+
+        <SettingRow title={t('settings.v3.row.subtitle_density')} scopeBadge={listenAsrBadge} help={t('settings.v3.row.subtitle_density_desc')} testid="set-more-subtitle-density" path="listen.vad.subtitle_density" applies="next">
+          <Segmented
+            label={t('settings.v3.row.subtitle_density')}
+            options={[
+              { value: 'dense', label: t('settings.v3.subtitle_density.dense') },
+              { value: 'sparse', label: t('settings.v3.subtitle_density.sparse') },
+            ]}
+            value={subtitleDensity}
+            controlled
+            onchange={(v) => void patch('listen.vad.subtitle_density', v, 'set-more-subtitle-density')}
+            {...{ 'data-testid': 'set-more-subtitle-density-seg', disabled }}
+          />
+        </SettingRow>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+<SettingsGroupSection title={t('settings.v3.group.devices')} testid="settings-group-devices" id="sec-more">
+  <div data-testid="set-more-devices">
+    <SettingRow title={t('home.device.input')} description={inputDefaultDesc} help={t('home.device.input_desc')} testid="set-device-mic" path="devices.mic,devices.mic_uid">
+      <SelectField
+        class="w-64 max-w-full"
+        aria-label={t('home.device.input')}
+        data-testid="set-device-mic-select"
+        {disabled}
+        value={getString(view, 'devices.mic')}
+        onchange={(e) => setInput(e.currentTarget.value)}
+      >
+        <option value="">{inputFollowLabel}</option>
+        {#each inputOptions as d (d.uid || d.name)}
+          <option value={d.name}>{d.name}</option>
+        {/each}
+      </SelectField>
+    </SettingRow>
+
+    <SettingRow
+      title={t('home.device.auto_default_input')}
+      description={roomBlocked ? t('home.device.auto_default_input_room') : ''}
+      help={t('home.device.auto_default_input_desc')}
+      testid="set-device-auto-default-input"
+      path="devices.auto_default_input"
+    >
+      <Switch
+        label={t('home.device.auto_default_input')}
+        controlled
+        checked={autoDefaultInputOn}
+        disabled={disabled || roomBlocked}
+        data-testid="set-device-auto-default-input-switch"
+        onchange={(on) => void patch('devices.auto_default_input', on, 'set-device-auto-default-input')}
+      />
+    </SettingRow>
+
+    <SettingRow title={t('home.device.output')} description={outputDefaultDesc} help={t('home.device.output_desc')} testid="set-device-tts-out" path="devices.tts_out,devices.tts_out_uid">
+      <SelectField
+        class="w-64 max-w-full"
+        aria-label={t('home.device.output')}
+        data-testid="set-device-tts-out-select"
+        {disabled}
+        value={getString(view, 'devices.tts_out')}
+        onchange={(e) => setOutput(e.currentTarget.value)}
+      >
+        <option value="">{outputFollowLabel}</option>
+        {#each outputOptions as d (d.uid || d.name)}
+          <option value={d.name}>{d.name}</option>
+        {/each}
+      </SelectField>
+    </SettingRow>
+  </div>
+
+  {#if speakActive}
+    {@render vmicRow()}
+  {:else}
+    <details class="adv-fold border-t border-[var(--line)]" data-testid="set-more-mic-fold">
+      <summary class="adv-summary flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 py-2 text-small font-medium text-[var(--ink-2)]">
+        <span>{t('settings.v3.devices.vmic_optional_fold')}</span>
+        <span class="adv-chev inline-flex text-[var(--ink-2)]" aria-hidden="true"><ChevronRight size={15} /></span>
+      </summary>
+      <div class="pb-1">
+        {@render vmicRow()}
+      </div>
+    </details>
+  {/if}
 
   <!-- 票 A6：只翻译这些应用（按应用采集系统声音）；平台不支持时整行不显示。 -->
   <AppScopeRow {view} {ready} {patch} />
 
-  <!-- 票 23：朗读小节（主窗口 §4.5）——语速 / 追赶倍率 / 跳过旧句，原「声音页」的消费者归到此处。 -->
-  <div data-testid="set-more-readaloud">
-    <div class="border-b border-[var(--line)] pb-1 pt-3 text-small font-medium" style="color: var(--ink-2)">
-      {t('settings.v3.more.readaloud')}
+  {#if bothCloud}
+    <div class="border-t border-[var(--line)] pt-1" data-testid="set-more-local-pipeline-wrap">
+      <CollapsibleSection
+        bind:open={localPipelineOpen}
+        title={t('settings.v3.devices.local_pipeline')}
+        triggerTestId="set-more-local-pipeline-toggle"
+        contentTestId="set-more-local-pipeline"
+      >
+        {#snippet summaryExtra()}
+          <span class="rounded-[var(--radius-pill)] border border-[var(--hairline)] bg-[var(--raised)] px-2 py-0.5 text-small text-[var(--ink-2)]" data-testid="set-more-local-pipeline-expand">
+            {t('settings.v3.devices.expand_config')}
+          </span>
+        {/snippet}
+        <p class="m-0 px-2 py-1 text-small" style="color: var(--ink-2)" data-testid="set-more-local-pipeline-note">
+          {fallbackLocal ? t('settings.v3.devices.local_fallback_note') : t('settings.v3.devices.local_inactive_note')}
+        </p>
+        {@render localPipelineContent(true)}
+      </CollapsibleSection>
     </div>
-
-    <SettingRow title={t('voice.slot.zh')} testid="set-voice-zh" path="voice.zh_engine,voice.zh_kokoro_voice">
-      <SelectField
-        class="w-56"
-        aria-label={t('voice.slot.zh')}
-        data-testid="set-voice-zh-select"
-        {disabled}
-        value={zhVoiceValue}
-        onchange={(e) => void pickVoice('zh', e.currentTarget.value)}
-      >
-        <option value="system">{t('voice.slot.system')}</option>
-        {#each zhVoiceItems as item (item.key)}
-          <option value={item.key}>{item.name}</option>
-        {/each}
-      </SelectField>
-    </SettingRow>
-
-    <SettingRow title={t('voice.slot.en')} testid="set-voice-en" path="voice.en_engine,voice.en_kokoro_voice,voice.vctk_sid">
-      <SelectField
-        class="w-56"
-        aria-label={t('voice.slot.en')}
-        data-testid="set-voice-en-select"
-        {disabled}
-        value={enVoiceValue}
-        onchange={(e) => void pickVoice('en', e.currentTarget.value)}
-      >
-        <option value="system">{t('voice.slot.system')}</option>
-        {#each enVoiceItems as item (item.key)}
-          <option value={item.key}>{item.name}</option>
-        {/each}
-      </SelectField>
-    </SettingRow>
-
-    <SettingRow title={t('settings.voice.speed.row')} help={t('settings.voice.speed.desc')} testid="set-voice-speed" path="voice.speed" applies="next">
-      <div class="flex w-full min-w-[200px] max-w-xs items-center gap-3">
-        <Slider
-          label={t('settings.voice.speed.row')}
-          hideLabel
-          min={0.8}
-          max={1.3}
-          step={0.05}
-          value={speedShown}
-          format={(v: number) => `${v.toFixed(2)}×`}
-          disabled={disabled}
-          onchange={(v: number) => (speedDraft = v)}
-          oncommit={(v: number) => {
-            speedDraft = null;
-            void patch('voice.speed', Math.round(v * 100) / 100, 'set-voice-speed');
-          }}
-          data-testid="set-voice-speed-slider"
-        />
+  {:else}
+    {@render localPipelineContent(false)}
+    {#if !showLocalTts && showListenAsrTuning}
+      <div data-testid="set-more-listen-asr">
+        <SettingRow
+          title={t('settings.v3.row.response_speed')}
+          scopeBadge={listenAsrBadge}
+          help={t('settings.v3.row.response_speed_desc')}
+          testid="set-more-response-speed"
+          path="listen.vad.response_speed"
+          applies="next"
+        >
+          <Segmented
+            label={t('settings.v3.row.response_speed')}
+            options={[
+              { value: 'fast', label: t('settings.v3.response_speed.fast') },
+              { value: 'balanced', label: t('settings.v3.response_speed.balanced') },
+              { value: 'accurate', label: t('settings.v3.response_speed.accurate') },
+            ]}
+            value={responseSpeed}
+            controlled
+            onchange={(v) => void patch('listen.vad.response_speed', v, 'set-more-response-speed')}
+            {...{ 'data-testid': 'set-more-response-speed-seg', disabled }}
+          />
+        </SettingRow>
+        <SettingRow
+          title={t('settings.v3.row.subtitle_density')}
+          scopeBadge={listenAsrBadge}
+          help={t('settings.v3.row.subtitle_density_desc')}
+          testid="set-more-subtitle-density"
+          path="listen.vad.subtitle_density"
+          applies="next"
+        >
+          <Segmented
+            label={t('settings.v3.row.subtitle_density')}
+            options={[
+              { value: 'dense', label: t('settings.v3.subtitle_density.dense') },
+              { value: 'sparse', label: t('settings.v3.subtitle_density.sparse') },
+            ]}
+            value={subtitleDensity}
+            controlled
+            onchange={(v) => void patch('listen.vad.subtitle_density', v, 'set-more-subtitle-density')}
+            {...{ 'data-testid': 'set-more-subtitle-density-seg', disabled }}
+          />
+        </SettingRow>
       </div>
-    </SettingRow>
-
-    <SettingRow title={t('settings.voice.volume.row')} help={t('settings.voice.volume.desc')} testid="set-voice-volume" path="listen.voice_volume" applies="next">
-      <div class="flex w-full min-w-[200px] max-w-xs items-center gap-3">
-        <Slider
-          label={t('settings.voice.volume.row')}
-          hideLabel
-          min={0}
-          max={1.5}
-          step={0.05}
-          value={volumeShown}
-          format={(v: number) => `${Math.round(v * 100)}%`}
-          disabled={disabled}
-          onchange={(v: number) => (volumeDraft = v)}
-          oncommit={(v: number) => {
-            volumeDraft = null;
-            void patch('listen.voice_volume', Math.round(v * 100) / 100, 'set-voice-volume');
-          }}
-          data-testid="set-voice-volume-slider"
-        />
-      </div>
-    </SettingRow>
-
-    <SettingRow
-      title={t('settings.voice.catchup.row')}
-      help={t('settings.voice.catchup.desc')}
-      testid="set-voice-catchup-rate"
-      path="voice.catchup.max_rate"
-      applies="next"
-    >
-      <NumberField
-        value={num('voice.catchup.max_rate', 1.3)}
-        min={VOICE_RANGES.catchupMaxRate.minimum}
-        max={VOICE_RANGES.catchupMaxRate.maximum}
-        step={0.05}
-        integer={false}
-        testid="set-voice-catchup-rate-input"
-        ariaLabelledby="lbl-set-voice-catchup-rate"
-        {disabled}
-        onSave={(n) => (n === null || n === num('voice.catchup.max_rate', 1.3) ? undefined : patch('voice.catchup.max_rate', n, 'set-voice-catchup-rate'))}
-      />
-    </SettingRow>
-
-    <SettingRow title={t('settings.v3.row.skip_old')} testid="set-more-skip-old" path="voice.catchup.skip_to_latest" applies="next">
-      <Switch
-        label={t('settings.v3.row.skip_old')}
-        controlled
-        checked={skipOld}
-        {disabled}
-        data-testid="set-more-skip-old-switch"
-        onchange={(v) => void patch('voice.catchup.skip_to_latest', v, 'set-more-skip-old')}
-      />
-    </SettingRow>
-
-    <SettingRow
-      title={t('settings.v3.row.response_speed')}
-      help={t('settings.v3.row.response_speed_desc')}
-      testid="set-more-response-speed"
-      path="listen.vad.response_speed"
-      applies="next"
-    >
-      <Segmented
-        label={t('settings.v3.row.response_speed')}
-        options={[
-          { value: 'fast', label: t('settings.v3.response_speed.fast') },
-          { value: 'balanced', label: t('settings.v3.response_speed.balanced') },
-          { value: 'accurate', label: t('settings.v3.response_speed.accurate') },
-        ]}
-        value={responseSpeed}
-        controlled
-        onchange={(v) => void patch('listen.vad.response_speed', v, 'set-more-response-speed')}
-        {...{ 'data-testid': 'set-more-response-speed-seg', disabled }}
-      />
-    </SettingRow>
-
-    <SettingRow
-      title={t('settings.v3.row.subtitle_density')}
-      help={t('settings.v3.row.subtitle_density_desc')}
-      testid="set-more-subtitle-density"
-      path="listen.vad.subtitle_density"
-      applies="next"
-    >
-      <Segmented
-        label={t('settings.v3.row.subtitle_density')}
-        options={[
-          { value: 'dense', label: t('settings.v3.subtitle_density.dense') },
-          { value: 'sparse', label: t('settings.v3.subtitle_density.sparse') },
-        ]}
-        value={subtitleDensity}
-        controlled
-        onchange={(v) => void patch('listen.vad.subtitle_density', v, 'set-more-subtitle-density')}
-        {...{ 'data-testid': 'set-more-subtitle-density-seg', disabled }}
-      />
-    </SettingRow>
-  </div>
+    {/if}
+  {/if}
 
   <details class="adv-fold border-t border-[var(--line)]" data-testid="set-more-devices-advanced">
     <summary class="adv-summary flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 py-2 text-title-sm font-medium text-[var(--ink-2)]">
@@ -665,6 +832,20 @@
           controlled
           {disabled}
           onchange={(v) => patch('link.listen.aec', v, 'set-subtitle-aec')}
+        />
+      </SettingRow>
+
+      <SettingRow title={t('auto.perf.diarization')} testid="set-adv-cap-perf-diarization" path="perf.diarization" applies="restart">
+        <AutoOverrideField
+          testid="auto-perf-diarization"
+          labelledby="lbl-set-adv-cap-perf-diarization"
+          autoValue={typeof diarDef === 'string' ? diarDef : null}
+          autoLabel={typeof diarDef === 'string' ? (diarText[diarDef] ?? diarDef) : undefined}
+          autoReason={tier ? tf('auto.perf.reason', { tier: tierName(tier) }) : ''}
+          options={diarOptions}
+          override={typeof diarOv === 'string' ? diarOv : null}
+          disabled={disabled || tier === null}
+          onChange={(v: string | null) => tier && void patch('perf', perfInner(perfPatch(view, tier, 'diarization', v)), 'set-adv-cap-perf-diarization')}
         />
       </SettingRow>
 
@@ -740,7 +921,7 @@
 {#if part === 'all' || part === 'tools'}
 <SettingsGroupSection title={t('settings.v3.group.tools')} testid="settings-group-tools" id="sec-tools">
   {#each TOOL_ENTRIES as entry (entry.id)}
-    <SettingRow title={t(entry.title)} testid={`set-more-entry-${entry.id}`}>
+    <SettingRow title={t(entry.title)} capPill={toolCapPill(entry.id)} testid={`set-more-entry-${entry.id}`}>
       <Button
         size="sm"
         variant="ghost"

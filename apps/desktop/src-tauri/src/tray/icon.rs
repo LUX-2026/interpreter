@@ -20,8 +20,6 @@ use crate::quick::{ListenState, PillDriver, PillLlm, PillPerm, TrayState};
 
 /// 位图边长（像素）：18pt @2x。
 pub const SIZE: usize = 36;
-/// G17：一句完成后闪一下的时长（毫秒）；闪一次即止。
-pub const G17_FLASH_MS: u64 = 600;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Shape {
@@ -50,56 +48,31 @@ pub struct IconSpec {
     pub badge: Badge,
 }
 
-/// 动态触发条件（只测触发，不测渲染帧）：G16 短横起伏幅度 + G17 闪一下。
+/// 动态触发条件（保留结构体兼容；稳态品牌图标不再抖动）。
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Motion {
     /// 底部短横的垂直偏移（36×36 像素）。
     pub bar_bob: f32,
-    /// 一直说“这一句已送出”闪一下（600ms 内为 true）。
+    /// 一直说“这一句已送出”闪一下。
     pub flash: bool,
 }
 
-/// 短横随音量起伏的最大幅度（36×36 像素，轻微、不改变占位）。
-const BAR_BOB_MAX: f32 = 1.2;
-
 impl Motion {
-    /// G16/G17 触发条件（纯函数）：只有工作中随系统声音起伏、只有一直说闪一下；
-    /// 运行关与待命都不触发任何动态。
-    ///
-    /// `since_sent_ms` 是“最近一句送出完成”到现在的毫秒数；没有句子完成时为 `None`。
-    pub fn of(shape: Shape, sys_voiced: bool, sys_level: f32, since_sent_ms: Option<u64>) -> Self {
-        match shape {
-            Shape::Working if sys_voiced => Self {
-                bar_bob: sys_level.clamp(0.0, 1.0) * BAR_BOB_MAX,
-                flash: false,
-            },
-            Shape::AlwaysSpeak => Self {
-                bar_bob: 0.0,
-                flash: since_sent_ms.is_some_and(|ms| ms < G17_FLASH_MS),
-            },
-            Shape::Idle | Shape::Working | Shape::RunOff => Self::default(),
-        }
+    /// 稳态图标不触发 G16/G17 动画抖动；保留纯函数签名供外部调用兼容。
+    pub fn of(
+        _shape: Shape,
+        _sys_voiced: bool,
+        _sys_level: f32,
+        _since_sent_ms: Option<u64>,
+    ) -> Self {
+        Self::default()
     }
-}
-
-/// 上次自测要不要让图标带三角（N-305）：`problem` 才上；但若问题**全是**用户一点就能解除的“还差一步”
-/// （`muted/stopped/listen_paused`——它们的现状已由各自的状态词表达），就不上，免得三角“粘”到下一次自测。
-fn selftest_needs_badge(s: &crate::quick::SelftestSnap) -> bool {
-    s.verdict.as_deref() == Some("problem")
-        && (s.issues.is_empty()
-            || s.issues
-                .iter()
-                .any(|i| !matches!(i.as_str(), "muted" | "stopped" | "listen_paused")))
 }
 
 /// 由完整状态 + 胶囊判定得到图标规格（纯函数）。
 ///
-/// 主形状优先级（`docs/design/DESIGN.md` §2.4）：
-/// `run.enabled=false` → 运行关 > 一直说（`speak.mode=auto`）> 工作中（旁听链路在跑）> 待命。
+/// 主形状固定为单一品牌主图标；`RunOff` 仅代表运行关的稳态低透明表达，`Badge::Warn` 仅由实时就绪真值驱动（不依赖过期自测快照）。
 pub fn spec_of(st: &TrayState, pill: &Pill) -> IconSpec {
-    // 票 15（WD-2）：一直说送出失败后已停，不得再声称「一直在翻」——离开一直说形状，按其余消费者回待命/工作中。
-    // §6（2026-11-18 对照）：翻译链路不可用（未配置 / 断网 / Key 失效）、麦克风权限被拒、
-    // 同传箱麦克风未安装时，一直说形状会声称「每句都在翻」而这项能力不存在——一律不进入该形状。
     let translate_unavailable =
         st.ai_unconfigured || st.translate_broken || st.offline || st.pill.llm == PillLlm::Down;
     let mic_unavailable =
@@ -118,20 +91,15 @@ pub fn spec_of(st: &TrayState, pill: &Pill) -> IconSpec {
         Shape::Idle
     };
     let needs_attention = pill.is_red()
-        // 一直说任一单句送出失败即留痕（哪怕 1 句，WD-2）；问题解除（重开一直说）即消失。
         || st.speak.mic_failed
         || st.banner.is_some()
-        // GE-2 / GD-2「都没有」落点：人不在自动停了记录，图标留一次事实痕迹，点开面板看到原因。
         || st.record_stopped.is_some()
         || st.listen == ListenState::Paused
         || st.offline
-        // §6：翻译服务未配置 / 已断（Key 失效、连续失败）也是「你以为能用、其实用不了」。
         || st.ai_unconfigured
         || st.translate_broken
         || st.degraded.is_some()
-        || !st.onboarding.done
-        // 上次自测不通过（V2-8c：`TrayState.selftest.verdict == problem`）→ 三角角标；通过/无法确认不上角标（形状而非颜色）。
-        || st.selftest.as_ref().is_some_and(selftest_needs_badge);
+        || !st.onboarding.done;
     // 叠加至多一个：三角 > 红点。运行关时记录不可用 → 红点不出现（U-26）。
     let badge = if needs_attention {
         Badge::Warn
@@ -210,16 +178,6 @@ fn dist_seg(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
     ((p.0 - cx).powi(2) + (p.1 - cy).powi(2)).sqrt()
 }
 
-/// 圆角矩形的有符号距离（<0 在内）。
-fn sd_rrect(p: (f32, f32), c: (f32, f32), half: (f32, f32), r: f32) -> f32 {
-    let q = (
-        (p.0 - c.0).abs() - half.0 + r,
-        (p.1 - c.1).abs() - half.1 + r,
-    );
-    let outside = (q.0.max(0.0).powi(2) + q.1.max(0.0).powi(2)).sqrt();
-    outside + q.0.max(q.1).min(0.0) - r
-}
-
 fn in_triangle(p: (f32, f32), a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> bool {
     let s = |p1: (f32, f32), p2: (f32, f32), p3: (f32, f32)| {
         (p1.0 - p3.0) * (p2.1 - p3.1) - (p2.0 - p3.0) * (p1.1 - p3.1)
@@ -252,49 +210,15 @@ fn arrow(c: &mut Canvas, from: (f32, f32), to: (f32, f32), head1: (f32, f32), he
     seg(c, head2, to, 1.5, 0.0);
 }
 
-/// 待命轮廓：上箭头向右、下箭头向左（与设计样张 A 一致）。
+/// 单一品牌主图标：上箭头向右、下箭头向左（与设计样张 A 一致）。
 fn idle_outline(c: &mut Canvas) {
     arrow(c, (4.0, 8.0), (16.0, 8.0), (13.5, 5.5), (13.5, 10.5));
     arrow(c, (18.0, 14.0), (6.0, 14.0), (8.5, 11.5), (8.5, 16.5));
 }
 
-/// 一直说：实心麦克风（胶囊 + 托架弧 + 立杆 + 底座）。
-fn always_speak(c: &mut Canvas) {
-    let capsule = p(11.0, 8.5);
-    let half = (3.5 * S, 5.0 * S);
-    let r = 3.5 * S;
-    c.draw(&move |x, y| sd_rrect((x, y), capsule, half, r) <= 0.0);
-
-    let center = p(11.0, 11.5);
-    let radius = 5.5 * S;
-    let half = 2.0 * S / 2.0;
-    c.draw(&move |x, y| {
-        let (dx, dy) = (x - center.0, y - center.1);
-        dy >= 0.0 && ((dx * dx + dy * dy).sqrt() - radius).abs() <= half
-    });
-
-    seg(c, (11.0, 17.0), (11.0, 20.0), 2.0, 0.0);
-    seg(c, (8.5, 20.0), (13.5, 20.0), 2.0, 0.0);
-}
-
-fn draw_shape(c: &mut Canvas, shape: Shape, motion: Motion) {
-    // 短横起伏幅度从 36px 折算回 22 设计坐标。
-    let bob = motion.bar_bob / S;
-    match shape {
-        Shape::Idle => idle_outline(c),
-        Shape::Working => {
-            idle_outline(c);
-            seg(c, (8.0, 19.0), (14.0, 19.0), 1.5, bob);
-        }
-        Shape::AlwaysSpeak => always_speak(c),
-        Shape::RunOff => {
-            let center = p(11.0, 11.0);
-            let half = (6.0 * S, 6.0 * S);
-            let r = 2.5 * S;
-            let stroke = 1.5 * S / 2.0;
-            c.draw(&move |x, y| sd_rrect((x, y), center, half, r).abs() <= stroke);
-        }
-    }
+fn draw_shape(c: &mut Canvas, _shape: Shape, _motion: Motion) {
+    // 固定单一品牌主图标，取消 4 态形状变形与 G16/G17 动态抖动。
+    idle_outline(c);
 }
 
 fn draw_badge(c: &mut Canvas, badge: Badge) {
@@ -337,25 +261,71 @@ pub fn render_animated(
     )
 }
 
-/// 渲染并应用动态；`flash` 只在一直说闪一下时整体减淡（不改变形状与元素数）。
+/// 渲染并应用稳态透明度；`RunOff`（已停止）采用 0.55 透明度区分。
 fn render_motion(spec: IconSpec, motion: Motion) -> Vec<u8> {
     let mut c = Canvas::new();
     draw_shape(&mut c, spec.shape, motion);
     draw_badge(&mut c, spec.badge);
-    c.to_rgba(if motion.flash { 0.45 } else { 1.0 })
+    let alpha = if spec.shape == Shape::RunOff {
+        0.55
+    } else {
+        let _ = motion;
+        1.0
+    };
+    c.to_rgba(alpha)
 }
 
-/// 悬停提示（05 `menu.tooltip`）：`同传箱 · {阶段} · {胶囊文案}`，有问题时追加 ` · {问题一句}`。
-/// 阶段与字幕窗 HUD 读同一份 `TrayState.phase`（票 #134 6.1：只派生一次）。
+fn channel_label(scheme: &str, provider: &str) -> &'static str {
+    match scheme {
+        "text" => "文字",
+        "cloud" => match provider {
+            "doubao" => "豆包 Live",
+            _ => "Gemini Live",
+        },
+        _ => "本地",
+    }
+}
+
+/// 悬停提示：明确表达「状态 + 旁听/发言渠道（本地/文字/Gemini Live/豆包 Live）」，有问题时追加问题一句。
 pub fn tooltip(st: &TrayState, pill: &Pill) -> String {
-    let pill_text = if pill.show_translate_on {
-        format!("{} {}", pill.text, super::text("status.pill.tr_on_suffix"))
+    let blocked = pill.is_red()
+        || st.ai_unconfigured
+        || st.offline
+        || st.translate_broken
+        || st.banner.is_some();
+    let state_label = if !st.run_enabled {
+        "已停止"
+    } else if st.on_air {
+        "说话中"
+    } else if blocked {
+        "受限"
+    } else if st.listen == ListenState::On {
+        "运行中"
     } else {
-        pill.text.clone()
+        "待命"
+    };
+    let (listen_ch, speak_ch) = match &st.channels {
+        Some(ch) => (
+            channel_label(&ch.listen_scheme, &ch.cloud_provider),
+            if st.speak_mode == "off" {
+                "关"
+            } else {
+                channel_label(&ch.speak_scheme, &ch.cloud_provider)
+            },
+        ),
+        None => (
+            "本地",
+            if st.speak_mode == "off" {
+                "关"
+            } else {
+                "本地"
+            },
+        ),
     };
     let mut s = super::text("menu.tooltip")
-        .replace("{phase}", &st.phase.label())
-        .replace("{pill}", &pill_text);
+        .replace("{state}", state_label)
+        .replace("{listen}", listen_ch)
+        .replace("{speak}", speak_ch);
     let problem = if pill.is_red() {
         pill.why.clone()
     } else {
@@ -422,8 +392,9 @@ mod tests {
                 let img = render(IconSpec { shape: s, badge: b });
                 assert_eq!(img.len(), SIZE * SIZE * 4);
                 assert!(img.chunks(4).all(|p| p[0] == 0 && p[1] == 0 && p[2] == 0));
+                let min_alpha = if s == Shape::RunOff { 120 } else { 200 };
                 assert!(
-                    img.chunks(4).any(|p| p[3] > 200),
+                    img.chunks(4).any(|p| p[3] > min_alpha),
                     "{s:?}/{b:?} 必须有清晰的不透明像素"
                 );
             }
@@ -431,61 +402,45 @@ mod tests {
     }
 
     #[test]
-    fn every_shape_badge_combination_is_visually_distinct_not_just_by_colour() {
-        let mut seen = HashSet::new();
-        for s in SHAPES {
-            for b in BADGES {
-                assert!(
-                    seen.insert(render(IconSpec { shape: s, badge: b })),
-                    "{s:?}/{b:?} 与别的组合像素完全相同"
-                );
-            }
-        }
-        assert_eq!(seen.len(), SHAPES.len() * BADGES.len());
-    }
-
-    #[test]
-    fn four_main_shapes_are_mutually_exclusive_and_each_has_a_unique_shape() {
-        let renders: HashSet<Vec<u8>> = SHAPES
-            .iter()
-            .map(|s| {
-                render(IconSpec {
-                    shape: *s,
-                    badge: Badge::None,
-                })
-            })
-            .collect();
-        assert_eq!(renders.len(), 4, "四主形态必须两两不同（靠形状区分）");
-
-        // 一直说必须比工作中的“轮廓 + 短横”明显更重：实心麦克风不是加个小点。
-        let working = alpha_sum(IconSpec {
+    fn single_brand_icon_keeps_outline_steady_and_badges_distinct() {
+        // 固定单一品牌主图标：Idle/Working/AlwaysSpeak 像素完全一致（无 4 态变形），RunOff 稳态低透明，三类 Badge 互异。
+        let idle = render(IconSpec {
+            shape: Shape::Idle,
+            badge: Badge::None,
+        });
+        let working = render(IconSpec {
             shape: Shape::Working,
             badge: Badge::None,
         });
-        let always = alpha_sum(IconSpec {
+        let always = render(IconSpec {
             shape: Shape::AlwaysSpeak,
             badge: Badge::None,
         });
+        let run_off = render(IconSpec {
+            shape: Shape::RunOff,
+            badge: Badge::None,
+        });
+        assert_eq!(idle, working, "单一品牌主图标：Working 不变形");
+        assert_eq!(idle, always, "单一品牌主图标：AlwaysSpeak 不变形");
         assert!(
-            always > working * 3 / 2,
-            "一直说（实心麦克风）必须比工作中（轮廓 + 短横）重得多：{always} vs {working}"
-        );
-    }
-
-    #[test]
-    fn always_speaking_and_working_never_produce_the_same_shape() {
-        let mut st = tray_state();
-        st.listen = ListenState::On;
-        assert_eq!(spec(&st).shape, Shape::Working);
-        st.speak_mode = "auto".into();
-        assert_eq!(spec(&st).shape, Shape::AlwaysSpeak);
-        assert_ne!(
-            render(spec(&st)),
-            render(IconSpec {
-                shape: Shape::Working,
-                badge: Badge::None,
+            alpha_sum(IconSpec {
+                shape: Shape::RunOff,
+                badge: Badge::None
+            }) < alpha_sum(IconSpec {
+                shape: Shape::Idle,
+                badge: Badge::None
             })
         );
+        assert_ne!(idle, run_off);
+
+        let mut badge_renders = HashSet::new();
+        for b in BADGES {
+            assert!(badge_renders.insert(render(IconSpec {
+                shape: Shape::Idle,
+                badge: b
+            })));
+        }
+        assert_eq!(badge_renders.len(), BADGES.len());
     }
 
     #[test]
@@ -629,30 +584,23 @@ mod tests {
     }
 
     #[test]
-    fn motion_triggers_only_where_the_design_allows() {
-        // G16：只有工作中 + 系统有声音才让短横起伏；静音不动、一直说/待命/运行关都不动。
-        assert_eq!(Motion::of(Shape::Working, false, 1.0, None).bar_bob, 0.0);
-        assert!(Motion::of(Shape::Working, true, 1.0, None).bar_bob > 0.0);
-        assert!(Motion::of(Shape::Working, true, 0.4, None).bar_bob < BAR_BOB_MAX);
-        for s in [Shape::Idle, Shape::AlwaysSpeak, Shape::RunOff] {
-            assert_eq!(
-                Motion::of(s, true, 1.0, Some(0)).bar_bob,
-                0.0,
-                "{s:?} 不得出现短横起伏"
-            );
+    fn motion_is_disabled_and_selftest_snapshot_does_not_stick_warn_badge() {
+        for s in SHAPES {
+            assert_eq!(Motion::of(s, true, 1.0, Some(0)), Motion::default());
         }
-
-        // G17：只有一直说、且一句刚完成（<600ms）才闪一下；600ms 之后不闪。
-        assert!(Motion::of(Shape::AlwaysSpeak, false, 0.0, Some(0)).flash);
-        assert!(Motion::of(Shape::AlwaysSpeak, false, 0.0, Some(G17_FLASH_MS - 1)).flash);
-        assert!(!Motion::of(Shape::AlwaysSpeak, false, 0.0, Some(G17_FLASH_MS)).flash);
-        assert!(!Motion::of(Shape::AlwaysSpeak, false, 0.0, None).flash);
-        for s in [Shape::Idle, Shape::Working, Shape::RunOff] {
-            assert!(
-                !Motion::of(s, true, 1.0, Some(0)).flash,
-                "{s:?} 不得闪动（运行关两条动态都不出现）"
-            );
-        }
+        let mut st = tray_state();
+        st.selftest = Some(crate::quick::SelftestSnap {
+            verdict: Some("problem".into()),
+            issues: vec!["model_missing".into()],
+            ..Default::default()
+        });
+        assert_eq!(spec(&st).badge, Badge::None, "过期自测快照不得黏住三角角标");
+        st.ai_unconfigured = true;
+        assert_eq!(
+            spec(&st).badge,
+            Badge::Warn,
+            "实时路径就绪真值才触发三角角标"
+        );
     }
 
     #[test]
@@ -737,23 +685,31 @@ mod tests {
         svg.contains("=\"#")
     }
 
-    /// HUD-1：托盘 tooltip 与字幕窗 HUD 读同一个 `TrayState.phase`，四态都叫同一个既有词条。
     #[test]
-    fn tooltip_names_the_same_pipeline_phase_as_the_hud() {
-        use crate::quick::HudPhase;
+    fn tooltip_names_state_and_listen_speak_channels() {
         let mut st = tray_state();
-        for (phase, key) in [
-            (HudPhase::Idle, "status.idle"),
-            (HudPhase::Listening, "status.listening"),
-            (HudPhase::Translating, "status.translating"),
-            (HudPhase::Speaking, "status.speaking"),
-        ] {
-            st.phase = phase;
-            let pill = crate::tray::pill::derive(&st.pill);
-            let tip = tooltip(&st, &pill);
-            let label = crate::tray::text(key);
-            assert!(tip.contains(&label), "{phase:?} 的阶段文案缺失：{tip}");
-            assert!(!tip.contains('{'), "占位符没替换干净：{tip}");
-        }
+        st.listen = ListenState::On;
+        st.speak_mode = "hold".into();
+        st.channels = Some(crate::quick::ChannelsSnap {
+            listen_scheme: "cloud".into(),
+            speak_scheme: "text".into(),
+            cloud_provider: "gemini".into(),
+            cloud_mode: Some("live".into()),
+        });
+        let pill = crate::tray::pill::derive(&st.pill);
+        let tip = tooltip(&st, &pill);
+        assert!(tip.contains("运行中"), "{tip}");
+        assert!(tip.contains("旁听：Gemini Live"), "{tip}");
+        assert!(tip.contains("发言：文字"), "{tip}");
+
+        st.speak_mode = "off".into();
+        st.channels.as_mut().unwrap().cloud_provider = "doubao".into();
+        let tip2 = tooltip(&st, &pill);
+        assert!(tip2.contains("旁听：豆包 Live"), "{tip2}");
+        assert!(tip2.contains("发言：关"), "{tip2}");
+
+        st.run_enabled = false;
+        let tip3 = tooltip(&st, &pill);
+        assert!(tip3.contains("已停止"), "{tip3}");
     }
 }

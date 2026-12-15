@@ -2,22 +2,18 @@
   import { untrack } from 'svelte';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Alert from '$lib/components/Alert.svelte';
-  import AutoOverrideField from '$lib/components/AutoOverrideField.svelte';
   import Button from '$lib/components/Button.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
   import SelectField from '$lib/components/SelectField.svelte';
   import Slider from '$lib/components/Slider.svelte';
   import Switch from '$lib/components/Switch.svelte';
-  import { t, tf, type MessageKey } from '$lib/i18n';
+  import { t, type MessageKey } from '$lib/i18n';
   import { commands } from '$lib/bindings';
   import type { QuickController } from '$lib/quick/controller.svelte';
   import { provideDefaultsScope } from '../defaultsScope.svelte';
   import { getPath } from '../logic';
   import NumberField from '../NumberField.svelte';
   import { SPEAKER_STYLES, speakerStyle } from '../overlay/logic';
-  import { effectiveTier, perfOverride, perfPatch, tierDefault, type PerfKey } from '../perf/logic';
-  import { realAutoServices } from '../perf/services';
-  import type { AutoServices, AutoTier, TierLetter } from '../perf/types';
   import { SUBTITLE_RANGES } from '../ranges';
   import SettingRow from '../SettingRow.svelte';
   import type { ConfigView, PatchFn } from '../types';
@@ -29,14 +25,12 @@
     patch,
     controller = undefined,
     onNavigate = undefined,
-    perf = realAutoServices,
   }: {
     view: ConfigView | null;
     ready: boolean;
     patch: PatchFn;
     controller?: QuickController;
     onNavigate?: (route: string) => void;
-    perf?: AutoServices;
   } = $props();
 
   const disabled = $derived(!ready);
@@ -95,30 +89,12 @@
     }
   }
 
-  // 说话人区分精度（perf.diarization）
-  let auto = $state<AutoTier | null>(null);
+  // 说话人数提示
   let speakerCount = $state<number | null>(null);
-  const autoTierLetter = $derived<TierLetter | null>(auto?.source === 'auto' ? auto.tier : null);
-  const tier = $derived<TierLetter | null>(effectiveTier(view, autoTierLetter));
-  const TIER_NAME = { A: 'auto.tier.a', B: 'auto.tier.b', C: 'auto.tier.c' } as const;
-  const tierName = (v: TierLetter): string => t(TIER_NAME[v]);
-  const diarText = {
-    high: t('auto.perf.diar.high'),
-    mid: t('auto.perf.diar.mid'),
-    low: t('auto.perf.diar.low'),
-    off: t('auto.perf.diar.off'),
-  } as Record<string, string>;
-  const diarOptions = Object.entries(diarText).map(({ 0: value, 1: label }) => ({ value, label }));
-  const defOf = (k: PerfKey): boolean | string | undefined => (tier ? tierDefault(view, tier, k) : undefined);
-  const diarDef = $derived(defOf('diarization'));
-  const diarOv = $derived(perfOverride(view, tier, 'diarization'));
 
   $effect(() => {
     if (!ready) return;
     untrack(() => {
-      void (async () => {
-        auto = await perf.autoTier().catch(() => null);
-      })();
       void (async () => {
         try {
           const list = await commands.speakersKnown();
@@ -129,12 +105,6 @@
       })();
     });
   });
-
-  function inner(p: Record<string, unknown> | null, key: 'perf'): Record<string, unknown> | null {
-    if (!p) return null;
-    const v = p[key];
-    return v && typeof v === 'object' ? (v as Record<string, unknown>) : null;
-  }
 </script>
 
 <SettingsGroupSection title={t('settings.adv.section.subtitle')} testid="settings-group-subtitle" id="sec-subtitle">
@@ -381,20 +351,6 @@
           value={(getPath(view, 'subtitle.speaker_colors') as string) ?? 'auto'}
           onchange={(v) => void patch('subtitle.speaker_colors', v, 'set-subtitle-speaker-colors')}
           {...{ 'data-testid': 'set-subtitle-speaker-colors-seg', disabled }}
-        />
-      </SettingRow>
-
-      <SettingRow title={t('auto.perf.diarization')} testid="set-adv-cap-perf-diarization" path="perf.diarization" applies="restart">
-        <AutoOverrideField
-          testid="auto-perf-diarization"
-          labelledby="lbl-set-adv-cap-perf-diarization"
-          autoValue={typeof diarDef === 'string' ? diarDef : null}
-          autoLabel={typeof diarDef === 'string' ? (diarText[diarDef] ?? diarDef) : undefined}
-          autoReason={tier ? tf('auto.perf.reason', { tier: tierName(tier) }) : ''}
-          options={diarOptions}
-          override={typeof diarOv === 'string' ? diarOv : null}
-          disabled={disabled || tier === null}
-          onChange={(v) => tier && void patch('perf', inner(perfPatch(view, tier, 'diarization', v), 'perf'), 'set-adv-cap-perf-diarization')}
         />
       </SettingRow>
 

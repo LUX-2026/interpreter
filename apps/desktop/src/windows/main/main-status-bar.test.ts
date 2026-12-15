@@ -26,7 +26,12 @@ async function mount(opts: { tray?: TrayState; last?: ReturnType<typeof result> 
   const f = fakeQuick({ tray: opts.tray ?? baseTray });
   const quick = new QuickController(f.api, f.events);
   const h = fakeHome({
-    cloudStatus: { gemini: { available: true, reason: null }, doubao: { available: false, reason: null } },
+    cloudStatus: {
+      providers: {
+        gemini: { available: true, reason: null },
+        doubao: { available: false, reason: null },
+      },
+    },
   });
   const home = new HomeStore(h.api, quick);
   const st = fakeSelfTest({ last: opts.last === undefined ? result() : opts.last });
@@ -211,7 +216,12 @@ describe('「去修」落到设备状态页并聚焦第一处问题行', () => {
         tasks: { translate: { mode: 'cloud', primary: 'deepseek', fallback: null } },
       },
     });
-    home.cloudStatus = { gemini: { available: true, reason: null }, doubao: { available: false, reason: null } };
+    home.cloudStatus = {
+      providers: {
+        gemini: { available: true, reason: null },
+        doubao: { available: false, reason: null },
+      },
+    };
     await home.refreshConfig();
     await tick();
     expect(screen.getByTestId('status-bar-text')).toHaveTextContent('可以开会了');

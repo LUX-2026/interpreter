@@ -22,6 +22,7 @@ pub mod error;
 pub mod gate;
 pub mod glossary;
 pub mod protocol;
+pub mod providers;
 pub mod reconnect;
 pub mod runtime;
 pub mod session;

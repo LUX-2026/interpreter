@@ -15,6 +15,7 @@
     timely,
     lines,
     provider,
+    minutesAvailable = true,
     generating = false,
     failed = false,
     panel = $bindable(false),
@@ -28,6 +29,8 @@
     lines: TranscriptLine[];
     /** 服务商展示名（设置里 `llm.tasks.translate.primary` 对应的产品名）。 */
     provider: string;
+    /** 是否已配置文字 LLM（未配置时禁用生成并提示）。 */
+    minutesAvailable?: boolean;
     generating?: boolean;
     failed?: boolean;
     /** 生成面板就地展开（由页面持有：切换场次时收起、行尾菜单也能打开）。 */
@@ -90,10 +93,11 @@
       {/each}
     </div>
     {#if !panel}
-      <div>
-        <Button size="sm" data-testid="hp-summary-regenerate" onclick={() => (panel = true)}>
+      <div class="flex flex-col items-start gap-1">
+        <Button size="sm" disabled={!minutesAvailable} data-testid="hp-summary-regenerate" onclick={() => (panel = true)}>
           {t('history.menu.summary')}
         </Button>
+        {#if !minutesAvailable}<span class="text-small text-[var(--ink-2)]" data-testid="hp-summary-need-llm">{t('minutes.need_text_llm')}</span>{/if}
       </div>
     {/if}
   {:else if hasTimely}
@@ -117,14 +121,18 @@
       {/each}
     </ul>
     {#if !panel}
-      <div>
-        <Button size="sm" data-testid="hp-summary-generate-one" onclick={() => (panel = true)}>{t('history.summary.generate_one')}</Button>
+      <div class="flex flex-col items-start gap-1">
+        <Button size="sm" disabled={!minutesAvailable} data-testid="hp-summary-generate-one" onclick={() => (panel = true)}>{t('history.summary.generate_one')}</Button>
+        {#if !minutesAvailable}<span class="text-small text-[var(--ink-2)]" data-testid="hp-summary-need-llm">{t('minutes.need_text_llm')}</span>{/if}
       </div>
     {/if}
   {:else}
     <div class="flex flex-col items-start gap-2" data-testid="hp-summary-empty">
       <p class="m-0 text-title-sm text-[var(--ink)]">{t('history.summary.empty')}</p>
-      {#if !panel}<Button size="sm" data-testid="hp-summary-generate" onclick={() => (panel = true)}>{t('history.summary.generate')}</Button>{/if}
+      {#if !panel}
+        <Button size="sm" disabled={!minutesAvailable} data-testid="hp-summary-generate" onclick={() => (panel = true)}>{t('history.summary.generate')}</Button>
+        {#if !minutesAvailable}<span class="text-small text-[var(--ink-2)]" data-testid="hp-summary-need-llm">{t('minutes.need_text_llm')}</span>{/if}
+      {/if}
     </div>
   {/if}
 

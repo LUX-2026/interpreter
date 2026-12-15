@@ -11,11 +11,12 @@ import type { CloudStatusDto } from '$lib/bindings';
 
 afterEach(cleanup);
 
-const status = (gemini = false): CloudStatusDto =>
-  ({
+const status = (gemini = false): CloudStatusDto => ({
+  providers: {
     gemini: { available: gemini, reason: gemini ? null : 'adc_missing' },
     doubao: { available: false, reason: 'credentials_missing' },
-  }) as CloudStatusDto;
+  },
+});
 
 const cfg = (over: Record<string, unknown> = {}): ConfigView => ({
   lang: { mine: 'zh', peer: 'en', per_sentence: false },

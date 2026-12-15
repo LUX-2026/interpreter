@@ -12,8 +12,10 @@ function cloudStatus(
   over: Partial<Record<'gemini' | 'doubao', { available: boolean; reason: string | null }>> = {},
 ): CloudStatusDto {
   return {
-    gemini: over.gemini ?? { available: true, reason: null },
-    doubao: over.doubao ?? { available: false, reason: 'key_missing' },
+    providers: {
+      gemini: over.gemini ?? { available: true, reason: null },
+      doubao: over.doubao ?? { available: false, reason: 'key_missing' },
+    },
   };
 }
 

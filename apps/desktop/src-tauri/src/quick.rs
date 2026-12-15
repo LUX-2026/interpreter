@@ -949,6 +949,31 @@ pub struct TrayState {
     /// 上一场已保存会话（FT-106）：重启后菜单「本场已保存 · 查看」仍可用，历史页据此按 id 选中。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_session: Option<LastSession>,
+    /// 旁听/发言渠道快照（供托盘 tooltip 与 HUD 共享）；默认（local/local/gemini）不序列化，夹具往返不变。
+    #[serde(default, skip_serializing_if = "ChannelsSnap::is_default_opt")]
+    pub channels: Option<ChannelsSnap>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct ChannelsSnap {
+    pub listen_scheme: String,
+    pub speak_scheme: String,
+    pub cloud_provider: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloud_mode: Option<String>,
+}
+
+impl ChannelsSnap {
+    fn is_default_opt(v: &Option<Self>) -> bool {
+        match v {
+            None => true,
+            Some(c) => {
+                c.listen_scheme == "local"
+                    && c.speak_scheme == "local"
+                    && c.cloud_provider == "gemini"
+            }
+        }
+    }
 }
 
 fn default_speak_mode() -> String {

@@ -123,7 +123,7 @@ export const EMPTY_SHARED_INPUT: SharedDerivedInput = {
 function deriveListen(input: SharedDerivedInput): ListenDerivation {
   // 运行关 = 不采集；此时配置里的消费者意愿值不算「在听」（U-18）。
   if (!input.runEnabled) {
-    return { active: false, reasons: [], text: t('listen.text.off') };
+    return { active: false, reasons: [], text: t('listen.text.stopped') };
   }
   const reasons = LISTEN_CONSUMERS.filter((c) => input.consumers[c].on && input.consumers[c].available);
   if (reasons.length === 0) {

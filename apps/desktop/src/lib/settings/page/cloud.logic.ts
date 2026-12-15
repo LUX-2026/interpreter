@@ -10,7 +10,7 @@ export interface StatusLike {
 }
 
 function gemini(status: CloudStatusDto | null): StatusLike | null {
-  return status ? (status.gemini as StatusLike) : null;
+  return status?.providers?.gemini ?? null;
 }
 
 /**
@@ -29,7 +29,7 @@ export function adcState(status: CloudStatusDto | null): AuthState {
 
 /** API Key 状态：配置里有值 + 后端是否明确报失效。 */
 export function apiKeyState(value: string, status: CloudStatusDto | null, provider: 'gemini' | 'doubao'): AuthState {
-  const s = status ? (status[provider] as StatusLike) : null;
+  const s = status?.providers?.[provider] ?? null;
   if (s && (s.reason === 'api_key_invalid' || s.reason === 'key_invalid')) return 'expired';
   return value.trim() !== '' ? 'logged_in' : 'logged_out';
 }
