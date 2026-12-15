@@ -235,7 +235,16 @@
     </ul>
   {/if}
 
-  {#if readiness.mode === 'ready' && warnings.length === 0}
+  {#if readiness.mode === 'checking' && warnings.length === 0}
+    <div class="ready-card" data-testid="home-checking-card">
+      <div class="ready-head">
+        <div class="ready-status">
+          <span class="dot" data-state="checking" aria-hidden="true"></span>
+          <span class="ready-title">{t('device.progress.checking')}</span>
+        </div>
+      </div>
+    </div>
+  {:else if readiness.mode === 'ready' && warnings.length === 0}
     <div class="ready-card" data-testid="home-ready-card">
       <div class="ready-head">
         <div class="ready-status">

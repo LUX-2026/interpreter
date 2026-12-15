@@ -45,23 +45,20 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe('首页与设置页全局状态条', () => {
-  it('切首页与设置页状态条都在且结论相同，切历史页不渲染', async () => {
+describe('设置页全局状态条（Home 由就绪摘要卡/待办清单承担，不重复渲染）', () => {
+  it('仅设置页渲染状态条，首页与历史页不渲染', async () => {
     await mount();
-    const seen: string[] = [];
-    for (const name of ['设备状态', '设置']) {
-      await fireEvent.click(nav(name));
-      await tick();
-      expect(screen.getByTestId('global-status-bar')).toHaveAttribute('data-compact', 'true');
-      seen.push(screen.getByTestId('status-bar-text').textContent ?? '');
-    }
-    expect(seen).toEqual(['可以开会了', '可以开会了']);
+    expect(screen.queryByTestId('global-status-bar')).toBeNull();
+    await fireEvent.click(nav('设置'));
+    await tick();
+    expect(screen.getByTestId('global-status-bar')).toHaveAttribute('data-compact', 'true');
+    expect(screen.getByTestId('status-bar-text').textContent).toBe('可以开会了');
     await fireEvent.click(nav('历史记录'));
     await tick();
     expect(screen.queryByTestId('global-status-bar')).toBeNull();
   });
 
-  it('多问题：首页与设置页展开并只显示最严重一条 +「还有 N 项」，历史页不渲染', async () => {
+  it('多问题：设置页展开并只显示最严重一条 +「还有 N 项」，首页与历史页不渲染', async () => {
     await mount({
       last: result({
         verdict: 'fail',
@@ -72,35 +69,35 @@ describe('首页与设置页全局状态条', () => {
         ],
       }),
     });
-    for (const name of ['设备状态', '设置']) {
-      await fireEvent.click(nav(name));
-      await tick();
-      expect(screen.getByTestId('global-status-bar')).toHaveAttribute('data-compact', 'false');
-      expect(screen.getByTestId('status-bar-text')).toHaveTextContent('受限');
-      expect(screen.getByTestId('status-bar-extra')).toHaveTextContent('还有 2 项');
-      expect(screen.getAllByTestId('global-status-bar')).toHaveLength(1);
-    }
+    expect(screen.queryByTestId('global-status-bar')).toBeNull();
+    await fireEvent.click(nav('设置'));
+    await tick();
+    expect(screen.getByTestId('global-status-bar')).toHaveAttribute('data-compact', 'false');
+    expect(screen.getByTestId('status-bar-text')).toHaveTextContent('受限');
+    expect(screen.getByTestId('status-bar-extra')).toHaveTextContent('还有 2 项');
+    expect(screen.getAllByTestId('global-status-bar')).toHaveLength(1);
     await fireEvent.click(nav('历史记录'));
     await tick();
     expect(screen.queryByTestId('global-status-bar')).toBeNull();
   });
 
-  it('共享屏幕：首页与设置页在结论下方追加次级事实，历史页不渲染', async () => {
+  it('共享屏幕：设置页在结论下方追加次级事实，首页与历史页不渲染', async () => {
     await mount({ tray: { ...baseTray, health: 'sharing_hidden' } as TrayState });
-    for (const name of ['设备状态', '设置']) {
-      await fireEvent.click(nav(name));
-      await tick();
-      expect(screen.getByTestId('status-bar-text')).toHaveTextContent('可以开会了');
-      expect(screen.getByTestId('status-bar-sharing')).toHaveTextContent('共享中 · 字幕先不显示，听和译照常');
-      expect(screen.queryByTestId('status-bar-fix')).toBeNull();
-    }
+    expect(screen.queryByTestId('global-status-bar')).toBeNull();
+    await fireEvent.click(nav('设置'));
+    await tick();
+    expect(screen.getByTestId('status-bar-text')).toHaveTextContent('可以开会了');
+    expect(screen.getByTestId('status-bar-sharing')).toHaveTextContent('共享中 · 字幕先不显示，听和译照常');
+    expect(screen.queryByTestId('status-bar-fix')).toBeNull();
     await fireEvent.click(nav('历史记录'));
     await tick();
     expect(screen.queryByTestId('global-status-bar')).toBeNull();
   });
 
-  it('检查未跑完：只显示「正在检查」，不提前显示「可以开会了」', async () => {
+  it('检查未跑完：设置页只显示「正在检查」，不提前显示「可以开会了」', async () => {
     await mount({ last: null });
+    await fireEvent.click(nav('设置'));
+    await tick();
     expect(screen.getByTestId('status-bar-text')).toHaveTextContent('正在检查');
     expect(screen.getByTestId('status-bar-text')).not.toHaveTextContent('可以开会了');
   });
@@ -167,6 +164,8 @@ describe('「去修」落到设备状态页并聚焦第一处问题行', () => {
     });
     await home.refreshConfig();
     await tick();
+    await fireEvent.click(nav('设置'));
+    await tick();
     expect(screen.getByTestId('status-bar-text')).toHaveTextContent('可以开会了');
 
     f.api.getConfig.mockResolvedValue({
@@ -177,6 +176,8 @@ describe('「去修」落到设备状态页并聚焦第一处问题行', () => {
       },
     });
     await home.refreshConfig();
+    await tick();
+    await fireEvent.click(nav('设置'));
     await tick();
     expect(screen.getByTestId('status-bar-text')).toHaveTextContent('还差一步');
     await fireEvent.click(screen.getByTestId('status-bar-fix'));
@@ -196,6 +197,8 @@ describe('「去修」落到设备状态页并聚焦第一处问题行', () => {
         ],
       }),
     });
+    await fireEvent.click(nav('设置'));
+    await tick();
     expect(screen.getByTestId('status-bar-text')).toHaveTextContent('还差一步');
     f.api.getConfig.mockResolvedValue({
       link: {
@@ -231,6 +234,8 @@ describe('「去修」落到设备状态页并聚焦第一处问题行', () => {
         ],
       }),
     });
+    await fireEvent.click(nav('设置'));
+    await tick();
     expect(screen.getByTestId('status-bar-text')).toHaveTextContent('还差一步');
 
     f.api.getConfig.mockResolvedValue({

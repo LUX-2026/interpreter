@@ -264,11 +264,11 @@ describe('StatusBar 组件', () => {
     expect(onFix).toHaveBeenCalledWith('auth.microphone');
   });
 
-  it('「去修 / 还有 N 项」外观仍是文字，命中区补到 ≥28×28（bar-link）', () => {
+  it('「去修」为主按钮（h-7），「还有 N 项」命中区补到 ≥28×28（bar-link）', () => {
     render(StatusBar, { state: state({ extraCount: 2 }), onFix: vi.fn() });
-    for (const testid of ['status-bar-fix', 'status-bar-extra']) {
-      expect(screen.getByTestId(testid).className).toContain('bar-link');
-    }
+    expect(screen.getByTestId('status-bar-fix').className).toContain('bg-primary');
+    expect(screen.getByTestId('status-bar-fix').className).toContain('h-7');
+    expect(screen.getByTestId('status-bar-extra').className).toContain('bar-link');
     const css = readFileSync(resolve(process.cwd(), 'src/lib/status-bar/StatusBar.svelte'), 'utf8');
     const body = css.match(/\.bar-link\s*\{([^}]*)\}/)![1]!;
     expect(body).toMatch(/display:\s*inline-flex/);
@@ -277,13 +277,13 @@ describe('StatusBar 组件', () => {
     expect(body).toMatch(/min-height:\s*28px/);
   });
 
-  // 票 20：设备状态页受限时「去修」是主动作，「全部重测」降为次级文字动作（主次不再倒挂）。
-  it('受限 + 设备状态页：「去修」为描边主按钮，「全部重测」为文字动作', async () => {
+  // 票 20：受限时「去修」为主按钮，「全部重测」降为次级文字动作（主次不再倒挂）。
+  it('受限 + 设备状态页：「去修」为主按钮，「全部重测」为文字动作', async () => {
     const onFix = vi.fn();
     const run = vi.fn();
     render(StatusBar, { state: state(), onFix, retestAll: { run } });
     const fix = screen.getByTestId('status-bar-fix');
-    expect(fix.className).toContain('border-[var(--line-strong)]');
+    expect(fix.className).toContain('bg-primary');
     expect(fix.className).toContain('h-7');
     const retest = screen.getByTestId('status-bar-retest-all');
     expect(retest.className).toContain('bar-link');
