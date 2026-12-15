@@ -451,7 +451,7 @@ describe('#153 权限 / 来源腿 / 流快照 → 在听与结论', () => {
       config: listenConfig,
     });
     const d = deriveSharedState(i);
-    expect(d.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译字幕');
+    expect(d.listen.text).toBe('正在接收对方声音（房间麦）→ 翻译字幕');
     expect(i.problems.permissionUnknown).toBe(false);
     expect(d.conclusion.level).toBe('ready');
   });

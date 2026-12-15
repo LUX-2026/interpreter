@@ -121,7 +121,7 @@ export function primaryRunStatus(
   if (abnormal) {
     const stateText = sevenStateText(derived);
     base = stateText === conclusion ? conclusion : `${stateText} · ${conclusion}`;
-  } else if (derived.listen.active) {
+  } else if (derived.listen.active && derived.conclusion.level === 'ready') {
     base = derived.listen.text;
   } else {
     base = conclusion;

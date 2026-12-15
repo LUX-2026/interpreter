@@ -38,6 +38,8 @@
     readOnly: readOnlyProp,
     replayApi,
     minutesAvailable = true,
+    configLoadFailed = false,
+    onRetryConfig,
   }: {
     recording: boolean;
     recBusy?: boolean;
@@ -51,6 +53,8 @@
     readOnly?: boolean;
     replayApi?: ReplayApi;
     minutesAvailable?: boolean;
+    configLoadFailed?: boolean;
+    onRetryConfig?: () => void;
   } = $props();
 
   const replay = new ReplayController(untrack(() => replayApi) ?? realReplayApi);
@@ -369,6 +373,7 @@
       {clearDisabled}
       schemeEmpty={schemeSessions.length === 0}
       {picked}
+      {minutesAvailable}
       {searchActive}
       {groups}
       {selectedId}
@@ -385,7 +390,11 @@
       onRename={rename}
       onDelete={removeOne}
       onStop={() => onToggleRecord(false)}
-      onGenerateSummary={(id) => (id === selectedId ? (genRequest = { sessionId: id, seq: ++reqSeq }) : void pick(id, null, true))}
+      onGenerateSummary={(id) => {
+        if (!minutesAvailable) return;
+        if (id === selectedId) genRequest = { sessionId: id, seq: ++reqSeq };
+        else void pick(id, null, true);
+      }}
       onReplacePreview={previewReplace}
       onReplace={replaceWords}
       onUndoReplace={undoReplace}
@@ -395,6 +404,8 @@
         <SessionDetailPane
           {svc}
           {minutesAvailable}
+          {configLoadFailed}
+          {onRetryConfig}
           {sessions}
           {selected}
           {selectedLive}

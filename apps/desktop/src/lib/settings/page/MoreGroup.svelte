@@ -719,7 +719,7 @@
   <!-- 票 A6：只翻译这些应用（按应用采集系统声音）；平台不支持时整行不显示。 -->
   <AppScopeRow {view} {ready} {patch} />
 
-  {#if bothCloud}
+  {#if bothCloud || (!showLocalTts && fallbackLocal)}
     <div class="border-t border-[var(--line)] pt-1" data-testid="set-more-local-pipeline-wrap">
       <CollapsibleSection
         bind:open={localPipelineOpen}

@@ -295,6 +295,8 @@ pub fn tooltip(st: &TrayState, pill: &Pill) -> String {
         || st.banner.is_some();
     let state_label = if !st.run_enabled {
         "已停止"
+    } else if st.stopped {
+        "已全停"
     } else if st.on_air {
         "说话中"
     } else if blocked {
@@ -711,6 +713,13 @@ mod tests {
         st.run_enabled = false;
         let tip3 = tooltip(&st, &pill);
         assert!(tip3.contains("已停止"), "{tip3}");
+
+        st.run_enabled = true;
+        st.stopped = true;
+        st.listen = ListenState::Paused;
+        let tip4 = tooltip(&st, &pill);
+        assert!(tip4.contains("已全停"), "{tip4}");
+        assert!(!tip4.contains("待命"), "{tip4}");
     }
 
     #[test]

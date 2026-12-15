@@ -49,8 +49,10 @@ export interface SharedDerivedInput {
   vmicMissing: boolean;
   /** `both` 听源下房间影子腿运行时失效（`tray_state.room_leg.state === "failed"`，N-1293）。 */
   roomLegFailed?: boolean;
-  /** 系统腿没在收、房间麦兜底（#153）：在听行写「在听（麦克风）」；`room` 听源不算。 */
+  /** 系统腿没在收、房间麦兜底（#153）：在听行写「房间麦」；`room` 听源不算兜底但同样走房间麦。 */
   micFallback?: boolean;
+  /** 当前听源（`system_audio` / `microphone` / `none`）：用于区分系统声音与房间麦文案。 */
+  source?: ListenSourceState | null;
   problems: ProblemSignals;
 }
 
@@ -130,8 +132,8 @@ function deriveListen(input: SharedDerivedInput): ListenDerivation {
     return { active: false, reasons, text: t('listen.text.off') };
   }
   const labels = reasons.map((c) => t(REASON_KEY[c])).join('、');
-  // #153：麦克风兜底仍是「在听」，但必须带来源；room 听源是用户自己选的，不加括注。
-  const key = input.micFallback ? 'listen.text.on_mic' : 'listen.text.on';
+  // #153：麦克风兜底或主动选房间麦时，主语显示房间麦；系统声音才显示系统声音。
+  const key = input.micFallback || input.source === 'microphone' ? 'listen.text.on_mic' : 'listen.text.on';
   return { active: true, reasons, text: tf(key, { reasons: labels }) };
 }
 
@@ -400,6 +402,7 @@ export function fromBackend(snapshot: BackendSnapshot): SharedDerivedInput {
     roomLegFailed: tray.room_leg?.state === 'failed',
     // #153：系统腿没在收、房间麦兜底 → 在听行带「（麦克风）」。
     micFallback: status.micFallback,
+    source: status.source,
     problems: {
       sharing: tray.health === 'sharing_hidden',
       restricted: !captureOk || micDenied,

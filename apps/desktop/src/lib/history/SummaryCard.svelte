@@ -16,6 +16,8 @@
     lines,
     provider,
     minutesAvailable = true,
+    configLoadFailed = false,
+    onRetryConfig,
     generating = false,
     failed = false,
     panel = $bindable(false),
@@ -31,6 +33,9 @@
     provider: string;
     /** 是否已配置文字 LLM（未配置时禁用生成并提示）。 */
     minutesAvailable?: boolean;
+    /** 配置读取失败时显示失败提示与重试，不冒充模型可用。 */
+    configLoadFailed?: boolean;
+    onRetryConfig?: () => void;
     generating?: boolean;
     failed?: boolean;
     /** 生成面板就地展开（由页面持有：切换场次时收起、行尾菜单也能打开）。 */
@@ -62,11 +67,13 @@
   );
 
   function submit() {
+    if (!minutesAvailable) return;
     lastPrompt = prompt;
     onGenerate(prompt);
   }
 
   function retry() {
+    if (!minutesAvailable) return;
     onGenerate(lastPrompt);
   }
 </script>
@@ -97,7 +104,14 @@
         <Button size="sm" disabled={!minutesAvailable} data-testid="hp-summary-regenerate" onclick={() => (panel = true)}>
           {t('history.menu.summary')}
         </Button>
-        {#if !minutesAvailable}<span class="text-small text-[var(--ink-2)]" data-testid="hp-summary-need-llm">{t('minutes.need_text_llm')}</span>{/if}
+        {#if configLoadFailed}
+          <div class="flex items-center gap-2 text-small text-[var(--ink-2)]" role="status" data-testid="hp-summary-config-error">
+            <span>{t('config.read_unknown')}</span>
+            {#if onRetryConfig}
+              <Button size="sm" data-testid="hp-summary-config-retry" onclick={onRetryConfig}>{t('common.retry')}</Button>
+            {/if}
+          </div>
+        {:else if !minutesAvailable}<span class="text-small text-[var(--ink-2)]" data-testid="hp-summary-need-llm">{t('minutes.need_text_llm')}</span>{/if}
       </div>
     {/if}
   {:else if hasTimely}
@@ -123,7 +137,14 @@
     {#if !panel}
       <div class="flex flex-col items-start gap-1">
         <Button size="sm" disabled={!minutesAvailable} data-testid="hp-summary-generate-one" onclick={() => (panel = true)}>{t('history.summary.generate_one')}</Button>
-        {#if !minutesAvailable}<span class="text-small text-[var(--ink-2)]" data-testid="hp-summary-need-llm">{t('minutes.need_text_llm')}</span>{/if}
+        {#if configLoadFailed}
+          <div class="flex items-center gap-2 text-small text-[var(--ink-2)]" role="status" data-testid="hp-summary-config-error">
+            <span>{t('config.read_unknown')}</span>
+            {#if onRetryConfig}
+              <Button size="sm" data-testid="hp-summary-config-retry" onclick={onRetryConfig}>{t('common.retry')}</Button>
+            {/if}
+          </div>
+        {:else if !minutesAvailable}<span class="text-small text-[var(--ink-2)]" data-testid="hp-summary-need-llm">{t('minutes.need_text_llm')}</span>{/if}
       </div>
     {/if}
   {:else}
@@ -131,7 +152,14 @@
       <p class="m-0 text-title-sm text-[var(--ink)]">{t('history.summary.empty')}</p>
       {#if !panel}
         <Button size="sm" disabled={!minutesAvailable} data-testid="hp-summary-generate" onclick={() => (panel = true)}>{t('history.summary.generate')}</Button>
-        {#if !minutesAvailable}<span class="text-small text-[var(--ink-2)]" data-testid="hp-summary-need-llm">{t('minutes.need_text_llm')}</span>{/if}
+        {#if configLoadFailed}
+          <div class="flex items-center gap-2 text-small text-[var(--ink-2)]" role="status" data-testid="hp-summary-config-error">
+            <span>{t('config.read_unknown')}</span>
+            {#if onRetryConfig}
+              <Button size="sm" data-testid="hp-summary-config-retry" onclick={onRetryConfig}>{t('common.retry')}</Button>
+            {/if}
+          </div>
+        {:else if !minutesAvailable}<span class="text-small text-[var(--ink-2)]" data-testid="hp-summary-need-llm">{t('minutes.need_text_llm')}</span>{/if}
       {/if}
     </div>
   {/if}
@@ -140,16 +168,26 @@
     <div class="flex flex-col gap-2 rounded-[var(--radius-lg)] border border-[var(--line)] bg-[var(--surface)] px-3 py-3" data-testid="hp-generate-panel">
       <p class="m-0 text-small text-[var(--ink-2)]" data-testid="hp-generate-notice">{tf('history.summary.notice', { provider })}</p>
       {#if hasSummary}<p class="m-0 text-small text-[var(--ink-2)]" data-testid="hp-generate-replace">{t('history.summary.replace')}</p>{/if}
+      {#if configLoadFailed}
+        <div class="flex items-center gap-2 text-small text-[var(--ink-2)]" role="status" data-testid="hp-summary-config-error">
+          <span>{t('config.read_unknown')}</span>
+          {#if onRetryConfig}
+            <Button size="sm" data-testid="hp-summary-config-retry" onclick={onRetryConfig}>{t('common.retry')}</Button>
+          {/if}
+        </div>
+      {:else if !minutesAvailable}
+        <span class="text-small text-[var(--ink-2)]" data-testid="hp-summary-need-llm">{t('minutes.need_text_llm')}</span>
+      {/if}
       <textarea
         class="min-h-[64px] w-full resize-y rounded-[var(--radius-sm)] border border-[var(--line-strong)] bg-[var(--surface)] px-2 py-1.5 text-body text-[var(--ink)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
         aria-label={t('history.summary.placeholder')}
         placeholder={t('history.summary.placeholder')}
         data-testid="hp-generate-prompt"
         bind:value={prompt}
-        disabled={generating}
+        disabled={generating || !minutesAvailable}
       ></textarea>
       <div class="flex items-center gap-2">
-        <Button size="sm" variant="primary" disabled={generating} data-testid="hp-generate-submit" onclick={submit}>
+        <Button size="sm" variant="primary" disabled={generating || !minutesAvailable} data-testid="hp-generate-submit" onclick={submit}>
           {generating ? t('history.summary.generating') : tf('history.summary.submit', { provider })}
         </Button>
         {#if !generating}
@@ -162,7 +200,7 @@
   {#if failed}
     <div class="flex items-center gap-2 text-small text-[var(--ink-2)]" role="status" data-testid="hp-generate-failed">
       <span>{t('history.summary.failed')} · </span>
-      <Button size="sm" data-testid="hp-generate-retry" onclick={retry}>
+      <Button size="sm" disabled={!minutesAvailable} data-testid="hp-generate-retry" onclick={retry}>
         {t('history.summary.retry')}
       </Button>
     </div>

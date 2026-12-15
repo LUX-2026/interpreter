@@ -504,7 +504,9 @@
           focus={histFocus}
           recording={home.rec}
           recBusy={home.recBusy}
-          minutesAvailable={home.config ? isMinutesAiConfigured(home.config) : true}
+          minutesAvailable={home.config ? isMinutesAiConfigured(home.config) : false}
+          configLoadFailed={home.config === null && home.configState === 'failed'}
+          onRetryConfig={() => void home.refreshConfig()}
           onToggleRecord={(on) => void home.setRecord(on)}
           notify={notifyHistory}
           onGoSettings={() => go('settings')}

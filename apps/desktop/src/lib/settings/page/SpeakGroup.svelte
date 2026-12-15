@@ -238,7 +238,7 @@
         label={t('settings.speak.denoise.row')}
         controlled
         checked={denoiseOn}
-        {disabled}
+        disabled={true}
         data-testid="set-speak-denoise-switch"
         onchange={(v) => void patch('perf.denoise', v, 'set-speak-denoise')}
       />

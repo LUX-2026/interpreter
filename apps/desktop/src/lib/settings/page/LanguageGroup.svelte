@@ -12,6 +12,7 @@
   import type { AiServices } from '../ai/types';
   import type { ConfigView, LangOption, PatchFn } from '../types';
   import type { CloudStatusDto } from '$lib/bindings';
+  import { backends } from './translateRouteMatch';
   import { realTranslateRouteServices, type TranslateRouteServices } from './translateRoute';
   import SettingRow from '../SettingRow.svelte';
   import SettingsGroupSection from './SettingsGroupSection.svelte';
@@ -136,6 +137,11 @@
   const listenMethod = $derived(methodOf(view, 'listen'));
   const speakMethod = $derived(methodOf(view, 'speak'));
   const anyLocal = $derived(listenMethod === 'local' || speakMethod === 'local');
+  const textPrimaryId = $derived(getString(view, 'llm.tasks.translate.primary'));
+  const textPrimaryLocal = $derived(backends(view).some((b) => b.id === textPrimaryId && b.local));
+  const showNeverCloudFallback = $derived(
+    anyLocal || textPrimaryLocal || getPath(view, 'llm.never_cloud_fallback') === true,
+  );
   const methodActive = (m: TranslateMethod): boolean => listenMethod === m || speakMethod === m;
   const lock = $derived(sessionLock(sessionRunning));
   /** 弹框保存写到的键都属于会话中不重建的链路类（llm.*）；link.* 云端配置照常可存。 */
@@ -566,7 +572,7 @@
         />
       </SettingRow>
 
-      {#if anyLocal}
+      {#if showNeverCloudFallback}
         <SettingRow title={t('settings.tr.never_cloud.row')} description={t('settings.tr.never_cloud.desc')} help={t('settings.tr.never_cloud.help')} testid="set-adv-local-never-cloud" path="llm.never_cloud_fallback">
           <Switch
             label={t('settings.tr.never_cloud.row')}
