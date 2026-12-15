@@ -345,6 +345,7 @@ jobs:
           GEN_BINDINGS_TIMEOUT: 580
         run: bash scripts/gen-bindings.sh --check
       - run: cargo clippy -p ptt-app -p ptt-platform-macos --all-targets -- -D warnings
+      - run: cargo clippy -p ptt-asr -p ptt-tts -p ptt-diar --features sherpa --all-targets -- -D warnings
       - uses: ./.github/actions/speech-assets
         with:
           include-models: ${{ needs.changes.outputs.run_models }}
@@ -357,6 +358,8 @@ jobs:
           path: target/nextest/ci/junit.xml
           if-no-files-found: error
           retention-days: 7
+      - name: Tests (sherpa feature crates)
+        run: cargo nextest run -p ptt-asr -p ptt-tts -p ptt-diar --features sherpa --profile ci
       - name: Tests (real-time bounds, run alone)
         id: realtime
         run: cargo nextest run -p ptt-app -p ptt-platform-macos --profile realtime
