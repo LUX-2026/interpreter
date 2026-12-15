@@ -1207,6 +1207,11 @@ svg {
   border: 1px solid var(--hairline);
 }
 
+.engine-card {
+  align-content: start;
+  gap: 14px;
+}
+
 .engine-compare {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -1246,7 +1251,12 @@ svg {
 }
 
 @media (max-width: 640px) {
-  .engine-compare {
+  .engine-card {
+  align-content: start;
+  gap: 14px;
+}
+
+.engine-compare {
     grid-template-columns: 1fr;
   }
 }

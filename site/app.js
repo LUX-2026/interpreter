@@ -105,9 +105,9 @@
       'eng.s2s.name': '云端实时同传',
       'eng.s2s.tag': 'Gemini / 豆包',
       'eng.cmpLocalTitle': '纯本地离线 · 0费用 / 录音不出电脑',
-      'eng.cmpLocalDesc': '语音识别、翻译与播报全在本机完成，断网也能开会。',
+      'eng.cmpLocalDesc': '全流程本机运行，断网可用。',
       'eng.cmpCloudTitle': '接入云端模型 · 追求极限质量',
-      'eng.cmpCloudDesc': '可选只传文字做高精翻译，或显式开启端到端实时同传。',
+      'eng.cmpCloudDesc': '只传文本，或授权后开启实时同传。',
       'eng.mPrivacy': '音频隐私',
       'eng.mCost': '调用成本',
       'eng.mLatency': '典型延迟',
@@ -211,9 +211,9 @@
       'eng.s2s.name': 'Cloud Live Voice',
       'eng.s2s.tag': 'Gemini / Doubao',
       'eng.cmpLocalTitle': 'Local Offline · $0 / Audio Never Leaves Mac',
-      'eng.cmpLocalDesc': 'Speech recognition, translation, and voice output all run locally—works offline.',
+      'eng.cmpLocalDesc': 'Runs fully on-device, even offline.',
       'eng.cmpCloudTitle': 'Cloud Models · Maximum Quality',
-      'eng.cmpCloudDesc': 'Send text-only for top translation accuracy, or opt in to live voice-to-voice.',
+      'eng.cmpCloudDesc': 'Text-only LLM translation, or opt-in live voice.',
       'eng.mPrivacy': 'Audio Privacy',
       'eng.mCost': 'API Cost',
       'eng.mLatency': 'Latency',
@@ -259,7 +259,7 @@
           { text: '断网可用', cls: 'is-safe' },
           { text: '零外部 API 调用', cls: '' },
         ],
-        summary: '系统音频与麦克风录音全程在本机 Apple Silicon / CPU 完成语音识别、翻译与合成，不产生任何网络上传。',
+        summary: '识别、翻译与合成全程在 Mac 本机完成，零网络上传。',
         nodes: ['本机系统音频', 'AEC + VAD', '本地 ASR + 翻译', '音频零上传', '本地浮窗 / 虚拟麦', '无外网依赖'],
         stroke2: '#3ecfb2',
         privacy: '零外发（完全离线）',
@@ -272,7 +272,7 @@
           { text: 'Works Offline', cls: 'is-safe' },
           { text: 'Zero Network Calls', cls: '' },
         ],
-        summary: 'System audio and mic input are transcribed, translated, and synthesized locally on your Mac with zero external network traffic.',
+        summary: 'Audio stays on your Mac; recognition, translation, and speech all run locally.',
         nodes: ['System Audio', 'AEC + VAD', 'Local ASR + MT', 'Zero Upload', 'HUD / Virtual Mic', 'Offline Ready'],
         stroke2: '#3ecfb2',
         privacy: 'On-device only',
@@ -287,7 +287,7 @@
           { text: '仅发送转写文本', cls: '' },
           { text: '支持自定义密钥', cls: '' },
         ],
-        summary: '语音识别依然在本机完成，音频字节绝不出机；仅将识别后的短句文本送入 DeepSeek / OpenAI / Anthropic 做高质量翻译与纪要。',
+        summary: '语音识别仍在本机，仅把转写文本发给 DeepSeek / OpenAI / Anthropic 翻译。',
         nodes: ['本机系统音频', '本地 ASR 转写', '云端 LLM 翻译', '仅传纯文本', '本地浮窗 / 虚拟麦', '低 Token 消耗'],
         stroke2: '#3ecfb2',
         privacy: '音频不出本机',
@@ -300,7 +300,7 @@
           { text: 'Text-Only to LLM', cls: '' },
           { text: 'BYO API Key', cls: '' },
         ],
-        summary: 'ASR runs locally on your Mac so raw audio never leaves the device; only recognized text lines are sent to DeepSeek / OpenAI / Anthropic.',
+        summary: 'Speech recognition stays local; only recognized text goes to DeepSeek / OpenAI / Anthropic.',
         nodes: ['System Audio', 'Local ASR', 'Cloud LLM Text', 'Text Only', 'HUD / Virtual Mic', 'Low Token Cost'],
         stroke2: '#3ecfb2',
         privacy: 'Audio stays local',
@@ -315,7 +315,7 @@
           { text: 'Gemini Live / 豆包同传 2.0', cls: '' },
           { text: '端到端音到音', cls: '' },
         ],
-        summary: '仅当你在配置中显式开启「云端实时同传」并确认首次隐私告知后，才会建立端到端实时音频流，获得接近人类同传的低延迟与自然语调。',
+        summary: '显式授权并确认隐私告知后直连 Gemini Live / 豆包同传 2.0，获得最低延迟。',
         nodes: ['本机系统音频', '显式授权外发', 'Gemini / 豆包 2.0', '实时音到音流', '本地浮窗 / 虚拟麦', '低延迟译音'],
         stroke2: '#e8a33d',
         privacy: '显式授权后外发',
@@ -328,7 +328,7 @@
           { text: 'Gemini Live / Doubao 2.0', cls: '' },
           { text: 'End-to-End Voice', cls: '' },
         ],
-        summary: 'Only streams audio externally after you explicitly enable Cloud S2S and acknowledge first-use disclosure, delivering natural voice-to-voice interpretation.',
+        summary: 'Streams audio to Gemini Live / Doubao 2.0 only after explicit opt-in and disclosure.',
         nodes: ['System Audio', 'Explicit Opt-In', 'Gemini / Doubao 2.0', 'Live S2S Stream', 'HUD / Virtual Mic', 'Natural Prosody'],
         stroke2: '#e8a33d',
         privacy: 'Explicit opt-in',
@@ -533,15 +533,6 @@
     const data = ENGINE_DATA[currentEngine][langKey];
     for (const tab of document.querySelectorAll('.engine-tab')) {
       tab.setAttribute('aria-selected', String(tab.dataset.engine === currentEngine));
-    }
-
-    const badgesEl = document.getElementById('engine-badges');
-    badgesEl.innerHTML = '';
-    for (const b of data.badges) {
-      const span = document.createElement('span');
-      span.className = `b-badge ${b.cls}`.trim();
-      span.textContent = b.text;
-      badgesEl.appendChild(span);
     }
 
     document.getElementById('engine-summary').textContent = data.summary;
