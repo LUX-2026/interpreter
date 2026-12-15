@@ -263,8 +263,10 @@ async fn preview_yield_stops_current_and_resumes_interrupted_and_new_sentences()
     );
     assert_eq!(rig.voice.spoken().len(), 1, "试听期间不得叠播");
 
-    // 试听期间到句：排队，不标 tts_skipped{paused}。
-    rig.play(&tone_stream(2, 700, 900)).await;
+    // 试听期间到句：排队，不标 tts_skipped{paused}。逐句等定稿后再播下一句，避免并发翻译任务竞态颠倒排队顺序。
+    rig.play(&tone_stream(1, 700, 900)).await;
+    assert!(wait_until(8, || rig.sink.finals().len() == 2).await);
+    rig.play(&tone_stream(1, 700, 900)).await;
     assert!(wait_until(8, || rig.sink.finals().len() == 3).await);
     assert!(
         rig.sink.skipped().is_empty(),
