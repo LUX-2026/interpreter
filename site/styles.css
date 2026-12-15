@@ -277,8 +277,8 @@ svg {
 
 .hero-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.02fr) minmax(0, 1.18fr);
-  gap: 44px;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.35fr);
+  gap: 36px;
   align-items: center;
 }
 
@@ -751,13 +751,13 @@ svg {
 
 /* Sections */
 .section {
-  padding: 88px 0;
+  padding: 56px 0;
   border-top: 1px solid var(--hairline);
 }
 
 .section-head {
   max-width: 680px;
-  margin-bottom: 40px;
+  margin-bottom: 24px;
 }
 
 .section-kicker {
@@ -799,11 +799,11 @@ svg {
   background: var(--surface);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-xl);
-  padding: 24px;
+  padding: 18px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 20px;
+  gap: 14px;
 }
 
 /* Replica 2: Apple-grade macOS Shortcut + Waveform Capsule */
@@ -1131,9 +1131,9 @@ svg {
   background: var(--canvas);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-lg);
-  padding: 18px;
+  padding: 14px;
   display: grid;
-  gap: 16px;
+  gap: 12px;
 }
 
 .boundary-badges {
@@ -1161,16 +1161,58 @@ svg {
   color: var(--accent-speak);
 }
 
+.speak-points {
+  display: grid;
+  gap: 16px;
+  align-content: center;
+}
+
+.speak-point {
+  display: grid;
+  gap: 5px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.speak-point:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.speak-point strong {
+  font-size: 14.5px;
+  color: var(--ink);
+}
+
+.speak-point p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+
 .hero-media-frame {
   border-radius: var(--radius-lg);
 }
 
 .hero-media-viewport {
-  padding: 10px;
+  padding: 0;
 }
 
-.hero-media-viewport video {
-  border-radius: 8px;
+.hero-media-viewport video,
+.hero-media-viewport img {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 0;
+  border: 0;
+}
+
+.engine-card {
+  align-self: start;
+  justify-content: flex-start;
+  align-content: start;
+  gap: 14px;
 }
 
 .engine-compare {
@@ -1180,12 +1222,12 @@ svg {
 }
 
 .compare-card {
-  padding: 14px;
+  padding: 10px 12px;
   border-radius: var(--radius-md);
   border: 1px solid var(--hairline);
   background: var(--surface);
   display: grid;
-  gap: 6px;
+  gap: 4px;
   transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
 }
 
@@ -1212,7 +1254,12 @@ svg {
 }
 
 @media (max-width: 640px) {
-  .engine-compare {
+  .engine-card {
+  align-content: start;
+  gap: 14px;
+}
+
+.engine-compare {
     grid-template-columns: 1fr;
   }
 }

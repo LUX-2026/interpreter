@@ -36,7 +36,7 @@
       'nav.cta': '下载 macOS 版',
       'hero.title': '开会<span class="listen-hl">听懂每一句</span>，<br />开口即刻传进会场',
       'hero.desc':
-        '面向跨语言远程会议的 macOS 实时同声传译桌面端。系统音频直采出双语字幕与译音，按住说话经虚拟麦克风译入 Zoom、Teams 与飞书；支持纯本地离线、云端文字与端到端实时同传。',
+        'macOS 实时会议同声传译。系统音频直采出字幕与译音，按住说话实时译进会场。',
       'hero.primary': '下载 macOS 最新版',
       'hero.secondary': '版本与 SHA256 校验',
       'hero.fact1': 'Apple Silicon & Intel Universal DMG',
@@ -72,8 +72,13 @@
       'lan.liveSync': '同步字幕中',
       'speak.kicker': 'SPEAK & VIRTUAL MIC',
       'speak.title': '按住说话，确认后再注进会场麦克风',
-      'speak.sub':
-        '听与说双通道完全隔离。按住热键收音、松手先看译文预览再确认发送，避免误触把半句话播进会议；也可切换「一直说」连续同传。',
+      'speak.sub': '按住热键说话，确认译文后注入会场。',
+      'speak.p1Title': '不派机器人进会',
+      'speak.p1Desc': '直连系统音频与虚拟麦，兼容主流会议软件。',
+      'speak.p2Title': '不串音、不误播',
+      'speak.p2Desc': '听说通道隔离，只传你的发言。',
+      'speak.p3Title': '收起小条照样用',
+      'speak.p3Desc': '共享窗口时收起浮窗，就地切换发言模式。',
       'ptt.title': '按住热键说话',
       'ptt.replay': '重播演示',
       'ptt.spaceKey': 'Space',
@@ -90,18 +95,17 @@
       'media.play': '播放',
       'engines.kicker': 'PRIVACY & ROUTING',
       'engines.title': '三条通道独立切换，音频边界一目了然',
-      'engines.sub':
-        '会议音频默认不出本机。只有当你显式选择「云端实时同传」并完成首次隐私告知后，音频才会外发；平时可自由混搭纯本地或云端文字通道。',
+      'engines.sub': '音频默认不出本机，按需切换三路方案。',
       'eng.local.name': '纯本地离线',
       'eng.local.tag': '免费 · 不联网',
       'eng.text.name': '云端文字',
       'eng.text.tag': '录音不出本机',
       'eng.s2s.name': '云端实时同传',
       'eng.s2s.tag': 'Gemini / 豆包',
-      'eng.cmpLocalTitle': '纯本地离线 · 0费用 / 录音不出电脑',
-      'eng.cmpLocalDesc': '语音识别、翻译与播报全在本机完成，断网也能开会。',
-      'eng.cmpCloudTitle': '接入云端模型 · 追求极限质量',
-      'eng.cmpCloudDesc': '可选只传文字做高精翻译，或显式开启端到端实时同传。',
+      'eng.cmpLocalTitle': '纯本地 · 0 费用',
+      'eng.cmpLocalDesc': '录音不出电脑，断网可用。',
+      'eng.cmpCloudTitle': '云端 · 更高质量',
+      'eng.cmpCloudDesc': '只传文本，或授权后实时同传。',
       'eng.mPrivacy': '音频隐私',
       'eng.mCost': '调用成本',
       'eng.mLatency': '典型延迟',
@@ -109,10 +113,10 @@
       'dl.title': '下载 macOS 安装包与校验清单',
       'dl.loading': '正在实时同步 GitHub Releases…',
       'dl.recName': '标准推荐版 · 开箱即用',
-      'dl.recDesc': '内置离线识别与语音模型，装好断网即可使用，适合绝大多数用户。',
+      'dl.recDesc': '内置离线语音模型，装好即用。',
       'dl.recBtn': '下载标准版 DMG',
       'dl.minName': '轻量版 · 适合自配云端 Key',
-      'dl.minDesc': '不含预置离线大模型，安装包更小巧，适合自配云端 Key 或按需下载模型。',
+      'dl.minDesc': '体积更小，适合自配云端 Key。',
       'dl.minBtn': '下载轻量版 DMG',
       'dl.notes': '发行说明 ↗',
       'dl.verifyDrawer': '校验与构建溯源（SHA256 / SBOM，可选）',
@@ -136,7 +140,7 @@
       'nav.cta': 'Download macOS',
       'hero.title': '<span class="listen-hl">Understand every word</span>,<br />speak straight into the room',
       'hero.desc':
-        'Real-time macOS meeting interpreter. Captures system audio into live bilingual captions and translated speech, and injects your push-to-talk translation into Zoom, Teams, or Lark via a virtual mic.',
+        'Real-time macOS meeting interpreter. Live captions from system audio and push-to-talk translation into your meeting.',
       'hero.primary': 'Download Latest macOS',
       'hero.secondary': 'Builds & SHA256 Verify',
       'hero.fact1': 'Apple Silicon & Intel Universal DMG',
@@ -172,8 +176,13 @@
       'lan.liveSync': 'Live Sync',
       'speak.kicker': 'SPEAK & VIRTUAL MIC',
       'speak.title': 'Hold to speak, confirm before injecting',
-      'speak.sub':
-        'Listen and Speak pipelines stay isolated. Hold your hotkey to capture, preview the translation before sending into the meeting mic, or switch to continuous Live mode.',
+      'speak.sub': 'Hold to speak, preview, and inject into your meeting.',
+      'speak.p1Title': 'No Meeting Bot',
+      'speak.p1Desc': 'Runs on macOS audio & virtual mic—works with any meeting app.',
+      'speak.p2Title': 'No Echo Loop',
+      'speak.p2Desc': 'Isolated Listen/Speak channels—only your voice is sent.',
+      'speak.p3Title': 'Works Collapsed',
+      'speak.p3Desc': 'Collapse into a compact bar while sharing a window.',
       'ptt.title': 'Push-to-Talk Hotkey',
       'ptt.replay': 'Replay',
       'ptt.spaceKey': 'Space',
@@ -190,18 +199,17 @@
       'media.play': 'Play',
       'engines.kicker': 'PRIVACY & ROUTING',
       'engines.title': 'Three independent channels with explicit audio boundaries',
-      'engines.sub':
-        'Meeting audio never leaves your Mac by default. Audio is only streamed externally when you explicitly opt into Cloud Live Interpretation after first-use disclosure.',
+      'engines.sub': 'Audio stays on your Mac by default; switch channels anytime.',
       'eng.local.name': 'Local Offline',
       'eng.local.tag': 'Free · Offline',
       'eng.text.name': 'Cloud Text',
       'eng.text.tag': 'Audio Stays Local',
       'eng.s2s.name': 'Cloud Live Voice',
       'eng.s2s.tag': 'Gemini / Doubao',
-      'eng.cmpLocalTitle': 'Local Offline · $0 / Audio Never Leaves Mac',
-      'eng.cmpLocalDesc': 'Speech recognition, translation, and voice output all run locally—works offline.',
-      'eng.cmpCloudTitle': 'Cloud Models · Maximum Quality',
-      'eng.cmpCloudDesc': 'Send text-only for top translation accuracy, or opt in to live voice-to-voice.',
+      'eng.cmpLocalTitle': 'Local · $0',
+      'eng.cmpLocalDesc': 'Audio stays on Mac, works offline.',
+      'eng.cmpCloudTitle': 'Cloud · Max Quality',
+      'eng.cmpCloudDesc': 'Text-only LLM, or opt-in live voice.',
       'eng.mPrivacy': 'Audio Privacy',
       'eng.mCost': 'API Cost',
       'eng.mLatency': 'Latency',
@@ -209,10 +217,10 @@
       'dl.title': 'Download macOS & Verify Attestation',
       'dl.loading': 'Syncing live data from GitHub Releases…',
       'dl.recName': 'Recommended · Ready Out of the Box',
-      'dl.recDesc': 'Includes offline speech & translation models. Works offline right after install.',
+      'dl.recDesc': 'Bundled offline speech models; ready out of the box.',
       'dl.recBtn': 'Download Recommended DMG',
       'dl.minName': 'Minimal · Bring Your Own Cloud Key',
-      'dl.minDesc': 'Smaller installer without bundled offline models. Ideal for cloud APIs or on-demand downloads.',
+      'dl.minDesc': 'Smaller installer for cloud keys or on-demand models.',
       'dl.minBtn': 'Download Minimal DMG',
       'dl.notes': 'Release Notes ↗',
       'dl.verifyDrawer': 'Checksums & Build Verification (SHA256 / SBOM, optional)',
@@ -247,7 +255,7 @@
           { text: '断网可用', cls: 'is-safe' },
           { text: '零外部 API 调用', cls: '' },
         ],
-        summary: '系统音频与麦克风录音全程在本机 Apple Silicon / CPU 完成语音识别、翻译与合成，不产生任何网络上传。',
+        summary: '全流程本机完成，零外发。',
         nodes: ['本机系统音频', 'AEC + VAD', '本地 ASR + 翻译', '音频零上传', '本地浮窗 / 虚拟麦', '无外网依赖'],
         stroke2: '#3ecfb2',
         privacy: '零外发（完全离线）',
@@ -260,7 +268,7 @@
           { text: 'Works Offline', cls: 'is-safe' },
           { text: 'Zero Network Calls', cls: '' },
         ],
-        summary: 'System audio and mic input are transcribed, translated, and synthesized locally on your Mac with zero external network traffic.',
+        summary: 'Everything runs on your Mac with zero network uploads.',
         nodes: ['System Audio', 'AEC + VAD', 'Local ASR + MT', 'Zero Upload', 'HUD / Virtual Mic', 'Offline Ready'],
         stroke2: '#3ecfb2',
         privacy: 'On-device only',
@@ -275,7 +283,7 @@
           { text: '仅发送转写文本', cls: '' },
           { text: '支持自定义密钥', cls: '' },
         ],
-        summary: '语音识别依然在本机完成，音频字节绝不出机；仅将识别后的短句文本送入 DeepSeek / OpenAI / Anthropic 做高质量翻译与纪要。',
+        summary: '本地识别，仅传文本给大模型。',
         nodes: ['本机系统音频', '本地 ASR 转写', '云端 LLM 翻译', '仅传纯文本', '本地浮窗 / 虚拟麦', '低 Token 消耗'],
         stroke2: '#3ecfb2',
         privacy: '音频不出本机',
@@ -288,7 +296,7 @@
           { text: 'Text-Only to LLM', cls: '' },
           { text: 'BYO API Key', cls: '' },
         ],
-        summary: 'ASR runs locally on your Mac so raw audio never leaves the device; only recognized text lines are sent to DeepSeek / OpenAI / Anthropic.',
+        summary: 'Local recognition; only text is sent to your LLM.',
         nodes: ['System Audio', 'Local ASR', 'Cloud LLM Text', 'Text Only', 'HUD / Virtual Mic', 'Low Token Cost'],
         stroke2: '#3ecfb2',
         privacy: 'Audio stays local',
@@ -303,7 +311,7 @@
           { text: 'Gemini Live / 豆包同传 2.0', cls: '' },
           { text: '端到端音到音', cls: '' },
         ],
-        summary: '仅当你在配置中显式开启「云端实时同传」并确认首次隐私告知后，才会建立端到端实时音频流，获得接近人类同传的低延迟与自然语调。',
+        summary: '显式授权后直连 Gemini / 豆包实时同传。',
         nodes: ['本机系统音频', '显式授权外发', 'Gemini / 豆包 2.0', '实时音到音流', '本地浮窗 / 虚拟麦', '低延迟译音'],
         stroke2: '#e8a33d',
         privacy: '显式授权后外发',
@@ -316,7 +324,7 @@
           { text: 'Gemini Live / Doubao 2.0', cls: '' },
           { text: 'End-to-End Voice', cls: '' },
         ],
-        summary: 'Only streams audio externally after you explicitly enable Cloud S2S and acknowledge first-use disclosure, delivering natural voice-to-voice interpretation.',
+        summary: 'Streams to Gemini Live / Doubao 2.0 only after opt-in.',
         nodes: ['System Audio', 'Explicit Opt-In', 'Gemini / Doubao 2.0', 'Live S2S Stream', 'HUD / Virtual Mic', 'Natural Prosody'],
         stroke2: '#e8a33d',
         privacy: 'Explicit opt-in',
@@ -507,7 +515,6 @@
       pttTimer = setTimeout(() => {
         pttState = 'outputting';
         renderPttState();
-        pttTimer = setTimeout(startPttLoop, 2400);
       }, 2200);
     }, 2200);
   }
@@ -522,15 +529,6 @@
     const data = ENGINE_DATA[currentEngine][langKey];
     for (const tab of document.querySelectorAll('.engine-tab')) {
       tab.setAttribute('aria-selected', String(tab.dataset.engine === currentEngine));
-    }
-
-    const badgesEl = document.getElementById('engine-badges');
-    badgesEl.innerHTML = '';
-    for (const b of data.badges) {
-      const span = document.createElement('span');
-      span.className = `b-badge ${b.cls}`.trim();
-      span.textContent = b.text;
-      badgesEl.appendChild(span);
     }
 
     document.getElementById('engine-summary').textContent = data.summary;
@@ -550,7 +548,7 @@
     });
   }
 
-  // Video play/pause & prefers-reduced-motion
+  // Video & GIF play/pause + prefers-reduced-motion
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   function syncVideoLabels() {
     for (const btn of document.querySelectorAll('[data-video-toggle]')) {
@@ -558,6 +556,25 @@
       if (!vid) continue;
       btn.textContent = vid.paused ? t('media.play') : t('media.pause');
     }
+    for (const btn of document.querySelectorAll('[data-gif-toggle]')) {
+      const img = document.getElementById(btn.dataset.gifToggle);
+      if (!img) continue;
+      const paused = img.dataset.paused === 'true';
+      btn.textContent = paused ? t('media.play') : t('media.pause');
+      btn.setAttribute('aria-pressed', String(paused));
+    }
+  }
+
+  for (const btn of document.querySelectorAll('[data-gif-toggle]')) {
+    const img = document.getElementById(btn.dataset.gifToggle);
+    if (!img) continue;
+    const setGifPaused = (paused) => {
+      img.dataset.paused = String(paused);
+      img.src = paused ? img.dataset.staticSrc : img.dataset.gifSrc;
+      syncVideoLabels();
+    };
+    if (reducedMotion) setGifPaused(true);
+    btn.addEventListener('click', () => setGifPaused(img.dataset.paused !== 'true'));
   }
 
   for (const btn of document.querySelectorAll('[data-video-toggle]')) {
