@@ -9,6 +9,22 @@
   const LANG_KEY = 'interpreter_site_lang';
   const CACHE_PREFIX = 'interpreter_gh_cache_v1:';
 
+  function safeStorageGet(key) {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+
+  function safeStorageSet(key, val) {
+    try {
+      localStorage.setItem(key, val);
+    } catch {
+      // Ignore blocked storage (e.g. private mode / sandboxed iframe)
+    }
+  }
+
   const I18N = {
     'zh-CN': {
       pageTitle: '同传箱 Interpreter — 本地优先的 macOS 实时会议同声传译',
@@ -27,7 +43,6 @@
       'hero.fact2': 'PolyForm Noncommercial 1.0.0',
       'replica1.tabHud': '桌面双语浮窗',
       'replica1.tabLan': '局域网手机同屏',
-      'replica1.badge': 'v3 交互切片 · 可点按',
       'hud.status': '字幕：开',
       'hud.scheme': '纯本地离线',
       'hud.swTrans': '译',
@@ -44,26 +59,27 @@
       'hud.sizeLg': '大',
       'hud.opacity': '不透明度',
       'hud.peer': '对方',
-      'hud.peerMeta': 'System Audio · EN → ZH',
+      'hud.peerMeta': 'EN → ZH',
       'hud.me': '我',
-      'hud.meMeta': 'PTT → Virtual Mic · ZH → EN',
-      'hud.hintLeft': '听译冷青 #3ecfb2 · 发言琥珀 #e8a33d',
+      'hud.meMeta': 'ZH → EN',
+      'hud.hintLeft': '实时双语字幕',
       'hud.hintRight': '点击 Aa 调整显示 · 收起可折叠成小条',
       'hud.collapsedStatus': '在听 · 字幕已收起',
       'hud.collapsedPtt': '按住 Option 说话',
       'hud.expand': '展开字幕',
-      'lan.qrNote': '同一 Wi-Fi 扫码即看，无需登录',
+      'lan.qrNote': '同一 Wi-Fi · 扫码即看 · 无需安装 App',
+      'lan.liveSync': '同步字幕中',
       'speak.kicker': 'SPEAK & VIRTUAL MIC',
       'speak.title': '按住说话，确认后再注进会场麦克风',
       'speak.sub':
         '听与说双通道完全隔离。按住热键收音、松手先看译文预览再确认发送，避免误触把半句话播进会议；也可切换「一直说」连续同传。',
-      'ptt.title': '虚拟麦克风状态机',
-      'ptt.idleOrig': '点击下方琥珀色按钮体验「收音 → 确认 → 注入」完整状态机。',
-      'ptt.idleTrans': '译文将在本地确认后再通过同传箱虚拟麦克风输出。',
-      'ptt.btnStart': '按住说话 (模拟收音)',
-      'ptt.btnStop': '松手完成收音',
+      'ptt.title': '按住热键说话',
+      'ptt.spaceKey': 'Space',
+      'ptt.idleOrig': '点击左侧 macOS 快捷键组合，体验中文发言实时转为英文译音并注进会场。',
+      'ptt.idleTrans': '松手先看译文预览，确认后再通过虚拟麦克风播出。',
       'ptt.btnConfirm': '发送注入',
       'ptt.btnDiscard': '放弃',
+      'ptt.micTag': '麦克风',
       'ptt.feishu': '飞书会议',
       'ptt.footnote': '内置回声消除（AEC）参考轨与说话前门限，防止把对方译音再次收进自己的麦克风。',
       'media.overlayTitle': '实机录制 · OverlayWindow 字幕浮窗',
@@ -91,7 +107,8 @@
       'dl.minBtn': '下载轻量版 DMG',
       'dl.notes': '发行说明 ↗',
       'dl.verifyTitle': '构建溯源与完整性校验',
-      'dl.verifySub': '每次发版均附带校验和与 SPDX SBOM',
+      'dl.packRec': '标准版',
+      'dl.packMin': '轻量版',
       'dl.copy': '复制命令',
       'dl.copied': '已复制',
       'dl.history': '查看全部历史版本',
@@ -116,7 +133,6 @@
       'hero.fact2': 'PolyForm Noncommercial 1.0.0',
       'replica1.tabHud': 'Desktop HUD',
       'replica1.tabLan': 'LAN Phone Mirror',
-      'replica1.badge': 'v3 Live Slice · Interactive',
       'hud.status': 'Captions: On',
       'hud.scheme': 'Local Offline',
       'hud.swTrans': 'Sub',
@@ -133,26 +149,27 @@
       'hud.sizeLg': 'L',
       'hud.opacity': 'Opacity',
       'hud.peer': 'Peer',
-      'hud.peerMeta': 'System Audio · EN → ZH',
+      'hud.peerMeta': 'EN → ZH',
       'hud.me': 'Me',
-      'hud.meMeta': 'PTT → Virtual Mic · ZH → EN',
-      'hud.hintLeft': 'Listen teal #3ecfb2 · Speak amber #e8a33d',
+      'hud.meMeta': 'ZH → EN',
+      'hud.hintLeft': 'Live bilingual captions',
       'hud.hintRight': 'Click Aa to customize · Collapse to pill',
       'hud.collapsedStatus': 'Listening · Captions collapsed',
       'hud.collapsedPtt': 'Hold Option to Speak',
       'hud.expand': 'Expand',
-      'lan.qrNote': 'Scan on the same Wi-Fi · No login required',
+      'lan.qrNote': 'Same Wi-Fi · Scan to follow live · No app needed',
+      'lan.liveSync': 'Live Sync',
       'speak.kicker': 'SPEAK & VIRTUAL MIC',
       'speak.title': 'Hold to speak, confirm before injecting',
       'speak.sub':
         'Listen and Speak pipelines stay isolated. Hold your hotkey to capture, preview the translation before sending into the meeting mic, or switch to continuous Live mode.',
-      'ptt.title': 'Virtual Mic State Machine',
-      'ptt.idleOrig': 'Click the amber button below to step through capturing → confirm → outputting.',
-      'ptt.idleTrans': 'Translations are previewed locally before injection into the virtual mic.',
-      'ptt.btnStart': 'Hold to Speak (Simulate)',
-      'ptt.btnStop': 'Release to Review',
+      'ptt.title': 'Push-to-Talk Hotkey',
+      'ptt.spaceKey': 'Space',
+      'ptt.idleOrig': 'Click the macOS shortcut keys to preview Mandarin speech morphing into live English audio.',
+      'ptt.idleTrans': 'Review the translated line before injecting it into the meeting microphone.',
       'ptt.btnConfirm': 'Send & Inject',
       'ptt.btnDiscard': 'Discard',
+      'ptt.micTag': 'Mic',
       'ptt.feishu': 'Lark / Feishu',
       'ptt.footnote': 'Built-in AEC reference track and pre-speech gate prevent translated playback from looping back.',
       'media.overlayTitle': 'Real App Capture · OverlayWindow HUD',
@@ -180,7 +197,8 @@
       'dl.minBtn': 'Download Minimal DMG',
       'dl.notes': 'Release Notes ↗',
       'dl.verifyTitle': 'Build Provenance & Integrity',
-      'dl.verifySub': 'Every release includes checksums and SPDX SBOM',
+      'dl.packRec': 'Recommended',
+      'dl.packMin': 'Minimal',
       'dl.copy': 'Copy',
       'dl.copied': 'Copied',
       'dl.history': 'Show all releases',
@@ -190,13 +208,15 @@
     },
   };
 
-  let currentLang = localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'zh-CN';
+  let currentLang = safeStorageGet(LANG_KEY) === 'en' ? 'en' : 'zh-CN';
   let currentEngine = 'local';
   let pttState = 'idle';
   let pttTimer = null;
   let pttStartMs = 0;
+  let selectedVerifyPack = 'recommended';
   let lastRepoData = null;
   let lastLatestRelease = null;
+  let lastLatestStale = false;
   let lastValidReleases = [];
 
   const ENGINE_DATA = {
@@ -331,7 +351,7 @@
 
   document.getElementById('lang-toggle').addEventListener('click', () => {
     currentLang = currentLang === 'en' ? 'zh-CN' : 'en';
-    localStorage.setItem(LANG_KEY, currentLang);
+    safeStorageSet(LANG_KEY, currentLang);
     applyLanguage();
   });
 
@@ -424,37 +444,31 @@
     pttCapsule.dataset.state = pttState;
     const isEn = currentLang === 'en';
     if (pttState === 'idle') {
-      pttStateLabel.textContent = isEn ? 'idle · Ready' : 'idle · 待命';
+      pttStateLabel.textContent = isEn ? 'Ready' : '待命';
       pttMeterFill.style.width = '0%';
       pttOrig.textContent = t('ptt.idleOrig');
       pttTrans.textContent = t('ptt.idleTrans');
-      pttHoldBtn.hidden = false;
-      pttHoldBtn.textContent = t('ptt.btnStart');
+      pttHoldBtn.disabled = false;
       pttConfirmBtn.hidden = true;
       pttDiscardBtn.hidden = true;
     } else if (pttState === 'capturing') {
-      pttStateLabel.textContent = isEn ? 'capturing · Listening' : 'capturing · 收音中';
-      pttOrig.textContent = isEn ? '“请把构建签名校验结果贴到 PR 评论里…”' : '“请把构建签名校验结果贴到 PR 评论里…”';
-      pttTrans.textContent = isEn
-        ? '“Please paste the build signature verification into the PR…”'
-        : '“Please paste the build signature verification into the PR…”';
-      pttHoldBtn.hidden = false;
-      pttHoldBtn.textContent = t('ptt.btnStop');
+      pttStateLabel.textContent = isEn ? 'Listening…' : '正在收音…';
+      pttOrig.textContent = '“下周二的上线计划不变，我们今天下午同步给欧洲团队。”';
+      pttTrans.textContent = '“Tuesday’s launch plan stays on track; we’ll sync with the Europe team…”';
+      pttHoldBtn.disabled = false;
       pttConfirmBtn.hidden = true;
       pttDiscardBtn.hidden = true;
     } else if (pttState === 'await_confirm') {
-      pttStateLabel.textContent = isEn ? 'await_confirm · Review' : 'await_confirm · 待确认';
+      pttStateLabel.textContent = isEn ? 'Review Translation' : '确认译文';
       pttMeterFill.style.width = '100%';
-      pttOrig.textContent = isEn ? '“请把构建签名校验结果贴到 PR 评论里。”' : '“请把构建签名校验结果贴到 PR 评论里。”';
-      pttTrans.textContent = isEn
-        ? '“Please paste the build signature verification into the PR comment.”'
-        : '“Please paste the build signature verification into the PR comment.”';
-      pttHoldBtn.hidden = true;
+      pttOrig.textContent = '“下周二的上线计划不变，我们今天下午同步给欧洲团队。”';
+      pttTrans.textContent = '“Tuesday’s launch plan stays on track; we’ll sync with the Europe team this afternoon.”';
+      pttHoldBtn.disabled = true;
       pttConfirmBtn.hidden = false;
       pttDiscardBtn.hidden = false;
     } else if (pttState === 'outputting') {
-      pttStateLabel.textContent = isEn ? 'outputting · Injecting' : 'outputting · 正在注入虚拟麦';
-      pttHoldBtn.hidden = true;
+      pttStateLabel.textContent = isEn ? 'Sent to Meeting Mic' : '已注入会场';
+      pttHoldBtn.disabled = true;
       pttConfirmBtn.hidden = true;
       pttDiscardBtn.hidden = true;
     }
@@ -623,11 +637,11 @@
 
     const res = await fetch(url, { headers });
     if (res.status === 304 && cached) {
-      return { data: cached.data, link: cached.link || '' };
+      return { data: cached.data, link: cached.link || '', stale: false };
     }
     if (!res.ok) {
       if (cached && cached.data) {
-        return { data: cached.data, link: cached.link || '' };
+        return { data: cached.data, link: cached.link || '', stale: true };
       }
       throw new Error(`GitHub API ${res.status}`);
     }
@@ -640,7 +654,7 @@
     } catch {
       // Ignore quota errors
     }
-    return { data, link };
+    return { data, link, stale: false };
   }
 
   function parseNextLink(linkHeader) {
@@ -655,16 +669,18 @@
 
   async function fetchAllReleases() {
     const all = [];
+    let anyStale = false;
     let url = RELEASES_API;
     let guard = 0;
     while (url && guard < 10) {
       guard += 1;
-      const { data, link } = await fetchJsonWithEtag(url);
+      const { data, link, stale } = await fetchJsonWithEtag(url);
+      if (stale) anyStale = true;
       if (!Array.isArray(data)) break;
       all.push(...data);
       url = parseNextLink(link);
     }
-    return all;
+    return { releases: all, stale: anyStale };
   }
 
   const validRelease = (r) =>
@@ -703,6 +719,60 @@
     statsEl.hidden = false;
   }
 
+  function renderVerifyPanel(rel) {
+    const assets = (rel && rel.assets) || [];
+    const rec = pickDmg(assets, 'recommended');
+    const min = pickDmg(assets, 'minimal');
+    const chosenDmg =
+      (selectedVerifyPack === 'minimal' ? min || rec : rec || min) || assets.find((a) => a.name.endsWith('.dmg'));
+
+    for (const btn of document.querySelectorAll('[data-verify-pack]')) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.verifyPack === selectedVerifyPack));
+    }
+
+    const shaSums = assets.find((a) => a.name === 'SHA256SUMS' || a.name === 'SHA256SUMS.txt');
+    const matchingSha =
+      (chosenDmg && assets.find((a) => a.name === `${chosenDmg.name}.sha256`)) ||
+      assets.find((a) => a.name.endsWith('.sha256') && a.name.includes(`-${selectedVerifyPack}-`)) ||
+      assets.find((a) => a.name.endsWith('.sha256'));
+    const sbom = assets.find((a) => a.name.includes('sbom') && a.name.endsWith('.json'));
+
+    const linkShaSums = document.getElementById('link-sha256sums');
+    const linkRecSha = document.getElementById('link-rec-sha');
+    const linkSbom = document.getElementById('link-sbom');
+
+    linkShaSums.hidden = !shaSums;
+    if (shaSums) {
+      linkShaSums.href = shaSums.browser_download_url;
+      linkShaSums.textContent = `${shaSums.name} ↗`;
+    }
+
+    linkRecSha.hidden = !matchingSha;
+    if (matchingSha) {
+      linkRecSha.href = matchingSha.browser_download_url;
+      linkRecSha.textContent = `${matchingSha.name} ↗`;
+    }
+
+    linkSbom.hidden = !sbom;
+    if (sbom) {
+      linkSbom.href = sbom.browser_download_url;
+      linkSbom.textContent = `${sbom.name} ↗`;
+    }
+
+    if (chosenDmg) {
+      document.getElementById('attest-cmd').textContent = `gh attestation verify ${chosenDmg.name} --repo ${REPO}`;
+    } else {
+      document.getElementById('attest-cmd').textContent = `gh attestation verify <${selectedVerifyPack}-dmg> --repo ${REPO}`;
+    }
+  }
+
+  for (const btn of document.querySelectorAll('[data-verify-pack]')) {
+    btn.addEventListener('click', () => {
+      selectedVerifyPack = btn.dataset.verifyPack;
+      renderVerifyPanel(lastLatestRelease);
+    });
+  }
+
   function renderLatestRelease(rel) {
     const assets = rel.assets || [];
     const rec = pickDmg(assets, 'recommended');
@@ -710,12 +780,13 @@
     const anyDmg = assets.find((a) => a.name.endsWith('.dmg'));
     const primary = rec || min || anyDmg;
 
+    const staleTag = lastLatestStale ? (currentLang === 'en' ? ' (cached)' : '（缓存）') : '';
     document.getElementById('hero-version').textContent = `macOS 15.0+ · Universal · ${rel.tag_name}`;
     document.getElementById('mobile-bar-ver').textContent = `${rel.tag_name} · macOS 15.0+`;
     document.getElementById('dl-subtitle').textContent =
       currentLang === 'en'
-        ? `Latest release: ${rel.tag_name} (published ${formatDate(rel.published_at)})`
-        : `当前最新：${rel.tag_name}（发布于 ${formatDate(rel.published_at)}）`;
+        ? `Latest release: ${rel.tag_name} (published ${formatDate(rel.published_at)})${staleTag}`
+        : `当前最新：${rel.tag_name}（发布于 ${formatDate(rel.published_at)}）${staleTag}`;
 
     if (primary) {
       const heroBtn = document.getElementById('hero-dl-btn');
@@ -725,7 +796,6 @@
       document.getElementById('hero-meta').textContent = `${primary.name} · ${formatSize(primary.size)}`;
       document.getElementById('nav-dl-btn').href = primary.browser_download_url;
       document.getElementById('mobile-dl-btn').href = primary.browser_download_url;
-      document.getElementById('attest-cmd').textContent = `gh attestation verify ${primary.name} --repo ${REPO}`;
     }
 
     if (rec) {
@@ -740,29 +810,7 @@
     document.getElementById('rec-notes').href = rel.html_url;
     document.getElementById('min-notes').href = rel.html_url;
 
-    const shaSums = assets.find((a) => a.name === 'SHA256SUMS' || a.name === 'SHA256SUMS.txt');
-    const recSha = assets.find((a) => a.name.endsWith('.sha256'));
-    const sbom = assets.find((a) => a.name.includes('sbom') && a.name.endsWith('.json'));
-
-    const linkShaSums = document.getElementById('link-sha256sums');
-    const linkRecSha = document.getElementById('link-rec-sha');
-    const linkSbom = document.getElementById('link-sbom');
-
-    if (shaSums) {
-      linkShaSums.href = shaSums.browser_download_url;
-      linkShaSums.textContent = `${shaSums.name} ↗`;
-      linkShaSums.hidden = false;
-    }
-    if (recSha) {
-      linkRecSha.href = recSha.browser_download_url;
-      linkRecSha.textContent = `${recSha.name} ↗`;
-      linkRecSha.hidden = false;
-    }
-    if (sbom) {
-      linkSbom.href = sbom.browser_download_url;
-      linkSbom.textContent = `${sbom.name} ↗`;
-      linkSbom.hidden = false;
-    }
+    renderVerifyPanel(rel);
 
     const highlightsEl = document.getElementById('release-highlights');
     const lines = (rel.body || '')
@@ -844,27 +892,40 @@
 
   async function hydrateGitHub() {
     try {
-      const [repoRes, allReleases] = await Promise.all([
+      const [repoRes, releasesRes] = await Promise.all([
         fetchJsonWithEtag(REPO_API).then((r) => r.data).catch(() => null),
         fetchAllReleases().catch(() => null),
       ]);
 
       lastRepoData = repoRes;
+      const allReleases = releasesRes ? releasesRes.releases : null;
+      const listStale = releasesRes ? releasesRes.stale : true;
       lastValidReleases = Array.isArray(allReleases) ? allReleases.filter(validRelease) : [];
 
-      let markedLatest = null;
+      let latestRes = null;
       if (allReleases === null || lastValidReleases.length > 0) {
-        markedLatest = await fetchJsonWithEtag(LATEST_API).then((r) => r.data).catch(() => null);
+        latestRes = await fetchJsonWithEtag(LATEST_API).catch(() => null);
       }
 
-      const latest =
-        (validRelease(markedLatest) && lastValidReleases.find((r) => r.tag_name === markedLatest.tag_name)) ||
-        (validRelease(markedLatest) ? markedLatest : null) ||
-        lastValidReleases.find((r) => !r.prerelease) ||
-        lastValidReleases[0] ||
-        null;
+      const freshMarkedLatest = latestRes && !latestRes.stale ? latestRes.data : null;
+      const staleMarkedLatest = latestRes && latestRes.stale ? latestRes.data : null;
+
+      let latest = null;
+      let latestStale = false;
+
+      if (validRelease(freshMarkedLatest)) {
+        latest = lastValidReleases.find((r) => r.tag_name === freshMarkedLatest.tag_name) || freshMarkedLatest;
+        latestStale = false;
+      } else if (lastValidReleases.length > 0) {
+        latest = lastValidReleases.find((r) => !r.prerelease) || lastValidReleases[0];
+        latestStale = listStale;
+      } else if (validRelease(staleMarkedLatest)) {
+        latest = staleMarkedLatest;
+        latestStale = true;
+      }
 
       lastLatestRelease = latest;
+      lastLatestStale = latestStale;
 
       if (repoRes || lastValidReleases.length) {
         renderRepoStats(repoRes, lastValidReleases);
@@ -874,12 +935,14 @@
         renderLatestRelease(latest);
         if (lastValidReleases.length) renderHistory(lastValidReleases);
       } else {
+        renderVerifyPanel(null);
         document.getElementById('dl-subtitle').textContent =
           currentLang === 'en'
             ? 'No public DMG release found yet. Visit GitHub Releases for builds.'
             : '当前尚未发布公开 DMG 安装包，可前往 GitHub Releases 查看。';
       }
     } catch {
+      renderVerifyPanel(null);
       document.getElementById('dl-subtitle').textContent =
         currentLang === 'en'
           ? 'Visit GitHub Releases directly to download the latest build.'

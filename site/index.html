@@ -75,7 +75,7 @@
           </div>
         </div>
 
-        <!-- Replica 1: OverlayWindow HUD + LAN QR / 390px Phone Mirror -->
+        <!-- Replica 1: OverlayWindow HUD + LAN QR / Vertical Smartphone Mirror -->
         <div class="replica-stage" aria-label="Interactive live HUD preview">
           <div class="stage-toolbar">
             <div class="stage-tabs" role="tablist" aria-label="Preview mode">
@@ -86,7 +86,6 @@
                 局域网手机同屏
               </button>
             </div>
-            <span class="stage-badge" data-i18n="replica1.badge">v3 交互切片 · 可点按</span>
           </div>
 
           <div id="panel-hud" class="hud-panel" role="tabpanel" aria-labelledby="tab-hud">
@@ -137,23 +136,23 @@
                   <div class="sub-row">
                     <div class="sub-speaker">
                       <span class="speaker-pill peer" data-i18n="hud.peer">对方</span>
-                      <span data-i18n="hud.peerMeta">System Audio · EN → ZH</span>
+                      <span data-i18n="hud.peerMeta">EN → ZH</span>
                     </div>
-                    <div class="sub-orig">Let’s lock the release window after QA verifies the DMG checksums.</div>
-                    <div class="sub-trans">等 QA 校验完 DMG 哈希值，我们就锁定本次发布窗口。</div>
+                    <div class="sub-orig">Can we move the European launch to next Tuesday so the retail partners are ready?</div>
+                    <div class="sub-trans">我们可以把欧洲上线改到下周二吗？这样零售合作伙伴也能同步就绪。</div>
                   </div>
                   <div class="sub-row is-me">
                     <div class="sub-speaker">
-                      <span data-i18n="hud.meMeta">PTT → Virtual Mic · ZH → EN</span>
+                      <span data-i18n="hud.meMeta">ZH → EN</span>
                       <span class="speaker-pill me" data-i18n="hud.me">我</span>
                     </div>
-                    <div class="sub-orig">好的，构建流水线已在本地离线签出 SHA256SUMS。</div>
-                    <div class="sub-trans">Sounds good, the pipeline has already generated SHA256SUMS locally.</div>
+                    <div class="sub-orig">没问题，我们今天下午就把新版物料和定价表发给欧洲团队。</div>
+                    <div class="sub-trans">Sure, we’ll send the updated assets and pricing sheet to the Europe team this afternoon.</div>
                   </div>
                 </div>
 
                 <div class="hud-footer">
-                  <span data-i18n="hud.hintLeft">听译冷青 #3ecfb2 · 发言琥珀 #e8a33d</span>
+                  <span data-i18n="hud.hintLeft">实时双语字幕</span>
                   <span data-i18n="hud.hintRight">点击 Aa 调整显示 · 收起可折叠成小条</span>
                 </div>
               </div>
@@ -174,26 +173,31 @@
           <div id="panel-lan" class="lan-mirror-grid" role="tabpanel" aria-labelledby="tab-lan" hidden>
             <div class="qr-card">
               <div class="qr-box" aria-label="LAN caption QR code">
-                <svg viewBox="0 0 21 21" width="96" height="96" shape-rendering="crispEdges">
+                <svg viewBox="0 0 21 21" width="100" height="100" shape-rendering="crispEdges">
                   <rect width="21" height="21" fill="#e8f0ee" />
                   <path fill="#0c1214" d="M1,1h7v7h-7zM2,2v5h5v-5zM3,3h3v3h-3zM13,1h7v7h-7zM14,2v5h5v-5zM15,3h3v3h-3zM1,13h7v7h-7zM2,14v5h5v-5zM3,15h3v3h-3zM9,2h2v2h-2zM9,6h1v3h-1zM11,4h1v4h-1zM2,9h3v1h-3zM6,10h3v2h-3zM10,10h3v1h-3zM14,9h2v2h-2zM17,10h3v1h-3zM10,13h2v2h-2zM13,12h2v3h-2zM16,13h4v2h-4zM9,16h3v3h-3zM13,16h2v4h-2zM16,17h2v2h-2zM19,16h1v4h-1z" />
                 </svg>
               </div>
-              <div class="qr-url">http://192.168.1.24:4820</div>
-              <span class="metric-label" data-i18n="lan.qrNote">同一 Wi-Fi 扫码即看，无需登录</span>
+              <span class="qr-caption" data-i18n="lan.qrNote">同一 Wi-Fi · 扫码即看 · 无需安装 App</span>
             </div>
             <div class="phone-mirror">
+              <div class="phone-notch" aria-hidden="true"></div>
               <div class="phone-status">
-                <span>390px Mirror · Live</span>
-                <span style="color: var(--accent-listen);">● WS Connected</span>
+                <span>9:41</span>
+                <span class="sync-live">
+                  <span class="sync-pulse" aria-hidden="true"></span>
+                  <span data-i18n="lan.liveSync">同步字幕中</span>
+                </span>
               </div>
-              <div class="sub-row">
-                <div class="sub-orig">Let’s lock the release window after QA verifies the DMG checksums.</div>
-                <div class="sub-trans" style="font-size: 16px;">等 QA 校验完 DMG 哈希值，我们就锁定本次发布窗口。</div>
-              </div>
-              <div class="sub-row is-me">
-                <div class="sub-orig">好的，构建流水线已在本地离线签出 SHA256SUMS。</div>
-                <div class="sub-trans" style="font-size: 15px;">Sounds good, the pipeline has already generated SHA256SUMS locally.</div>
+              <div class="phone-feed">
+                <div class="sub-row">
+                  <div class="sub-orig" style="font-size: 12px;">Can we move the European launch to next Tuesday so the retail partners are ready?</div>
+                  <div class="sub-trans" style="font-size: 15px;">我们可以把欧洲上线改到下周二吗？这样零售合作伙伴也能同步就绪。</div>
+                </div>
+                <div class="sub-row is-me">
+                  <div class="sub-orig" style="font-size: 12px;">没问题，我们今天下午就把新版物料和定价表发给欧洲团队。</div>
+                  <div class="sub-trans" style="font-size: 14px;">Sure, we’ll send the updated assets and pricing sheet to the Europe team this afternoon.</div>
+                </div>
               </div>
             </div>
           </div>
@@ -213,32 +217,44 @@
         </div>
 
         <div class="split-2">
-          <!-- Replica 2: PTT State Machine -->
+          <!-- Replica 2: Apple-grade macOS Shortcut + Waveform Capsule -->
           <div class="card">
-            <div>
-              <div class="ptt-capsule" id="ptt-capsule" data-state="idle">
-                <div class="ptt-header">
-                  <strong data-i18n="ptt.title">虚拟麦克风状态机</strong>
-                  <span class="ptt-state-pill" id="ptt-state-label">idle · 待命</span>
+            <div class="ptt-capsule" id="ptt-capsule" data-state="idle">
+              <div class="ptt-header">
+                <strong data-i18n="ptt.title">按住热键说话</strong>
+                <span class="ptt-state-pill" id="ptt-state-label">待命</span>
+              </div>
+
+              <div class="shortcut-capsule">
+                <button type="button" class="keycap-btn" id="ptt-hold-btn" aria-label="Simulate macOS push-to-talk shortcut">
+                  <kbd class="mac-key">⌃</kbd>
+                  <kbd class="mac-key">⌥</kbd>
+                  <kbd class="mac-key" data-i18n="ptt.spaceKey">Space</kbd>
+                </button>
+                <div class="waveform-bars" aria-hidden="true">
+                  <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
                 </div>
-                <div class="ptt-meter" aria-hidden="true">
-                  <div class="ptt-meter-fill" id="ptt-meter-fill"></div>
-                </div>
-                <div class="ptt-transcript">
-                  <div class="sub-orig" id="ptt-orig" data-i18n="ptt.idleOrig">点击下方琥珀色按钮体验「收音 → 确认 → 注入」完整状态机。</div>
-                  <div class="sub-trans" id="ptt-trans" style="font-size: 15px;" data-i18n="ptt.idleTrans">译文将在本地确认后再通过同传箱虚拟麦克风输出。</div>
-                </div>
-                <div class="ptt-actions" id="ptt-actions">
-                  <button type="button" class="btn btn-speak" id="ptt-hold-btn" data-i18n="ptt.btnStart">按住说话 (模拟收音)</button>
-                  <button type="button" class="btn btn-sm" id="ptt-confirm-btn" hidden data-i18n="ptt.btnConfirm">发送注入</button>
-                  <button type="button" class="btn btn-sm" id="ptt-discard-btn" hidden data-i18n="ptt.btnDiscard">放弃</button>
-                </div>
-                <div class="pulse-line" aria-hidden="true"></div>
-                <div class="vmic-targets">
-                  <div class="vmic-node"><span>Zoom</span><span class="metric-label">Virtual Mic</span></div>
-                  <div class="vmic-node"><span>Teams</span><span class="metric-label">Virtual Mic</span></div>
-                  <div class="vmic-node"><span data-i18n="ptt.feishu">飞书会议</span><span class="metric-label">Virtual Mic</span></div>
-                </div>
+              </div>
+
+              <div class="ptt-meter" aria-hidden="true">
+                <div class="ptt-meter-fill" id="ptt-meter-fill"></div>
+              </div>
+
+              <div class="ptt-transcript">
+                <div class="sub-orig" id="ptt-orig" data-i18n="ptt.idleOrig">点击左侧 macOS 快捷键组合，体验中文发言实时转为英文译音并注进会场。</div>
+                <div class="sub-trans" id="ptt-trans" style="font-size: 15px;" data-i18n="ptt.idleTrans">松手先看译文预览，确认后再通过虚拟麦克风播出。</div>
+              </div>
+
+              <div class="ptt-actions" id="ptt-actions">
+                <button type="button" class="btn btn-speak btn-sm" id="ptt-confirm-btn" hidden data-i18n="ptt.btnConfirm">发送注入</button>
+                <button type="button" class="btn btn-sm" id="ptt-discard-btn" hidden data-i18n="ptt.btnDiscard">放弃</button>
+              </div>
+
+              <div class="pulse-line" aria-hidden="true"></div>
+              <div class="vmic-targets">
+                <div class="vmic-node"><span>Zoom</span><span class="metric-label" data-i18n="ptt.micTag">麦克风</span></div>
+                <div class="vmic-node"><span>Teams</span><span class="metric-label" data-i18n="ptt.micTag">麦克风</span></div>
+                <div class="vmic-node"><span data-i18n="ptt.feishu">飞书会议</span><span class="metric-label" data-i18n="ptt.micTag">麦克风</span></div>
               </div>
             </div>
             <div class="metric-label" data-i18n="ptt.footnote">
@@ -407,7 +423,10 @@
         <div class="verify-box" id="verify-box">
           <div class="dl-head">
             <strong data-i18n="dl.verifyTitle">构建溯源与完整性校验</strong>
-            <span class="metric-label" data-i18n="dl.verifySub">每次发版均附带校验和与 SPDX SBOM</span>
+            <div class="verify-variant-tabs" role="group" aria-label="Installer variant for verification">
+              <button type="button" class="verify-variant-btn" data-verify-pack="recommended" aria-pressed="true" data-i18n="dl.packRec">标准版</button>
+              <button type="button" class="verify-variant-btn" data-verify-pack="minimal" aria-pressed="false" data-i18n="dl.packMin">轻量版</button>
+            </div>
           </div>
           <div class="verify-links" id="verify-links">
             <a id="link-sha256sums" href="https://github.com/LUX-2026/interpreter/releases/latest" target="_blank" rel="noreferrer" hidden>SHA256SUMS ↗</a>

@@ -349,19 +349,15 @@ svg {
 
 /* Hero Replica Stage */
 .replica-stage {
-  background: var(--surface);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-xl);
-  padding: 18px;
-  box-shadow: 0 28px 64px rgba(0, 0, 0, 0.55);
+  display: grid;
+  gap: 14px;
 }
 
 .stage-toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 12px;
-  margin-bottom: 14px;
   flex-wrap: wrap;
 }
 
@@ -645,11 +641,11 @@ svg {
   display: none;
 }
 
-/* LAN QR + 390px Phone Mirror */
+/* LAN QR + Vertical Smartphone Mirror */
 .lan-mirror-grid {
   display: grid;
-  grid-template-columns: 156px minmax(0, 1fr);
-  gap: 16px;
+  grid-template-columns: 184px minmax(0, 1fr);
+  gap: 20px;
   align-items: center;
 }
 
@@ -659,50 +655,98 @@ svg {
 }
 
 .qr-card {
-  background: var(--canvas);
+  background: var(--surface);
   border: 1px solid var(--hairline);
-  border-radius: 12px;
-  padding: 12px;
+  border-radius: 16px;
+  padding: 18px 14px;
   display: grid;
-  gap: 8px;
+  gap: 12px;
   justify-items: center;
   text-align: center;
 }
 
 .qr-box {
-  width: 112px;
-  height: 112px;
+  width: 116px;
+  height: 116px;
   padding: 8px;
-  border-radius: 8px;
+  border-radius: 10px;
   background: #e8f0ee;
   color: #0c1214;
 }
 
-.qr-url {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
+.qr-caption {
+  font-size: 12.5px;
   color: var(--ink-2);
-  word-break: break-all;
+  line-height: 1.45;
 }
 
 .phone-mirror {
-  border-radius: 18px;
-  border: 2px solid var(--line-strong);
-  background: var(--canvas);
-  padding: 12px 14px;
-  display: grid;
-  gap: 10px;
+  width: 100%;
+  max-width: 248px;
+  justify-self: center;
+  aspect-ratio: 9 / 15.5;
+  border-radius: 30px;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  background: linear-gradient(180deg, #10181a 0%, #0c1214 100%);
+  box-shadow: 0 24px 52px rgba(0, 0, 0, 0.55);
+  padding: 12px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.phone-notch {
+  width: 64px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  margin: 0 auto 2px;
 }
 
 .phone-status {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-family: var(--font-mono);
   font-size: 11px;
   color: var(--ink-2);
   border-bottom: 1px solid var(--hairline);
   padding-bottom: 8px;
+}
+
+.sync-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent-listen);
+  font-weight: 500;
+}
+
+.sync-pulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-listen);
+  box-shadow: 0 0 0 0 rgba(62, 207, 178, 0.55);
+  animation: syncPulse 2s ease-out infinite;
+}
+
+@keyframes syncPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(62, 207, 178, 0.55);
+  }
+  70% {
+    box-shadow: 0 0 0 6px rgba(62, 207, 178, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(62, 207, 178, 0);
+  }
+}
+
+.phone-feed {
+  display: grid;
+  gap: 12px;
+  flex: 1;
+  align-content: start;
 }
 
 /* Sections */
@@ -762,12 +806,8 @@ svg {
   gap: 20px;
 }
 
-/* Replica 2: PTT Virtual-Mic Capsule */
+/* Replica 2: Apple-grade macOS Shortcut + Waveform Capsule */
 .ptt-capsule {
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--line-strong);
-  background: var(--canvas);
-  padding: 18px;
   display: grid;
   gap: 16px;
 }
@@ -777,14 +817,14 @@ svg {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .ptt-state-pill {
-  padding: 3px 10px;
+  padding: 4px 12px;
   border-radius: var(--radius-pill);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
+  font-weight: 500;
   background: rgba(255, 255, 255, 0.06);
   color: var(--ink-2);
 }
@@ -804,8 +844,105 @@ svg {
   color: var(--accent-listen);
 }
 
+.shortcut-capsule {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--canvas);
+  border: 1px solid var(--line-strong);
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+
+.ptt-capsule[data-state="capturing"] .shortcut-capsule {
+  border-color: var(--accent-speak);
+  box-shadow: 0 0 0 3px var(--accent-speak-soft);
+}
+
+.ptt-capsule[data-state="outputting"] .shortcut-capsule {
+  border-color: var(--accent-listen);
+  box-shadow: 0 0 0 3px var(--accent-listen-soft);
+}
+
+.keycap-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: linear-gradient(180deg, #212c2f 0%, #151d20 100%);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.65);
+  transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+.keycap-btn:hover {
+  border-color: rgba(255, 255, 255, 0.32);
+  transform: translateY(-1px);
+}
+
+.keycap-btn:active,
+.ptt-capsule[data-state="capturing"] .keycap-btn {
+  transform: translateY(1px);
+  box-shadow: 0 0 0 rgba(0, 0, 0, 0.65);
+  border-color: var(--accent-speak);
+}
+
+.mac-key {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.waveform-bars {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  flex: 1;
+  justify-content: flex-end;
+}
+
+.waveform-bars span {
+  width: 3px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--ink-3);
+  transition: height 140ms ease, background 140ms ease;
+}
+
+.ptt-capsule[data-state="capturing"] .waveform-bars span {
+  background: var(--accent-speak);
+  animation: waveBounce 650ms ease-in-out infinite alternate;
+}
+
+.ptt-capsule[data-state="outputting"] .waveform-bars span {
+  background: var(--accent-listen);
+  animation: waveBounce 520ms ease-in-out infinite alternate;
+}
+
+.waveform-bars span:nth-child(2n) { animation-delay: 110ms; }
+.waveform-bars span:nth-child(3n) { animation-delay: 220ms; }
+.waveform-bars span:nth-child(4n) { animation-delay: 330ms; }
+
+@keyframes waveBounce {
+  from { height: 6px; }
+  to { height: 24px; }
+}
+
 .ptt-meter {
-  height: 8px;
+  height: 4px;
   border-radius: var(--radius-pill);
   background: rgba(255, 255, 255, 0.06);
   overflow: hidden;
@@ -825,13 +962,13 @@ svg {
 }
 
 .ptt-transcript {
-  min-height: 74px;
-  padding: 12px 14px;
+  min-height: 76px;
+  padding: 14px 16px;
   border-radius: var(--radius-md);
-  background: var(--surface);
+  background: var(--canvas);
   border: 1px solid var(--hairline);
   display: grid;
-  gap: 4px;
+  gap: 6px;
 }
 
 .ptt-actions {
@@ -863,17 +1000,18 @@ svg {
   padding: 10px 12px;
   border-radius: var(--radius-md);
   border: 1px solid var(--hairline);
-  background: var(--surface);
+  background: var(--canvas);
   display: flex;
   align-items: center;
   justify-content: space-between;
   font-size: 12.5px;
   color: var(--ink-2);
-  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease);
+  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease), background var(--dur) var(--ease);
 }
 
 .ptt-capsule[data-state="outputting"] .vmic-node {
-  border-color: rgba(62, 207, 178, 0.5);
+  border-color: rgba(62, 207, 178, 0.55);
+  background: var(--accent-listen-soft);
   color: var(--ink);
 }
 
@@ -1123,6 +1261,30 @@ svg {
   background: var(--surface);
   display: grid;
   gap: 14px;
+}
+
+.verify-variant-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-md);
+  background: var(--canvas);
+  border: 1px solid var(--hairline);
+}
+
+.verify-variant-btn {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+.verify-variant-btn[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--ink);
 }
 
 .verify-links {
