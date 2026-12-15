@@ -270,30 +270,25 @@ describe('无吸底页脚（§1.7）与读屏', () => {
     await mount();
     expect(screen.queryByTestId('status-page')).toBeNull();
     expect(document.querySelector('[data-testid="meeting-hotword"]')).toBeNull();
-    const btn = screen.getByTestId('status-bar-retest-all') as HTMLButtonElement;
+    const btn = screen.getByTestId('checks-detail-trigger') as HTMLButtonElement;
     btn.focus();
     expect(btn).toHaveFocus();
   });
 });
 
-describe('首页结论条（票 09）', () => {
-  it('结论条是主结论：状态点 + 一句结论 + 右侧唯一的「全部重测」，检查卡不再重复', async () => {
+describe('首页就绪卡与设置页结论条（Home 不重复渲染 StatusBar）', () => {
+  it('首页由就绪摘要卡/待办清单承担结论与重测，不渲染重复的 global-status-bar', async () => {
     const { st } = await mount();
-    const bar = screen.getByTestId('global-status-bar');
-    const dot = screen.getByTestId('status-bar-dot');
-    expect(bar.contains(dot)).toBe(true);
-    expect(dot).toHaveAttribute('data-level');
-    expect(screen.getByTestId('status-bar-text')).toHaveTextContent('可以开会了');
-    const action = screen.getByTestId('status-bar-retest-all');
-    expect(action).toHaveTextContent('全部重测');
-    expect(bar.contains(action)).toBe(true);
-    expect(screen.queryByTestId('checks-retest-all')).toBeNull();
-
+    expect(screen.queryByTestId('global-status-bar')).toBeNull();
+    const action = screen.getByTestId('checks-detail-trigger');
     await fireEvent.click(action);
+    await tick();
+    const retest = screen.getByTestId('diag-recheck-all');
+    await fireEvent.click(retest);
     await waitFor(() => expect(st.api.start).toHaveBeenCalledWith('manual'));
   });
 
-  it('「全部重测」只属于设备状态页：切到历史记录后不渲染结论条', async () => {
+  it('切到历史记录后不渲染结论条', async () => {
     await mount();
     await fireEvent.click(nav('历史记录'));
     await waitFor(() => expect(page()).toBe('hist'));
@@ -301,19 +296,19 @@ describe('首页结论条（票 09）', () => {
     expect(screen.queryByTestId('status-bar-retest-all')).toBeNull();
   });
 
-  it('设备状态页 = 路由 home：设置页无「全部重测」，旧 #/status 深链归一到 home 后仍有', async () => {
+  it('设备状态页 = 路由 home：设置页渲染 global-status-bar，旧 #/status 深链归一到 home', async () => {
     await mount();
-    expect(screen.getByTestId('status-bar-retest-all')).toBeTruthy();
+    expect(screen.queryByTestId('global-status-bar')).toBeNull();
 
     await fireEvent.click(nav('设置'));
     await waitFor(() => expect(page()).toBe('settings'));
     expect(screen.getByTestId('global-status-bar')).toBeTruthy();
     expect(screen.queryByTestId('status-bar-retest-all')).toBeNull();
 
-    // 旧独立体检页已删除：`#/status` 归一为 `home`，页面级动作随设备状态页恢复。
+    // 旧独立体检页已删除：`#/status` 归一为 `home`。
     location.hash = '#/status';
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     await waitFor(() => expect(page()).toBe('home'));
-    expect(screen.getByTestId('status-bar-retest-all')).toBeTruthy();
+    expect(screen.getByTestId('device-checks')).toBeTruthy();
   });
 });

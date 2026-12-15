@@ -50,31 +50,13 @@
     ></span>
     <span class={expanded ? 'text-body font-semibold' : 'text-body font-medium'} data-testid="status-bar-text">{state.text}</span>
     {#if state.action === 'fix'}
-      {#if primaryFix}
-        <Button variant="secondary" size="sm" data-testid="status-bar-fix" onclick={() => onFix?.(state.firstProblemId)}>
-          {t('conclusion.fix')}
-        </Button>
-      {:else}
-        <button
-          type="button"
-          class="bar-link cursor-pointer border-0 bg-transparent p-0 text-body underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-          style:color="var(--accent)"
-          data-testid="status-bar-fix"
-          onclick={() => onFix?.(state.firstProblemId)}
-        >
-          {t('conclusion.fix')}
-        </button>
-      {/if}
+      <Button variant="primary" size="sm" data-testid="status-bar-fix" onclick={() => onFix?.(state.firstProblemId)}>
+        {t('conclusion.fix')}
+      </Button>
     {:else if state.action === 'recheck'}
-      <button
-        type="button"
-        class="bar-link cursor-pointer border-0 bg-transparent p-0 text-body underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-        style:color="var(--accent)"
-        data-testid="status-bar-recheck"
-        onclick={() => onRecheck?.()}
-      >
+      <Button variant="primary" size="sm" data-testid="status-bar-recheck" onclick={() => onRecheck?.()}>
         {t('conclusion.recheck')}
-      </button>
+      </Button>
     {/if}
     {#if state.extraCount > 0 || retestAll}
       <span class="ml-auto flex items-center gap-3">

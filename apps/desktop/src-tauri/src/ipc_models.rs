@@ -711,16 +711,51 @@ pub(crate) fn required_models_ok(config: &ptt_core::Config, roots: &ModelRoots) 
     Some(current_plan(config, roots)?.core_ready)
 }
 
+/// 当前配置（含运行中云端降级回本地）是否需要本地 TTS 合成模型：
+/// 开启「听译文朗读」且旁听实际走本地，或开启发言且发言实际走本地。
+fn tts_needed(
+    config: &ptt_core::Config,
+    listen_fallen_back_to_local: bool,
+    speak_fallen_back_to_local: bool,
+) -> bool {
+    let listen_voice = config.get_bool("listen.voice").unwrap_or(false);
+    let listen_cloud =
+        config.get_str("link.listen.scheme") == Some("cloud") && !listen_fallen_back_to_local;
+    let speak_on = config.speak_mode() != ptt_core::SpeakMode::Off;
+    let speak_cloud =
+        config.get_str("link.speak.scheme") == Some("cloud") && !speak_fallen_back_to_local;
+    (listen_voice && !listen_cloud) || (speak_on && !speak_cloud)
+}
+
 /// 当前计划里缺了哪些用途（去重、按槽顺序）。
 /// 与 [`required_models_ok`] 刻意分开：后者是「旁听起不起得来」（vad/asr），这里是设备状态「模型」行要显示的缺项归因。
+#[cfg(test)]
 pub(crate) fn required_model_roles_missing(
     config: &ptt_core::Config,
     roots: &ModelRoots,
 ) -> Option<Vec<ModelRoleDto>> {
+    required_model_roles_missing_with_fallback(config, roots, false, false)
+}
+
+/// 考虑运行中云端已降级回本地时的缺失用途归因。
+pub(crate) fn required_model_roles_missing_with_fallback(
+    config: &ptt_core::Config,
+    roots: &ModelRoots,
+    listen_fallen_back_to_local: bool,
+    speak_fallen_back_to_local: bool,
+) -> Option<Vec<ModelRoleDto>> {
     let plan = current_plan(config, roots)?;
+    let need_tts = tts_needed(
+        config,
+        listen_fallen_back_to_local,
+        speak_fallen_back_to_local,
+    );
     let mut roles = Vec::new();
     for row in plan.rows.iter().filter(|r| r.supported && !r.ready) {
         let role = ModelRoleDto::of_id(&row.model_id);
+        if role == ModelRoleDto::Tts && !need_tts {
+            continue;
+        }
         if !roles.contains(&role) {
             roles.push(role);
         }
@@ -2225,9 +2260,12 @@ mod tests {
     #[test]
     fn required_roles_missing_dedupes_asr_and_keeps_manifest_order() {
         let d = tempfile::tempdir().unwrap();
+        let cfg = ptt_core::Config::from_value(serde_json::json!({
+            "speak": { "mode": "hold" }
+        }))
+        .unwrap();
         assert_eq!(
-            required_model_roles_missing(&ptt_core::Config::default(), &ModelRoots::new(d.path()),)
-                .unwrap(),
+            required_model_roles_missing(&cfg, &ModelRoots::new(d.path())).unwrap(),
             vec![
                 ModelRoleDto::Asr,
                 ModelRoleDto::Punct,
@@ -2236,6 +2274,46 @@ mod tests {
             ]
         );
         assert_eq!(ModelRoleDto::of_id("unknown-model"), ModelRoleDto::Other);
+    }
+
+    #[test]
+    fn required_roles_missing_gates_tts_by_speak_listen_voice_and_scheme() {
+        let d = tempfile::tempdir().unwrap();
+        let listen_only = ptt_core::Config::from_value(serde_json::json!({
+            "speak": { "mode": "off" },
+            "listen": { "voice": false }
+        }))
+        .unwrap();
+        let roles = required_model_roles_missing(&listen_only, &ModelRoots::new(d.path())).unwrap();
+        assert!(
+            !roles.contains(&ModelRoleDto::Tts),
+            "纯旁听不开朗读不应要求 TTS: {roles:?}"
+        );
+
+        let listen_voice_on = ptt_core::Config::from_value(serde_json::json!({
+            "speak": { "mode": "off" },
+            "listen": { "voice": true },
+            "link": { "listen": { "scheme": "local" } }
+        }))
+        .unwrap();
+        let roles =
+            required_model_roles_missing(&listen_voice_on, &ModelRoots::new(d.path())).unwrap();
+        assert!(
+            roles.contains(&ModelRoleDto::Tts),
+            "开启听译文朗读应要求 TTS: {roles:?}"
+        );
+
+        let cloud_speak = ptt_core::Config::from_value(serde_json::json!({
+            "speak": { "mode": "hold" },
+            "listen": { "voice": false },
+            "link": { "speak": { "scheme": "cloud" } }
+        }))
+        .unwrap();
+        let roles = required_model_roles_missing(&cloud_speak, &ModelRoots::new(d.path())).unwrap();
+        assert!(
+            !roles.contains(&ModelRoleDto::Tts),
+            "发言走云端且不开朗读不应要求 TTS: {roles:?}"
+        );
     }
 
     #[test]

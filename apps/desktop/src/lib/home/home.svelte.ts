@@ -5,15 +5,18 @@ import { listen } from '@tauri-apps/api/event';
 import { commands, events } from '$lib/bindings';
 import type {
   AudioDevicesDto,
+  AudioLevelsData,
   CapabilityReportDto,
   CloudStatusDto,
   DefaultInputSnap,
   DeviceChangedData,
+  DownloadProgressData,
   ListenUnreadSnapshot,
   MicRoutingFactsDto,
   OverlayModeChangedData,
   PanicResumeDto,
   PerfWarningData,
+  PermChangedData,
   RecordSetResultDto,
   RecordStateDto,
   RecordStopped,
@@ -82,6 +85,12 @@ export interface HomeApi {
   deviceChanged: Listen<DeviceChangedData>;
   /** `perf_warning`：卡顿/资源提示，只作详情里的建议，不自动改任何用户选项。 */
   perfWarning: Listen<PerfWarningData>;
+  /** `perm_changed`：权限实时变化 → 局部更新权限状态，无需整页重测即可消红。 */
+  permChanged?: Listen<PermChangedData>;
+  /** `download_progress`：模型下载实时进度。 */
+  downloadProgress?: Listen<DownloadProgressData>;
+  /** `audio_levels`：实时麦克风电平（dBFS）与发声标记。 */
+  audioLevels?: Listen<AudioLevelsData>;
   /** 首页崩溃恢复行（WD-5）：上次异常中断的场次摘要；没有则为 null。 */
   recoveryAbnormalGet(): Promise<RecoveryAbnormalDto | null>;
   /** 点进该场后让恢复行消失（同一场只提示一次）。 */
@@ -124,6 +133,9 @@ export const tauriHomeApi: HomeApi = {
   configChanged: (cb) => listen<{ paths: string[] }>('config://changed', (e) => cb(e.payload)),
   deviceChanged: on(events.deviceChanged),
   perfWarning: on(events.perfWarning),
+  permChanged: on(events.permChanged),
+  downloadProgress: on(events.downloadProgress),
+  audioLevels: on(events.audioLevels),
   recoveryAbnormalGet: async () => unwrap(await commands.recoveryAbnormalGet()) ?? null,
   recoveryAbnormalDismiss: async () => {
     unwrap(await commands.recoveryAbnormalDismiss());
@@ -192,6 +204,13 @@ export class HomeStore {
   nowMs = $state(Date.now());
   /** 上次异常中断的场次（WD-5）：有值时首页在控制区之上显示一行恢复事实；点进该场后清掉。 */
   recovery = $state<RecoveryAbnormalDto | null>(null);
+  /** 事件驱动的权限实时覆盖（`perm_changed`）：按 kind 记录最新状态，立即反映到就绪清单。 */
+  permOverrides = $state<Partial<Record<'microphone' | 'system_audio', string>>>({});
+  /** 事件驱动的模型下载进度（`download_progress`）。 */
+  downloadProgress = $state<{ model: string; file: string; doneBytes: number; totalBytes: number; percent: number } | null>(null);
+  /** 实时麦克风电平（`audio_levels`）：dBFS 与最近是否检测到说话。 */
+  micLevelDb = $state<number | null>(null);
+  voicedRecent = $state(false);
   private off: (() => void) | null = null;
   private offConfig: (() => void) | null = null;
   private offExtras: Array<() => void> = [];
@@ -258,6 +277,41 @@ export class HomeStore {
         () => a.perfWarning((d) => {
           if (isStutterKind(d.kind)) this.stutter = true;
         }),
+        ...(a.permChanged
+          ? [
+              () =>
+                a.permChanged!((d) => {
+                  if (d.kind === 'microphone' || d.kind === 'system_audio') {
+                    this.permOverrides = { ...this.permOverrides, [d.kind]: d.state };
+                  }
+                }),
+            ]
+          : []),
+        ...(a.downloadProgress
+          ? [
+              () =>
+                a.downloadProgress!((d) => {
+                  const total = Math.max(0, d.total_bytes);
+                  const done = Math.max(0, d.done_bytes);
+                  const percent = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+                  const dlState = (d as { state?: unknown }).state;
+                  if (dlState === 'failed' || dlState === 'cancelled' || (total > 0 && done >= total)) {
+                    this.downloadProgress = null;
+                  } else {
+                    this.downloadProgress = { model: d.model, file: d.file, doneBytes: done, totalBytes: total, percent };
+                  }
+                }),
+            ]
+          : []),
+        ...(a.audioLevels
+          ? [
+              () =>
+                a.audioLevels!((d) => {
+                  this.micLevelDb = d.mic_dbfs ?? null;
+                  this.voicedRecent = d.voiced_recent;
+                }),
+            ]
+          : []),
       ]);
       if (token !== this.token) {
         off();

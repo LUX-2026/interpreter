@@ -119,7 +119,7 @@
   onDestroy(detachSelftest);
 
   // 三页常驻状态条：同一份体检结果 + 同一份翻译配置实时态 + 同一个共享事实，三页显示逐字相同（主窗口 §1.5）。
-  const translateRealtime = $derived(deriveTranslateRealtime(home.config, selftest.result?.items ?? null));
+  const translateRealtime = $derived(deriveTranslateRealtime(home.config, selftest.result?.items ?? null, home.cloudStatus));
   const statusState = $derived(
     deriveStatusBar({
       // 跑完之前一律「正在检查」：旧结果在重测期间不作数，绝不提前承诺「可以开会了」。
@@ -441,13 +441,12 @@
       <!-- AI 服务引导（票 22）：引导走完但 AI 未配置；有 tray 横幅时让位，不并排两条「下一步」。 -->
       <SetupAiBanner visible={showAiBanner} onGo={goSetupAi} />
 
-      <!-- Compact 32px header status row on home/settings only; expands into card on failure/action. -->
-      {#if route.page === 'home' || route.page === 'settings'}
+      <!-- Compact header status row on settings only; Home renders its own Ready Summary / Todo Cards. -->
+      {#if route.page === 'settings'}
         <StatusBar
           state={statusState}
           onFix={(id) => void goFix(id)}
           onRecheck={recheckPermissions}
-          retestAll={route.page === 'home' ? { disabled: selftest.running, run: () => void selftest.start('manual') } : null}
         />
       {/if}
 

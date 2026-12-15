@@ -1599,8 +1599,7 @@ fn gemini_status(cfg: &Config, adc: bool) -> CloudProviderStatusDto {
         .get_str("link.cloud.gemini.location")
         .unwrap_or("global")
         .trim();
-    // 检查顺序（批 D）：凭据 → 项目 → 区域 → 模型。区域在两种模式、两种认证下都参与
-    // `LiveConfig::validate`，旧配置里的非 global 值必须在选择处就给出原因，不能到建连才失败。
+    // 检查顺序（批 D）：凭据 → 项目（仅 ADC 必填）→ 区域 → 模型。
     let reason = if auth == "api_key" {
         let key = cfg
             .get_str("link.cloud.gemini.api_key")
@@ -1608,9 +1607,7 @@ fn gemini_status(cfg: &Config, adc: bool) -> CloudProviderStatusDto {
             .trim();
         if key.is_empty() {
             Some("api_key_missing")
-        } else if project.is_empty() {
-            Some("project_missing")
-        } else if location != ptt_link::protocol::SUPPORTED_LOCATION {
+        } else if !ptt_link::protocol::is_valid_location(location) {
             Some("location_unsupported")
         } else if mode == "live" && model.is_empty() {
             Some("model_missing")
@@ -1621,7 +1618,7 @@ fn gemini_status(cfg: &Config, adc: bool) -> CloudProviderStatusDto {
         Some("adc_missing")
     } else if project.is_empty() {
         Some("project_missing")
-    } else if location != ptt_link::protocol::SUPPORTED_LOCATION {
+    } else if !ptt_link::protocol::is_valid_location(location) {
         Some("location_unsupported")
     } else if mode == "live" && model.is_empty() {
         Some("model_missing")
@@ -2103,9 +2100,17 @@ pub async fn cloud_gemini_catalog(
         };
         (token, false)
     };
-    let cat =
-        ptt_link::catalog::fetch_gemini_catalog(&credential, is_api_key, Some(&effective_project))
-            .await;
+    let effective_location = cfg
+        .get_str("link.cloud.gemini.location")
+        .unwrap_or("global")
+        .to_owned();
+    let cat = ptt_link::catalog::fetch_gemini_catalog_in_location(
+        &credential,
+        is_api_key,
+        Some(&effective_project),
+        &effective_location,
+    )
+    .await;
     Ok(GeminiCatalogDto {
         models: cat.models,
         voices: cat.voices,
@@ -3227,26 +3232,31 @@ mod link_status_tests {
         assert_eq!(doubao_config_reason(E::MissingCredential), "config_invalid");
     }
 
-    /// 批 D：非 global 区域在选择处就报原因（旧配置 / 手改），不静默到建连才失败。
+    /// 非法区域格式在选择处就报原因；合法非 global 区域（如 us-central1）放行并轮到模型校验。
     #[test]
     fn gemini_reports_unsupported_location_before_model() {
         let bad = cfg(json!({"link": {"cloud": {"gemini": {
-            "auth": "adc", "project": "p1", "location": "us-central1",
+            "auth": "adc", "project": "p1", "location": "us central1",
             "mode": "live", "model": ""
         }}}}));
         assert_eq!(
             cloud_status_of(&bad, true).gemini.reason.as_deref(),
             Some("location_unsupported"),
-            "区域先于模型报：改回 global 才轮到模型"
+            "非法区域格式先于模型报"
         );
-        let fixed = cfg(json!({"link": {"cloud": {"gemini": {
-            "auth": "adc", "project": "p1", "location": "global",
+        let regional = cfg(json!({"link": {"cloud": {"gemini": {
+            "auth": "adc", "project": "p1", "location": "us-central1",
             "mode": "live", "model": ""
         }}}}));
         assert_eq!(
-            cloud_status_of(&fixed, true).gemini.reason.as_deref(),
-            Some("model_missing")
+            cloud_status_of(&regional, true).gemini.reason.as_deref(),
+            Some("model_missing"),
+            "合法非 global 区域放行"
         );
+        let api_key_no_project = cfg(json!({"link": {"cloud": {"gemini": {
+            "auth": "api_key", "api_key": "k", "project": "", "location": "us-central1"
+        }}}}));
+        assert!(cloud_status_of(&api_key_no_project, false).gemini.available);
     }
 }
 

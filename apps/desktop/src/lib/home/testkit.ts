@@ -34,6 +34,9 @@ export function fakeHome(
     config: [] as Cb<{ paths: string[] }>[],
     device: [] as Cb<import('$lib/bindings').DeviceChangedData>[],
     perf: [] as Cb<import('$lib/bindings').PerfWarningData>[],
+    perm: [] as Cb<import('$lib/bindings').PermChangedData>[],
+    download: [] as Cb<import('$lib/bindings').DownloadProgressData>[],
+    audioLevels: [] as Cb<import('$lib/bindings').AudioLevelsData>[],
   };
   const listen =
     <T>(list: Cb<T>[]) =>
@@ -88,6 +91,9 @@ export function fakeHome(
     configChanged: listen(cbs.config),
     deviceChanged: listen(cbs.device),
     perfWarning: listen(cbs.perf),
+    permChanged: listen(cbs.perm),
+    downloadProgress: listen(cbs.download),
+    audioLevels: listen(cbs.audioLevels),
     recoveryAbnormalGet: vi.fn(async () => over.recovery ?? null),
     recoveryAbnormalDismiss: vi.fn(async () => {}),
     unsavedSubtitleHasContent: vi.fn(async () => over.subtitleContent ?? false),
@@ -98,6 +104,9 @@ export function fakeHome(
     overlayMode: (mode: string) => cbs.mode.forEach((f) => f({ mode, reason: 'fullscreen' } as never)),
     mute: (on: boolean) => cbs.mute.forEach((f) => f({ on })),
     lock: (locked: boolean) => cbs.lock.forEach((f) => f({ locked })),
+    perm: (d: import('$lib/bindings').PermChangedData) => cbs.perm.forEach((f) => f(d)),
+    download: (d: import('$lib/bindings').DownloadProgressData) => cbs.download.forEach((f) => f(d)),
+    audioLevels: (d: import('$lib/bindings').AudioLevelsData) => cbs.audioLevels.forEach((f) => f(d)),
     selftestDone: () => cbs.done.forEach((f) => f(null)),
     unread: (d: unknown) => cbs.unread.forEach((f) => f(d as never)),
     config: (paths: string[]) => cbs.config.forEach((f) => f({ paths })),

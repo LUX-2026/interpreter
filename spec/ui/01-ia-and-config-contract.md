@@ -6,7 +6,7 @@
 
 | 界面 | 入口 / 根文件 | 主职责 | 允许的控件 | 明确排除 |
 |---|---|---|---|---|
-| **Home（首页）** | `apps/desktop/src/lib/home/HomePage.svelte` | **仅负责**运行状态、硬件/权限自检与诊断 | 顶部操作横幅（`onboarding`、`notifyDenied`、`recovery`）；`DeviceChecks`（6 项自检行 + 行内修复/重测）；`MicRoutingFacts`；`LatencyCard` | 持久化配置分组、音色选择、翻译方案配置、会中总开关、静态图例表与大段风险/原因说明 |
+| **Home（首页）** | `apps/desktop/src/lib/home/HomePage.svelte` | **仅负责**运行状态、硬件/权限自检与诊断 | 顶部操作横幅（`onboarding`、`notifyDenied`、`recovery`）；`DeviceChecks`（全部就绪时展示「实时就绪摘要卡」+ 3 格微摘要；有缺口时按「授权 → 翻译 → 模型与虚拟麦」优先级展示可行动待办卡片；诊断详情默认收进 `CollapsibleSection`，含 6 项基线、重新校验环境、实时麦克风电平条、独立测试音、`MicRoutingFacts`、动态方案 `LatencyCard`、`CapabilityCard`、`CloudUsage`） | 持久化配置分组、音色选择、翻译方案配置、会中总开关、静态图例表与大段风险/原因说明 |
 | **Settings（设置）** | `apps/desktop/src/lib/settings/SettingsShell.svelte`、`apps/desktop/src/lib/settings/page/SettingsPage.svelte` | 所有持久化偏好、设备、翻译后端、模型、热键的**唯一完整配置中心**（无二级/三级页面与搜索框） | 按**设备与声音 → 语言与翻译 → 字幕 → 说话方式 → 工具与高级设置 → 关于与网络**排序，各组细分旋钮收纳在各自的「高级」折叠区；「本机模型 / 快捷键 / 常用方案 / 术语表 / 常用语 / 高级设置 / 关于」统一通过居中 Modal 弹框打开；全局「高级设置」弹窗仅保留本机能力/内存门、防休眠、重引导与备份恢复 | 独立二级/三级页面路由（`settings/sub/*`、`settings/adv`）、设置搜索框（`SettingsSearch`）、独立 `MicGuidePage`、模型「推荐组合 / 更改组合 / 组合内」概念、常用语「重播上一句」、说教式「音频/文字去云端」说明文案 |
 | **Panel（面板）** | `apps/desktop/src/windows/panel/PanelWindow.svelte`、`apps/desktop/src/lib/panel/PanelBody.svelte` | **会中**轻量运行期开关与状态 | `run.enabled` 开关 + 状态/结论；轻量 3 路翻译方式切换（按方向切换 `纯本地` / `云端文字` / `云端音到音`）；`listen.enabled`、`listen.voice`、`link.listen.source`、`link.listen.room_mic`、`speak.mode`、`llm.tasks.minutes.enabled`、`record` 运行期开关；只读设备/语言摘要 + 深链至 Settings | 服务商/模式/API Key 表单；音色选择器与模型下载；持久化设备选择器（深链至 Settings） |
 | **History（历史）** | `apps/desktop/src/lib/history/HistoryPage.svelte` | 会话归档、逐字稿回看、说话人命名、回放与导出 | 会话列表、搜索、逐字稿视图、说话人改名/合并（`SpeakersPanel`）、`ReplayPanel`、`SummaryCard`、`ExportMenu` | 写入 `perf.diarization` 的控件（仅只读 `perf.diarization !== 'off'`） |
@@ -15,7 +15,7 @@
 
 ### 界面职责与统一规则
 
-1. **Home 仅负责诊断**：`HomePage.svelte` 只渲染顶部横幅（`home-onboarding`、`home-notify-denied`、`home-recovery`）、`DeviceChecks`、`MicRoutingFacts` 与 `LatencyCard`，不承载配置分组。
+1. **Home 仅负责诊断**：`HomePage.svelte` 只渲染顶部横幅（`home-onboarding`、`home-notify-denied`、`home-recovery`）与 `DeviceChecks`（就绪摘要卡 / 优先级待办卡片 + 默认折叠的诊断详情含 `MicRoutingFacts`、`LatencyCard`），不承载配置分组。
 2. **Settings 全弹窗化与分组结构**：取消所有设置二级/三级页面与设置搜索框，主窗口左侧导航恒定保留 `设备状态 / 历史记录 / 设置` 3 项；主设置页包含「设备与声音」「语言与翻译」「字幕」「说话方式」「工具与高级设置」「关于与网络」，各组细分旋钮收纳在各自的「高级」折叠区，全局「高级设置」弹窗仅保留本机能力/内存门、防休眠、重引导与备份恢复。
 3. **Settings 子弹窗与音色/模型/快捷键/常用语收敛**：`朗读` 下支持直接列表选择中文/英文声音；`ModelsPage` 移除「推荐组合 / 更改组合 / 组合内」概念，仅提供「一键下载推荐模型」与单项「推荐 / 可选」标记，且仅对就绪模型显示「设为首选」；`KeysTab` 内「等你确认时（临时键）」可在快捷键页直接自定义；`PhrasesPage` 仅保留每条常用语的播放按钮，移除「重播上一句」。
 4. **翻译方式统一（3 路选择）**：所有出现翻译方式的位置（Settings、Panel、Wizard）统一使用单组 3 路选择：

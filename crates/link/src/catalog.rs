@@ -4,10 +4,20 @@ use serde_json::Value;
 use std::time::Duration;
 
 const MODELS_URL: &str = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200";
-const VERTEX_MODELS_URL: &str =
-    "https://aiplatform.googleapis.com/v1beta1/publishers/google/models?pageSize=200";
 const VOICES_URL: &str = "https://generativelanguage.googleapis.com/v1beta/voices?type=prebuilt";
 const CATALOG_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// 构造 Vertex AI 模型目录 URL；`global`（或空、非法区域名）走全球端点，合法区域走 `{location}-aiplatform.googleapis.com`。
+pub fn vertex_models_url(location: &str) -> String {
+    let loc = location.trim();
+    if loc.is_empty() || loc == "global" || !crate::protocol::is_valid_location(loc) {
+        "https://aiplatform.googleapis.com/v1beta1/publishers/google/models?pageSize=200".to_owned()
+    } else {
+        format!(
+            "https://{loc}-aiplatform.googleapis.com/v1beta1/publishers/google/models?pageSize=200"
+        )
+    }
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GeminiCatalog {
@@ -126,6 +136,16 @@ pub async fn fetch_gemini_catalog(
     is_api_key: bool,
     user_project: Option<&str>,
 ) -> GeminiCatalog {
+    fetch_gemini_catalog_in_location(credential, is_api_key, user_project, "global").await
+}
+
+/// 同 [`fetch_gemini_catalog`]，但按 `location` 构造 Vertex AI 区域端点。
+pub async fn fetch_gemini_catalog_in_location(
+    credential: &str,
+    is_api_key: bool,
+    user_project: Option<&str>,
+    location: &str,
+) -> GeminiCatalog {
     let client = match reqwest::Client::builder().timeout(CATALOG_TIMEOUT).build() {
         Ok(c) => c,
         Err(_) => {
@@ -136,12 +156,12 @@ pub async fn fetch_gemini_catalog(
         }
     };
     let models_url = if is_api_key {
-        MODELS_URL
+        MODELS_URL.to_owned()
     } else {
-        VERTEX_MODELS_URL
+        vertex_models_url(location)
     };
     let (models_res, voices_res) = tokio::join!(
-        fetch_json(&client, models_url, credential, is_api_key, user_project),
+        fetch_json(&client, &models_url, credential, is_api_key, user_project),
         fetch_json(&client, VOICES_URL, credential, is_api_key, user_project)
     );
     let mut errors = Vec::new();
@@ -214,5 +234,17 @@ mod tests {
             ]
         });
         assert_eq!(parse_prebuilt_voices(&voices_json), vec!["Puck", "Kore"]);
+    }
+
+    #[test]
+    fn vertex_models_url_uses_regional_host_when_non_global() {
+        assert_eq!(
+            vertex_models_url("global"),
+            "https://aiplatform.googleapis.com/v1beta1/publishers/google/models?pageSize=200"
+        );
+        assert_eq!(
+            vertex_models_url("us-central1"),
+            "https://us-central1-aiplatform.googleapis.com/v1beta1/publishers/google/models?pageSize=200"
+        );
     }
 }

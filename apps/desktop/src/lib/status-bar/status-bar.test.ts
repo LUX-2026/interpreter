@@ -45,7 +45,11 @@ describe('结论优先级（受限 > 翻译断了 > 还差一步 > 正在检查 
   it('N-1298：纯云端实时的实时三态为 in_use，旧 no_key/unset 项不再压成还差一步', async () => {
     const { deriveTranslateRealtime } = await import('$lib/settings/ai/logic');
     const config = {
-      link: { listen: { scheme: 'cloud' }, speak: { scheme: 'cloud' } },
+      link: {
+        listen: { scheme: 'cloud' },
+        speak: { scheme: 'cloud' },
+        cloud: { provider: 'gemini', consent: { gemini: true } },
+      },
       llm: { backends: { deepseek: { kind: 'openai_compat', base_url: 'https://api.deepseek.com/v1/', model: 'deepseek-chat', api_key: '' } }, tasks: { translate: { mode: 'cloud', primary: 'deepseek' } } },
     };
     const items = [
@@ -53,8 +57,11 @@ describe('结论优先级（受限 > 翻译断了 > 还差一步 > 正在检查 
       checkItem('env.translate', { state: 'na', reason: 'no_key' }),
       setup(),
     ];
-    const rt = deriveTranslateRealtime(config, items);
-    expect(rt).toEqual({ kind: 'in_use', text: '云端实时 · 不需要本地翻译服务' });
+    const rt = deriveTranslateRealtime(config, items, {
+      gemini: { available: true, reason: null },
+      doubao: { available: false, reason: null },
+    });
+    expect(rt).toEqual({ kind: 'in_use', reason: 'ready', text: '云端实时 · 不需要本地翻译服务' });
     expect(deriveStatusBar({ checking: false, items, translateKind: rt?.kind })).toMatchObject({
       level: 'ready',
       text: '可以开会了',
@@ -257,11 +264,11 @@ describe('StatusBar 组件', () => {
     expect(onFix).toHaveBeenCalledWith('auth.microphone');
   });
 
-  it('「去修 / 还有 N 项」外观仍是文字，命中区补到 ≥28×28（bar-link）', () => {
+  it('「去修」为主按钮（h-7），「还有 N 项」命中区补到 ≥28×28（bar-link）', () => {
     render(StatusBar, { state: state({ extraCount: 2 }), onFix: vi.fn() });
-    for (const testid of ['status-bar-fix', 'status-bar-extra']) {
-      expect(screen.getByTestId(testid).className).toContain('bar-link');
-    }
+    expect(screen.getByTestId('status-bar-fix').className).toContain('bg-primary');
+    expect(screen.getByTestId('status-bar-fix').className).toContain('h-7');
+    expect(screen.getByTestId('status-bar-extra').className).toContain('bar-link');
     const css = readFileSync(resolve(process.cwd(), 'src/lib/status-bar/StatusBar.svelte'), 'utf8');
     const body = css.match(/\.bar-link\s*\{([^}]*)\}/)![1]!;
     expect(body).toMatch(/display:\s*inline-flex/);
@@ -270,13 +277,13 @@ describe('StatusBar 组件', () => {
     expect(body).toMatch(/min-height:\s*28px/);
   });
 
-  // 票 20：设备状态页受限时「去修」是主动作，「全部重测」降为次级文字动作（主次不再倒挂）。
-  it('受限 + 设备状态页：「去修」为描边主按钮，「全部重测」为文字动作', async () => {
+  // 票 20：受限时「去修」为主按钮，「全部重测」降为次级文字动作（主次不再倒挂）。
+  it('受限 + 设备状态页：「去修」为主按钮，「全部重测」为文字动作', async () => {
     const onFix = vi.fn();
     const run = vi.fn();
     render(StatusBar, { state: state(), onFix, retestAll: { run } });
     const fix = screen.getByTestId('status-bar-fix');
-    expect(fix.className).toContain('border-[var(--line-strong)]');
+    expect(fix.className).toContain('bg-primary');
     expect(fix.className).toContain('h-7');
     const retest = screen.getByTestId('status-bar-retest-all');
     expect(retest.className).toContain('bar-link');

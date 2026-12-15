@@ -2627,6 +2627,7 @@ pub fn live_config(
         cfg.get_str("link.cloud.gemini.project").unwrap_or(""),
         target,
     );
+    live.requires_project = cfg.get_str("link.cloud.gemini.auth").unwrap_or("adc") != "api_key";
     live.mode = mode;
     live.model = cfg
         .get_str("link.cloud.gemini.model")
@@ -2664,34 +2665,34 @@ fn production_connector(
             config: doubao.clone(),
         }));
     }
-    // 项目是配置项而不是凭据项：两种认证方式都必填（spec/ipc 的 `project_missing`）。缺项目时先判配置，
+    // ADC 模式必须填项目；API Key 模式项目可选。缺项目时先判配置，
     // 免得同一份配置在有 ADC 的机器上真去建连、在没 ADC 的机器上报成「未配置凭据」，两地结论不一致。
+    let auth = cfg.get_str("link.cloud.gemini.auth").unwrap_or("adc");
     let project = cfg
         .get_str("link.cloud.gemini.project")
         .unwrap_or("")
         .trim()
         .to_owned();
-    if project.is_empty() {
+    if auth != "api_key" && project.is_empty() {
         return Err(BuildFailure {
             code: LinkError::Auth,
-            reason: "缺少项目（Gemini 的 project 必填，ADC 与 API Key 方式都要求）".to_owned(),
+            reason: "缺少项目（ADC 模式必须填写 Gemini project）".to_owned(),
         });
     }
-    let provider: Arc<dyn TokenProvider> =
-        match cfg.get_str("link.cloud.gemini.auth").unwrap_or("adc") {
-            "api_key" => Arc::new(ApiKeyProvider::new(
-                cfg.get_str("link.cloud.gemini.api_key").unwrap_or(""),
-            )),
-            _ => match AdcTokenProvider::from_default_path() {
-                Ok(p) => Arc::new(p),
-                Err(_) => {
-                    return Err(BuildFailure {
-                        code: LinkError::Unconfigured,
-                        reason: "缺少 ADC 凭据（未找到默认凭据路径）".to_owned(),
-                    });
-                }
-            },
-        };
+    let provider: Arc<dyn TokenProvider> = match auth {
+        "api_key" => Arc::new(ApiKeyProvider::new(
+            cfg.get_str("link.cloud.gemini.api_key").unwrap_or(""),
+        )),
+        _ => match AdcTokenProvider::from_default_path() {
+            Ok(p) => Arc::new(p),
+            Err(_) => {
+                return Err(BuildFailure {
+                    code: LinkError::Unconfigured,
+                    reason: "缺少 ADC 凭据（未找到默认凭据路径）".to_owned(),
+                });
+            }
+        },
+    };
     let location = cfg
         .get_str("link.cloud.gemini.location")
         .unwrap_or("global")

@@ -125,6 +125,8 @@ describe('同传箱麦克风未装 = 需处理 · 还没装好（不是受限）
       checkItem('auth.microphone', { state: 'fail', reason: 'denied', fix: { label: '打开系统设置', action: 'open_settings:microphone' } }),
       checkItem('auth.system_audio', { state: 'pass', reason: 'granted' }),
     ]);
+    await fireEvent.click(screen.getByTestId('checks-detail-trigger'));
+    await tick();
     const fix = screen.getByTestId('check-fix-permission') as HTMLElement;
     fix.focus();
     k.actions.run.mockImplementation(async () => {
@@ -333,7 +335,8 @@ describe('翻译服务行带「现在用」只读事实（2026-11-22，票 76 �
       translateInline: '现在用：deepseek-chat',
       translateKind: 'in_use',
     }).find((r) => r.key === 'translate')!;
-    expect(refilled.state).toBe('waiting');
+    // selftest.running === false 时绝不落入 waiting 死锁；重填 Key 后即时恢复为 ok。
+    expect(refilled.state).toBe('ok');
     expect(refilled.conclusion).not.toBe('还没填密钥');
     expect(refilled.fact).toBe('现在用：deepseek-chat');
     expect(refilled.retestEnabled).toBe(true);
@@ -414,16 +417,18 @@ describe('首屏不出现内部记账词（用户 2026-11-18 反馈）', () => {
     }
   });
 
-  it('没有结果时用进度词，六行都没有占位结论（权限行按 spec 如实写「读不到授权状态」）', () => {
-    const rows = deriveDeviceChecks({ items: null });
-    for (const row of rows) {
-      if (row.key === 'permission') {
-        expect(row.state).toBe('unknown');
-        expect(row.conclusion).toBe('读不到授权状态');
-        continue;
-      }
+  it('没有结果时：running=true 用进度词，running=false 不落入 waiting（权限行按 spec 如实写「读不到授权状态」）', () => {
+    const runningRows = deriveDeviceChecks({ items: null, running: true });
+    for (const row of runningRows) {
       expect(['checking', 'waiting'], row.key).toContain(row.state);
-      expect(row.conclusion, row.key).toBe('');
+    }
+    const idleRows = deriveDeviceChecks({ items: null, running: false });
+    for (const row of idleRows) {
+      expect(row.state, row.key).toBe('unknown');
+      expect(row.state, row.key).not.toBe('waiting');
+      if (row.key === 'permission') {
+        expect(row.conclusion).toBe('读不到授权状态');
+      }
     }
   });
 
@@ -456,12 +461,14 @@ describe('模型行不设常驻入口（票 70）', () => {
     expect(screen.queryByText('更多可选模型')).toBeNull();
   });
 
-  it('缺模型时只留「查看模型」深链，不叠加行内修或第二套入口', async () => {
+  it('缺模型时只留「查看模型」深链，跳转 Settings 模型 Modal', async () => {
     const items = [
       ...healthy.filter((i) => i.id !== 'env.models'),
       checkItem('env.models', { state: 'fail', reason: 'missing', fix: { label: '下载', action: 'models_repair' } }),
     ];
     const { navigate } = await mount(items);
+    await fireEvent.click(screen.getByTestId('checks-detail-trigger'));
+    await tick();
     const row = screen.getByTestId('check-row-models');
     expect(row).toHaveTextContent('还缺模型');
     const action = within(row).getByTestId('check-models-page');
@@ -470,7 +477,7 @@ describe('模型行不设常驻入口（票 70）', () => {
     expect(within(row).queryByTestId('check-retest-models')).toBeNull();
     expect(screen.queryByTestId('check-models-more')).toBeNull();
     await fireEvent.click(action);
-    expect(navigate).toHaveBeenCalledWith('settings/sub/models?focus=models-listen');
+    expect(navigate).toHaveBeenCalledWith('settings?modal=models&focus=models-listen');
   });
 });
 
@@ -561,5 +568,53 @@ describe('应用麦克风事实卡（票 05）', () => {
     await waitFor(() => expect(h.api.micRoutingFacts).toHaveBeenCalledTimes(2));
     await new Promise((r) => setTimeout(r, 30));
     expect(h.api.micRoutingFacts).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Home 重构：就绪摘要卡、待办卡片与事件驱动刷新', () => {
+  it('全部就绪时只展示「实时就绪摘要卡」与 3 格微摘要，不铺 6 行绿字', async () => {
+    await mount(healthy);
+    expect(screen.getByTestId('home-ready-card')).toBeInTheDocument();
+    expect(screen.getByTestId('home-ready-title')).toHaveTextContent('已就绪，可以开会');
+    expect(screen.getByTestId('home-ready-retest')).toHaveTextContent('测一下设备');
+    expect(screen.getByTestId('home-ready-audio')).toBeInTheDocument();
+    expect(screen.getByTestId('home-ready-listen')).toBeInTheDocument();
+    expect(screen.getByTestId('home-ready-speak')).toBeInTheDocument();
+    expect(screen.queryByTestId('home-todo-list')).toBeNull();
+    expect(screen.getByTestId('checks-detail')).not.toBeVisible();
+  });
+
+  it('有缺口时按「授权 → 翻译 → 模型/虚拟麦」优先级展示待办卡片，并支持事件驱动 permChanged 与 downloadProgress', async () => {
+    const items = [
+      ...healthy.filter((i) => i.id !== 'auth.microphone' && i.id !== 'env.models'),
+      checkItem('auth.microphone', { state: 'fail', reason: 'denied', fix: { label: '打开系统设置', action: 'open_settings:microphone' } }),
+      checkItem('env.models', { state: 'fail', reason: 'missing', fix: { label: '下载', action: 'models_repair' } }),
+    ];
+    const { h } = await mount(items);
+    const cards = screen.getAllByTestId(/^home-todo-card-/);
+    expect(cards.map((c) => c.getAttribute('data-status-row'))).toEqual(['permission', 'models']);
+
+    // 事件驱动：download_progress 触发内嵌进度条
+    h.emit.download({ model: 'asr', file: 'model.onnx', done_bytes: 50, total_bytes: 100, mirror: '', state: 'downloading' });
+    await tick();
+    expect(screen.getByTestId('home-todo-progress-models')).toHaveAttribute('aria-valuenow', '50');
+
+    // 事件驱动：perm_changed 授权后立即消红，无需等待全量自测
+    h.emit.perm({ kind: 'microphone', state: 'granted' });
+    await tick();
+    expect(screen.queryByTestId('home-todo-card-permission')).toBeNull();
+  });
+
+  it('focusProblemRow 回落到 <li> 时也会补全 aria-describedby', async () => {
+    const { focusProblemRow } = await import('$lib/status-bar/conclusion');
+    const items = [
+      ...healthy.filter((i) => i.id !== 'env.models'),
+      checkItem('env.models', { state: 'need_you', reason: 'downloading' }),
+    ];
+    await mount(items);
+    expect(focusProblemRow('models')).toBe(true);
+    const card = screen.getByTestId('home-todo-card-models');
+    expect(document.activeElement).toBe(card);
+    expect(card.getAttribute('aria-describedby')).toBeTruthy();
   });
 });

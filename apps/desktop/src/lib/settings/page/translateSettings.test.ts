@@ -188,20 +188,55 @@ describe('草稿校验', () => {
     expect(validateTextDraft(localOnly, { ...textDraft(localOnly), failure: 'cloud_primary' })).toBe('settings.v3.fail.missing');
   });
 
-  it('云端音到音：未确认告知 / 豆包凭据不全 / Gemini 非 global 都拦住', () => {
+  it('云端音到音：未确认告知 / 豆包凭据不全 / Gemini 非法区域都拦住，us-central1 与 api_key 无 project 放行', async () => {
     const view = cfg();
     const d = cloudDraft(view);
     d.consented.gemini = false;
     expect(validateCloudDraft(d)).toBe('settings.v3.dialog.consent_required');
     d.consented.gemini = true;
     d.gemini.location = 'us-central1';
+    expect(validateCloudDraft(d)).toBeNull();
+    d.gemini.location = 'us central1';
+    expect(validateCloudDraft(d)).toBe('scheme.reason.location');
+    d.gemini.location = '';
     expect(validateCloudDraft(d)).toBe('scheme.reason.location');
     d.gemini.location = 'global';
+    d.gemini.auth = 'api_key';
+    d.gemini.project = '';
+    d.gemini.apiKey = 'AIza-test';
+    expect(validateCloudDraft(d)).toBeNull();
+    d.gemini.auth = 'adc';
+    expect(validateCloudDraft(d)).toBe('scheme.reason.project');
+    d.gemini.project = 'p1';
     d.provider = 'doubao';
     d.consented.doubao = true;
     expect(validateCloudDraft(d)).toBe('settings.v3.key.missing');
     d.doubao.appKey = 'app';
     d.doubao.accessKey = 'access';
     expect(validateCloudDraft(d)).toBeNull();
+  });
+
+  it('pickMixBackends 复用 localBackendUsable 校验，未配完整的本地引擎不作为可用降级选项', async () => {
+    const { pickMixBackends } = await import('./translateRouteMatch');
+    const incomplete = cfg({
+      llm: {
+        backends: {
+          deepseek: { kind: 'deepseek', base_url: 'https://api.deepseek.com/v1/', model: 'deepseek-chat', api_key: '********' },
+          ollama: { kind: 'ollama', base_url: 'http://127.0.0.1:11434', model: '' },
+        },
+        tasks: { translate: { mode: 'cloud', primary: 'deepseek', fallback: null } },
+      },
+    });
+    expect(pickMixBackends(incomplete)).toBeNull();
+    const complete = cfg({
+      llm: {
+        backends: {
+          deepseek: { kind: 'deepseek', base_url: 'https://api.deepseek.com/v1/', model: 'deepseek-chat', api_key: '********' },
+          ollama: { kind: 'ollama', base_url: 'http://127.0.0.1:11434', model: 'qwen3:4b' },
+        },
+        tasks: { translate: { mode: 'cloud', primary: 'deepseek', fallback: null } },
+      },
+    });
+    expect(pickMixBackends(complete)).toEqual({ local: 'ollama', cloud: 'deepseek' });
   });
 });

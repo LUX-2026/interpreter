@@ -1,16 +1,17 @@
 // AI 服务设置页的纯函数（可单测，不依赖 Svelte）。配置读写只走 get_config/set_config，不新增配置键。
 // 密钥规则：前端永不持有明文——读回来的 `api_key` 要么是空串（没填），要么是后端脱敏占位；只有用户刚敲的新 Key
 // 会出现在一次 `set_config` 补丁里（保存成功后立即从内存丢弃）。
+import type { CloudStatusDto } from '$lib/bindings';
 import { sanitizeApiKey } from '../../wizard/logic';
 import { asProvider, providerLabel, readLinkConfig, translateCoverage, type TranslateCoverage } from '../../link/scheme';
 import {
   aiConfigured as sharedAiConfigured,
   cloudTextBackendUsable,
+  directionReadiness,
   localBackendUsable,
-  localRouteConfigured,
   primaryTextBackendId,
-  textMethodOf,
-  textRouteConfigured,
+  speakEnabled,
+  type ReadinessReason,
 } from '../../link/readiness';
 import { getPath } from '../logic';
 import type { ConfigView } from '../types';
@@ -106,8 +107,11 @@ export function providerForDisplay(config: ConfigView | null | undefined, id: st
  * 唯一真源：`lib/link/readiness.ts::aiConfigured`——按每个方向的 `link.<dir>.scheme` 取对应主后端：
  * 纯本地读 `llm.local.primary`，云端文字读 `llm.tasks.translate`，云端音到音不要求文字后端。
  */
-export function aiConfigured(config: ConfigView | null | undefined): boolean {
-  return sharedAiConfigured(config);
+export function aiConfigured(
+  config: ConfigView | null | undefined,
+  cloudStatus?: CloudStatusDto | null,
+): boolean {
+  return sharedAiConfigured(config, cloudStatus);
 }
 
 export type UrlProblem = 'invalid' | 'not_loopback';
@@ -261,7 +265,12 @@ export const providerName = (id: string): string => providerById(id)?.display ??
  * 与 `aiConfigured` 同一判据，保证界面说的「当前翻译」和后端实际能否翻译一致。
  */
 export function currentTranslateProvider(config: ConfigView | null | undefined): AiProvider | null {
-  if (!aiConfigured(config)) return null;
+  if (!config) return null;
+  const dirs = speakEnabled(config) ? (['listen', 'speak'] as const) : (['listen'] as const);
+  for (const dir of dirs) {
+    const r = directionReadiness(config, null, dir);
+    if (r.method !== 'cloud' && !r.ready) return null;
+  }
   const name = primaryTextBackendId(config);
   // 双方向云端音到音时文字后端只是信息展示；没有文字主后端返回 null。
   if (name === '') return null;
@@ -324,8 +333,12 @@ export function translateLine(name: string | null | undefined): string {
 }
 
 
-/** 翻译服务行的内联真值（票 76）：三态互斥——还没填密钥 / 没用通 / 现在用：{模型}。 */
-export type TranslateInlineState = { kind: 'missing_key' | 'unusable' | 'in_use'; text: string };
+/** 翻译服务行的内联真值（票 76）：三态互斥——未配置（带结构化原因） / 没用通 / 现在用：{模型}。 */
+export type TranslateInlineState = {
+  kind: 'missing_key' | 'unusable' | 'in_use';
+  text: string;
+  reason?: ReadinessReason;
+};
 
 /** 某个服务商当前配置的模型名；没有配置返回空串（不猜默认值）。 */
 export function providerModel(config: ConfigView | null | undefined, id: string): string {
@@ -362,44 +375,94 @@ function cloudCoverageText(config: ConfigView | null | undefined): { coverage: T
   return { coverage, text };
 }
 
+function reasonText(reason: ReadinessReason): string {
+  switch (reason) {
+    case 'local_unset':
+      return t('translate.inline.local_unset');
+    case 'local_incomplete':
+      return t('translate.inline.local_incomplete');
+    case 'cloud_text_incomplete':
+      return t('translate.inline.cloud_text_incomplete');
+    case 'cloud_realtime_unconfigured':
+      return t('translate.inline.cloud_realtime_unconfigured');
+    case 'cloud_realtime_no_consent':
+      return t('translate.inline.cloud_realtime_no_consent');
+    case 'cloud_status_unknown':
+      return t('translate.inline.cloud_status_unknown');
+    case 'cloud_text_missing_key':
+    default:
+      return t('translate.inline.missing_key');
+  }
+}
+
 /**
  * 翻译服务行的唯一真值。`failed` 来自本轮检查（设备状态 / 首页），未知时按可用处理。
- * 配置尚未加载（`null` 或不含 `llm` 段）返回 `null`；已加载但未配置或云服务商没填 Key → 还没填密钥；
- * 已配置但检查失败 → 没用通；否则 → 现在用：{模型}。
- *
- * 方案维度（N-1298）：双方向云端实时 → 本地 LLM 不是必设项，固定 in_use 且不判 missing_key；
- * 单方向云端 → 本地腿（另一方向）仍按真实状态判 kind，文案带方向（不冒充「现在用」）。
- * 本地腿的状态仍决定结论级别，避免「云端旁听 + 发言没配」被误报成可以开会。
+ * 配置尚未加载（`null` 或不含 `llm` 段）返回 `null`；
+ * 按 `listen` / `speak` 两个方向各自检查 `directionReadiness(config, cloudStatus, dir)`，
+ * 避免混搭时互相遮蔽，也避免本地缺后端被误报为「还没填密钥」。
  */
 export function translateInlineState(
   config: ConfigView | null | undefined,
   failed = false,
+  cloudStatus?: CloudStatusDto | null,
 ): TranslateInlineState | null {
   if (!hasTranslateConfig(config)) return null;
+  const speakOn = speakEnabled(config);
   const { coverage, text: cloudText } = cloudCoverageText(config);
-  if (coverage === 'both_cloud') return { kind: 'in_use', text: cloudText ?? t('translate.inline.cloud_all') };
-  const withCloud = (kind: TranslateInlineState['kind'], text: string): TranslateInlineState => ({
+  const listen = directionReadiness(config, cloudStatus, 'listen');
+  const speak = directionReadiness(config, cloudStatus, 'speak');
+  const activeDirs = speakOn ? [listen, speak] : [listen];
+
+  if (activeDirs.every((d) => d.method === 'cloud')) {
+    const firstBad = activeDirs.find((d) => !d.ready);
+    if (firstBad) {
+      return { kind: 'missing_key', reason: firstBad.reason, text: reasonText(firstBad.reason) };
+    }
+    return {
+      kind: 'in_use',
+      reason: 'ready',
+      text: coverage === 'both_cloud' ? (cloudText ?? t('translate.inline.cloud_all')) : t('translate.inline.cloud_all'),
+    };
+  }
+
+  const effectiveCloudText = speakOn ? cloudText : null;
+  const withCloud = (
+    kind: TranslateInlineState['kind'],
+    text: string,
+    reason?: ReadinessReason,
+  ): TranslateInlineState => ({
     kind,
-    text: cloudText ?? text,
+    text: effectiveCloudText ?? text,
+    ...(reason ? { reason } : {}),
   });
-  // 文字腿按非云端方向的 scheme 取主后端：纯本地读 `llm.local.primary`，不再借云端文字路由（P2-4）。
-  const primary = primaryTextBackendId(config);
-  const method = textMethodOf(config, 'listen') === 'cloud' ? textMethodOf(config, 'speak') : textMethodOf(config, 'listen');
-  const textUsable = method === 'local' ? localRouteConfigured(config) : method === 'text' ? textRouteConfigured(config) : true;
-  const fallback = String(getPath(config, 'llm.tasks.translate.fallback') ?? '');
-  const activeId =
-    method === 'text' && textUsable && (!primary || !cloudTextBackendUsable(config, primary)) && fallback ? fallback : primary;
-  const p = activeId !== primary ? providerForDisplay(config, activeId) : currentTranslateProvider(config);
-  if (!sharedAiConfigured(config) || !activeId || !p || !textUsable) return withCloud('missing_key', t('translate.inline.missing_key'));
+
+  // 优先检查激活方向中的非云端不就绪（speak.mode === 'off' 时跳过 speak 方向）。
+  const nonCloudDirs = activeDirs.filter((d) => d.method !== 'cloud');
+  const firstBadNonCloud = nonCloudDirs.find((d) => !d.ready);
+  if (firstBadNonCloud) {
+    return withCloud('missing_key', reasonText(firstBadNonCloud.reason), firstBadNonCloud.reason);
+  }
+  const firstBadCloud = activeDirs.find((d) => !d.ready);
+  if (firstBadCloud) {
+    return { kind: 'missing_key', reason: firstBadCloud.reason, text: reasonText(firstBadCloud.reason) };
+  }
+
+  const primaryDir = nonCloudDirs[0] ?? listen;
+  const activeId = primaryDir.backendId;
+  const p = activeId ? providerForDisplay(config, activeId) : null;
+  if (!activeId || !p) {
+    return withCloud('missing_key', reasonText('local_unset'), 'local_unset');
+  }
   const e = backendEntry(config, activeId);
   const local = p.local || p.kind === 'system_mt';
   if (!e && p.kind !== 'system_mt') return withCloud('unusable', t('translate.inline.unusable'));
   if (failed) return withCloud('unusable', t('translate.inline.unusable'));
-  if (local) return withCloud('in_use', tf('translate.inline.in_use_provider', { provider: p.display }));
+  if (local) return withCloud('in_use', tf('translate.inline.in_use_provider', { provider: p.display }), 'ready');
   const model = e?.model || p.model;
   return withCloud(
     'in_use',
     model ? tf('translate.inline.in_use', { model }) : tf('translate.inline.in_use_provider', { provider: p.display }),
+    'ready',
   );
 }
 
@@ -407,8 +470,9 @@ export function translateInlineState(
 export function deriveTranslateRealtime(
   config: ConfigView | null | undefined,
   items: readonly { id: string; state: string }[] | null | undefined,
+  cloudStatus?: CloudStatusDto | null,
 ): TranslateInlineState | null {
-  return translateInlineState(config, isTranslateCheckFailed(items));
+  return translateInlineState(config, isTranslateCheckFailed(items), cloudStatus);
 }
 
 /**

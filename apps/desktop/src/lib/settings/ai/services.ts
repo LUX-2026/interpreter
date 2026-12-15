@@ -6,6 +6,7 @@ import { getSharedConfigStore } from '$lib/stores/config.svelte';
 import type { ConfigView } from '../types';
 import type { AiServices, SetupState, TranslateResponseInfo } from './types';
 import { aiConfigured } from './logic';
+import { readCloudStatus } from '$lib/link/readiness';
 import { getPath } from '../logic';
 
 const isGrade = (v: string | null | undefined): v is TranslateResponseInfo['grade'] => v === 'fast' || v === 'normal' || v === 'slow';
@@ -42,7 +43,16 @@ export const realAiServices: AiServices = {
 };
 
 /** 首页“去设置 AI”横幅的数据（`MainWindow` 的 `loadSetup` 默认实现）：引导流程是否走完 + AI 是否已配好。 */
-export async function loadSetupState(services: Pick<AiServices, 'getConfig'> = realAiServices): Promise<SetupState> {
-  const cfg = await services.getConfig();
-  return { onboardingGuided: getPath(cfg, 'onboarding.guided') === true, aiConfigured: aiConfigured(cfg) };
+export async function loadSetupState(
+  services: Pick<AiServices, 'getConfig'> = realAiServices,
+  readCloud: () => Promise<import('$lib/bindings').CloudStatusDto | null | undefined> = () => commands.cloudStatus(),
+): Promise<SetupState> {
+  const [cfg, cloudStatus] = await Promise.all([
+    services.getConfig(),
+    readCloudStatus(readCloud),
+  ]);
+  return {
+    onboardingGuided: getPath(cfg, 'onboarding.guided') === true,
+    aiConfigured: aiConfigured(cfg, cloudStatus),
+  };
 }

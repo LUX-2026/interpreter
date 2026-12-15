@@ -110,6 +110,11 @@ describe('首页收敛为纯状态 + 检查 + 诊断', () => {
       selfTestItems: [checkItem('auth.microphone', { state: 'pass' }), checkItem('audio.vmic', { state: 'pass' })],
     });
     expect(screen.getByTestId('device-checks')).toBeInTheDocument();
+    // 诊断详情默认收在折叠区里；展开后可见 MicRoutingFacts 与 LatencyCard
+    expect(screen.getByTestId('checks-detail')).not.toBeVisible();
+    await fireEvent.click(screen.getByTestId('checks-detail-trigger'));
+    await tick();
+    expect(screen.getByTestId('checks-detail')).toBeVisible();
     expect(screen.getByTestId('home-diagnostics')).toBeInTheDocument();
     expect(screen.getByTestId('mic-routes')).toBeInTheDocument();
     expect(screen.getByTestId('latency-card')).toBeInTheDocument();
@@ -190,7 +195,12 @@ describe('MicRoutingFacts 错误与重试', () => {
       return { readable: true, apps: [{ name: 'Zoom', state: 'virtual', device: null }] };
     });
 
-    const s = await setup({ micRoutingFacts });
+    const s = await setup({
+      selfTestItems: [checkItem('auth.microphone', { state: 'pass' })],
+      micRoutingFacts,
+    });
+    await fireEvent.click(screen.getByTestId('checks-detail-trigger'));
+    await tick();
     const retry = await screen.findByTestId('mic-routes-retry');
     expect(screen.getByTestId('mic-routes-note')).toHaveAttribute('data-kind', 'failed');
 
@@ -208,7 +218,12 @@ describe('MicRoutingFacts 错误与重试', () => {
       throw new Error('refresh failed');
     });
 
-    const s = await setup({ micRoutingFacts });
+    const s = await setup({
+      selfTestItems: [checkItem('auth.microphone', { state: 'pass' })],
+      micRoutingFacts,
+    });
+    await fireEvent.click(screen.getByTestId('checks-detail-trigger'));
+    await tick();
     await waitFor(() => expect(screen.getByTestId('mic-route')).toHaveTextContent('Zoom'));
 
     await s.home.refreshMicRoutes();
