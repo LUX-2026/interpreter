@@ -315,12 +315,12 @@ export function validateCloudDraft(draft: CloudConfigDraft): DraftError {
     return null;
   }
   const g = draft.gemini;
-  if (g.location !== 'global') return 'scheme.reason.location';
+  const loc = g.location.trim();
+  if (loc === '' || !/^[a-z0-9-]+$/i.test(loc)) return 'scheme.reason.location';
   if (g.auth === 'adc') {
     if (g.project.trim() === '') return 'scheme.reason.project';
   } else {
     if (!g.hasKey && sanitizeApiKey(g.apiKey) === '') return 'settings.v3.key.missing';
-    if (g.project.trim() === '') return 'scheme.reason.project';
   }
   if (g.mode === 'live' && g.model.trim() === '') return 'scheme.reason.model';
   return null;
@@ -380,7 +380,7 @@ export function cloudSavePatch(draft: CloudConfigDraft): { path: string; value: 
   const gemini: Record<string, unknown> = {
     auth: draft.gemini.auth,
     project: draft.gemini.project.trim(),
-    location: draft.gemini.location,
+    location: draft.gemini.location.trim() || 'global',
     model: draft.gemini.model.trim(),
     mode: draft.gemini.mode,
     voice: draft.gemini.voice.trim(),

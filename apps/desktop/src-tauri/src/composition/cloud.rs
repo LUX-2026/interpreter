@@ -2627,6 +2627,7 @@ pub fn live_config(
         cfg.get_str("link.cloud.gemini.project").unwrap_or(""),
         target,
     );
+    live.requires_project = cfg.get_str("link.cloud.gemini.auth").unwrap_or("adc") != "api_key";
     live.mode = mode;
     live.model = cfg
         .get_str("link.cloud.gemini.model")

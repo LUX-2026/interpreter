@@ -105,7 +105,7 @@
       : t('home.device.follow_output'),
   );
   const listenSource = $derived(getString(view, 'link.listen.source'));
-  const roomBlocked = $derived(listenSource === 'room_mic' || listenSource === 'both');
+  const roomBlocked = $derived(listenSource === 'room' || listenSource === 'both');
   const autoDefaultInputOn = $derived(getPath(view, 'devices.auto_default_input') === true);
 
   function setInput(name: string) {

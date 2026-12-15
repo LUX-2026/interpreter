@@ -15,7 +15,6 @@
   import { getPath } from '../logic';
   import { ADC_LOGIN_COMMAND, AUTH_LABEL_KEY, adcState, apiKeyState, type AuthState } from '../page/cloud.logic';
   import {
-    doubaoVoiceClones,
     modeLabel,
     modeNote,
     MODE_OPTIONS,
@@ -357,7 +356,7 @@
       <ConsentCard
         provider={provider}
         testid="set-s2s-consent"
-        showClone={provider === 'doubao' && doubaoVoiceClones(view)}
+        showClone={provider === 'doubao' && doubao.mode === 's2s' && doubao.voice === ''}
         cancelLabel={t('common.cancel')}
         onConfirm={confirmConsent}
         onCancel={cancelConsent}
@@ -535,13 +534,54 @@
   {/if}
 
   {#if !isDoubao}
-    <SettingRow title={t('settings.cloud.project')} testid="set-lang-s2s-project" path="link.cloud.gemini.project">
+    <SettingRow
+      title={t('settings.cloud.project')}
+      description={gemini.auth === 'api_key' ? t('settings.cloud.project.optional_desc') : undefined}
+      testid="set-lang-s2s-project"
+      path="link.cloud.gemini.project"
+    >
       <Input
         class="w-64 max-w-full"
         aria-label={t('settings.cloud.project')}
         data-testid="set-s2s-project-input"
         bind:value={gemini.project}
         oninput={() => markEdited()}
+      />
+    </SettingRow>
+    <SettingRow
+      title={t('settings.cloud.location')}
+      description={t('settings.cloud.location.desc')}
+      help={t('settings.cloud.location.help')}
+      testid="set-lang-s2s-location"
+      path="link.cloud.gemini.location"
+    >
+      <Input
+        class="w-40 max-w-full"
+        aria-label={t('settings.cloud.location')}
+        placeholder="global"
+        data-testid="set-s2s-location-input"
+        bind:value={gemini.location}
+        oninput={() => markEdited()}
+      />
+      <SelectField
+        class="w-36"
+        aria-label={t('settings.cloud.location')}
+        data-testid="set-s2s-location-preset"
+        value={['global', 'us-central1', 'us-east1', 'europe-west1', 'europe-west4', 'asia-northeast1'].includes(gemini.location) ? gemini.location : ''}
+        options={[
+          { value: 'global', label: t('settings.cloud.location.global') },
+          { value: 'us-central1', label: 'us-central1' },
+          { value: 'us-east1', label: 'us-east1' },
+          { value: 'europe-west1', label: 'europe-west1' },
+          { value: 'europe-west4', label: 'europe-west4' },
+          { value: 'asia-northeast1', label: 'asia-northeast1' },
+        ]}
+        onchange={(e) => {
+          if (e.currentTarget.value) {
+            draft.gemini.location = e.currentTarget.value;
+            markEdited();
+          }
+        }}
       />
     </SettingRow>
     <SettingRow

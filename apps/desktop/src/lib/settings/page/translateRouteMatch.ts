@@ -3,6 +3,7 @@
 // 的组合表达（03 §1 A1a）。这里只做纯派生与补丁构造，写配置仍走 SettingsShell 的 patch。
 import { getPath } from '$lib/settings/logic';
 import { isWizardDraftBackend } from '$lib/settings/ai/logic';
+import { localBackendUsable } from '$lib/link/readiness';
 import type { ConfigView } from '$lib/settings/types';
 
 export type MixStrategy = 'steady' | 'frugal';
@@ -27,15 +28,16 @@ export function backends(config: ConfigView | null | undefined): BackendRef[] {
   });
 }
 
-/** 选一组本机 / 云端后端：优先当前 primary/fallback，其次取后端表里第一个可用的。 */
+/** 选一组本机 / 云端后端：优先当前 primary/fallback，其次取后端表里第一个可用的（本地后端需通过 localBackendUsable 校验）。 */
 export function pickMixBackends(config: ConfigView | null | undefined): { local: string; cloud: string } | null {
   const list = backends(config);
   const primary = getPath(config, 'llm.tasks.translate.primary');
   const fallback = getPath(config, 'llm.tasks.translate.fallback');
+  const usableLocal = (b: BackendRef) => b.local && localBackendUsable(config, b.id);
   const local =
-    list.find((b) => b.local && b.id === primary) ??
-    list.find((b) => b.local && b.id === fallback) ??
-    list.find((b) => b.local);
+    list.find((b) => usableLocal(b) && b.id === primary) ??
+    list.find((b) => usableLocal(b) && b.id === fallback) ??
+    list.find((b) => usableLocal(b));
   const cloud =
     list.find((b) => !b.local && b.id === primary) ??
     list.find((b) => !b.local && b.id === fallback) ??

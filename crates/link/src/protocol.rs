@@ -82,11 +82,18 @@ impl GeminiMode {
 }
 
 /// 客户端配置（由 `link.cloud.gemini.*` 映射；`model` 为空时按模式取默认）。
+/// 校验 Gemini 区域标识（非空、仅含 ASCII 字母/数字/连字符，如 `global`、`us-central1`）。
+pub fn is_valid_location(s: &str) -> bool {
+    let s = s.trim();
+    !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
 #[derive(Clone, PartialEq)]
 pub struct LiveConfig {
     pub mode: GeminiMode,
     pub model: String,
     pub project: String,
+    pub requires_project: bool,
     pub location: String,
     pub target_language: String,
     pub echo_target_language: bool,
@@ -120,6 +127,7 @@ impl LiveConfig {
             mode: GeminiMode::Translate,
             model: String::new(),
             project: project.into(),
+            requires_project: true,
             location: SUPPORTED_LOCATION.into(),
             target_language: target_language.into(),
             echo_target_language: false,
@@ -137,11 +145,15 @@ impl LiveConfig {
         }
     }
 
-    /// 模型资源名：`projects/{project}/locations/{location}/publishers/google/models/{model}`。
+    /// 模型资源名：`projects/{project}/locations/{location}/publishers/google/models/{model}`；
+    /// `project` 为空（API Key 直连）时退回 `models/{model}`。
     pub fn model_resource(&self) -> String {
+        let project = self.project.trim();
+        if project.is_empty() {
+            return format!("models/{}", self.resolved_model());
+        }
         format!(
-            "projects/{}/locations/{}/publishers/google/models/{}",
-            self.project.trim(),
+            "projects/{project}/locations/{}/publishers/google/models/{}",
             self.location.trim(),
             self.resolved_model()
         )
@@ -171,7 +183,7 @@ impl ConfigError {
             Self::MissingProject => "未填写 Gemini 项目 ID（auth=adc 时必填）",
             Self::MissingTargetLanguage => "未设置目标语言",
             Self::BadTargetLanguage => "目标语言不是合法的 BCP-47 代码",
-            Self::UnsupportedLocation => "该模型仅支持 global 区域",
+            Self::UnsupportedLocation => "区域格式无效（例如 global 或 us-central1）",
             Self::LiveModelRequired => "live 模式必须显式填写模型名",
             Self::GlossaryUnsupportedInTranslate => "翻译专用模式不支持术语表，请改用 live 模式",
             Self::GlossaryTooLarge => "术语条数超过当前服务商上限",
@@ -191,10 +203,10 @@ impl LiveConfig {
     }
 
     pub fn validate(&self) -> Result<(), ConfigError> {
-        if self.project.trim().is_empty() {
+        if self.requires_project && self.project.trim().is_empty() {
             return Err(ConfigError::MissingProject);
         }
-        if self.location.trim() != SUPPORTED_LOCATION {
+        if !is_valid_location(&self.location) {
             return Err(ConfigError::UnsupportedLocation);
         }
         match self.mode {
@@ -680,6 +692,7 @@ mod tests {
             mode: GeminiMode::Live,
             model: "gemini-live-test".into(),
             project: "p1".into(),
+            requires_project: true,
             location: "global".into(),
             target_language: "en".into(),
             echo_target_language: false,
@@ -855,12 +868,19 @@ mod tests {
         let no_project = LiveConfig::translate("", "en");
         assert_eq!(setup_message(&no_project), Err(ConfigError::MissingProject));
 
-        let mut non_global = LiveConfig::translate("p1", "en");
-        non_global.location = "us-central1".into();
-        assert_eq!(
-            setup_message(&non_global),
-            Err(ConfigError::UnsupportedLocation)
-        );
+        let mut regional = LiveConfig::translate("p1", "en");
+        regional.location = "us-central1".into();
+        let regional_msg = setup_message(&regional).unwrap();
+        assert!(regional_msg.contains("projects/p1/locations/us-central1/"));
+
+        let mut bad_loc = LiveConfig::translate("p1", "en");
+        bad_loc.location = "us central1".into();
+        assert_eq!(setup_message(&bad_loc), Err(ConfigError::UnsupportedLocation));
+
+        let mut api_key_no_proj = LiveConfig::translate("", "en");
+        api_key_no_proj.requires_project = false;
+        let msg = setup_message(&api_key_no_proj).unwrap();
+        assert!(msg.contains("\"model\":\"models/"));
 
         let mut echo_live = live_cfg();
         echo_live.echo_target_language = true;

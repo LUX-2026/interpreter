@@ -388,8 +388,10 @@ export function realtimeCredentialProblem(input: RealtimeCredentialInput): Realt
       filled(input.keys.doubaoAccessKey, input.saved.doubaoAccess);
     return key || pair ? null : 'key';
   }
-  if (input.project.trim() === '') return 'project';
-  if (input.auth === 'adc') return input.adc === 'logged_in' ? null : 'adc';
+  if (input.auth === 'adc') {
+    if (input.project.trim() === '') return 'project';
+    return input.adc === 'logged_in' ? null : 'adc';
+  }
   return filled(input.keys.geminiKey, input.saved.gemini) ? null : 'key';
 }
 

@@ -38,13 +38,9 @@ pub enum WsCredential<'a> {
     ApiKey(&'a str),
 }
 
-/// 构造 WebSocket 端点。`location` 必须是 `global`（B1 限制）。
+/// 构造 WebSocket 端点。支持 `global` 与区域端点（如 `us-central1`）。
 pub fn endpoint_url(location: &str, credential: &WsCredential<'_>) -> String {
-    let host = if location == "global" {
-        "aiplatform.googleapis.com".to_owned()
-    } else {
-        format!("{location}-aiplatform.googleapis.com")
-    };
+    let host = endpoint_host(location);
     let base = format!(
         "wss://{host}/ws/google.cloud.aiplatform.v1beta1.LlmBidiService/BidiGenerateContent"
     );
@@ -56,10 +52,11 @@ pub fn endpoint_url(location: &str, credential: &WsCredential<'_>) -> String {
 
 /// 主机名（代理 CONNECT 与 TLS SNI 共用）。
 fn endpoint_host(location: &str) -> String {
-    if location == "global" {
+    let loc = location.trim();
+    if loc.is_empty() || loc == "global" {
         "aiplatform.googleapis.com".to_owned()
     } else {
-        format!("{location}-aiplatform.googleapis.com")
+        format!("{loc}-aiplatform.googleapis.com")
     }
 }
 

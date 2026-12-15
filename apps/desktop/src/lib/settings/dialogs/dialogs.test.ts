@@ -369,4 +369,51 @@ describe('云端音到音设置弹框', () => {
     expect(screen.getByTestId('set-s2s-test-result')).not.toHaveTextContent('连接成功');
     expect(screen.getByTestId('set-s2s-test-result')).toHaveTextContent('');
   });
+
+  it('Gemini 暴露区域控件并支持 us-central1 保存；api_key 模式不强制 project', async () => {
+    const view = cfg({
+      link: {
+        cloud: {
+          provider: 'gemini',
+          consent: { gemini: true, doubao: false },
+          gemini: { auth: 'api_key', api_key: 'AIza-saved', project: '', location: 'global', model: '', mode: 'translate', voice: '' },
+          doubao: { mode: 's2s', voice: '' },
+        },
+      },
+    });
+    const onsave = vi.fn();
+    render(CloudS2SDialog, {
+      props: { open: true, initial: cloudDraft(view), view, status, onsave, onclose: vi.fn() },
+    });
+    const locInput = screen.getByTestId('set-s2s-location-input') as HTMLInputElement;
+    expect(locInput).toHaveValue('global');
+    await fireEvent.change(screen.getByTestId('set-s2s-location-preset'), { target: { value: 'us-central1' } });
+    expect(locInput).toHaveValue('us-central1');
+    await fireEvent.click(screen.getByTestId('set-lang-dialog-cloud-save'));
+    expect(onsave).toHaveBeenCalledTimes(1);
+    expect(onsave.mock.calls[0]![0]).toMatchObject({
+      gemini: { auth: 'api_key', project: '', location: 'us-central1' },
+    });
+  });
+
+  it('MoreGroup: link.listen.source === "room" 时禁用 devices.auto_default_input', async () => {
+    const { default: MoreGroup } = await import('../page/MoreGroup.svelte');
+    const view = cfg({
+      link: { listen: { source: 'room' } },
+      devices: { auto_default_input: false },
+    });
+    render(MoreGroup, {
+      props: {
+        part: 'devices',
+        view,
+        ready: true,
+        patch: vi.fn(),
+        audioDevices: async () => null,
+        virtualMicStatus: vi.fn().mockResolvedValue({ state: 'not_installed', candidates: [] } as never),
+        modelsStatus: async () => [],
+      },
+    });
+    const sw = screen.getByTestId('set-device-auto-default-input-switch');
+    expect(sw).toBeDisabled();
+  });
 });
