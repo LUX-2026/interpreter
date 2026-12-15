@@ -10,14 +10,15 @@
 [![Release](https://img.shields.io/github/v/release/LUX-2026/interpreter?style=flat-square&color=2dd4bf&label=Release)](https://github.com/LUX-2026/interpreter/releases/latest)
 [![License](https://img.shields.io/badge/License-PolyForm_Noncommercial-52525b?style=flat-square)](LICENSE)
 
-[官网下载](https://lux-2026.github.io/interpreter/) · [GitHub Releases](https://github.com/LUX-2026/interpreter/releases/latest) · [架构文档](docs/architecture.md) · [构建指南](docs/build-and-package.md)
+[官网下载](https://lux-2026.github.io/interpreter/) · [产品演示视频](site/assets/demo.mp4) · [GitHub Releases](https://github.com/LUX-2026/interpreter/releases/latest) · [架构文档](docs/architecture.md) · [构建指南](docs/build-and-package.md)
 
 <br />
 
-<img src="docs/images/ui-overlay.png" width="96%" alt="同传箱会议悬浮双语字幕" />
+<a href="site/assets/demo.mp4">
+  <img src="site/assets/overlay-live.webp" width="96%" alt="同传箱实机演示视频（点击观看 18 秒 MP4）" />
+</a>
 <br />
-<img src="docs/images/ui-main.png" width="47.5%" alt="设备状态与自检" />
-<img src="docs/images/ui-settings.png" width="47.5%" alt="听与说三通道设置" />
+<sub><a href="site/assets/demo.mp4">▶ 点击观看 18 秒实机演示视频（听懂对方 / 按住说话 / 确认发送 / 模式切换）</a></sub>
 
 </div>
 

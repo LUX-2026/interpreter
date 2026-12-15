@@ -911,6 +911,8 @@ export function handlers(sc: Scenario, config: Record<string, unknown>, emit: Em
       speakMode = wanted;
       return { mode: speakMode, auto_confirm_s: null };
     },
+    confirm_send: () => null,
+    confirm_discard: () => null,
     passthrough_state_get: () => ({ state: stopped ? 'paused' : 'passing', reason: stopped ? 'panic' : muted ? 'muted' : 'live' }),
     record_state_get: () => ({ on: rec && !away, since_ms: rec && !away ? Date.now() - 600_000 : null, count: rec && !away ? 6 : 0 }),
     // 票 27 截图：崩溃恢复行两种状态 + WB-1 字幕事实。
