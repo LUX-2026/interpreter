@@ -1,34 +1,52 @@
 name: Speech models and audio fixtures
-description: Restore (or fetch and generate) the real speech models and synthetic audio fixtures the tests need.
+description: Restore (or fetch and generate) the 2MB synthetic audio fixtures and optionally the 1.3GB real speech models.
+inputs:
+  include-models:
+    description: Whether to restore/fetch the 1.3GB real speech models (.cache/models). PRs that do not touch model/ASR/TTS paths skip them.
+    default: "true"
 runs:
   using: composite
   steps:
-    - name: Restore speech models and audio fixtures
-      id: assets
+    - name: Restore synthetic audio fixtures (~2MB)
+      id: fixtures
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: |
-          .cache/models
-          tests/fixtures/synthetic
-        key: assets-${{ runner.os }}-${{ hashFiles('spec/models-manifest.json', 'scripts/py/gen_fixtures.py') }}
+        path: tests/fixtures/synthetic
+        key: fixtures-${{ runner.os }}-${{ hashFiles('scripts/py/gen_fixtures.py', 'tests/fixtures/synthetic/expected.json') }}
+    - name: Restore speech models (~1.3GB)
+      id: models
+      if: inputs.include-models == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .cache/models
+        key: models-${{ runner.os }}-${{ hashFiles('spec/models-manifest.json') }}
     - name: Fetch speech models (required set + Kokoro for fixtures)
-      # Tests that need the real models (selftest, replay) skip or fail without them. The script verifies sha256.
+      if: inputs.include-models == 'true' && steps.models.outputs.cache-hit != 'true'
       shell: bash
       run: |
         bash scripts/fetch-models.sh
         bash scripts/fetch-models.sh --only tts_fixed
+    - name: Fetch Kokoro only (for fixture generation on cache miss)
+      if: inputs.include-models != 'true' && steps.fixtures.outputs.cache-hit != 'true'
+      shell: bash
+      run: bash scripts/fetch-models.sh --only tts_fixed
     - name: Generate audio fixtures
-      if: steps.assets.outputs.cache-hit != 'true'
+      if: steps.fixtures.outputs.cache-hit != 'true'
       shell: bash
       run: |
         brew install uv
         bash scripts/gen-fixtures.sh
-    - name: Save speech models and audio fixtures (main only)
-      # PR runs never store this 1.3 GB cache; it would be unreadable to every other PR.
-      if: github.ref == 'refs/heads/main' && steps.assets.outputs.cache-hit != 'true'
+    - name: Save speech models (main only)
+      if: github.ref == 'refs/heads/main' && inputs.include-models == 'true' && steps.models.outputs.cache-hit != 'true'
+      continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: |
-          .cache/models
-          tests/fixtures/synthetic
-        key: ${{ steps.assets.outputs.cache-primary-key }}
+        path: .cache/models
+        key: ${{ steps.models.outputs.cache-primary-key }}
+    - name: Save audio fixtures (main only)
+      if: github.ref == 'refs/heads/main' && steps.fixtures.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: tests/fixtures/synthetic
+        key: ${{ steps.fixtures.outputs.cache-primary-key }}

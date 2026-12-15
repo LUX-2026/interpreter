@@ -1,9 +1,6 @@
-name: Cache cleanup
+name: Maintenance
 
-# Keeps the Actions cache under the 10 GiB repository quota (issue #38). Every change to Cargo.lock/toolchain
-# adds a generation on main, and closed PRs leave caches behind, so maintenance runs on a schedule instead of
-# by hand. There is deliberately no pull_request trigger: a workflow cannot be dispatched until it is on main,
-# and the first scheduled run after merge is the verification.
+# Keeps the Actions cache under the 10 GiB repository quota (issue #38).
 on:
   schedule:
     # Weekly, Monday 03:17 UTC (off the hour to avoid runner peaks).
@@ -34,6 +31,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          # schedule events have no inputs, so the empty string falls through to 0.
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
         run: bash scripts/cleanup-actions-caches.sh

@@ -517,17 +517,23 @@ verify_pack_resources() { # <resources_root> <pack> <成员名文件>
 }
 
 # 资源叠加 JSON：两包都带许可；推荐包再加模型目录、包标记、暂存清单。
+# PTT_SKIP_FRONTEND_BUILD=1 时注入 build.beforeBuildCommand=""，避免 --pack both 重复编前端。
 pack_overlay_json() { # <pack> <licenses_stage> <models_stage> <marker> <manifest>
-  local pack="$1" lic="$2" models="$3" marker="$4" manifest="$5"
+  local pack="$1" lic="$2" models="$3" marker="$4" manifest="$5" skip_fe=0
+  case "${PTT_SKIP_FRONTEND_BUILD:-0}" in
+    1|true|TRUE) skip_fe=1 ;;
+  esac
   if [ "$pack" = "recommended" ]; then
     jq -cn --arg ls "${lic}/" --arg ld "${LICENSES_RES_DIR}/" \
       --arg ms "${models}/" --arg md "${MODELS_RES_DIR}/" \
       --arg mf "$marker" --arg mn "$PACK_MARKER_NAME" \
       --arg bf "$manifest" --arg bn "$BUNDLE_MANIFEST_NAME" \
-      '{bundle:{resources:{($ls):$ld,($ms):$md,($mf):$mn,($bf):$bn}}}'
+      --argjson skip_fe "$skip_fe" \
+      '{bundle:{resources:{($ls):$ld,($ms):$md,($mf):$mn,($bf):$bn}}} + (if $skip_fe == 1 then {build:{beforeBuildCommand:""}} else {} end)'
   else
     jq -cn --arg ls "${lic}/" --arg ld "${LICENSES_RES_DIR}/" \
-      '{bundle:{resources:{($ls):$ld}}}'
+      --argjson skip_fe "$skip_fe" \
+      '{bundle:{resources:{($ls):$ld}}} + (if $skip_fe == 1 then {build:{beforeBuildCommand:""}} else {} end)'
   fi
 }
 
@@ -840,6 +846,9 @@ build_one_pack() { # <minimal|recommended>
   ( cd "$PACK_DIST" && shasum -a 256 "$(basename "$PACK_DMG")" > "$(basename "$PACK_DMG").sha256" )
   say "DMG：${PACK_DMG}（$(du -h "$PACK_DMG" | cut -f1)）"
   cat "$PACK_DMG.sha256"
+  # --pack both 时立即清理本包 staging，避免推荐包 ~1.3GB 暂存残留把 runner 磁盘撑爆。
+  safe_rm_rf "$STAGE" "$PACK_DIST" || warn "清理 DMG staging 失败：$STAGE"
+  safe_rm_rf "$PACK_CACHE" "$STAGE_ROOT" || warn "清理 bundle-staging 失败：$PACK_CACHE"
 }
 
 # 安装：--install 只允许单包构建（解析阶段已拒绝 both）。

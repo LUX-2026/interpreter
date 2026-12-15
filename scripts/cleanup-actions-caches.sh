@@ -100,8 +100,10 @@ before_count="$(jq '(.active_caches_count // 0) | tonumber' <<< "$usage")"
 # --- compute the deletion plan ------------------------------------------------------------------------
 # Dead refs go first. For live refs, sort each (ref, key) group by creation time and drop every entry
 # except the newest, so a live ref always keeps its newest generation even when its ref is the only live one.
+# If remaining live caches still exceed 80% of the 10 GiB quota, prune oldest refs/pull/* caches first
+# so PR caches never evict main's rust-test, release-universal, models, fixtures, sherpa-libs, or desktop-dist.
 plan="$tmpdir/plan.tsv"
-jq -r --rawfile live "$tmpdir/live-refs.txt" '
+jq -r --rawfile live "$tmpdir/live-refs.txt" --argjson warn_at "$warn_at" '
   ($live | split("\n") | map(select(length > 0))) as $live_refs
   | [ .[] | ((.ref // "") as $ref | . + {is_live: (($live_refs | index($ref)) != null)}) ] as $annotated
   | (
@@ -112,7 +114,24 @@ jq -r --rawfile live "$tmpdir/live-refs.txt" '
           | map(sort_by((.created_at // ""), (.id // 0)) | .[0:((length) - 1)][])
           | map(. + {reason: "superseded"})
         )
-    )
+    ) as $base_plan
+  | ($base_plan | map(.id)) as $base_ids
+  | ([ $annotated[] | select((.id as $id | ($base_ids | index($id)) == null)) ]) as $kept
+  | ($kept | map(.size_in_bytes // 0) | add // 0) as $kept_bytes
+  | (
+      if $kept_bytes > $warn_at then
+        ([ $kept[] | select((.ref // "") | startswith("refs/pull/")) ]
+         | sort_by((.last_accessed_at // .created_at // ""), (.id // 0))
+         | reduce .[] as $c (
+             {rem: $kept_bytes, drop: []};
+             if .rem > $warn_at then
+               {rem: (.rem - ($c.size_in_bytes // 0)), drop: (.drop + [$c + {reason: "pr-quota-pressure"}])}
+             else . end
+           )
+         | .drop)
+      else [] end
+    ) as $pr_plan
+  | ($base_plan + $pr_plan)
   | map(select(.id != null))
   | unique_by(.id)
   | sort_by((.ref // ""), (.key // ""), (.created_at // ""), (.id // 0))

@@ -1,0 +1,135 @@
+name: PR Gate
+
+# Consolidates PR governance checks (PR self-check, docs-manifest, Conventional PR title) into one
+# workflow with parallel ~15s Ubuntu jobs, while keeping the exact required check names and keeping
+# `labeled` / `edited` events separate from `ci.yml` so labeling never cancels macOS CI.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    branches: [main]
+  merge_group:
+
+permissions:
+  contents: read
+
+concurrency:
+  # No cancel-in-progress: `edited`, `labeled`, and `synchronize` often land together, and a
+  # cancelled run would leave a cancelled check on the head commit.
+  group: pr-gate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  pr-self-check:
+    name: PR self-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Merge queue
+        if: github.event_name == 'merge_group'
+        run: 'echo "::notice::merge queue: the body contract was checked on the pull request."'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name != 'merge_group'
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+      - name: Bootstrap guard
+        if: github.event_name != 'merge_group'
+        id: bootstrap
+        run: |
+          if [ ! -f scripts/pr-body-check.py ]; then
+            echo "::notice::scripts/pr-body-check.py is not on the base branch yet; skipping."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Fetch PR head as diff data only
+        if: github.event_name != 'merge_group'
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: git fetch --no-tags origin "+refs/pull/${PR}/head:refs/remotes/pr/head"
+      - name: Commit identity bootstrap guard
+        if: github.event_name != 'merge_group'
+        id: identity-bootstrap
+        run: |
+          if [ ! -f scripts/check-commit-identity.py ]; then
+            echo "::notice::scripts/check-commit-identity.py is not on the base branch yet; skipping."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check commit identity
+        if: github.event_name != 'merge_group' && steps.identity-bootstrap.outputs.skip != 'true' && github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 -I scripts/check-commit-identity.py --base "$BASE_SHA" --head refs/remotes/pr/head
+      - name: Check body and diff
+        if: github.event_name != 'merge_group' && steps.bootstrap.outputs.skip != 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 -I scripts/pr-body-check.py --base "$BASE_SHA" --head refs/remotes/pr/head
+
+  docs-manifest:
+    name: docs-manifest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Resolve base
+        id: base
+        env:
+          PR_BASE_REF: ${{ github.base_ref }}
+          MG_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          if [ -n "${PR_BASE_REF}" ]; then
+            git fetch --no-tags origin "+refs/heads/${PR_BASE_REF}:refs/remotes/origin/${PR_BASE_REF}"
+            echo "base=origin/${PR_BASE_REF}" >> "$GITHUB_OUTPUT"
+          else
+            echo "base=${MG_BASE_SHA}" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check docs manifest
+        env:
+          BASE: ${{ steps.base.outputs.base }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = "merge_group" ]; then
+            python3 scripts/check-docs-manifest.py \
+              --base "$BASE" \
+              --history
+          else
+            LABELS="$(jq -r '[.pull_request.labels[].name] | join(",")' "$GITHUB_EVENT_PATH")"
+            python3 scripts/check-docs-manifest.py \
+              --base "$BASE" \
+              --labels "$LABELS" \
+              --history
+          fi
+
+  semantic-title:
+    name: Conventional PR title
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      - name: Merge queue
+        if: github.event_name == 'merge_group'
+        run: 'echo "::notice::merge queue: the title was checked on the pull request."'
+      - uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
+        if: github.event_name == 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            docs
+            refactor
+            perf
+            test
+            build
+            ci
+            chore
+            revert

@@ -376,6 +376,24 @@ pub struct Rig {
     pub srv: MockServer,
     pub _svc: PlatformServices,
     pub _tmp: Option<tempfile::TempDir>,
+    pub _model_tmp: Option<tempfile::TempDir>,
+}
+
+/// 当未下载 1.3 GB 真实模型（如 PR 快速通道）且未显式传入 `Opts.model_root` 时，
+/// 用稀疏占位文件满足核心模型就绪检查，避免测试误触不存在的 `.cache/models`。
+fn stub_core_models(root: &std::path::Path) {
+    use std::io::Write;
+    let vad = root.join("silero_vad.onnx");
+    let mut f = std::fs::File::create(&vad).unwrap();
+    f.write_all(&[0x08, 0x07, 0x12, 0x00]).unwrap();
+    f.set_len(643_854).unwrap();
+
+    let asr = root.join("sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17");
+    std::fs::create_dir_all(&asr).unwrap();
+    let mut m = std::fs::File::create(asr.join("model.int8.onnx")).unwrap();
+    m.write_all(&[0x08, 0x07, 0x12, 0x00]).unwrap();
+    m.set_len(100_000_000).unwrap();
+    std::fs::write(asr.join("tokens.txt"), b"<pad>\n<unk>\n<blank>\n").unwrap();
 }
 
 /// 装配前初始化钩子（票 23：术语表真值在会话库，云腿在 `compose` 时快照，须在装配前播种）。
@@ -604,10 +622,26 @@ pub async fn rig(o: Opts) -> Rig {
     let fresh = o.bare || o.config_dir.is_some();
     let tmp = fresh.then(|| tempfile::tempdir().unwrap());
     // 夹具也注入一份唯一模型根（与生产同一条解析：`PTT_MODELS_DIR` > 数据目录 > 开发缓存）。
-    // 显式 `Opts.model_root` 时整份替换，供给/自测/横幅/TTS 共用这一份。
+    // 显式 `Opts.model_root` 时整份替换；未给且本机无模型缓存时退回稀疏占位根（PR 跳过 1.3 GB 模型下载）。
+    let mut model_tmp = None;
     let model_roots = match &o.model_root {
         Some(p) => ModelRoots::new(p.clone()),
-        None => ptt_app::composition::model_roots::for_app(None, None),
+        None => {
+            let resolved = ptt_app::composition::model_roots::for_app(None, None);
+            let active_root = resolved
+                .dev_override
+                .as_deref()
+                .unwrap_or(&resolved.user_root);
+            if active_root.join("silero_vad.onnx").is_file() {
+                resolved
+            } else {
+                let dir = tempfile::tempdir().unwrap();
+                stub_core_models(dir.path());
+                let roots = ModelRoots::new(dir.path().to_path_buf());
+                model_tmp = Some(dir);
+                roots
+            }
+        }
     };
     let services = match (&o.config_dir, &tmp) {
         (Some(dir), _) => Services::with_model_roots(
@@ -759,6 +793,7 @@ pub async fn rig(o: Opts) -> Rig {
         srv,
         _svc: svc,
         _tmp: tmp,
+        _model_tmp: model_tmp,
     }
 }
 
