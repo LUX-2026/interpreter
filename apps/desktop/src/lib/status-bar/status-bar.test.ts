@@ -45,7 +45,11 @@ describe('结论优先级（受限 > 翻译断了 > 还差一步 > 正在检查 
   it('N-1298：纯云端实时的实时三态为 in_use，旧 no_key/unset 项不再压成还差一步', async () => {
     const { deriveTranslateRealtime } = await import('$lib/settings/ai/logic');
     const config = {
-      link: { listen: { scheme: 'cloud' }, speak: { scheme: 'cloud' } },
+      link: {
+        listen: { scheme: 'cloud' },
+        speak: { scheme: 'cloud' },
+        cloud: { provider: 'gemini', consent: { gemini: true } },
+      },
       llm: { backends: { deepseek: { kind: 'openai_compat', base_url: 'https://api.deepseek.com/v1/', model: 'deepseek-chat', api_key: '' } }, tasks: { translate: { mode: 'cloud', primary: 'deepseek' } } },
     };
     const items = [
@@ -53,8 +57,11 @@ describe('结论优先级（受限 > 翻译断了 > 还差一步 > 正在检查 
       checkItem('env.translate', { state: 'na', reason: 'no_key' }),
       setup(),
     ];
-    const rt = deriveTranslateRealtime(config, items);
-    expect(rt).toEqual({ kind: 'in_use', text: '云端实时 · 不需要本地翻译服务' });
+    const rt = deriveTranslateRealtime(config, items, {
+      gemini: { available: true, reason: null },
+      doubao: { available: false, reason: null },
+    });
+    expect(rt).toEqual({ kind: 'in_use', reason: 'ready', text: '云端实时 · 不需要本地翻译服务' });
     expect(deriveStatusBar({ checking: false, items, translateKind: rt?.kind })).toMatchObject({
       level: 'ready',
       text: '可以开会了',

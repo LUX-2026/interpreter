@@ -38,6 +38,8 @@ struct Fake {
     setup: Option<SetupFact>,
     /// 两方向方案（N-1298）；默认全本地。
     cloud: CloudSchemes,
+    /// 是否开启发言（`speak.mode != off`）；默认 true。
+    speak_enabled: bool,
     /// 缺项必需模型角色（用于触发 items::build 的 env.models fail 分支）。
     missing_roles: Vec<crate::ipc_models::ModelRoleDto>,
 }
@@ -92,6 +94,7 @@ impl Fake {
             busy: false,
             setup: None,
             cloud: CloudSchemes::default(),
+            speak_enabled: true,
             missing_roles: Vec::new(),
         }
     }
@@ -134,6 +137,9 @@ impl SelfTestEnv for Fake {
     }
     fn cloud_schemes(&self) -> CloudSchemes {
         self.cloud
+    }
+    fn speak_enabled(&self) -> bool {
+        self.speak_enabled
     }
     fn muted(&self) -> bool {
         self.muted
@@ -1410,4 +1416,19 @@ async fn problem_implies_non_empty_issues_across_engine_and_overlay_sources() {
             assert_ne!(snap.verdict.as_deref(), Some("problem"), "{name}: {snap:?}");
         }
     }
+}
+
+#[tokio::test]
+async fn speak_off_gates_vmic_driver_and_path() {
+    let mut f = Fake::healthy();
+    f.speak_enabled = false;
+    f.driver = DriverFact::Missing;
+    let (r, ev) = run_fake(f).await;
+    assert_eq!(state_of(&ev, "out"), "ok");
+    assert_eq!(r.done.verdict, "ok", "{:?}", r.done.issues);
+    assert!(!ids(&r).contains(&"bh_missing"));
+    let vmic = item_of(&r, "env.vmic_driver");
+    assert_eq!((vmic.state.as_str(), vmic.reason.as_str()), ("na", "speak_off"));
+    let path = item_of(&r, "env.vmic_path");
+    assert_eq!((path.state.as_str(), path.reason.as_str()), ("na", "speak_off"));
 }

@@ -2,13 +2,11 @@
   import { onMount } from 'svelte';
   import { t, tf } from '$lib/i18n';
   import DeviceChecks from '$lib/status/DeviceChecks.svelte';
-  import MicRoutingFacts from '$lib/status/MicRoutingFacts.svelte';
   import type { SelfTestStore } from '$lib/selftest/store.svelte';
   import type { SelfTestActions } from '$lib/selftest/actions';
   import type { QuickController } from '$lib/quick/controller.svelte';
   import type { HomeStore } from './home.svelte';
   import { commands } from '$lib/bindings';
-  import LatencyCard from './LatencyCard.svelte';
   import { cfgBool } from './logic';
 
   // 首页（主窗口 §2.5）：严格只做运行时状态、硬件/权限检查与只读诊断（DeviceChecks / MicRoutingFacts / LatencyCard）。
@@ -164,25 +162,20 @@
     </div>
   {/if}
   {#if selftest && selfTestActions}
-    <DeviceChecks {selftest} actions={selfTestActions} {home} {navigate} />
-  {/if}
-  <div class="diagnostics" data-testid="home-diagnostics">
-    <MicRoutingFacts
-      facts={home.micRoutes}
-      loading={micRoutesLoading}
-      failed={micRoutesFailed}
-      onRetry={() => void loadMicRoutes()}
+    <DeviceChecks
+      {selftest}
+      actions={selfTestActions}
+      {home}
+      {navigate}
+      {runOn}
+      {micRoutesLoading}
+      {micRoutesFailed}
+      onRetryMicRoutes={() => void loadMicRoutes()}
     />
-    <LatencyCard />
-  </div>
+  {/if}
 </div>
 
 <style>
-  .diagnostics {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
   /* 引导未走完 · 页顶继续设置（§2.10）：一行事实 + 一个动作，不抢结论行。 */
   .onboarding {
     display: flex;

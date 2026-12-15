@@ -167,6 +167,10 @@ pub trait SelfTestEnv: Send + Sync {
     fn cloud_schemes(&self) -> CloudSchemes {
         CloudSchemes::default()
     }
+    /// 当前是否开启发言（`speak.mode != off`）；默认 `true`（旧替身行为不变）。
+    fn speak_enabled(&self) -> bool {
+        true
+    }
     /// 发言被静音。
     fn muted(&self) -> bool;
     /// 全停中（正常路径下 `selftest_start` 已在闸门拒绝；这里是防御）。
@@ -574,18 +578,22 @@ async fn stage_out(
 ) -> StageOut {
     let mut out = StageOut::new("ok");
     let mut bad = false;
+    let speak_on = env.speak_enabled();
+    col.speak_enabled = Some(speak_on);
     let driver = env.driver();
     col.driver = Some(driver);
-    match driver {
-        DriverFact::Missing => {
-            issues.push("bh_missing");
-            return StageOut::new("bad");
+    if speak_on {
+        match driver {
+            DriverFact::Missing => {
+                issues.push("bh_missing");
+                return StageOut::new("bad");
+            }
+            DriverFact::NeedsRestart => {
+                issues.push("bh_restart");
+                return StageOut::new("warn");
+            }
+            DriverFact::Present | DriverFact::Unknown => {}
         }
-        DriverFact::NeedsRestart => {
-            issues.push("bh_restart");
-            return StageOut::new("warn");
-        }
-        DriverFact::Present | DriverFact::Unknown => {}
     }
     let device = env.output_device();
     col.output = Some(device.clone());
@@ -598,6 +606,10 @@ async fn stage_out(
             device: Some(d.name.clone()),
             ..SelftestDetail::default()
         });
+    }
+    if !speak_on {
+        out.state = if bad { "bad" } else { "ok" };
+        return out;
     }
     if env.stopped() {
         issues.push("stopped");

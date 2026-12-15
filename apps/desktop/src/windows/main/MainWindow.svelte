@@ -119,7 +119,7 @@
   onDestroy(detachSelftest);
 
   // 三页常驻状态条：同一份体检结果 + 同一份翻译配置实时态 + 同一个共享事实，三页显示逐字相同（主窗口 §1.5）。
-  const translateRealtime = $derived(deriveTranslateRealtime(home.config, selftest.result?.items ?? null));
+  const translateRealtime = $derived(deriveTranslateRealtime(home.config, selftest.result?.items ?? null, home.cloudStatus));
   const statusState = $derived(
     deriveStatusBar({
       // 跑完之前一律「正在检查」：旧结果在重测期间不作数，绝不提前承诺「可以开会了」。

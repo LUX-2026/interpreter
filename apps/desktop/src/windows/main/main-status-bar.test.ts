@@ -25,7 +25,9 @@ const nav = (name: string) => screen.getByRole('button', { name });
 async function mount(opts: { tray?: TrayState; last?: ReturnType<typeof result> | null } = {}) {
   const f = fakeQuick({ tray: opts.tray ?? baseTray });
   const quick = new QuickController(f.api, f.events);
-  const h = fakeHome();
+  const h = fakeHome({
+    cloudStatus: { gemini: { available: true, reason: null }, doubao: { available: false, reason: null } },
+  });
   const home = new HomeStore(h.api, quick);
   const st = fakeSelfTest({ last: opts.last === undefined ? result() : opts.last });
   const selftest = new SelfTestStore(st.api);
@@ -196,16 +198,23 @@ describe('「去修」落到设备状态页并聚焦第一处问题行', () => {
     });
     expect(screen.getByTestId('status-bar-text')).toHaveTextContent('还差一步');
     f.api.getConfig.mockResolvedValue({
-      link: { listen: { scheme: 'cloud' }, speak: { scheme: 'cloud' } },
+      link: {
+        listen: { scheme: 'cloud' },
+        speak: { scheme: 'cloud' },
+        cloud: { provider: 'gemini', consent: { gemini: true } },
+      },
       llm: {
         backends: { deepseek: { kind: 'openai_compat', base_url: 'https://api.deepseek.com/v1/', model: 'deepseek-chat', api_key: '' } },
         tasks: { translate: { mode: 'cloud', primary: 'deepseek', fallback: null } },
       },
     });
+    home.cloudStatus = { gemini: { available: true, reason: null }, doubao: { available: false, reason: null } };
     await home.refreshConfig();
     await tick();
     expect(screen.getByTestId('status-bar-text')).toHaveTextContent('可以开会了');
     await fireEvent.click(nav('设备状态'));
+    await tick();
+    await fireEvent.click(screen.getByTestId('checks-detail-trigger'));
     await tick();
     expect(screen.getByTestId('check-fact-translate')).toHaveTextContent('云端实时 · 不需要本地翻译服务');
     expect(screen.queryByTestId('check-fix-translate')).toBeNull();

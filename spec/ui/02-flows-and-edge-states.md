@@ -69,8 +69,9 @@
    - `settings?modal=keys|scenes|terms|phrases|about` -> 在设置页直接打开对应 Modal 弹窗（不切换主窗口左侧 3 项导航）。
 
 3. **逐屏流程**
-   - **首页检查列表（`HomePage.svelte`）**：
-     - 展示每项检查的状态（`ready`、`need_you`、`failed`）及唯一修复动作（`fix.action`：`open_route:...` 或 `open_settings:...`）。
+   - **首页检查列表（`HomePage.svelte` / `DeviceChecks.svelte`）**：
+     - 全部就绪时展示「实时就绪摘要卡」（`home-ready-card`：状态点 + 结论 + 收音/听译/发言 3 格微摘要 + 「测一下设备」），不铺 6 行绿字；有缺口时按「系统授权 → 翻译服务与密钥 → 本地模型与虚拟麦」优先级展示可行动待办卡片（`home-todo-card-*`）及唯一修复动作；按 `speak.mode`、`listen.voice`、`link.*.scheme` 门控用不到的阻塞项；订阅 `perm_changed`、`device_changed`、`download_progress`、`config://changed` 实时刷新且 `selftest.running === false` 时不落入 `waiting`。
+     - 完整 6 项基线、实时麦克风电平条、独立测试音（`preflightLoopback(true, false)`）、`MicRoutingFacts`、`LatencyCard`、`CapabilityCard` 与 `CloudUsage` 默认收进 `CollapsibleSection`（`checks-detail`）。
      - 若为 `open_settings:...`：若 `Panel` 打开则先隐藏，打开系统设置对应面板，并在 `Main` 重新获得焦点时重新运行检查。
      - 若为 `open_route:...`：将 `MainWindow` 导航至目标设置路由，并附带 `section` 与 `focus` 查询参数。
    - **设置目标解析（`SettingsShell.svelte` 与 `SubtitleTab.svelte`）**：

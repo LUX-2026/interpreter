@@ -18,7 +18,7 @@
 ## 检查项与原因码（顺序 = 展示顺序）
 | id | 类别 | 探测方式（零用户动作） | 原因码 → state |
 |---|---|---|---|
-| `env.vmic_driver` | env | 读驱动状态 | `ok`→pass；`driver_missing`→fail(`driver_install`)；`driver_restart`→need_you(`driver_recheck`)；`driver_unknown`→na |
+| `env.vmic_driver` | env | 读驱动状态（`speak.mode=off` 时门控为不适用） | `ok`→pass；`driver_missing`→fail(`driver_install`)；`driver_restart`→need_you(`driver_recheck`)；`driver_unknown`→na；`speak_off`→na |
 | `env.output_device` | env | 读系统默认输出 | `ok`→pass；`out_is_bh`→fail(`open_settings:sound_output`)；`no_output`→na |
 | `env.capture_path` | env | **回环自测**：旁听没在跑且系统声音录制已授权时，应用自己经系统输出放一段短自测音，由系统声音采集通路收回并做频谱比对；旁听在跑时只读 `CaptureSignal` | `loopback_ok`→pass(probe)；`listening_heard`→pass(status)；`tone_not_heard`→need_you（`open_settings:screen_audio`；帧在来但没收到自测音：多半授权没生效，需重开应用，仍不行则在系统设置里把同传箱**移除再添加**）；`no_frames`→need_you（同上）；`listening_quiet`→na（旁听中、此刻无系统声音，且旁听采集排除本应用自己的声音，无法回环；停止旁听后体检会自动回环）；`auto_silent`→na（自动触发不放测试音，点「一键体检」才回环）；`output_is_bh`/`in_use`/`perm_pending`/`probe_unavailable`→na |
 | `env.mic_path` | env | **不要求说话**：麦克风流没开且已授权、空闲时，应用短暂打开所选麦克风约 0.7 秒，数收到的帧并算底噪；流已开则读电平计 | `frames_ok`→pass(probe)；`live_ok`→pass(status)；`all_zero`/`no_frames`/`open_failed`→fail（`open_route:settings/adv/devices`，复用 issue `mic_silent`）；`too_noisy`→need_you（底噪过高，多半选错麦克风或环境太吵；仍给 pass 以外的提示，不判失败）；`busy`/`perm_blocked`→na |
@@ -34,7 +34,7 @@
 | `setup.hotkeys` | setup | `meeting_ux::check_hotkey_config` | `ok`→pass；`conflict`→need_you(`open_route:settings/hotkeys`) |
 | `setup.speak_mode` | setup | 配置 `speak.mode` + 向导完成 | `chosen`→pass；`not_chosen`→need_you(`open_route:settings/speak`) |
 
-`env.models` 的 `missing` 覆盖 `profiles.recommended` 中本机档位/架构支持的成员（不只 vad/asr：缺合成/标点/说话人同样算缺项）；具体缺哪一类由前端读 `models_status.role` 映射为识别/合成/标点/说话人。`load_failed` 来自识别验证，固定归识别组件。
+`env.models` 的 `missing` 覆盖 `profiles.recommended` 中本机档位/架构支持的成员（`tts` 槽位按 `speak.mode`、`listen.voice`、`link.*.scheme` 门控：仅开启听译文朗读且旁听非云端，或开启发言且发言非云端时才要求 TTS）；具体缺哪一类由前端读 `models_status.role` 映射为识别/合成/标点/说话人。`load_failed` 来自识别验证，固定归识别组件。
 
 辅助功能：v1 不列为检查项（产品不使用需要该权限的能力）。**输入监控保留为检查项（`auth.input_monitoring`）但不代表需要授权**：全局热键走 `global-hotkey` 的 Carbon `RegisterEventHotKey`，正常路径**不依赖**输入监控（`spec/packaging.md`）。因此只有 `granted` 时如实报 pass；其余状态（macOS 的 `IOHIDCheckAccess` 统一报 `not_determined`，无法区分“关掉/从未询问”）一律 `na` + 原因码 `unused`，消息写「不需要：快捷键不依赖输入监控权限」，**不出现 need_you/fail，也不写「快捷键用不了」**。`perms_check/perms_request(InputMonitoring)` 的 IPC 与后端能力保留，供「松开事件丢失」等应急流程使用；向导与设备状态页不再展示该权限（若未来重新给出修复动作，必须先 `perms_request` 把 app 注册进系统列表，再打开系统设置）。
 

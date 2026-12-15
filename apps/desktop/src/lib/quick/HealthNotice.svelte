@@ -10,7 +10,9 @@
   // `visible=false`：会议页横幅仲裁里让位给更高优先级的横幅（此时只在状态卡下一行小字里提到）。
   // `variant` 仅为兼容既有调用，恒为 main。
   let { controller, visible = true }: { controller: QuickController; variant?: 'main'; visible?: boolean } = $props();
-  const notice = $derived(visible ? controller.state.notice : null);
+  const rawNotice = $derived(visible ? controller.state.notice : null);
+  // 主窗口仅保留阻断告警（perm_lost / asr_down / capture_failed / silent_frames / error 等），过滤常态 idle（「等待对方说话…」）。
+  const notice = $derived(rawNotice && rawNotice.kind !== 'idle' ? rawNotice : null);
 </script>
 
 <!-- 常驻的 live 区：内容出现/变化时读屏才会播报（动态插入的 role=status 往往不被读） -->

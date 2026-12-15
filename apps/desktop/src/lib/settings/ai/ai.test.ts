@@ -220,9 +220,20 @@ describe('AI 服务页逻辑', () => {
       llm: { backends: { ollama: { kind: 'ollama', base_url: 'http://127.0.0.1:11434/', model: 'qwen3:4b', api_key: '' } } },
     });
     expect(aiConfigured(mixedLocal)).toBe(true);
-    // 双方向云端音到音：本地文字后端不是必设项。
+    // 双方向云端音到音：需 cloudStatus 可用且已同意隐私告知才算已配置（Bug 1 修复）。
+    const cloudBoth = merge(defaults() as Record<string, unknown>, {
+      link: {
+        listen: { scheme: 'cloud' },
+        speak: { scheme: 'cloud' },
+        cloud: { provider: 'gemini', consent: { gemini: true } },
+      },
+    });
+    expect(aiConfigured(cloudBoth, null)).toBe(false);
     expect(
-      aiConfigured(merge(defaults() as Record<string, unknown>, { link: { listen: { scheme: 'cloud' }, speak: { scheme: 'cloud' } } })),
+      aiConfigured(cloudBoth, {
+        gemini: { available: true, reason: null },
+        doubao: { available: false, reason: null },
+      }),
     ).toBe(true);
   });
 
@@ -235,9 +246,9 @@ describe('AI 服务页逻辑', () => {
         local: { primary: '', system_mt_fallback: true },
       },
     }) as ConfigView;
-    // 提示层（首页 / 状态条 / 设置页状态点判据）：没有显式纯本地主后端 = 未配置。
+    // 提示层（首页 / 状态条 / 设置页状态点判据）：没有显式纯本地主后端 = 未配置（区分 local_unset 与缺密钥）。
     expect(aiConfigured(cfg)).toBe(false);
-    expect(translateInlineState(cfg)).toEqual({ kind: 'missing_key', text: '还没填密钥' });
+    expect(translateInlineState(cfg)).toEqual({ kind: 'missing_key', reason: 'local_unset', text: '还没选本地翻译' });
     // 显示层：空主后端运行时落到系统翻译，语言包已装时设置页照实显示为已配置（不混回提示层判据）。
     expect(localMethodState(cfg, true)).toBe('configured');
   });
@@ -441,33 +452,52 @@ function systemConfig(): ConfigView {
 
 
 describe('translateInlineState 按方案判定（N-1298）', () => {
-  it('双方向云端实时：不需要本地翻译服务，不判 missing_key', () => {
+  it('双方向云端实时：已配置且已同意时不判 missing_key；缺状态/密钥时如实拦截', () => {
     const cfg = merge(defaults() as Record<string, unknown>, {
-      link: { listen: { scheme: 'cloud' }, speak: { scheme: 'cloud' } },
+      link: {
+        listen: { scheme: 'cloud' },
+        speak: { scheme: 'cloud' },
+        cloud: { provider: 'gemini', consent: { gemini: true } },
+      },
     });
-    expect(translateInlineState(cfg)).toEqual({ kind: 'in_use', text: '云端实时 · 不需要本地翻译服务' });
+    const okCloud = {
+      gemini: { available: true, reason: null },
+      doubao: { available: false, reason: null },
+    };
+    expect(translateInlineState(cfg, false, null)).toMatchObject({ kind: 'missing_key', reason: 'cloud_status_unknown' });
+    expect(translateInlineState(cfg, false, okCloud)).toEqual({
+      kind: 'in_use',
+      reason: 'ready',
+      text: '云端实时 · 不需要本地翻译服务',
+    });
   });
 
   it('单方向云端：保留本地腿的真实状态，文案带方向', () => {
     const listen = merge(defaults() as Record<string, unknown>, {
       link: { listen: { scheme: 'cloud' }, speak: { scheme: 'local' } },
     });
-    expect(translateInlineState(listen)).toEqual({
+    expect(translateInlineState(listen)).toMatchObject({
       kind: 'missing_key',
+      reason: 'local_unset',
       text: '云端实时（旁听）· 发言仍需本地翻译服务',
     });
     const speak = merge(defaults() as Record<string, unknown>, {
       link: { listen: { scheme: 'local' }, speak: { scheme: 'cloud' } },
     });
-    expect(translateInlineState(speak)).toEqual({
+    expect(translateInlineState(speak)).toMatchObject({
       kind: 'missing_key',
+      reason: 'local_unset',
       text: '云端实时（发言）· 旁听仍需本地翻译服务',
     });
   });
 
   it('单方向云端且本地腿已配好：仍然如实写云端 + 方向，不冒充「现在用」', () => {
     const cfg = merge(defaults() as Record<string, unknown>, {
-      link: { listen: { scheme: 'cloud' }, speak: { scheme: 'local' } },
+      link: {
+        listen: { scheme: 'cloud' },
+        speak: { scheme: 'local' },
+        cloud: { provider: 'gemini', consent: { gemini: true } },
+      },
       llm: {
         // 发言走纯本地：读 llm.local.primary（不是云端文字的 tasks.translate）。
         local: { primary: 'ollama', system_mt_fallback: true },
@@ -477,8 +507,13 @@ describe('translateInlineState 按方案判定（N-1298）', () => {
         },
       },
     });
-    expect(translateInlineState(cfg)).toEqual({
+    const okCloud = {
+      gemini: { available: true, reason: null },
+      doubao: { available: false, reason: null },
+    };
+    expect(translateInlineState(cfg, false, okCloud)).toEqual({
       kind: 'in_use',
+      reason: 'ready',
       text: '云端实时（旁听）· 发言仍需本地翻译服务',
     });
   });
@@ -500,8 +535,8 @@ describe('translateInlineState 区分未加载与未填 Key（P2-2）', () => {
         tasks: { translate: { mode: 'cloud', primary: 'openai', fallback: null } },
       },
     };
-    expect(translateInlineState(emptyKey)).toEqual({ kind: 'missing_key', text: '还没填密钥' });
-    expect(translateInlineState({ llm: {} })).toEqual({ kind: 'missing_key', text: '还没填密钥' });
+    expect(translateInlineState(emptyKey)).toMatchObject({ kind: 'missing_key', reason: 'cloud_text_missing_key', text: '还没填密钥' });
+    expect(translateInlineState({ llm: {} })).toMatchObject({ kind: 'missing_key', reason: 'local_unset' });
 
     const withKey: ConfigView = {
       link,
@@ -510,7 +545,7 @@ describe('translateInlineState 区分未加载与未填 Key（P2-2）', () => {
         tasks: { translate: { mode: 'cloud', primary: 'openai', fallback: null } },
       },
     };
-    expect(translateInlineState(withKey, false)).toEqual({ kind: 'in_use', text: '现在用：deepseek-chat' });
+    expect(translateInlineState(withKey, false)).toMatchObject({ kind: 'in_use', text: '现在用：deepseek-chat' });
     expect(translateInlineState(withKey, true)).toEqual({ kind: 'unusable', text: '没用通' });
   });
 
@@ -538,7 +573,7 @@ describe('translateInlineState 区分未加载与未填 Key（P2-2）', () => {
         tasks: { translate: { mode: 'primary_fallback', primary: 'p', fallback: 'f' } },
       },
     };
-    expect(translateInlineState(mixed, false)).toEqual({ kind: 'missing_key', text: '还没填密钥' });
+    expect(translateInlineState(mixed, false)).toMatchObject({ kind: 'missing_key', reason: 'local_unset' });
   });
 });
 

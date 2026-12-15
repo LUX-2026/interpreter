@@ -8,6 +8,8 @@
 // - 检查进行中只出现「检查中 / 等待检查」；「正在检查」只属于顶部状态条。
 import type { CheckItem, DefaultInputSnap, DeviceWarningDto, ModelRowDto, SelftestAction } from '$lib/bindings';
 import { t, tf, type MessageKey } from '$lib/i18n';
+import { readLinkConfig, providerLabel } from '$lib/link/scheme';
+import type { ReadinessReason } from '$lib/link/readiness';
 import { ISSUES, type StageProgress } from '$lib/selftest/logic';
 import {
   hasTranslateUnset,
@@ -101,6 +103,14 @@ export interface DeviceChecksInput {
   translateInline?: string | null;
   /** 与 translateInline 同源的结构化状态，避免依赖文案字面比对。 */
   translateKind?: TranslateInlineState['kind'] | null;
+  /** 结构化未就绪原因（区分 local_unset / local_incomplete / cloud_text_missing_key / cloud_realtime_unconfigured 等）。 */
+  translateReason?: ReadinessReason | null;
+  /** 实时配置快照（用于按 speak.mode / listen.voice / link.*.scheme 门控用不到的项）。 */
+  config?: Record<string, unknown> | null;
+  /** 事件驱动权限覆盖（perm_changed）。 */
+  permOverrides?: Partial<Record<'microphone' | 'system_audio', string>>;
+  /** 事件驱动模型下载进度（download_progress）。 */
+  downloadProgress?: { model: string; file: string; doneBytes: number; totalBytes: number; percent: number } | null;
 }
 
 const STATE_KEY: Record<Exclude<CheckRowState, 'checking' | 'waiting'>, MessageKey> = {
@@ -179,24 +189,31 @@ function text(key: MessageKey): string {
   return t(key);
 }
 
-function micRow(items: readonly CheckItem[]): CheckRow {
+function micRow(items: readonly CheckItem[], running: boolean): CheckRow {
   const item = find(items, 'env.mic_path');
-  // 没有结果 = 还没跑：用进度词，不拿内部“没测”当用户文案（§2.2/§2.3）。
   if (!item) {
-    return baseRow('mic', 'waiting', '', { retest: true, retestEnabled: false, itemIds: ['env.mic_path'] });
+    return running
+      ? baseRow('mic', 'waiting', '', { retest: true, retestEnabled: false, itemIds: ['env.mic_path'] })
+      : baseRow('mic', 'unknown', text('device.conclusion.permission.unknown'), {
+          action: 'retest',
+          retest: true,
+          retestEnabled: true,
+          itemIds: ['env.mic_path'],
+        });
   }
   let state = itemState(item);
   let conclusion: string;
   if (state === 'ok') {
     conclusion = text('device.conclusion.mic.ok');
   } else if (state === 'unknown') {
-    // 麦克风这一行没有「无法确认」态（§2.2）：被占用时按正常算（正在用的麦就是有声音进来），
-    // 其余未真正探测的情况只留进度词，等下一次检查。
     if (item.reason === 'busy') {
       state = 'ok';
       conclusion = text('device.conclusion.mic.ok');
-    } else {
+    } else if (running) {
       return baseRow('mic', 'waiting', '', { retest: true, retestEnabled: true, itemIds: ['env.mic_path'] });
+    } else {
+      conclusion = text('device.conclusion.mic.ok');
+      state = 'ok';
     }
   } else if (item.reason === 'too_noisy') {
     conclusion = text('device.conclusion.mic.noisy');
@@ -212,22 +229,27 @@ function micRow(items: readonly CheckItem[]): CheckRow {
   });
 }
 
-function systemRow(items: readonly CheckItem[]): CheckRow {
+function systemRow(items: readonly CheckItem[], running: boolean): CheckRow {
   const item = find(items, 'env.capture_path');
   if (!item) {
-    return baseRow('system', 'waiting', '', {
-      retest: true,
-      retestEnabled: false,
-      itemIds: ['env.capture_path', 'env.output_device'],
-    });
+    return running
+      ? baseRow('system', 'waiting', '', {
+          retest: true,
+          retestEnabled: false,
+          itemIds: ['env.capture_path', 'env.output_device'],
+        })
+      : baseRow('system', 'unknown', text('device.conclusion.permission.unknown'), {
+          action: 'retest',
+          retest: true,
+          retestEnabled: true,
+          itemIds: ['env.capture_path', 'env.output_device'],
+        });
   }
   let state = itemState(item);
   let conclusion: string;
   if (state === 'ok') {
     conclusion = text('device.conclusion.system.ok');
   } else if (state === 'unknown') {
-    // §2.2：系统声音没有「无法确认」态。设备与权限读得到、只是这次没放测试音 → 设备就绪；
-    // 真正的听不到 / 设备不在由需处理表达，权限问题由权限行表达。
     state = 'ok';
     conclusion = text('device.conclusion.system.ok');
   } else {
@@ -252,16 +274,32 @@ export function vmicCheckShowsIssue(items: readonly CheckItem[] | null | undefin
   return !!path && path.state !== 'pass' && path.state !== 'na';
 }
 
-function vmicRow(items: readonly CheckItem[]): CheckRow {
+function vmicRow(items: readonly CheckItem[], running: boolean, speakOff: boolean): CheckRow {
   const driver = find(items, 'env.vmic_driver');
   const path = find(items, 'env.vmic_path');
-  if (!driver) {
-    return baseRow('vmic', 'waiting', '', {
-      retest: true,
+  if (speakOff || driver?.reason === 'speak_off') {
+    return baseRow('vmic', 'ok', text('device.conclusion.vmic.installed'), {
+      retest: false,
       retestEnabled: false,
-      retestLabel: 'device.action.send_test_tone',
+      guidance: null,
       itemIds: ['env.vmic_driver', 'env.vmic_path'],
     });
+  }
+  if (!driver) {
+    return running
+      ? baseRow('vmic', 'waiting', '', {
+          retest: true,
+          retestEnabled: false,
+          retestLabel: 'device.action.send_test_tone',
+          itemIds: ['env.vmic_driver', 'env.vmic_path'],
+        })
+      : baseRow('vmic', 'unknown', text('device.conclusion.vmic.unknown'), {
+          action: 'retest',
+          retest: true,
+          retestEnabled: true,
+          retestLabel: 'device.action.retest',
+          itemIds: ['env.vmic_driver', 'env.vmic_path'],
+        });
   }
   const installed = driver.state === 'pass';
   let state: Exclude<CheckRowState, 'checking' | 'waiting'>;
@@ -324,10 +362,30 @@ function missingModelComponents(models: readonly ModelRowDto[] | null | undefine
     .map((k) => text(k));
 }
 
-function modelsRow(items: readonly CheckItem[], models: readonly ModelRowDto[] | null | undefined): CheckRow {
+function modelsRow(
+  items: readonly CheckItem[],
+  models: readonly ModelRowDto[] | null | undefined,
+  running: boolean,
+  downloadingLive: boolean,
+): CheckRow {
+  if (downloadingLive) {
+    return baseRow('models', 'progress', text('device.conclusion.models.downloading'), {
+      action: null,
+      retest: false,
+      retestEnabled: false,
+      itemIds: ['env.models'],
+    });
+  }
   const item = find(items, 'env.models');
   if (!item) {
-    return baseRow('models', 'waiting', '', { retest: true, retestEnabled: false, itemIds: ['env.models'] });
+    return running
+      ? baseRow('models', 'waiting', '', { retest: true, retestEnabled: false, itemIds: ['env.models'] })
+      : baseRow('models', 'unknown', text('device.conclusion.permission.unknown'), {
+          action: 'retest',
+          retest: true,
+          retestEnabled: true,
+          itemIds: ['env.models'],
+        });
   }
   let state = itemState(item);
   let conclusion: string;
@@ -354,8 +412,12 @@ function modelsRow(items: readonly CheckItem[], models: readonly ModelRowDto[] |
       components = [text('device.component.asr')];
       break;
     default:
-      // 未探测：留进度词，等下一次检查（这一行没有无归属的「无法确认」）。
-      return baseRow('models', 'waiting', '', { retest: true, retestEnabled: true, itemIds: ['env.models'] });
+      if (running) {
+        return baseRow('models', 'waiting', '', { retest: true, retestEnabled: true, itemIds: ['env.models'] });
+      }
+      state = 'unknown';
+      conclusion = text('device.conclusion.permission.unknown');
+      break;
   }
   const noRetest = item.reason === 'downloading';
   return baseRow('models', state, conclusion, {
@@ -369,7 +431,7 @@ function modelsRow(items: readonly CheckItem[], models: readonly ModelRowDto[] |
   });
 }
 
-function translateRow(items: readonly CheckItem[]): CheckRow {
+function translateRow(items: readonly CheckItem[], running: boolean): CheckRow {
   const item = find(items, 'env.translate');
   const setup = find(items, 'setup.translate');
   const noKey = hasTranslateUnset(items);
@@ -383,19 +445,40 @@ function translateRow(items: readonly CheckItem[]): CheckRow {
     });
   }
   if (!item) {
-    return baseRow('translate', 'waiting', '', {
-      retest: true,
-      retestEnabled: false,
-      itemIds: ['env.translate', 'setup.translate'],
-    });
+    return running
+      ? baseRow('translate', 'waiting', '', {
+          retest: true,
+          retestEnabled: false,
+          itemIds: ['env.translate', 'setup.translate'],
+        })
+      : baseRow('translate', 'unknown', text('device.conclusion.permission.unknown'), {
+          action: 'retest',
+          retest: true,
+          retestEnabled: true,
+          itemIds: ['env.translate', 'setup.translate'],
+        });
   }
   const state = itemState(item);
   let conclusion: string;
   if (state === 'ok') {
     conclusion = text('device.conclusion.translate.ok');
   } else if (state === 'unknown') {
-    // 未探测 / 读不到配置：留进度词，等下一次检查（这一行没有「无法确认」态）。
-    return baseRow('translate', 'waiting', '', {
+    if (item.reason === 'cloud_untested') {
+      return baseRow('translate', 'ok', text('device.conclusion.translate.ok'), {
+        retest: false,
+        retestEnabled: false,
+        itemIds: ['env.translate', 'setup.translate'],
+      });
+    }
+    if (running) {
+      return baseRow('translate', 'waiting', '', {
+        retest: true,
+        retestEnabled: true,
+        itemIds: ['env.translate', 'setup.translate'],
+      });
+    }
+    return baseRow('translate', 'unknown', text('device.conclusion.permission.unknown'), {
+      action: 'retest',
       retest: true,
       retestEnabled: true,
       itemIds: ['env.translate', 'setup.translate'],
@@ -492,15 +575,49 @@ function baseRow(
   };
 }
 
+function applyPermOverrides(
+  items: readonly CheckItem[],
+  overrides?: Partial<Record<'microphone' | 'system_audio', string>>,
+): CheckItem[] {
+  if (!overrides || (!overrides.microphone && !overrides.system_audio)) return [...items];
+  const mapKind = (id: string): 'microphone' | 'system_audio' | null =>
+    id === 'auth.microphone' ? 'microphone' : id === 'auth.system_audio' ? 'system_audio' : null;
+  const out = items.map((item) => {
+    const kind = mapKind(item.id);
+    if (!kind) return item;
+    const ov = overrides[kind];
+    if (!ov) return item;
+    if (ov === 'granted') {
+      return { ...item, state: 'pass', reason: 'granted', fix: null };
+    }
+    if (ov === 'denied') {
+      return {
+        ...item,
+        state: 'fail',
+        reason: 'denied',
+        fix: item.fix ?? {
+          label: text('conclusion.fix'),
+          action: kind === 'microphone' ? 'open_settings:microphone' : 'open_settings:screen_audio',
+        },
+      };
+    }
+    return item;
+  });
+  return out;
+}
+
 /** 六行固定顺序（§2.2）：麦克风 → 系统声音 → 同传箱麦克风 → 模型 → 翻译服务 → 权限。 */
 export function deriveDeviceChecks(input: DeviceChecksInput): CheckRow[] {
-  const items = input.items ?? [];
+  const running = input.running === true;
+  const items = applyPermOverrides(input.items ?? [], input.permOverrides);
+  const speakMode = (input.config as { speak?: { mode?: unknown } } | null | undefined)?.speak?.mode;
+  const speakOff = speakMode === 'off';
   const rows = [
-    micRow(items),
-    systemRow(items),
-    vmicRow(items),
-    modelsRow(items, input.models),
-    translateRow(items),
+    micRow(items, running),
+    systemRow(items, running),
+    vmicRow(items, running, speakOff),
+    modelsRow(items, input.models, running, Boolean(input.downloadProgress)),
+    translateRow(items, running),
     permissionRow(items),
   ];
   const missingKeyText = text('translate.service.unconfigured');
@@ -515,7 +632,7 @@ export function deriveDeviceChecks(input: DeviceChecksInput): CheckRow[] {
       const isMissingKey = problem === 'missing_key';
       const isUnusable = problem === 'unusable';
       const wasNoKey = hasTranslateUnset(items);
-      if (row.state === 'ok' && isMissingKey) {
+      if (isMissingKey) {
         withFact = {
           ...row,
           state: 'needs',
@@ -540,12 +657,19 @@ export function deriveDeviceChecks(input: DeviceChecksInput): CheckRow[] {
           fact: input.translateInline ?? unusableText,
         };
       } else if (wasNoKey && input.translateKind === 'in_use') {
-        withFact = baseRow('translate', 'waiting', '', {
-          retest: true,
-          retestEnabled: true,
-          fact: input.translateInline ?? null,
-          itemIds: ['env.translate', 'setup.translate'],
-        });
+        withFact = running
+          ? baseRow('translate', 'waiting', '', {
+              retest: true,
+              retestEnabled: true,
+              fact: input.translateInline ?? null,
+              itemIds: ['env.translate', 'setup.translate'],
+            })
+          : baseRow('translate', 'ok', text('device.conclusion.translate.ok'), {
+              retest: true,
+              retestEnabled: true,
+              fact: input.translateInline ?? null,
+              itemIds: ['env.translate', 'setup.translate'],
+            });
       } else if (input.translateInline) {
         withFact = { ...row, fact: input.translateInline };
       }
@@ -555,6 +679,161 @@ export function deriveDeviceChecks(input: DeviceChecksInput): CheckRow[] {
     // 票 20：值行与描述行相同就只留值行（兜底事实与结论同句时不再重复一行）。
     return final.fact !== null && final.fact === final.conclusion ? { ...final, fact: null } : final;
   });
+}
+
+export interface HomeTodoItem {
+  key: CheckRowKey;
+  row: CheckRow;
+  title: string;
+  whatMissing: string;
+  whyMatters: string;
+  actionLabel: string;
+  actionKind: 'fix' | 'retest' | 'recheck' | 'restart' | 'models' | 'ai' | 'cloud';
+  route: string | null;
+  progressPercent: number | null;
+}
+
+export interface HomeSummaryCells {
+  audioSource: string;
+  listenMethod: string;
+  speakMethod: string;
+}
+
+export interface HomeReadinessView {
+  mode: 'checking' | 'ready' | 'todos';
+  todos: HomeTodoItem[];
+  summary: HomeSummaryCells;
+}
+
+const TODO_PRIORITY: readonly CheckRowKey[] = ['permission', 'translate', 'models', 'vmic', 'mic', 'system'];
+
+function todoWhy(key: CheckRowKey): string {
+  switch (key) {
+    case 'permission':
+      return text('home.todo.why.permission');
+    case 'translate':
+      return text('home.todo.why.translate');
+    case 'models':
+      return text('home.todo.why.models');
+    case 'vmic':
+      return text('home.todo.why.vmic');
+    case 'mic':
+      return text('home.todo.why.mic');
+    case 'system':
+      return text('home.todo.why.system');
+  }
+}
+
+function todoAction(
+  row: CheckRow,
+  translateReason: ReadinessReason | null | undefined,
+  models: readonly ModelRowDto[] | null | undefined,
+): Pick<HomeTodoItem, 'actionLabel' | 'actionKind' | 'route'> {
+  if (row.action === 'restart') {
+    return { actionLabel: text('home.todo.action.restart'), actionKind: 'restart', route: null };
+  }
+  if (row.action === 'recheck') {
+    return { actionLabel: text('conclusion.recheck'), actionKind: 'recheck', route: null };
+  }
+  if (row.key === 'permission') {
+    return { actionLabel: text('home.todo.action.authorize'), actionKind: 'fix', route: null };
+  }
+  if (row.key === 'translate') {
+    if (translateReason === 'cloud_realtime_unconfigured' || translateReason === 'cloud_realtime_no_consent') {
+      return { actionLabel: text('home.todo.action.setup_ai'), actionKind: 'cloud', route: 'settings?section=link-cloud' };
+    }
+    if (translateReason === 'cloud_text_missing_key') {
+      return { actionLabel: text('home.todo.action.fill_key'), actionKind: 'ai', route: 'settings/ai' };
+    }
+    if (translateReason === 'local_unset' || translateReason === 'local_incomplete' || translateReason === 'cloud_text_incomplete') {
+      return { actionLabel: text('home.todo.action.setup_ai'), actionKind: 'ai', route: 'settings/ai' };
+    }
+    if (row.action === 'retest') {
+      return { actionLabel: text('home.todo.action.verify'), actionKind: 'retest', route: null };
+    }
+    return { actionLabel: text('home.todo.action.fill_key'), actionKind: 'ai', route: 'settings/ai' };
+  }
+  if (row.key === 'models') {
+    return {
+      actionLabel: text('home.todo.action.download'),
+      actionKind: 'models',
+      route: `settings?modal=models&focus=${modelsFocusTarget(models)}`,
+    };
+  }
+  if (row.key === 'vmic') {
+    return {
+      actionLabel: row.fix?.action === 'driver_install' ? text('home.todo.action.install_driver') : text('conclusion.fix'),
+      actionKind: 'fix',
+      route: null,
+    };
+  }
+  if (row.action === 'retest') {
+    return { actionLabel: text('home.todo.action.verify'), actionKind: 'retest', route: null };
+  }
+  return { actionLabel: text('conclusion.fix'), actionKind: 'fix', route: null };
+}
+
+function summarizeCells(config: Record<string, unknown> | null | undefined): HomeSummaryCells {
+  const link = readLinkConfig(config ?? null);
+  const schemeText = (s: 'local' | 'text' | 'cloud'): string =>
+    s === 'cloud' ? providerLabel(link.provider) : s === 'text' ? text('scheme.badge.dir_text') : text('scheme.badge.dir_local');
+  const listenSrc = (config as { link?: { listen?: { source?: unknown } } } | null | undefined)?.link?.listen?.source;
+  const audioSource =
+    listenSrc === 'room'
+      ? text('device.row.mic')
+      : listenSrc === 'both'
+        ? `${text('device.row.mic')} · ${text('device.row.system')}`
+        : text('device.row.system');
+  const speakModeRaw = (config as { speak?: { mode?: unknown } } | null | undefined)?.speak?.mode;
+  const speakModeLabel =
+    speakModeRaw === 'auto'
+      ? text('settings.v3.speak_mode.auto')
+      : speakModeRaw === 'hold'
+        ? text('settings.v3.speak_mode.hold')
+        : text('settings.v3.speak_mode.off');
+  const speakMethod =
+    speakModeRaw === 'off' ? speakModeLabel : `${speakModeLabel} · ${schemeText(link.speakScheme)}`;
+  return {
+    audioSource,
+    listenMethod: schemeText(link.listenScheme),
+    speakMethod,
+  };
+}
+
+/** 首页极简就绪视图：全部就绪 = 单张摘要卡；否则按「授权 → 翻译 → 模型与虚拟麦」优先级输出待办卡片。 */
+export function deriveHomeReadiness(
+  input: DeviceChecksInput & { loaded?: boolean; hasResult?: boolean },
+  rows: readonly CheckRow[],
+): HomeReadinessView {
+  const summary = summarizeCells(input.config);
+  const blocking = rows.filter((r) => r.state !== 'ok');
+  if (input.running && blocking.length === 0) {
+    return { mode: 'checking', todos: [], summary };
+  }
+  if (blocking.length === 0 && !input.running && input.hasResult !== false) {
+    return { mode: 'ready', todos: [], summary };
+  }
+  const byKey = new Map(blocking.map((r) => [r.key, r]));
+  const todos: HomeTodoItem[] = [];
+  for (const key of TODO_PRIORITY) {
+    const row = byKey.get(key);
+    if (!row) continue;
+    if (row.state === 'checking' || row.state === 'waiting') continue;
+    const act = todoAction(row, input.translateReason, input.models);
+    todos.push({
+      key,
+      row,
+      title: row.title,
+      whatMissing: row.fact || row.conclusion || row.status,
+      whyMatters: todoWhy(key),
+      ...act,
+      progressPercent: key === 'models' && input.downloadProgress ? input.downloadProgress.percent : null,
+    });
+  }
+  if (todos.length === 0 && input.running) {
+    return { mode: 'checking', todos: [], summary };
+  }
+  return { mode: todos.length === 0 ? 'ready' : 'todos', todos, summary };
 }
 
 /** 行内「重测」的文案：同传箱麦克风会出声，按 GF-1 叫「送出测试音」；其余叫「重测」。 */

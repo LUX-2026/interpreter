@@ -20,4 +20,12 @@ describe('HealthNotice', () => {
     await fireEvent.click(screen.getAllByTestId('health-action')[0]!);
     await waitFor(() => expect(f.api.quickRun).toHaveBeenCalledWith('cmd.listen.recheck', undefined));
   });
+
+  it('idle：主窗口过滤常态「等待对方说话…」，不渲染横幅', async () => {
+    const f = fakeQuick();
+    const c = new QuickController(f.api, f.events, { navigate: () => {} });
+    c.state.applyTray({ ...(trayMeeting as unknown as TrayState), health: 'idle' } as TrayState);
+    render(HealthNotice, { controller: c });
+    expect(screen.queryByTestId('health-notice')).toBeNull();
+  });
 });

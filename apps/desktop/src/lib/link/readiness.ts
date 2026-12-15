@@ -1,6 +1,7 @@
 // 票 13：云端状态与配置读取的 unknown 态，四处界面共用这一份判据与读取入口。
 // 原则：显示 = 真值；读不到（尚未返回 / 命令失败 / 超时）= unknown，不冒充「可用 / 未配置 / 默认值 / 旧值」。
 import type { CloudStatusDto } from '$lib/bindings';
+import { asProvider, cloudConsent, providerStatus } from './scheme';
 
 /** 读取态：loading = 还没返回；ready = 读到真值；failed = 读失败 / 未返回。 */
 export type ReadState = 'loading' | 'ready' | 'failed';
@@ -154,6 +155,10 @@ export function textRouteConfigured(config: ConfigLike, taskPath = 'llm.tasks.tr
   }
   const fallback = stringAt(config, `${taskPath}.fallback`).trim();
   if (fallback === '' || fallback === primary) return false;
+  // Bug 4 修复：primary 为空时只允许可用的云端文字后端作为 fallback，不允许 system_mt/本机后端冒充「云端文字已配好」。
+  if (primary === '') {
+    return cloudTextBackendUsable(config, fallback);
+  }
   const primaryKind = backendFacts(config, primary)?.kind ?? '';
   const primaryIsOffline =
     primaryKind === 'ollama' || primaryKind === 'lmstudio' || primaryKind === 'system_mt';
@@ -219,22 +224,130 @@ export function minutesRouteConfigured(config: ConfigLike): boolean {
   return textRouteConfigured(config) || localLlmBackendUsable(config, localPrimaryId(config));
 }
 
-function directionTextConfigured(config: ConfigLike, direction: Direction): boolean {
+export type ReadinessReason =
+  | 'ready'
+  | 'config_unknown'
+  | 'local_unset'
+  | 'local_incomplete'
+  | 'cloud_text_missing_key'
+  | 'cloud_text_incomplete'
+  | 'cloud_realtime_unconfigured'
+  | 'cloud_realtime_no_consent'
+  | 'cloud_status_unknown';
+
+export interface DirectionReadiness {
+  direction: Direction;
+  method: TextMethod;
+  ready: boolean;
+  reason: ReadinessReason;
+  backendId: string;
+}
+
+/** Bug 1 修复：云端音到音链路就绪判据（cloudStatus 已知 + 当前 provider 可用 + 用户已同意隐私告知）。 */
+export function cloudLinkReady(
+  config: ConfigLike,
+  cloudStatus: CloudStatusDto | null | undefined,
+): boolean {
+  if (!configKnown(config)) return false;
+  if (!cloudStatusKnown(cloudStatus)) return false;
+  const provider = asProvider(node(config, 'link.cloud.provider'));
+  if (!cloudConsent(config)[provider]) return false;
+  return providerStatus(cloudStatus, provider)?.available === true;
+}
+
+function activeTextBackendId(config: ConfigLike, taskPath = 'llm.tasks.translate'): string {
+  const mode = stringAt(config, `${taskPath}.mode`, 'cloud') || 'cloud';
+  const primary = stringAt(config, `${taskPath}.primary`).trim();
+  if (mode !== 'primary_fallback') return primary;
+  if (primary !== '' && (cloudTextBackendUsable(config, primary) || localBackendUsable(config, primary))) {
+    return primary;
+  }
+  const fallback = stringAt(config, `${taskPath}.fallback`).trim();
+  return fallback || primary;
+}
+
+function unconfiguredTextReason(config: ConfigLike, taskPath = 'llm.tasks.translate'): ReadinessReason {
+  const mode = stringAt(config, `${taskPath}.mode`, 'cloud') || 'cloud';
+  if (mode === 'local') return 'cloud_text_incomplete';
+  const primary = stringAt(config, `${taskPath}.primary`).trim();
+  const checkBackend = (id: string): ReadinessReason | null => {
+    if (id === '') return null;
+    const f = backendFacts(config, id);
+    if (!f) return 'cloud_text_incomplete';
+    if (CLOUD_TEXT_KINDS.has(f.kind)) {
+      return f.hasKey ? 'cloud_text_incomplete' : 'cloud_text_missing_key';
+    }
+    return null;
+  };
+  const primaryReason = checkBackend(primary);
+  if (primaryReason) return primaryReason;
+  if (mode === 'primary_fallback') {
+    const fallback = stringAt(config, `${taskPath}.fallback`).trim();
+    const fbReason = checkBackend(fallback);
+    if (fbReason) return fbReason;
+  }
+  return 'cloud_text_incomplete';
+}
+
+/** Bug 2 & 3 修复：按方向独立评估翻译就绪状态并返回结构化原因。 */
+export function directionReadiness(
+  config: ConfigLike,
+  cloudStatus: CloudStatusDto | null | undefined,
+  direction: Direction,
+): DirectionReadiness {
+  if (!configKnown(config)) {
+    return { direction, method: 'local', ready: false, reason: 'config_unknown', backendId: '' };
+  }
   const method = textMethodOf(config, direction);
-  if (method === 'cloud') return true; // 云端音到音由 cloud_status 单独判可用性
-  if (method === 'text') return textRouteConfigured(config);
-  return localRouteConfigured(config);
+  if (method === 'cloud') {
+    const provider = asProvider(node(config, 'link.cloud.provider'));
+    if (!cloudStatusKnown(cloudStatus)) {
+      return { direction, method, ready: false, reason: 'cloud_status_unknown', backendId: provider };
+    }
+    if (providerStatus(cloudStatus, provider)?.available !== true) {
+      return { direction, method, ready: false, reason: 'cloud_realtime_unconfigured', backendId: provider };
+    }
+    if (!cloudConsent(config)[provider]) {
+      return { direction, method, ready: false, reason: 'cloud_realtime_no_consent', backendId: provider };
+    }
+    return { direction, method, ready: true, reason: 'ready', backendId: provider };
+  }
+  if (method === 'local') {
+    const primary = localPrimaryId(config);
+    if (primary === '') {
+      return { direction, method, ready: false, reason: 'local_unset', backendId: '' };
+    }
+    if (localBackendUsable(config, primary)) {
+      return { direction, method, ready: true, reason: 'ready', backendId: primary };
+    }
+    return { direction, method, ready: false, reason: 'local_incomplete', backendId: primary };
+  }
+  const activeId = activeTextBackendId(config);
+  if (textRouteConfigured(config)) {
+    return { direction, method, ready: true, reason: 'ready', backendId: activeId };
+  }
+  return {
+    direction,
+    method,
+    ready: false,
+    reason: unconfiguredTextReason(config),
+    backendId: activeId,
+  };
 }
 
 /**
  * AI 是否已配置（首页「去设置 AI」横幅、托盘 `ai_unconfigured` 的共同判据）：
- * 每个不走云端音到音的方向，其 `scheme` 对应的文字后端都已配置。
- * 纯本地空 `llm.local.primary` = 运行时系统翻译兜底，但用户没有显式配置 → 不算「已配置」，
- * 避免首装无 Key 被误报可用；设置页有语言包状态，可按 `localMethodState` 显示「已配置 / 无法确认」。
+ * 每个方向按自身 `scheme` 校验就绪（`cloud` 校验 `cloudLinkReady`，`text` 校验 `textRouteConfigured`，`local` 校验 `localRouteConfigured`）。
  */
-export function aiConfigured(config: ConfigLike): boolean {
+export function aiConfigured(
+  config: ConfigLike,
+  cloudStatus: CloudStatusDto | null | undefined = null,
+): boolean {
   if (!configKnown(config)) return false;
-  return directionTextConfigured(config, 'listen') && directionTextConfigured(config, 'speak');
+  return (
+    directionReadiness(config, cloudStatus, 'listen').ready &&
+    directionReadiness(config, cloudStatus, 'speak').ready
+  );
 }
 
 /**

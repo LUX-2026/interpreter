@@ -5,8 +5,23 @@
   import { onDestroy, onMount } from 'svelte';
   import { t, tf } from '$lib/i18n';
   import { commands, type DiagMetricsDto, type LatencyStatDto } from '$lib/bindings';
+  import { providerLabel, readLinkConfig, type MethodScheme } from '$lib/link/scheme';
+
+  let { config = null }: { config?: Record<string, unknown> | null } = $props();
 
   let metrics = $state<DiagMetricsDto | null>(null);
+
+  const schemeName = (s: MethodScheme, provider: 'gemini' | 'doubao'): string =>
+    s === 'cloud' ? providerLabel(provider) : s === 'text' ? t('scheme.badge.dir_text') : t('scheme.badge.dir_local');
+
+  const scopeText = $derived.by(() => {
+    if (!config) return t('home.latency.scope');
+    const link = readLinkConfig(config);
+    return tf('home.latency.scope_pair', {
+      listen: schemeName(link.listenScheme, link.provider),
+      speak: schemeName(link.speakScheme, link.provider),
+    });
+  });
 
   const empty: LatencyStatDto = { p50_ms: null, p95_ms: null, n: 0, last_ms: null };
 
@@ -46,7 +61,7 @@
 <section class="latency" data-testid="latency-card" aria-labelledby="latency-title">
   <div class="head">
     <h2 id="latency-title" class="title">{t('home.latency.title')}</h2>
-    <span class="scope">{t('home.latency.scope')}</span>
+    <span class="scope" data-testid="latency-scope">{scopeText}</span>
   </div>
   <div class="tiles">
     {#each tiles as tile (tile.key)}

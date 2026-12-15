@@ -181,6 +181,10 @@ impl SelfTestEnv for RealEnv {
         }
     }
 
+    fn speak_enabled(&self) -> bool {
+        self.state.services().config.get().speak_mode() != ptt_core::SpeakMode::Off
+    }
+
     fn translate(&self) -> BoxFuture<TranslateFact> {
         let st = self.state.clone();
         Box::pin(async move {

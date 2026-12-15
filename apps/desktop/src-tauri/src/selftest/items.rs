@@ -66,6 +66,8 @@ pub struct Collected {
     pub translate_skipped: bool,
     /// 两方向方案（N-1298）；`None` = 旧结果 / 本次未采集。
     pub cloud_schemes: Option<CloudSchemes>,
+    /// 是否开启发言（`speak.mode != off`）；`None` = 旧结果 / 默认开启。
+    pub speak_enabled: Option<bool>,
     pub setup: Option<SetupFact>,
 }
 
@@ -136,6 +138,18 @@ pub fn build(c: &Collected) -> Vec<CheckItem> {
 
 fn vmic_driver(c: &Collected) -> CheckItem {
     let t = "虚拟麦克风";
+    if c.speak_enabled == Some(false) {
+        return it(
+            "env.vmic_driver",
+            "env",
+            "na",
+            "speak_off",
+            "status",
+            t,
+            "当前为纯旁听（未开启发言），不需要虚拟麦克风。",
+            None,
+        );
+    }
     match c.driver {
         Some(DriverFact::Present) => it(
             "env.vmic_driver",
@@ -365,6 +379,18 @@ fn mic_path(c: &Collected) -> CheckItem {
 
 fn vmic_path(c: &Collected) -> CheckItem {
     let t = "送出给会议（应用→虚拟麦克风）";
+    if c.speak_enabled == Some(false) {
+        return it(
+            "env.vmic_path",
+            "env",
+            "na",
+            "speak_off",
+            "status",
+            t,
+            "当前为纯旁听（未开启发言），不需要送出到虚拟麦克风。",
+            None,
+        );
+    }
     let rep = fix("一键修复", "driver_repair");
     if c.loop_broken {
         let code = match c.vmic_probe {
