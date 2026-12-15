@@ -15,6 +15,19 @@
     s === 'cloud' ? providerLabel(provider) : s === 'text' ? t('scheme.badge.dir_text') : t('scheme.badge.dir_local');
 
   const scopeText = $derived.by(() => {
+    const scheme = metrics?.scheme;
+    if (scheme === 'gemini' || scheme === 'doubao') {
+      return tf('home.latency.scope_pair', {
+        listen: providerLabel(scheme),
+        speak: providerLabel(scheme),
+      });
+    }
+    if (scheme === 'local') {
+      return tf('home.latency.scope_pair', {
+        listen: t('scheme.badge.dir_local'),
+        speak: t('scheme.badge.dir_local'),
+      });
+    }
     if (!config) return t('home.latency.scope');
     const link = readLinkConfig(config);
     return tf('home.latency.scope_pair', {

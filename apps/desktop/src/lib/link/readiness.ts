@@ -80,10 +80,12 @@ function stringAt(config: ConfigLike, path: string, fallback = ''): string {
   return typeof v === 'string' ? v : fallback;
 }
 
-/** `llm.backends.<id>` 的真值；不存在返回 null。 */
+/** `llm.backends.<id>` 的真值；不存在返回 null（按完整 key 索引，保留含 `.` 的后端名）。 */
 export function backendFacts(config: ConfigLike, id: string): BackendFacts | null {
   if (id === '') return null;
-  const raw = node(config, `llm.backends.${id}`);
+  const backends = node(config, 'llm.backends');
+  if (backends === null || typeof backends !== 'object' || Array.isArray(backends)) return null;
+  const raw = (backends as Record<string, unknown>)[id];
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const o = raw as Record<string, unknown>;
   const str = (v: unknown): string => (typeof v === 'string' ? v : '');

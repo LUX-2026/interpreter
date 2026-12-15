@@ -34,7 +34,7 @@
 | `setup.hotkeys` | setup | `meeting_ux::check_hotkey_config` | `ok`→pass；`conflict`→need_you(`open_route:settings/hotkeys`) |
 | `setup.speak_mode` | setup | 配置 `speak.mode` + 向导完成 | `chosen`→pass；`not_chosen`→need_you(`open_route:settings/speak`) |
 
-`env.models` 的 `missing` 覆盖 `profiles.recommended` 中本机档位/架构支持的成员（`tts` 槽位按 `speak.mode`、`listen.voice`、`link.*.scheme` 门控：仅开启听译文朗读且旁听非云端，或开启发言且发言非云端时才要求 TTS）；具体缺哪一类由前端读 `models_status.role` 映射为识别/合成/标点/说话人。`load_failed` 来自识别验证，固定归识别组件。
+`env.models` 的 `missing` 覆盖 `profiles.recommended` 中本机档位/架构支持的成员（`tts` 槽位按 `speak.mode`、`listen.voice` 与**实际运行路由**门控：仅开启听译文朗读且旁听当前走本地，或开启发言且发言当前走本地时才要求 TTS，含云端降级回本地后的场景）；具体缺哪一类由前端读 `models_status.role` 映射为识别/合成/标点/说话人。`load_failed` 来自识别验证，固定归识别组件。
 
 辅助功能：v1 不列为检查项（产品不使用需要该权限的能力）。**输入监控保留为检查项（`auth.input_monitoring`）但不代表需要授权**：全局热键走 `global-hotkey` 的 Carbon `RegisterEventHotKey`，正常路径**不依赖**输入监控（`spec/packaging.md`）。因此只有 `granted` 时如实报 pass；其余状态（macOS 的 `IOHIDCheckAccess` 统一报 `not_determined`，无法区分“关掉/从未询问”）一律 `na` + 原因码 `unused`，消息写「不需要：快捷键不依赖输入监控权限」，**不出现 need_you/fail，也不写「快捷键用不了」**。`perms_check/perms_request(InputMonitoring)` 的 IPC 与后端能力保留，供「松开事件丢失」等应急流程使用；向导与设备状态页不再展示该权限（若未来重新给出修复动作，必须先 `perms_request` 把 app 注册进系统列表，再打开系统设置）。
 

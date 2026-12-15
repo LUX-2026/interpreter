@@ -711,23 +711,45 @@ pub(crate) fn required_models_ok(config: &ptt_core::Config, roots: &ModelRoots) 
     Some(current_plan(config, roots)?.core_ready)
 }
 
-/// 当前配置是否需要本地 TTS 合成模型：开启「听译文朗读」且旁听非云端，或开启发言且发言非云端。
-fn tts_needed(config: &ptt_core::Config) -> bool {
+/// 当前配置（含运行中云端降级回本地）是否需要本地 TTS 合成模型：
+/// 开启「听译文朗读」且旁听实际走本地，或开启发言且发言实际走本地。
+fn tts_needed(
+    config: &ptt_core::Config,
+    listen_fallen_back_to_local: bool,
+    speak_fallen_back_to_local: bool,
+) -> bool {
     let listen_voice = config.get_bool("listen.voice").unwrap_or(false);
-    let listen_cloud = config.get_str("link.listen.scheme") == Some("cloud");
+    let listen_cloud =
+        config.get_str("link.listen.scheme") == Some("cloud") && !listen_fallen_back_to_local;
     let speak_on = config.speak_mode() != ptt_core::SpeakMode::Off;
-    let speak_cloud = config.get_str("link.speak.scheme") == Some("cloud");
+    let speak_cloud =
+        config.get_str("link.speak.scheme") == Some("cloud") && !speak_fallen_back_to_local;
     (listen_voice && !listen_cloud) || (speak_on && !speak_cloud)
 }
 
 /// 当前计划里缺了哪些用途（去重、按槽顺序）。
 /// 与 [`required_models_ok`] 刻意分开：后者是「旁听起不起得来」（vad/asr），这里是设备状态「模型」行要显示的缺项归因。
+#[cfg(test)]
 pub(crate) fn required_model_roles_missing(
     config: &ptt_core::Config,
     roots: &ModelRoots,
 ) -> Option<Vec<ModelRoleDto>> {
+    required_model_roles_missing_with_fallback(config, roots, false, false)
+}
+
+/// 考虑运行中云端已降级回本地时的缺失用途归因。
+pub(crate) fn required_model_roles_missing_with_fallback(
+    config: &ptt_core::Config,
+    roots: &ModelRoots,
+    listen_fallen_back_to_local: bool,
+    speak_fallen_back_to_local: bool,
+) -> Option<Vec<ModelRoleDto>> {
     let plan = current_plan(config, roots)?;
-    let need_tts = tts_needed(config);
+    let need_tts = tts_needed(
+        config,
+        listen_fallen_back_to_local,
+        speak_fallen_back_to_local,
+    );
     let mut roles = Vec::new();
     for row in plan.rows.iter().filter(|r| r.supported && !r.ready) {
         let role = ModelRoleDto::of_id(&row.model_id);

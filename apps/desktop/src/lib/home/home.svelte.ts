@@ -294,7 +294,8 @@ export class HomeStore {
                   const total = Math.max(0, d.total_bytes);
                   const done = Math.max(0, d.done_bytes);
                   const percent = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
-                  if (total > 0 && done >= total) {
+                  const dlState = (d as { state?: unknown }).state;
+                  if (dlState === 'failed' || dlState === 'cancelled' || (total > 0 && done >= total)) {
                     this.downloadProgress = null;
                   } else {
                     this.downloadProgress = { model: d.model, file: d.file, doneBytes: done, totalBytes: total, percent };

@@ -303,12 +303,12 @@
                 "project": {
                   "type": "string",
                   "default": "",
-                  "description": "Vertex 项目 ID；auth=adc 时必须显式给（空则云端方案不可用并提示去设置）。"
+                  "description": "Vertex 项目 ID；auth=adc 时必须显式给（空则云端方案不可用并提示去设置），auth=api_key 时可选。"
                 },
                 "location": {
                   "type": "string",
                   "default": "global",
-                  "description": "区域。当前版本两家模式都只支持 `global`（`LiveConfig::validate` 只认它）；设置页是单选项下拉，非 global 的旧值照实显示为「不支持」并允许一键改回，`cloud_status` 返回 `location_unsupported` 说明原因，不静默失败。"
+                  "description": "区域（默认 `global`，也支持 Vertex AI 区域如 `us-central1`，合法格式为 1–64 位 ASCII 字母/数字/连字符）。非法格式时 `cloud_status` 返回 `location_unsupported` 说明原因，不静默失败。"
                 },
                 "target_language": {
                   "type": "string",

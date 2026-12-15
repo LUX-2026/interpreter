@@ -165,8 +165,22 @@ impl SelfTestEnv for RealEnv {
 
     fn missing_model_roles(&self) -> Vec<crate::ipc_models::ModelRoleDto> {
         let cfg = self.state.services().config.get();
-        crate::ipc_models::required_model_roles_missing(&cfg, &self.state.services().model_roots)
-            .unwrap_or_default()
+        let services = self.state.services();
+        let listen_fallen_back = services
+            .cloud
+            .get()
+            .is_some_and(|s| s.has_leg() && s.is_local());
+        let speak_fallen_back = services
+            .cloud_speak
+            .get()
+            .is_some_and(|s| s.has_leg() && s.is_local());
+        crate::ipc_models::required_model_roles_missing_with_fallback(
+            &cfg,
+            &services.model_roots,
+            listen_fallen_back,
+            speak_fallen_back,
+        )
+        .unwrap_or_default()
     }
 
     fn models_job_active(&self) -> bool {

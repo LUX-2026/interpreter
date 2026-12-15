@@ -100,6 +100,7 @@
       {
         running: selftest.running,
         hasResult: selftest.result !== null,
+        configState: home?.configState,
         config: home?.config ?? null,
         models: modelRows,
         translateReason: translateState?.reason ?? null,
@@ -353,9 +354,9 @@
       >
         {toneBusy ? t('home.diag.test_tone_running') : t('home.diag.test_tone')}
       </button>
-      {#if toneMessage}
-        <span class="diag-tone-msg" data-testid="diag-test-tone-result">{toneMessage}</span>
-      {/if}
+      <span class="diag-tone-msg" data-testid="diag-test-tone-result" role="status" aria-live="polite">
+        {toneMessage ?? ''}
+      </span>
     </div>
 
     <div class="mic-meter" data-testid="diag-mic-meter">

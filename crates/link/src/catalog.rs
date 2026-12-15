@@ -7,10 +7,10 @@ const MODELS_URL: &str = "https://generativelanguage.googleapis.com/v1beta/model
 const VOICES_URL: &str = "https://generativelanguage.googleapis.com/v1beta/voices?type=prebuilt";
 const CATALOG_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// 构造 Vertex AI 模型目录 URL；`global`（或空）走全球端点，其余区域走 `{location}-aiplatform.googleapis.com`。
+/// 构造 Vertex AI 模型目录 URL；`global`（或空、非法区域名）走全球端点，合法区域走 `{location}-aiplatform.googleapis.com`。
 pub fn vertex_models_url(location: &str) -> String {
     let loc = location.trim();
-    if loc.is_empty() || loc == "global" {
+    if loc.is_empty() || loc == "global" || !crate::protocol::is_valid_location(loc) {
         "https://aiplatform.googleapis.com/v1beta1/publishers/google/models?pageSize=200".to_owned()
     } else {
         format!(

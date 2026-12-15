@@ -277,7 +277,7 @@ export function vmicCheckShowsIssue(items: readonly CheckItem[] | null | undefin
 function vmicRow(items: readonly CheckItem[], running: boolean, speakOff: boolean): CheckRow {
   const driver = find(items, 'env.vmic_driver');
   const path = find(items, 'env.vmic_path');
-  if (speakOff || driver?.reason === 'speak_off') {
+  if (speakOff) {
     return baseRow('vmic', 'ok', text('device.conclusion.vmic.installed'), {
       retest: false,
       retestEnabled: false,
@@ -285,7 +285,7 @@ function vmicRow(items: readonly CheckItem[], running: boolean, speakOff: boolea
       itemIds: ['env.vmic_driver', 'env.vmic_path'],
     });
   }
-  if (!driver) {
+  if (!driver || driver.reason === 'speak_off') {
     return running
       ? baseRow('vmic', 'waiting', '', {
           retest: true,
@@ -588,6 +588,9 @@ function applyPermOverrides(
     const ov = overrides[kind];
     if (!ov) return item;
     if (ov === 'granted') {
+      if (item.reason === 'need_restart_app' || item.reason === 'not_effective') {
+        return item;
+      }
       return { ...item, state: 'pass', reason: 'granted', fix: null };
     }
     if (ov === 'denied') {
@@ -760,15 +763,15 @@ function todoAction(
       route: `settings?modal=models&focus=${modelsFocusTarget(models)}`,
     };
   }
+  if (row.action === 'retest') {
+    return { actionLabel: text('home.todo.action.verify'), actionKind: 'retest', route: null };
+  }
   if (row.key === 'vmic') {
     return {
       actionLabel: row.fix?.action === 'driver_install' ? text('home.todo.action.install_driver') : text('conclusion.fix'),
       actionKind: 'fix',
       route: null,
     };
-  }
-  if (row.action === 'retest') {
-    return { actionLabel: text('home.todo.action.verify'), actionKind: 'retest', route: null };
   }
   return { actionLabel: text('conclusion.fix'), actionKind: 'fix', route: null };
 }
@@ -802,11 +805,42 @@ function summarizeCells(config: Record<string, unknown> | null | undefined): Hom
 
 /** 首页极简就绪视图：全部就绪 = 单张摘要卡；否则按「授权 → 翻译 → 模型与虚拟麦」优先级输出待办卡片。 */
 export function deriveHomeReadiness(
-  input: DeviceChecksInput & { loaded?: boolean; hasResult?: boolean },
+  input: DeviceChecksInput & { loaded?: boolean; hasResult?: boolean; configState?: 'loading' | 'ready' | 'failed' },
   rows: readonly CheckRow[],
 ): HomeReadinessView {
+  if (input.configState === 'failed' && !input.config) {
+    const errRow = baseRow('translate', 'needs', text('device.conclusion.vmic.unknown'), {
+      action: 'recheck',
+      retest: true,
+      retestEnabled: true,
+    });
+    return {
+      mode: 'todos',
+      todos: [
+        {
+          key: 'translate',
+          row: errRow,
+          title: text('device.row.translate'),
+          whatMissing: text('device.conclusion.vmic.unknown'),
+          whyMatters: todoWhy('translate'),
+          actionLabel: text('conclusion.recheck'),
+          actionKind: 'recheck',
+          route: null,
+          progressPercent: null,
+        },
+      ],
+      summary: { audioSource: '—', listenMethod: '—', speakMethod: '—' },
+    };
+  }
   const summary = summarizeCells(input.config);
-  const blocking = rows.filter((r) => r.state !== 'ok');
+  const link = readLinkConfig(input.config ?? null);
+  const speakOff = (input.config as { speak?: { mode?: unknown } } | null | undefined)?.speak?.mode === 'off';
+  const fallbackLocal =
+    (input.config as { link?: { cloud?: { fallback_local?: unknown } } } | null | undefined)?.link?.cloud
+      ?.fallback_local !== false;
+  const localModelsRequired =
+    fallbackLocal || link.listenScheme !== 'cloud' || (!speakOff && link.speakScheme !== 'cloud');
+  const blocking = rows.filter((r) => r.state !== 'ok' && (localModelsRequired || r.key !== 'models'));
   if (input.running && blocking.length === 0) {
     return { mode: 'checking', todos: [], summary };
   }
