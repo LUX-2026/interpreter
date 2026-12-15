@@ -35,7 +35,11 @@ else
   uv_pip_install $PKGS || die "安装 Python 依赖失败（PyPI 不可用）。下一步：检查网络/代理后重跑，或设置 UV_INDEX_URL 指向可用镜像"
 fi
 mkdir -p "$W"
-for t in sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17 kokoro-int8-multi-lang-v1_1; do
+targets=(sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17 kokoro-int8-multi-lang-v1_1)
+if [ "${EVAL_TTS_ONLY:-0}" = "1" ]; then
+  targets=(kokoro-int8-multi-lang-v1_1)
+fi
+for t in "${targets[@]}"; do
   if [ ! -d "$W/$t" ]; then
     [ -f "$M/$t.tar.bz2" ] || need_user "缺模型 ${t}。下一步：bash scripts/fetch-models.sh"
     extract_tar_atomic "$M/$t.tar.bz2" "$W" "$t" || die "解压 $t 失败"

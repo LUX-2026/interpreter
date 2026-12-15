@@ -12,7 +12,7 @@ for a in "$@"; do
   esac
 done
 enter_root
-bash scripts/eval-env.sh
+EVAL_TTS_ONLY=1 bash scripts/eval-env.sh
 # shellcheck disable=SC1091
 source .cache/eval-venv/bin/activate
 mkdir -p tests/fixtures/synthetic
