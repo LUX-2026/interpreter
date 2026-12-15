@@ -209,7 +209,7 @@
       'dl.title': 'Download macOS & Verify Attestation',
       'dl.loading': 'Syncing live data from GitHub Releases…',
       'dl.recName': 'Recommended · Ready Out of the Box',
-      'dl.recDesc': 'Includes offline speech & translation models. Works offline right after install.',
+      'dl.recDesc': 'Includes bundled offline speech recognition & voice models. System translation uses macOS language packs.',
       'dl.recBtn': 'Download Recommended DMG',
       'dl.minName': 'Minimal · Bring Your Own Cloud Key',
       'dl.minDesc': 'Smaller installer without bundled offline models. Ideal for cloud APIs or on-demand downloads.',
@@ -507,7 +507,6 @@
       pttTimer = setTimeout(() => {
         pttState = 'outputting';
         renderPttState();
-        pttTimer = setTimeout(startPttLoop, 2400);
       }, 2200);
     }, 2200);
   }

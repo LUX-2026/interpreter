@@ -19,8 +19,6 @@ no_rust:
     reason: license text
   - pattern: 'NOTICE$'
     reason: license notice
-  - pattern: 'docs/images/'
-    reason: screenshots
   - pattern: 'docs/pitfalls\.md$'
     reason: pitfalls list
   - pattern: 'docs/manifest\.json$'

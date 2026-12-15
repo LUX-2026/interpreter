@@ -1169,8 +1169,12 @@ svg {
   padding: 10px;
 }
 
-.hero-media-viewport video {
+.hero-media-viewport video,
+.hero-media-viewport img {
+  width: 100%;
+  height: auto;
   border-radius: 8px;
+  border: 1px solid var(--hairline);
 }
 
 .engine-compare {

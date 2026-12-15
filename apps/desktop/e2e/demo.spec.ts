@@ -309,7 +309,7 @@ const DEMO_HOST_HTML = `<!doctype html>
       <div class="feature-pills" id="feature-pills" data-testid="demo-features" data-visible="false">
         <span class="feature-pill">纯本地离线 · 音频不出本机</span>
         <span class="feature-pill">三路引擎热切换 · Gemini Live</span>
-        <span class="feature-pill">屏幕共享隐身 · 仅自己可见</span>
+        <span class="feature-pill">屏幕共享默认隐藏 · 建议共享单窗口</span>
       </div>
     </footer>
   </div>
@@ -510,7 +510,7 @@ async function runDemoTimeline(page: Page, frame: Frame, fast: boolean): Promise
 
   // Beat 4: 使用特色 (local offline / cloud live mode & screen-share invisibility)
   await frame.getByTestId('collapsed-expand').click();
-  await setBeat(page, 4, '使用特色 · 默认纯本地离线，可热切云端同传与屏幕共享隐身', { collapsed: false, showFeatures: true });
+  await setBeat(page, 4, '使用特色 · 默认纯本地离线，可热切云端同传与窗口隐藏', { collapsed: false, showFeatures: true });
   await emitInOverlay(page, 'link_state', 'listen', {
     direction: 'listen',
     scheme: 'local',
