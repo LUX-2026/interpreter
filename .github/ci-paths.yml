@@ -55,6 +55,10 @@ no_rust:
     reason: Node version, used only by the frontend job
   - pattern: '\.coderabbit\.yaml$'
     reason: review configuration; not read by the build or tests
+  - pattern: 'site/'
+    reason: static product website; not compiled or read by the Rust build or tests
+  - pattern: 'docs/.*\.md$'
+    reason: documentation markdown under docs; not compiled or read by the Rust build or tests
 
 # Which pull-request changes need the frontend job. A PR whose changed files match none of these skips it.
 # The ui-smoke job (Playwright) shares this list: it starts exactly when the frontend job does, so a
