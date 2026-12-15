@@ -60,7 +60,10 @@ const CLOUD_MAX_SAME_HOST_REDIRECTS: usize = 3;
 ///   `Authorization`，Anthropic 的 `x-api-key`、Gemini 的 `x-goog-api-key` 等自定义密钥头不在其列，307/308 还会把整段请求体
 ///   （会议文本）一并重发，所以不能依赖默认行为。
 fn http_client(local: bool) -> Result<reqwest::Client, TranslateError> {
-    let builder = reqwest::Client::builder().tcp_nodelay(true);
+    let builder = reqwest::Client::builder()
+        .tcp_nodelay(true)
+        .tcp_keepalive(Some(Duration::from_secs(30)))
+        .http2_keep_alive_interval(Some(Duration::from_secs(20)));
     let builder = if local {
         builder
             .no_proxy()
@@ -198,6 +201,16 @@ impl GenaiTranslator {
             return Ok((t.to_string(), Vec::new()));
         }
         if req.fixes {
+            if let Some((trans_part, fixes_part)) = raw.split_once(crate::fixes::FIXES_DELIMITER) {
+                let trans_part = trans_part.trim_end_matches(['\r', '\n']);
+                if crate::fixes::looks_like_markup(trans_part) {
+                    return Err(TranslateError::new(TrKind::Bad).with_detail("reason=fixes_markup"));
+                }
+                let text = clean_output(trans_part, &req.text)?;
+                let fixes = crate::fixes::parse_fixes_json(fixes_part, &req.text);
+                return Ok((text, fixes));
+            }
+            let raw = crate::fixes::strip_trailing_partial_delimiter(raw);
             if let Some(p) = crate::fixes::parse_reply(raw, &req.text) {
                 if let Ok(text) = clean_output(&p.translation, &req.text) {
                     return Ok((text, crate::fixes::decide_all(&p.edits)));
@@ -211,6 +224,7 @@ impl GenaiTranslator {
             if crate::fixes::looks_like_markup(raw) {
                 return Err(TranslateError::new(TrKind::Bad).with_detail("reason=fixes_markup"));
             }
+            return Ok((clean_output(raw, &req.text)?, Vec::new()));
         }
         Ok((clean_output(raw, &req.text)?, Vec::new()))
     }
@@ -322,29 +336,23 @@ impl Translator for GenaiTranslator {
     }
 
     /// 流式翻译（`exec_chat_stream`）：响应头、后续事件各有独立超时（`phase=header|read`），
-    /// 整次请求仍受 `timeout`（`llm.tasks.<task>.timeout_s`）封顶。增量原样送 `sink`（未清洗，只用于显示）；
-    /// 流结束后对整句做与非流式相同的清洗/空判断。
+    /// 整次请求仍受 `timeout`（`llm.tasks.<task>.timeout_s`）封顶。
     ///
-    /// `req.fixes` 时退化为**非流式**（票 10）：JSON 的 `{"translation": …}` 标记若逐 token 上屏
-    /// 会被观众看到，因此等整段 JSON 回来解析后再一次性送 `sink`（Cicada 同样用非流式 JSON 回复）。
+    /// `req.fixes` 时使用定界符滑窗协议（`<<<FIXES>>>`）：译文部分实时流式送 `sink.delta()`，
+    /// 遇到定界符后截留并在流结束时解析 `fixes`；若模型回退输出传统 JSON（首字符 `{` / `` ` ``），
+    /// 则缓冲至流结束解析后一次性上屏，绝不把半截 JSON/定界符泄露到字幕。
     fn translate_stream<'a>(
         &'a self,
         req: &'a TranslateRequest,
         sink: &'a dyn StreamSink,
         opts: StreamOpts,
     ) -> BoxFuture<'a, Result<TranslateResponse, TranslateError>> {
-        if req.fixes {
-            return Box::pin(async move {
-                let r = self.translate(req).await?;
-                sink.delta(&r.text);
-                Ok(r)
-            });
-        }
         Box::pin(async move {
             let msgs = self.messages(req);
             let chat_opts = ChatOptions::default()
                 .with_temperature(0.2)
                 .with_max_tokens(req.max_tokens);
+            let mut filter = req.fixes.then(|| FixesStreamFilter::new(sink));
             let whole = async {
                 let call = self.client.exec_chat_stream(
                     &self.model,
@@ -370,7 +378,11 @@ impl Translator for GenaiTranslator {
                         Some(Ok(ChatStreamEvent::Chunk(c))) => {
                             if !c.content.is_empty() {
                                 acc.push_str(&c.content);
-                                sink.delta(&c.content);
+                                if let Some(f) = filter.as_mut() {
+                                    f.push(&c.content);
+                                } else {
+                                    sink.delta(&c.content);
+                                }
                             }
                         }
                         Some(Ok(ChatStreamEvent::End(_))) => break,
@@ -383,6 +395,9 @@ impl Translator for GenaiTranslator {
                 .await
                 .map_err(|_| TranslateError::new(TrKind::Timeout).with_detail("phase=total"))??;
             let (text, fixes) = self.finish_text(req, &raw)?;
+            if let Some(mut f) = filter {
+                f.finish(&text);
+            }
             Ok(TranslateResponse {
                 text,
                 backend: self.backend.clone(),
@@ -405,6 +420,107 @@ impl Translator for GenaiTranslator {
             )
             .await;
         })
+    }
+}
+
+/// 流式 `fixes` 滑窗过滤器：确认不含定界符前缀的字符立即送 `sink.delta()`，遇到 `<<<FIXES>>>` 后截留。
+struct FixesStreamFilter<'a> {
+    sink: &'a dyn StreamSink,
+    pending: String,
+    emitted: String,
+    seen_delim: bool,
+    legacy_json: Option<bool>,
+}
+
+impl<'a> FixesStreamFilter<'a> {
+    fn new(sink: &'a dyn StreamSink) -> Self {
+        Self {
+            sink,
+            pending: String::new(),
+            emitted: String::new(),
+            seen_delim: false,
+            legacy_json: None,
+        }
+    }
+
+    fn emit(&mut self, s: &str) {
+        if !s.is_empty() {
+            self.emitted.push_str(s);
+            self.sink.delta(s);
+        }
+    }
+
+    fn push(&mut self, chunk: &str) {
+        if self.seen_delim || self.legacy_json == Some(true) {
+            return;
+        }
+        self.pending.push_str(chunk);
+        if self.legacy_json.is_none() {
+            let trimmed = self.pending.trim_start();
+            if trimmed.is_empty() {
+                return;
+            }
+            if trimmed.starts_with('{') || trimmed.starts_with('`') {
+                self.legacy_json = Some(true);
+                return;
+            }
+            self.legacy_json = Some(false);
+        }
+        self.drain_safe();
+    }
+
+    fn drain_safe(&mut self) {
+        if let Some(pos) = self.pending.find(crate::fixes::FIXES_DELIMITER) {
+            self.seen_delim = true;
+            let before = self.pending[..pos]
+                .trim_end_matches(['\r', '\n'])
+                .to_string();
+            self.emit(&before);
+            self.pending.clear();
+            return;
+        }
+        let max_hold = crate::fixes::FIXES_DELIMITER.len() + 2;
+        let scan_start = self
+            .pending
+            .char_indices()
+            .rev()
+            .take_while(|(i, _)| self.pending.len() - *i <= max_hold)
+            .last()
+            .map_or(self.pending.len(), |(i, _)| i);
+        let mut hold_from = self.pending.len();
+        for (i, _) in self.pending[scan_start..].char_indices() {
+            let idx = scan_start + i;
+            let tail = &self.pending[idx..];
+            if "\r\n<<<FIXES>>>".starts_with(tail)
+                || "\n<<<FIXES>>>".starts_with(tail)
+                || crate::fixes::FIXES_DELIMITER.starts_with(tail)
+            {
+                hold_from = idx;
+                break;
+            }
+        }
+        if hold_from > 0 {
+            let out = self.pending[..hold_from].to_string();
+            self.emit(&out);
+            self.pending.drain(..hold_from);
+        }
+    }
+
+    fn finish(&mut self, final_text: &str) {
+        if self.legacy_json == Some(true) {
+            self.sink.delta(final_text);
+            return;
+        }
+        if !self.seen_delim && !self.pending.is_empty() {
+            let tail = crate::fixes::strip_trailing_partial_delimiter(&self.pending).to_string();
+            self.emit(&tail);
+            self.pending.clear();
+        }
+        // 若流式上屏的增量与最终清洗后的译文不一致（如去除了前缀「译文：」或夹带分析/JSON），reset 后补发终稿。
+        if self.emitted != final_text {
+            self.sink.reset();
+            self.sink.delta(final_text);
+        }
     }
 }
 
@@ -836,7 +952,7 @@ data: [DONE]\n\n";
         mount(&srv, json_ok(&ok_body(reply))).await;
         let t = tr(&format!("{}/v1", srv.uri()), 5);
         let req = fix_req("质压 莫拉 苍蝇");
-        assert!(req.fixes && req.system.contains("\"translation\""));
+        assert!(req.fixes && req.system.contains("<<<FIXES>>>"));
         let r = t.translate(&req).await.unwrap();
         assert_eq!(r.text, "我们用质押换 Nova");
         assert_eq!(r.fixes.len(), 2, "低置信/非同音项被裁决丢弃");
@@ -849,14 +965,35 @@ data: [DONE]\n\n";
         );
     }
 
+    fn sse_ok(chunks: &[&str]) -> ResponseTemplate {
+        let mut body = String::new();
+        for (i, c) in chunks.iter().enumerate() {
+            let delta = if i == 0 {
+                serde_json::json!({ "role": "assistant", "content": c })
+            } else {
+                serde_json::json!({ "content": c })
+            };
+            let line = serde_json::json!({
+                "id": "x",
+                "object": "chat.completion.chunk",
+                "model": "m-1",
+                "choices": [{ "index": 0, "delta": delta }]
+            });
+            body.push_str(&format!("data: {line}\n\n"));
+        }
+        body.push_str("data: [DONE]\n\n");
+        ResponseTemplate::new(200).set_body_raw(body.into_bytes(), "text/event-stream")
+    }
+
     #[tokio::test]
     async fn fixes_stream_degrades_to_non_stream_and_hides_json_markup() {
         let srv = MockServer::start().await;
         mount(
             &srv,
-            json_ok(&ok_body(
-                r#"{"translation": "我们用质押", "fixes": [{"from":"质压","to":"质押","confidence":0.9}]}"#,
-            )),
+            sse_ok(&[
+                r#"{"translation": "我们用质押","#,
+                r#" "fixes": [{"from":"质压","to":"质押","confidence":0.9}]}"#,
+            ]),
         )
         .await;
         let t = tr(&format!("{}/v1", srv.uri()), 5);
@@ -873,10 +1010,74 @@ data: [DONE]\n\n";
             .await
             .unwrap();
         let deltas = sink.0.lock().unwrap().clone();
-        assert_eq!(deltas.len(), 1, "JSON 整段解析后一次性上屏");
+        assert_eq!(deltas.len(), 1, "回退 JSON 整段解析后一次性上屏");
         assert_eq!(deltas[0], r.text);
         assert!(!deltas[0].contains('{'), "不得把 JSON 标记当译文显示");
         assert_eq!(r.fixes.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn fixes_stream_delimiter_streams_translation_and_hides_half_delimiter() {
+        let srv = MockServer::start().await;
+        mount(
+            &srv,
+            sse_ok(&[
+                "我们",
+                "用质押\n<",
+                "<<FIX",
+                "ES>>",
+                ">\n{\"fixes\":[{\"from\":\"质压\",\"to\":\"质押\",\"confidence\":0.9}]}",
+            ]),
+        )
+        .await;
+        let t = tr(&format!("{}/v1", srv.uri()), 5);
+        let sink = VecSink(Default::default());
+        let r = t
+            .translate_stream(
+                &fix_req("质压"),
+                &sink,
+                StreamOpts {
+                    header_ms: 3000,
+                    read_ms: 3000,
+                },
+            )
+            .await
+            .unwrap();
+        let deltas = sink.0.lock().unwrap().clone();
+        assert!(
+            deltas.len() >= 2,
+            "译文应流式分批上屏，而非等整句: {deltas:?}"
+        );
+        let joined: String = deltas.concat();
+        assert_eq!(joined, "我们用质押");
+        assert!(!joined.contains('<') && !joined.contains("FIXES") && !joined.contains('{'));
+        assert_eq!(r.text, "我们用质押");
+        assert_eq!(r.fixes.len(), 1);
+        assert_eq!(r.fixes[0].action, crate::FixAction::Apply);
+    }
+
+    #[tokio::test]
+    async fn fixes_stream_truncated_half_delimiter_never_leaks_to_subtitle() {
+        let srv = MockServer::start().await;
+        mount(&srv, sse_ok(&["我们用质押\n<<<FIX"])).await;
+        let t = tr(&format!("{}/v1", srv.uri()), 5);
+        let sink = VecSink(Default::default());
+        let r = t
+            .translate_stream(
+                &fix_req("质压"),
+                &sink,
+                StreamOpts {
+                    header_ms: 3000,
+                    read_ms: 3000,
+                },
+            )
+            .await
+            .unwrap();
+        let joined: String = sink.0.lock().unwrap().concat();
+        assert_eq!(joined, "我们用质押");
+        assert!(!joined.contains("<<<"));
+        assert_eq!(r.text, "我们用质押");
+        assert!(r.fixes.is_empty());
     }
 
     #[tokio::test]

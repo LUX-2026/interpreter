@@ -200,7 +200,10 @@ async fn e2e_wiring_listen_fixes_json_reply_reaches_subtitle_cleanly() {
     );
     let reqs = translation_requests(&r).await;
     let body0 = String::from_utf8_lossy(&reqs[0].body).to_string();
-    assert!(body0.contains("translation"), "定稿请求应要求 JSON 形状");
+    assert!(
+        body0.contains("<<<FIXES>>>") && body0.contains("fixes"),
+        "定稿请求应要求定界符与 fixes JSON"
+    );
     assert!(body0.contains("季度复盘"), "标题应进入请求：{body0}");
     assert!(
         body0.contains("讨论了质押与 Nova 接入"),
@@ -296,6 +299,7 @@ async fn e2e_wiring_listen_minutes_terms_reach_translation_prompt_user_words_win
     let start = body.find("Names the notes guessed").expect("纪要术语行");
     let end = body[start..]
         .find("\\n")
+        .or_else(|| body[start..].find("\",\""))
         .map(|i| start + i)
         .unwrap_or(body.len());
     let notes = &body[start..end];

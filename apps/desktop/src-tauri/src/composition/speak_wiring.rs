@@ -839,15 +839,27 @@ pub fn speak_cfg_of(cfg: &Config) -> SpeakCfg {
     c
 }
 
-/// 快捷短语预翻译的“缓存环境”标识：翻译主后端 + 模型（换了就清缓存重译）。
+/// 快捷短语预翻译的“缓存环境”标识：当前发言方案对应的主后端 + 模型（换了就清缓存重译）。
+///
+/// `link.speak.scheme == "local"`（含未设置时的默认 local）读 `llm.local.primary`；
+/// `"text"` / `"cloud"` 读 `llm.tasks.translate.primary`。
 pub fn phrase_model_of(cfg: &Config) -> Option<String> {
-    let primary = cfg.get_str("llm.tasks.translate.primary")?;
-    let model = cfg
-        .get("llm.backends")
-        .and_then(|b| b.get(primary))
-        .and_then(|b| b.get("model"))
-        .and_then(|m| m.as_str())?;
-    Some(format!("{primary}/{model}"))
+    let scheme = cfg.get_str("link.speak.scheme").unwrap_or("local");
+    let (prefix, primary) = if scheme == "local" {
+        let configured = cfg.get_str("llm.local.primary").unwrap_or("").trim();
+        if configured.is_empty() || configured == "system_mt" {
+            return Some("local:system_mt".to_string());
+        }
+        ("local", configured)
+    } else {
+        ("text", cfg.get_str("llm.tasks.translate.primary")?)
+    };
+    let backend = cfg.get("llm.backends").and_then(|b| b.get(primary))?;
+    if backend.get("kind").and_then(|k| k.as_str()) == Some("system_mt") {
+        return Some(format!("local:{primary}"));
+    }
+    let model = backend.get("model").and_then(|m| m.as_str())?;
+    Some(format!("{prefix}:{primary}/{model}"))
 }
 
 /// 发言运行时的链路句柄视图：全停/会话结束/配置快照投给发言 actor；**不执行任何状态机动作**（发言 actor 自己执行）。
@@ -1460,9 +1472,48 @@ mod tests {
 
     #[test]
     fn phrase_model_combines_primary_backend_and_model() {
+        let cfg_with = |patch: serde_json::Value| -> Config {
+            let s = crate::composition::Services::in_memory();
+            s.config.set_patch(&patch).unwrap();
+            s.config.get()
+        };
+
+        // 默认 scheme=local 且 llm.local.primary 为空 → 走系统翻译指纹
         assert_eq!(
             phrase_model_of(&Config::default()).as_deref(),
-            Some("deepseek/deepseek-chat")
+            Some("local:system_mt")
+        );
+
+        // scheme=local 且配置了本机模型 → 读 llm.local.primary，不串台到 llm.tasks.translate.primary
+        let local_cfg = cfg_with(serde_json::json!({
+            "link": { "speak": { "scheme": "local" } },
+            "llm": {
+                "local": { "primary": "ollama" },
+                "tasks": { "translate": { "primary": "deepseek" } },
+                "backends": {
+                    "ollama": { "kind": "ollama", "base_url": "http://127.0.0.1:11434", "model": "qwen2.5:7b" }
+                }
+            }
+        }));
+        assert_eq!(
+            phrase_model_of(&local_cfg).as_deref(),
+            Some("local:ollama/qwen2.5:7b")
+        );
+
+        // scheme=text → 读 llm.tasks.translate.primary
+        let text_cfg = cfg_with(serde_json::json!({
+            "link": { "speak": { "scheme": "text" } },
+            "llm": {
+                "local": { "primary": "ollama" },
+                "tasks": { "translate": { "primary": "deepseek" } },
+                "backends": {
+                    "ollama": { "kind": "ollama", "base_url": "http://127.0.0.1:11434", "model": "qwen2.5:7b" }
+                }
+            }
+        }));
+        assert_eq!(
+            phrase_model_of(&text_cfg).as_deref(),
+            Some("text:deepseek/deepseek-chat")
         );
     }
 

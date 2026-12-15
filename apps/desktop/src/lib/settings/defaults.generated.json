@@ -143,7 +143,7 @@
     },
     "use_itn": true,
     "vad": {
-      "end_grace_ms": 800,
+      "end_grace_ms": 450,
       "max_speech_s": 20,
       "min_silence_s": 0.6,
       "response_speed": "balanced",

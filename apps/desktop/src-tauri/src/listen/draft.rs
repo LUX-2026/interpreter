@@ -28,6 +28,8 @@ pub struct DraftOut {
     pub text: String,
     /// 假设里最后一个“后面还有内容”的句末终止符的时间（秒，距本流起点），给提前切句用。
     pub terminator_s: Option<f32>,
+    /// 后台线程预计算的分词/从句边界（`DraftCutter::observe_precomputed` 直接消费，避免 actor 同步分词）。
+    pub boundaries: Vec<(usize, ptt_audio::draft_cut::BoundaryKind)>,
 }
 
 struct Chunk {
@@ -60,17 +62,27 @@ impl DraftWorker {
                 let mut cur = 0u64;
                 let mut dirty = false;
                 let mut last_text = String::new();
+                let first_throttle = throttle.min(Duration::from_millis(90));
+                let mut first_emit_pending = true;
+                let mut gen_started = Instant::now();
                 let mut last_emit = Instant::now()
                     .checked_sub(throttle)
                     .unwrap_or_else(Instant::now);
                 loop {
-                    match rx.recv_timeout(throttle) {
+                    let wait = if first_emit_pending {
+                        first_throttle
+                    } else {
+                        throttle
+                    };
+                    match rx.recv_timeout(wait) {
                         Ok(c) => {
                             if c.gen != cur {
                                 engine.reset();
                                 cur = c.gen;
                                 last_text.clear();
                                 dirty = false;
+                                first_emit_pending = true;
+                                gen_started = Instant::now();
                             }
                             if engine.accept(&c.pcm, RATE).is_ok() {
                                 dirty = true;
@@ -79,17 +91,25 @@ impl DraftWorker {
                         Err(RecvTimeoutError::Timeout) => {}
                         Err(RecvTimeoutError::Disconnected) => break,
                     }
-                    if dirty && last_emit.elapsed() >= throttle {
+                    let due = if first_emit_pending {
+                        gen_started.elapsed() >= first_throttle
+                    } else {
+                        last_emit.elapsed() >= throttle
+                    };
+                    if dirty && due {
                         dirty = false;
+                        first_emit_pending = false;
                         last_emit = Instant::now();
                         if let Ok(t) = engine.partial() {
                             if !t.is_empty() && t != last_text {
                                 last_text.clone_from(&t);
                                 let terminator_s = engine.last_terminator_time_s().ok().flatten();
+                                let boundaries = ptt_audio::draft_cut::boundaries_for(&t);
                                 out(DraftOut {
                                     gen: cur,
                                     text: t,
                                     terminator_s,
+                                    boundaries,
                                 });
                             }
                         }

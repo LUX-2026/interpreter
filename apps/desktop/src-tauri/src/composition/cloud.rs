@@ -57,8 +57,9 @@ use crate::speak::ports::VirtualMicSink;
 
 /// 驱动任务节拍（毫秒）。
 const DRIVE_TICK_MS: u64 = 20;
-/// 译音抖动缓冲（毫秒）：研究记录 §8 的 200–300ms，取中值。
-const JITTER_LEAD_MS: u64 = 250;
+/// 译音自适应抖动缓冲起播（毫秒）：100ms 低延迟起播，发生欠载再抬升至 250ms。
+const JITTER_LEAD_MIN_MS: u64 = 100;
+const JITTER_LEAD_MAX_MS: u64 = 250;
 /// 译音写入块（毫秒）。
 const VOICE_BLOCK_MS: u64 = 20;
 /// 票 16：同一失败指纹的告警日志退避窗口。失败后**每次**配置分发仍会重试建腿，
@@ -1474,7 +1475,10 @@ async fn drive(
                     shared.superseded.store(true, Ordering::SeqCst);
                     let _ = ack.send(());
                 }
-                Some(Cmd::Audio(pcm)) => runtime.feed_audio(&pcm),
+                Some(Cmd::Audio(pcm)) => {
+                    runtime.feed_audio(&pcm);
+                    runtime.flush_audio(elapsed_ms(&base)).await;
+                }
                 Some(Cmd::Tick(now)) => runtime.tick(now).await,
             },
             _ = tick.tick() => {
@@ -1587,7 +1591,8 @@ fn voice_loop(
 ) {
     let out_rate = sink.format().sample_rate.max(1);
     let block = (u64::from(out_rate) * VOICE_BLOCK_MS / 1000) as usize;
-    let lead = (u64::from(out_rate) * JITTER_LEAD_MS / 1000) as usize;
+    let mut lead_ms = JITTER_LEAD_MIN_MS;
+    let mut lead = (u64::from(out_rate) * lead_ms / 1000) as usize;
     // 回声门控只服务「译音从扬声器出来、可能被采集回灌」的旁听方向；发言方向的译音直接进虚拟麦，
     // 不经过扬声器（发言人自己耳机也不播），系统采集不可能听到它，登记门控只会错误静音。
     let gate_enabled = shared.direction == Direction::Listen;
@@ -1733,6 +1738,15 @@ fn voice_loop(
                         front.samples.drain(..take);
                         front.started = false;
                     }
+                } else if front.started
+                    && !front.ended
+                    && front.samples.is_empty()
+                    && lead_ms < JITTER_LEAD_MAX_MS
+                {
+                    // 播到一半欠载（网络抖动）：自适应抬升起播缓冲至 250ms 并重新积攒。
+                    lead_ms = JITTER_LEAD_MAX_MS;
+                    lead = (u64::from(out_rate) * lead_ms / 1000) as usize;
+                    front.started = false;
                 }
                 if front.samples.is_empty() && front.ended {
                     let finished_utt = front.utt_id;
@@ -2344,6 +2358,8 @@ pub fn cloud_fingerprint(cfg: &Config, direction: Direction) -> u64 {
         "link.cloud.keepalive_ms",
         "lang.peer",
         "lang.mine",
+        "background.fixed",
+        "llm.tasks.translate.use_background",
     ];
     let (scheme_key, hotword_key) = match direction {
         Direction::Listen => ("link.listen.scheme", "hotwords.peer"),

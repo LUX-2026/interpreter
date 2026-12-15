@@ -138,6 +138,12 @@ pub trait Store {
         Ok(())
     }
 
+    /// 文档级上下文（会话标题 / 会中实时纪要）变更版本号；每次 `rename_session` / `commit_minutes_round` 递增，
+    /// 供旁听 actor 无锁检测变更、避免逐句同步锁库扫表。
+    fn doc_epoch(&self) -> Option<std::sync::Arc<std::sync::atomic::AtomicU64>> {
+        None
+    }
+
     // 说话人
     /// (session_id,label) 唯一：已存在则返回原 id。
     fn upsert_speaker(&mut self, session_id: i64, label: &str) -> StoreResult<i64>;

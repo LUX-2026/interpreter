@@ -340,6 +340,7 @@ pub struct SqliteStore {
     read_only: bool,
     /// 只读打开的原因（版本更高 / 迁移失败）；可写时 `None`。
     read_only_reason: Option<ReadOnlyReason>,
+    doc_epoch: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl std::fmt::Debug for SqliteStore {
@@ -404,6 +405,7 @@ impl SqliteStore {
                 path: Some(path.to_path_buf()),
                 read_only: true,
                 read_only_reason: Some(ReadOnlyReason::NewerVersion { found: ver }),
+                doc_epoch: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             });
         }
         Self::apply_pragmas(&conn)?;
@@ -423,6 +425,7 @@ impl SqliteStore {
                 path: Some(path.to_path_buf()),
                 read_only: true,
                 read_only_reason: Some(ReadOnlyReason::MigrationFailed { found }),
+                doc_epoch: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             });
         }
         Ok(Self {
@@ -430,6 +433,7 @@ impl SqliteStore {
             path: Some(path.to_path_buf()),
             read_only: false,
             read_only_reason: None,
+            doc_epoch: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
         })
     }
 
@@ -461,6 +465,7 @@ impl SqliteStore {
             path: None,
             read_only: false,
             read_only_reason: None,
+            doc_epoch: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
         })
     }
 
@@ -607,6 +612,8 @@ impl Store for SqliteStore {
                 [id],
             )
             .map_err(map_err)?;
+        self.doc_epoch
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
         Ok(())
     }
 
@@ -686,6 +693,8 @@ impl Store for SqliteStore {
                 params![id, now],
             )
             .map_err(map_err)?;
+        self.doc_epoch
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
         Ok(())
     }
 
@@ -697,6 +706,8 @@ impl Store for SqliteStore {
                 params![id, reason.as_str()],
             )
             .map_err(map_err)?;
+        self.doc_epoch
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
         Ok(())
     }
 
@@ -776,6 +787,10 @@ impl Store for SqliteStore {
         Ok(r)
     }
 
+    fn doc_epoch(&self) -> Option<std::sync::Arc<std::sync::atomic::AtomicU64>> {
+        Some(std::sync::Arc::clone(&self.doc_epoch))
+    }
+
     fn rename_session(&mut self, id: i64, title: Option<&str>) -> StoreResult<()> {
         need_session(&self.conn, id)?;
         let title = title
@@ -788,6 +803,8 @@ impl Store for SqliteStore {
                 params![title, id],
             )
             .map_err(map_err)?;
+        self.doc_epoch
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
         Ok(())
     }
 
@@ -1028,6 +1045,8 @@ impl Store for SqliteStore {
         self.conn
             .execute("DELETE FROM backfill_ops WHERE session_id=?1", [session_id])
             .map_err(map_err)?;
+        self.doc_epoch
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
         Ok(())
     }
 
@@ -1035,6 +1054,8 @@ impl Store for SqliteStore {
         self.conn
             .execute("DELETE FROM backfill_ops", [])
             .map_err(map_err)?;
+        self.doc_epoch
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
         Ok(())
     }
 
@@ -1091,6 +1112,8 @@ impl Store for SqliteStore {
                 params![session_id, text, provider, prompt, updated_at, entries],
             )
             .map_err(map_err)?;
+        self.doc_epoch
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
         Ok(())
     }
 
@@ -1430,6 +1453,8 @@ impl Store for SqliteStore {
                 [session_id],
             )
             .map_err(map_err)?;
+        self.doc_epoch
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
         Ok(())
     }
 
@@ -1818,6 +1843,8 @@ impl Store for SqliteStore {
         )
         .map_err(map_err)?;
         tx.commit().map_err(map_err)?;
+        self.doc_epoch
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
         Ok(ids)
     }
 
@@ -1927,6 +1954,8 @@ impl Store for SqliteStore {
                 params![session_id, payload, ts],
             )
             .map_err(map_err)?;
+        self.doc_epoch
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
         Ok(())
     }
 
@@ -2215,6 +2244,8 @@ impl Store for SqliteStore {
         self.conn
             .execute("DELETE FROM glossary_tables WHERE id=?1", [id])
             .map_err(map_err)?;
+        self.doc_epoch
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
         Ok(())
     }
 }

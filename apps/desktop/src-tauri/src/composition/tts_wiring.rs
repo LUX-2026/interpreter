@@ -441,8 +441,13 @@ impl TtsHub {
         })
     }
 
-    /// 配置快照到达：指纹变了才重建引擎链（`PipelineHandle::configure` 每次分发都会推一份快照）。
+    /// 配置快照到达：先刷新策略快照（`warm_up` 读 `link.*.scheme` / `fallback_local`），
+    /// 引擎链重建仍按 `cfg_fingerprint` 去重。
     pub fn configure(&self, cfg: &Config) {
+        *self
+            .latest_cfg
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = cfg.clone();
         let fp = Self::cfg_fingerprint(cfg);
         {
             let mut last = self
@@ -535,17 +540,34 @@ impl TtsHub {
     /// - 未用到的槽不加载：空闲卸载（`perf.idle_unload_min`）后，下次进入相应生命周期/按键再预热。
     ///
     /// 不阻塞调用方/UI；失败只记一行日志，不 panic、不向用户弹错（首次合成仍会重试并走既有降级链）。
+    /// 判断某方向在 `warm_up` 时是否需要预热本地 TTS：
+    /// 对应方向启用了语音输出，且（未走云端音到音 OR 开启了 `link.cloud.fallback_local` 明确预热备路）。
+    fn should_warm_direction(cfg: &Config, dir: ptt_core::Direction) -> bool {
+        let fallback_local = cfg.get_bool("link.cloud.fallback_local").unwrap_or(true);
+        match dir {
+            ptt_core::Direction::Listen => {
+                listen_voice_enabled(cfg)
+                    && (cfg.get_str("link.listen.scheme") != Some("cloud") || fallback_local)
+            }
+            ptt_core::Direction::Speak => {
+                matches!(cfg.speak_mode(), SpeakMode::Auto)
+                    && speak_voice_enabled(cfg)
+                    && (cfg.get_str("link.speak.scheme") != Some("cloud") || fallback_local)
+            }
+        }
+    }
+
     pub fn warm_up(&self) {
         let cfg = self
             .latest_cfg
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        if listen_voice_enabled(&cfg) {
+        if Self::should_warm_direction(&cfg, ptt_core::Direction::Listen) {
             let mine = cfg.get_str("lang.mine").unwrap_or("zh");
             self.synth.warm_lang(mine);
         }
-        if matches!(cfg.speak_mode(), SpeakMode::Auto) && speak_voice_enabled(&cfg) {
+        if Self::should_warm_direction(&cfg, ptt_core::Direction::Speak) {
             let peer = cfg.get_str("lang.peer").unwrap_or("en");
             self.synth.warm_lang(peer);
         }
@@ -934,5 +956,72 @@ mod tests {
             };
             assert_eq!(listen_voice_enabled(&config), want, "{json}");
         }
+    }
+
+    #[test]
+    fn warm_up_skips_cloud_directions_unless_fallback_local_is_enabled() {
+        let load = |patch: serde_json::Value| -> Config {
+            let s = crate::composition::Services::in_memory();
+            s.config.set_patch(&patch).unwrap();
+            s.config.get()
+        };
+
+        // 两个方向都走 cloud 且 fallback_local=false：两方向都不预热
+        let cloud_only = load(serde_json::json!({
+            "lang": {"mine": "zh", "peer": "en"},
+            "listen": {"voice": true},
+            "speak": {"mode": "auto"},
+            "link": {
+                "listen": {"scheme": "cloud"},
+                "speak": {"scheme": "cloud"},
+                "cloud": {"fallback_local": false}
+            }
+        }));
+        assert!(!TtsHub::should_warm_direction(
+            &cloud_only,
+            ptt_core::Direction::Listen
+        ));
+        assert!(!TtsHub::should_warm_direction(
+            &cloud_only,
+            ptt_core::Direction::Speak
+        ));
+
+        // 开启 fallback_local=true 明确预热备路时，对应方向恢复预热
+        let cloud_with_fb = load(serde_json::json!({
+            "listen": {"voice": true},
+            "speak": {"mode": "auto"},
+            "link": {
+                "listen": {"scheme": "cloud"},
+                "speak": {"scheme": "cloud"},
+                "cloud": {"fallback_local": true}
+            }
+        }));
+        assert!(TtsHub::should_warm_direction(
+            &cloud_with_fb,
+            ptt_core::Direction::Listen
+        ));
+        assert!(TtsHub::should_warm_direction(
+            &cloud_with_fb,
+            ptt_core::Direction::Speak
+        ));
+
+        // 混搭：listen=cloud(no fb) + speak=text → 只预热 speak
+        let mixed = load(serde_json::json!({
+            "listen": {"voice": true},
+            "speak": {"mode": "auto"},
+            "link": {
+                "listen": {"scheme": "cloud"},
+                "speak": {"scheme": "text"},
+                "cloud": {"fallback_local": false}
+            }
+        }));
+        assert!(!TtsHub::should_warm_direction(
+            &mixed,
+            ptt_core::Direction::Listen
+        ));
+        assert!(TtsHub::should_warm_direction(
+            &mixed,
+            ptt_core::Direction::Speak
+        ));
     }
 }

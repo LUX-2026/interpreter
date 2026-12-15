@@ -190,7 +190,7 @@ fn should_fallback(e: &TranslateError) -> bool {
     matches!(e.kind, TrKind::Unconfigured | TrKind::BreakerOpen)
 }
 
-/// 在 LLM 路由外再包一层系统翻译兜底（无状态，恢复后下一句自然回主后端）。
+/// 在 LLM 路由外再包一层系统翻译兜底（按 `(src, dst)` 缓存 `Installed` 状态，仅 `SystemMtPack` 时失效重查）。
 pub struct SystemMtRoute {
     primary: Arc<dyn Translator>,
     mt: Arc<dyn SystemMt>,
@@ -198,6 +198,7 @@ pub struct SystemMtRoute {
     /// 用户显式选中系统翻译：直走，不回落 LLM。
     primary_is_system: bool,
     timeout: Duration,
+    installed_pairs: std::sync::Mutex<std::collections::HashSet<(&'static str, &'static str)>>,
 }
 
 impl SystemMtRoute {
@@ -213,6 +214,7 @@ impl SystemMtRoute {
             auto_fallback,
             primary_is_system,
             timeout: CALL_TIMEOUT,
+            installed_pairs: std::sync::Mutex::new(std::collections::HashSet::new()),
         }
     }
 
@@ -222,45 +224,69 @@ impl SystemMtRoute {
         self
     }
 
-    /// 兜底路径的单次尝试：先确认语言包 `installed`，再翻译；每一步都有超时。
+    /// 兜底路径的单次尝试：命中 `(src, dst)` 的 `Installed` 缓存时跳过 `mt.status()` 跨进程往返；
+    /// 仅在未命中缓存或收到 `SystemMtPack` 错误时失效重查。
     async fn try_system_once(
         &self,
         req: &TranslateRequest,
     ) -> Result<TranslateResponse, TranslateError> {
         let (src, dst) = pair(req)?;
-        let st = match tokio::time::timeout(
+        let cached = self
+            .installed_pairs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains(&(src, dst));
+        if !cached {
+            let st = match tokio::time::timeout(
+                self.timeout,
+                self.mt.status(src.to_string(), dst.to_string()),
+            )
+            .await
+            {
+                Ok(r) => r.map_err(|e| map_platform_err(e, src, dst))?,
+                Err(_) => return Err(timed_out(src, dst)),
+            };
+            match st.state {
+                SystemMtState::Installed => {
+                    self.installed_pairs
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .insert((src, dst));
+                }
+                SystemMtState::Supported => {
+                    return Err(TranslateError::new(TrKind::SystemMtPack)
+                        .with_detail(format!("reason=pack_missing pair={src}>{dst}")));
+                }
+                SystemMtState::Unsupported => return Err(pair_unsupported(src, dst)),
+            }
+        }
+        let text = match tokio::time::timeout(
             self.timeout,
-            self.mt.status(src.to_string(), dst.to_string()),
+            self.mt
+                .translate(req.id.0, req.text.clone(), src.to_string(), dst.to_string()),
         )
         .await
         {
-            Ok(r) => r.map_err(|e| map_platform_err(e, src, dst))?,
+            Ok(Ok(t)) => t,
+            Ok(Err(e)) => {
+                let err = map_platform_err(e, src, dst);
+                if err.kind == TrKind::SystemMtPack {
+                    self.installed_pairs
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .remove(&(src, dst));
+                }
+                return Err(err);
+            }
             Err(_) => return Err(timed_out(src, dst)),
         };
-        match st.state {
-            SystemMtState::Installed => {
-                let text = match tokio::time::timeout(
-                    self.timeout,
-                    self.mt
-                        .translate(req.id.0, req.text.clone(), src.to_string(), dst.to_string()),
-                )
-                .await
-                {
-                    Ok(r) => r.map_err(|e| map_platform_err(e, src, dst))?,
-                    Err(_) => return Err(timed_out(src, dst)),
-                };
-                Ok(TranslateResponse {
-                    text,
-                    backend: "system_mt".to_string(),
-                    model: "system_mt".to_string(),
-                    engine: Some("system_mt".to_string()),
-                    fixes: Vec::new(),
-                })
-            }
-            SystemMtState::Supported => Err(TranslateError::new(TrKind::SystemMtPack)
-                .with_detail(format!("reason=pack_missing pair={src}>{dst}"))),
-            SystemMtState::Unsupported => Err(pair_unsupported(src, dst)),
-        }
+        Ok(TranslateResponse {
+            text,
+            backend: "system_mt".to_string(),
+            model: "system_mt".to_string(),
+            engine: Some("system_mt".to_string()),
+            fixes: Vec::new(),
+        })
     }
 
     /// 兜底路径单次尝试。「helper 不可用自动重试 1 次」由上层统一负责（监听实时链路按
@@ -351,6 +377,10 @@ impl Translator for SystemMtRoute {
     /// 积压降级只作用于主路线；系统翻译兜底不参与模型切换。
     fn set_fast_model(&self, active: bool) {
         self.primary.set_fast_model(active);
+    }
+
+    fn sync_fast_model(&self, active: bool) {
+        self.primary.sync_fast_model(active);
     }
 
     /// 预热主路线（评审 P2-9：此前本层没转发，真实路由器永远收不到）。兜底的系统翻译是
@@ -800,6 +830,79 @@ mod tests {
             mt.calls.load(Ordering::SeqCst),
             1,
             "本层只尝试 1 次；重试由上层按 kind_retry_cap 统一负责"
+        );
+    }
+
+    #[tokio::test]
+    async fn system_mt_caches_installed_status_and_invalidates_on_pack_error() {
+        struct CountingMt {
+            status_calls: AtomicUsize,
+            fail_pack: std::sync::atomic::AtomicBool,
+        }
+        impl SystemMt for CountingMt {
+            fn status(
+                &self,
+                src: String,
+                dst: String,
+            ) -> ptt_platform::BoxFuture<Result<SystemMtStatus, PlatformError>> {
+                self.status_calls.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async move {
+                    Ok(SystemMtStatus {
+                        state: SystemMtState::Installed,
+                        src,
+                        dst,
+                    })
+                })
+            }
+            fn prepare(
+                &self,
+                _src: String,
+                _dst: String,
+            ) -> ptt_platform::BoxFuture<Result<SystemMtPrepareOutcome, PlatformError>>
+            {
+                Box::pin(async { Ok(SystemMtPrepareOutcome::Installed) })
+            }
+            fn translate(
+                &self,
+                _: u64,
+                text: String,
+                _: String,
+                _: String,
+            ) -> ptt_platform::BoxFuture<Result<String, PlatformError>> {
+                let fail = self.fail_pack.load(Ordering::SeqCst);
+                Box::pin(async move {
+                    if fail {
+                        Err(PlatformError::SystemMtPack)
+                    } else {
+                        Ok(format!("[sys] {text}"))
+                    }
+                })
+            }
+        }
+
+        let mt = Arc::new(CountingMt {
+            status_calls: AtomicUsize::new(0),
+            fail_pack: std::sync::atomic::AtomicBool::new(false),
+        });
+        let r = SystemMtRoute::new(Primary::err(TrKind::Unconfigured), mt.clone(), true, false);
+        assert_eq!(r.translate(&req("one")).await.unwrap().text, "[sys] one");
+        assert_eq!(r.translate(&req("two")).await.unwrap().text, "[sys] two");
+        assert_eq!(
+            mt.status_calls.load(Ordering::SeqCst),
+            1,
+            "第二次应命中 (src, dst) 缓存，跳过 status() 往返"
+        );
+
+        // 遇到 SystemMtPack 错误后失效重查
+        mt.fail_pack.store(true, Ordering::SeqCst);
+        let err = r.try_system_once(&req("three")).await.unwrap_err();
+        assert_eq!(err.kind, TrKind::SystemMtPack);
+        mt.fail_pack.store(false, Ordering::SeqCst);
+        assert_eq!(r.translate(&req("four")).await.unwrap().text, "[sys] four");
+        assert_eq!(
+            mt.status_calls.load(Ordering::SeqCst),
+            2,
+            "SystemMtPack 后应失效重查一次 status()"
         );
     }
 }

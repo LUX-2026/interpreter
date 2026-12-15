@@ -21,7 +21,7 @@
 - `connecting` / `reconnecting` 期间**不产新字幕**；已上屏的定稿保留，不撤回。
 - `degraded` 不自动切回云端：恢复后保持本地，直到用户下一次开始或显式切换（`link.cloud.fallback_local=true` 时默认回本地并明确提示，不静默换源）。
 - `reconnecting` → `live` 是**断线后的自动重建成功**：除 `link_state{cloud,live}` 外再发一条 `link_recovered`（形状见 `spec/ipc/19-link-schemes.md`），供界面给「已重启，本场继续」轻提示。会话轮换（预建接管）相位始终 `live`，不属于断线恢复，不发该事件；重建失败走既有 `degraded`，也不发。
-- 豆包无重连：`reconnecting` 对其退化为「一次快速重试后直接 `degraded`」（按协议写死，不改本相位表）。快速重试 = **立即**再建连一次（不进退避阶梯、不再等轮次），仅限可重试类失败（断线/超时/离线）；鉴权与配置错误不重试。一次运行内每轮失败只给一次快速重试，重连成功后再断线重新计数。
+- 豆包无重连阶梯：`reconnecting` 对其退化为「最多两次快速重试（`[0ms, 300ms]`）后直接 `degraded`」（按协议写死，不改本相位表）。快速重试 = 仅限可重试类失败（断线/超时/离线），第 1 次立即重连、第 2 次等待 300ms 再重连；鉴权与配置错误不重试。一次运行内每轮失败只给这两次快速重试，重连成功后再断线重新计数。
 - ADC 的 OAuth token 端点返回 5xx 属可重试暂态：按 `E_LINK_DROP.closed` 走重连阶梯，不算鉴权失败；400/401/403 才进 `degraded` 并报 `E_LINK_AUTH`。
 - ADC 刷新失败按性质分流：网络层失败（离线 / DNS / TLS / 超时）与代理 407 归 `E_LINK_OFFLINE`（reason 按分类），走重连阶梯；429 仍按 `E_LINK_RATE`。
 - 终端降级码：建连阶段（本场从未 `live`）的失败按 `E_LINK_OFFLINE` 上报，reason 取最后一次失败（offline / dns / tls / proxy / timeout；无法归因则空），不报 `E_LINK_DROP.exhausted`；Gemini 曾 `live` 过的断线在重连阶梯耗尽时仍报 `E_LINK_DROP.exhausted`。豆包无阶梯，快速重试后的降级码按最后一次失败的分类（`Offline` → `E_LINK_OFFLINE`，`Drop` → `E_LINK_DROP`）。

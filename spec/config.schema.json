@@ -136,7 +136,7 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 2000,
-              "default": 800,
+              "default": 450,
               "description": "句尾宽限：静音达到 min_silence_s 后再等这么久，期间重新出现语音则取消切分、同段继续（真实会议 0.4–0.8s 句中停顿不再误切）。0=旧行为"
             },
             "max_speech_s": {

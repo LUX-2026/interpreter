@@ -63,6 +63,10 @@ pub const HEARTBEAT_MAX_MS: u64 = 120_000;
 /// `goAway.timeLeft` 到期前提前切换的收尾余量（工程取值，**无外部出处**）。
 /// 留 2s 给旧会话发 `audioStreamEnd` 并收几帧尾音；再晚就会撞上服务端关段。
 pub const GOAWAY_SWITCH_MARGIN_MS: u64 = 2_000;
+/// 豆包 WS 协议层 Ping 保活周期（25s，仅发控制帧 Ping/Pong，严禁发空业务帧）。
+pub const DOUBAO_PING_MS: u64 = 25_000;
+/// 豆包短重连阶梯（毫秒）：`[0ms, 300ms]` 两次快速重试，再失败才降级。
+pub const QUICK_RETRY_DELAYS_MS: [u64; 2] = [0, 300];
 /// 单次 `tick` 最多处理的服务端消息数，防止饿死控制面。
 const MAX_EVENTS_PER_TICK: usize = 64;
 
@@ -93,24 +97,29 @@ pub struct UsageSnapshot {
     pub out_tokens: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HeartbeatMode {
+    /// Gemini：WS Ping + 入站帧判活（超时判 dead）。
+    PingAndLiveness,
+    /// 豆包：仅定期发 WS 协议层 Ping 保活（写失败判断线，不用入站帧超时判 dead，防网关忽略 Ping 误判）。
+    PingOnly { interval_ms: u64 },
+}
+
+type MakeWire = Box<dyn Fn(Option<&str>) -> Box<dyn Wire> + Send + Sync>;
+
 /// 供应商档案：把两家差异收敛到一处，运行时代码不再写 `if provider == ...`。
-///
-/// 差异来源（票 15 + 协议事实）：
-/// - 豆包**没有重连阶梯**、没有 8 分钟会话轮换、没有服务端保活承诺 → 三者全关；
-/// - 豆包分片 80ms（官方建议），Gemini 100ms；
-/// - 引擎名与 `mode` 枚举不同（豆包 s2s/s2t）。
 pub struct ProviderProfile {
     provider: Provider,
     mode: LinkMode,
     engine: &'static str,
-    /// 断线是否走重连阶梯（豆包 = false：断开即 `E_LINK_DROP`）。
+    /// 断线是否走重连阶梯（豆包 = false：仅走 `[0ms, 300ms]` 快速重试）。
     reconnect: bool,
     /// 是否做预建会话轮换（豆包 = false）。
     rotate: bool,
-    /// 是否用 WebSocket Ping 做半开连接判活（豆包 = false：静音期无入站帧会误判）。
-    heartbeat: bool,
+    /// 心跳模式（Gemini = Ping+判活；豆包 = 仅 WS Ping 保活）。
+    heartbeat: HeartbeatMode,
     chunk_samples: usize,
-    make_wire: Box<dyn Fn() -> Box<dyn Wire> + Send + Sync>,
+    make_wire: MakeWire,
 }
 
 impl std::fmt::Debug for ProviderProfile {
@@ -130,9 +139,10 @@ impl std::fmt::Debug for ProviderProfile {
 impl ProviderProfile {
     /// Gemini 主线档案。返回（档案, 词表投影忽略条数）。
     fn gemini(config: &LiveConfig) -> Result<(Self, usize), ConfigError> {
-        let (config, ignored) = config.projected();
-        let setup = protocol::setup_message(&config)?;
-        let mode = match config.mode {
+        let (projected, ignored) = config.projected();
+        // 先校验一次配置合法性，后续重连/轮换按当前 resumption_handle 生成 setup。
+        let _ = protocol::setup_message(&projected)?;
+        let mode = match projected.mode {
             GeminiMode::Translate => LinkMode::Translate,
             GeminiMode::Live => LinkMode::Live,
         };
@@ -143,10 +153,12 @@ impl ProviderProfile {
                 engine: "gemini",
                 reconnect: true,
                 rotate: true,
-                heartbeat: true,
+                heartbeat: HeartbeatMode::PingAndLiveness,
                 chunk_samples: protocol::CHUNK_SAMPLES,
-                make_wire: Box::new(move || {
-                    Box::new(GeminiWire::from_setup(setup.clone())) as Box<dyn Wire>
+                make_wire: Box::new(move |handle| {
+                    let setup = protocol::setup_message_with_resumption(&projected, handle)
+                        .unwrap_or_default();
+                    Box::new(GeminiWire::from_setup(setup)) as Box<dyn Wire>
                 }),
             },
             ignored,
@@ -169,9 +181,11 @@ impl ProviderProfile {
                 engine: "doubao",
                 reconnect: false,
                 rotate: false,
-                heartbeat: false,
+                heartbeat: HeartbeatMode::PingOnly {
+                    interval_ms: DOUBAO_PING_MS,
+                },
                 chunk_samples: doubao::CHUNK_SAMPLES,
-                make_wire: Box::new(move || {
+                make_wire: Box::new(move |_| {
                     Box::new(DoubaoWire::new(template.clone())) as Box<dyn Wire>
                 }),
             },
@@ -241,8 +255,10 @@ pub struct CloudRuntime {
     next_attempt_at: u64,
     /// 本场（一次 `start` 内）已发生的 429 次数：`E_LINK_RATE.detail.attempt` 的真值。
     rate_hits: u32,
-    /// 豆包「一次快速重试」是否已用掉（每次 `start` / 重连成功后复位）。
-    quick_retry_used: bool,
+    /// 豆包快速重试已用次数（`[0ms, 300ms]`；每次 `start` / 重连成功后复位）。
+    quick_retry_idx: usize,
+    /// Gemini `SessionResumption` 内存句柄（不落盘、不打日志；配置变更/停腿时作废）。
+    resumption_handle: Option<String>,
     goaway: bool,
     /// `goAway.timeLeft` 换算出的绝对截止（假时钟毫秒）；None = 服务端没给/解析不了。
     goaway_deadline_ms: Option<u64>,
@@ -380,7 +396,8 @@ impl CloudRuntime {
             attempts: 0,
             next_attempt_at: 0,
             rate_hits: 0,
-            quick_retry_used: false,
+            quick_retry_idx: 0,
+            resumption_handle: None,
             goaway: false,
             goaway_deadline_ms: None,
             connecting_since: None,
@@ -482,7 +499,8 @@ impl CloudRuntime {
         self.attempts = 0;
         self.next_attempt_at = 0;
         self.rate_hits = 0;
-        self.quick_retry_used = false;
+        self.quick_retry_idx = 0;
+        self.resumption_handle = None;
         self.goaway = false;
         self.goaway_deadline_ms = None;
         self.connecting_since = None;
@@ -577,7 +595,37 @@ impl CloudRuntime {
         self.prebuild_attempt = 0;
         self.prebuild_failures = 0;
         self.reconnector.finish();
+        self.resumption_handle = None;
         self.set_phase(LinkPhase::Stopped, None);
+    }
+
+    /// 作废本地 `SessionResumption` 句柄（配置变更涉及语种/术语表/背景/mode/model/voice 时必须调用）。
+    pub fn invalidate_resumption(&mut self) {
+        self.resumption_handle = None;
+    }
+
+    /// 立即冲刷已入队的上行音频分片（事件驱动发送，避免等下一个 20ms Tick）。
+    pub async fn flush_audio(&mut self, now_ms: u64) {
+        if self.phase != LinkPhase::Live {
+            return;
+        }
+        let mut sent_any = false;
+        while let Some(chunk) = self.outbox.pop_front() {
+            let sent = match self.session.as_mut() {
+                Some(session) => session.send_audio(&chunk).await.is_ok(),
+                None => false,
+            };
+            if !sent {
+                self.outbox.push_front(chunk);
+                self.handle_failure(now_ms, LinkFailure::Drop(DropReason::Closed));
+                return;
+            }
+            self.uplink_samples = self.uplink_samples.saturating_add(chunk.len() as u64);
+            sent_any = true;
+        }
+        if sent_any {
+            self.last_audio_sent_at = Some(now_ms);
+        }
     }
 
     /// 喂 16kHz mono `pcm_s16le`。只入队，不直接写 socket；由 `tick` 统一发送。
@@ -631,7 +679,10 @@ impl CloudRuntime {
                 self.gate.complete(ticket);
                 self.connect_ticket = None;
                 self.connect_attempt = 0;
-                self.session = Some(Session::with_wire(transport, (self.profile.make_wire)()));
+                self.session = Some(Session::with_wire(
+                    transport,
+                    (self.profile.make_wire)(self.resumption_handle.as_deref()),
+                ));
                 self.connecting_since = Some(now_ms);
             }
             Err(LinkFailure::Rate) => self.on_connect_rate_limited(now_ms, ticket),
@@ -735,10 +786,8 @@ impl CloudRuntime {
     /// 一次失败：鉴权/配置直接降级；可重试的首次断线开启新一轮，轮内失败按阶梯排下一次。
     fn handle_failure(&mut self, now_ms: u64, failure: LinkFailure) {
         self.last_failure = Some(failure);
-        // 豆包无重连阶梯（票 15 / 05-link-phases）：可重试失败只给**一次立即快速重试**，
+        // 豆包无重连阶梯（票 15 / 05-link-phases）：可重试失败走 `[0ms, 300ms]` 快速重试，
         // 再失败直接降级；鉴权/配置错误不重试。
-        // 破坏性自检：去掉下面快速重试分支（直接 degrade）→ `doubao_runtime` 的
-        // `drop_retries_once_then_degrades` 必红。
         if !self.profile.reconnect {
             self.session = None;
             self.prebuild = None;
@@ -751,16 +800,16 @@ impl CloudRuntime {
             self.tails.clear();
             self.outbox.clear();
             self.heartbeat_since_ms = None;
-            if !failure.retryable() || self.quick_retry_used {
+            let delay = QUICK_RETRY_DELAYS_MS.get(self.quick_retry_idx).copied();
+            if !failure.retryable() || delay.is_none() {
                 self.abort_in_flight();
                 let (code, reason) = terminal_failure(self.live_since.is_none(), failure);
                 self.degrade(code, reason, degraded_attempt(failure, self.rate_hits));
                 return;
             }
-            self.quick_retry_used = true;
+            self.quick_retry_idx += 1;
             self.abort_in_flight();
-            // 立即重试：不进退避阶梯；`tick_reconnecting` 在同一拍即可再次建连。
-            self.next_attempt_at = now_ms;
+            self.next_attempt_at = now_ms.saturating_add(delay.unwrap_or(0));
             self.set_phase(LinkPhase::Reconnecting, None);
             return;
         }
@@ -867,8 +916,8 @@ impl CloudRuntime {
     fn became_live(&mut self, now_ms: u64, reconnected: bool) {
         // fix-04：本次恢复前阶梯内失败的次数（阶梯成功后才清零，先留快照给 `link_recovered`）。
         let attempts = self.attempts;
-        // 新一轮稳定连接开始：豆包的「一次快速重试」重新可用（同一场里再次断线仍只给一次）。
-        self.quick_retry_used = false;
+        // 新一轮稳定连接开始：豆包的快速重试计数器复位。
+        self.quick_retry_idx = 0;
         // 重新 live 后允许下一轮预建重新使用完整的退避预算。
         self.prebuild_failures = 0;
         self.prebuild_retry_at = None;
@@ -906,19 +955,23 @@ impl CloudRuntime {
         }
     }
 
-    /// 心跳基准：以「任意入站帧」为判据，而不是以音频/转写为判据。
+    /// 心跳基准：Gemini 按「任意入站帧」判活 + Ping；豆包仅定期发 WS 协议层 Ping（写失败才判死）。
     fn reset_heartbeat(&mut self, now_ms: u64) {
-        let (supported, seq) = match self.session.as_ref() {
-            Some(session) => (
-                self.profile.heartbeat && session.supports_heartbeat(),
+        let (interval, seq) = match (self.profile.heartbeat, self.session.as_ref()) {
+            (_, None) => (None, 0),
+            (HeartbeatMode::PingAndLiveness, Some(session)) => (
+                session.supports_heartbeat().then_some(self.heartbeat_ms),
                 session.inbound_seq(),
             ),
-            None => (false, 0),
+            (HeartbeatMode::PingOnly { interval_ms }, Some(session)) => (
+                session.supports_heartbeat().then_some(interval_ms),
+                session.inbound_seq(),
+            ),
         };
-        if supported {
+        if let Some(iv) = interval {
             self.heartbeat_since_ms = Some(now_ms);
             self.last_inbound_seq = seq;
-            self.next_ping_at_ms = now_ms.saturating_add(self.heartbeat_ms);
+            self.next_ping_at_ms = now_ms.saturating_add(iv);
         } else {
             self.heartbeat_since_ms = None;
             self.last_inbound_seq = 0;
@@ -931,23 +984,29 @@ impl CloudRuntime {
         let Some(_) = self.heartbeat_since_ms else {
             return true;
         };
-        let seq = match self.session.as_ref() {
-            Some(session) => session.inbound_seq(),
-            None => return true,
-        };
-        if seq != self.last_inbound_seq {
-            // 任意入站帧（文本 / Ping / Pong）都算活着；静音会议不会因此误判断线。
-            self.last_inbound_seq = seq;
-            self.heartbeat_since_ms = Some(now_ms);
-        }
-        let last = self.heartbeat_since_ms.unwrap_or(now_ms);
-        let dead_after = self
-            .heartbeat_ms
-            .saturating_mul(u64::from(HEARTBEAT_MISS_LIMIT));
-        if now_ms.saturating_sub(last) >= dead_after {
-            // 半开连接：对端静默消失 / NAT 超时。按既有阶梯重连，不是直接降级。
-            self.handle_failure(now_ms, LinkFailure::Drop(DropReason::Timeout));
-            return false;
+        let (seq, ping_interval, check_liveness) =
+            match (self.profile.heartbeat, self.session.as_ref()) {
+                (HeartbeatMode::PingAndLiveness, Some(s)) => {
+                    (s.inbound_seq(), self.heartbeat_ms, true)
+                }
+                (HeartbeatMode::PingOnly { interval_ms }, Some(s)) => {
+                    (s.inbound_seq(), interval_ms, false)
+                }
+                _ => return true,
+            };
+        if check_liveness {
+            if seq != self.last_inbound_seq {
+                // 任意入站帧（文本 / Ping / Pong）都算活着；静音会议不会因此误判断线。
+                self.last_inbound_seq = seq;
+                self.heartbeat_since_ms = Some(now_ms);
+            }
+            let last = self.heartbeat_since_ms.unwrap_or(now_ms);
+            let dead_after = ping_interval.saturating_mul(u64::from(HEARTBEAT_MISS_LIMIT));
+            if now_ms.saturating_sub(last) >= dead_after {
+                // 半开连接：对端静默消失 / NAT 超时。按既有阶梯重连，不是直接降级。
+                self.handle_failure(now_ms, LinkFailure::Drop(DropReason::Timeout));
+                return false;
+            }
         }
         if now_ms >= self.next_ping_at_ms {
             let sent = match self.session.as_mut() {
@@ -958,7 +1017,7 @@ impl CloudRuntime {
                 self.handle_failure(now_ms, LinkFailure::Drop(DropReason::Closed));
                 return false;
             }
-            self.next_ping_at_ms = now_ms.saturating_add(self.heartbeat_ms);
+            self.next_ping_at_ms = now_ms.saturating_add(ping_interval);
         }
         true
     }
@@ -1182,8 +1241,15 @@ impl CloudRuntime {
                 ServerEvent::AudioMuted => self.trimmer.clear(),
                 // 票 07：供应商回报的 token 计入本段快照（音频时长按实际上行采样计）。
                 ServerEvent::Usage { .. } => self.observe_usage(&event),
-                // 卡 03 已开启 session_resumption（setup 内），此处不发时钟也不记句柄（红线 2）。
-                ServerEvent::SessionResumption { .. } | ServerEvent::SetupComplete => {}
+                // 内存保存最近 resumable==true 的续传句柄（不落盘、不打日志）；resumable==false 时作废。
+                ServerEvent::SessionResumption { handle, resumable } => {
+                    if resumable && !handle.trim().is_empty() {
+                        self.resumption_handle = Some(handle);
+                    } else {
+                        self.resumption_handle = None;
+                    }
+                }
+                ServerEvent::SetupComplete => {}
                 ServerEvent::SessionFinished => {
                     let updates = self.assembler.on_event(&event, now_ms);
                     self.last_text_at = None;
@@ -1243,7 +1309,10 @@ impl CloudRuntime {
                 self.prebuild_ticket = None;
                 self.prebuild_attempt = 0;
                 self.prebuild_failures = 0;
-                self.prebuild = Some(Session::with_wire(transport, (self.profile.make_wire)()));
+                self.prebuild = Some(Session::with_wire(
+                    transport,
+                    (self.profile.make_wire)(self.resumption_handle.as_deref()),
+                ));
                 self.prebuild_retry_at = None;
                 self.prebuild_since = Some(now_ms);
                 self.prebuild_ready_at = None;
@@ -2330,5 +2399,96 @@ mod tests {
             "TurnComplete 时只应在真正句尾发出一次 is_last=true"
         );
         assert!(all_frames.iter().all(|f| f.utt_id == Some(0)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn session_resumption_handle_saved_reused_and_invalidated() {
+        use crate::session::WireFrame;
+        use std::sync::Mutex;
+
+        struct IdNorm;
+        impl TextNormalizer for IdNorm {
+            fn normalize(&self, s: &str) -> String {
+                s.to_owned()
+            }
+        }
+        struct DropSink;
+        impl EventSink for DropSink {
+            fn publish(&mut self, _event: InterpreterEvent) {}
+        }
+
+        let sent = Arc::new(Mutex::new(Vec::<String>::new()));
+        struct CapturingConnector {
+            sent: Arc<Mutex<Vec<String>>>,
+        }
+        struct CapturingTransport {
+            sent: Arc<Mutex<Vec<String>>>,
+            step: usize,
+        }
+        impl Transport for CapturingTransport {
+            fn send_frame(&mut self, frame: WireFrame) -> BoxFuture<'_, Result<(), LinkFailure>> {
+                if let WireFrame::Text(t) = frame {
+                    self.sent.lock().unwrap().push(t);
+                }
+                Box::pin(async { Ok(()) })
+            }
+            fn recv_frame(&mut self) -> BoxFuture<'_, Result<Option<WireFrame>, LinkFailure>> {
+                let s = self.step;
+                self.step += 1;
+                Box::pin(async move {
+                    match s {
+                        0 => Ok(Some(WireFrame::Text(r#"{"setupComplete":{}}"#.into()))),
+                        1 => Ok(Some(WireFrame::Text(
+                            r#"{"sessionResumptionUpdate":{"newHandle":"resume-tok-1","resumable":true}}"#.into(),
+                        ))),
+                        _ => Ok(None),
+                    }
+                })
+            }
+        }
+        impl Connector for CapturingConnector {
+            fn connect(
+                &mut self,
+                _now_ms: u64,
+            ) -> BoxFuture<'_, Result<Box<dyn Transport>, LinkFailure>> {
+                let sent = Arc::clone(&self.sent);
+                Box::pin(async move {
+                    Ok(Box::new(CapturingTransport { sent, step: 0 }) as Box<dyn Transport>)
+                })
+            }
+        }
+
+        let mut rt = CloudRuntime::new(
+            Direction::Listen,
+            LiveConfig::translate("p1", "zh"),
+            Arc::new(IdNorm),
+            Box::new(CapturingConnector {
+                sent: Arc::clone(&sent),
+            }),
+            Box::new(DropSink),
+        )
+        .unwrap();
+        rt.start(0).await;
+        rt.tick(10).await; // handshake -> live
+        rt.tick(20).await; // sessionResumptionUpdate + EOF -> reconnecting
+        rt.tick(30).await; // reconnects (0ms delay) -> sends 2nd setup
+        rt.tick(40).await; // handshake on 2nd setup
+
+        let frames = sent.lock().unwrap();
+        assert!(frames.len() >= 2);
+        let first: serde_json::Value = serde_json::from_str(&frames[0]).unwrap();
+        let second: serde_json::Value = serde_json::from_str(&frames[1]).unwrap();
+        assert_eq!(first["setup"]["sessionResumption"], serde_json::json!({}));
+        assert_eq!(
+            second["setup"]["sessionResumption"]["handle"],
+            "resume-tok-1"
+        );
+        // Debug 不得泄露句柄
+        assert!(!format!("{rt:?}").contains("resume-tok-1"));
+        drop(frames);
+
+        // 铁律：显式作废后不再携带旧句柄
+        rt.invalidate_resumption();
+        assert!(rt.resumption_handle.is_none());
     }
 }

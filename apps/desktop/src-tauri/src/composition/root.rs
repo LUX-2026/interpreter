@@ -1381,7 +1381,9 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
         if let Some(sp) = &speak_pipeline {
             sp.retune();
         }
-        if engines.tune.get().preload_speak_asr {
+        if engines.tune.get().preload_speak_asr
+            && should_warm_speak_asr(&state.services().config.get())
+        {
             let hub = Arc::clone(&asr_hub);
             rt.spawn_blocking(move || hub.warm_speak());
         }
@@ -1449,10 +1451,13 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
     }
     {
         // 按下发言键（进入按住录音）时后台预加载发言识别：省内存模式下它可能已被空闲卸载（§2d）；已加载则瞬间返回。
-        let (hub, rt2) = (Arc::clone(&asr_hub), rt.clone());
+        let (hub, rt2, st) = (Arc::clone(&asr_hub), rt.clone(), state.clone());
         speak_events.on_phase(Arc::new(move |prev, now| {
             use ptt_core::Phase::{Capturing, Locked};
-            if matches!(now, Capturing | Locked) && !matches!(prev, Capturing | Locked) {
+            if matches!(now, Capturing | Locked)
+                && !matches!(prev, Capturing | Locked)
+                && should_warm_speak_asr(&st.services().config.get())
+            {
                 let h = Arc::clone(&hub);
                 rt2.spawn_blocking(move || h.warm_speak());
             }
@@ -2072,6 +2077,12 @@ mod assembly_tests {
     }
 }
 
+/// 是否应预加载本地发言 ASR：仅当发言未关闭且发言方案不走云端音到音时才预加载。
+fn should_warm_speak_asr(cfg: &Config) -> bool {
+    cfg.speak_mode() != ptt_core::SpeakMode::Off
+        && cfg.get_str("link.speak.scheme") != Some("cloud")
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tune_tests {
@@ -2294,5 +2305,22 @@ mod tune_tests {
             (3, 3, 4),
             "显式整数：两个 ASR 角色 3，TTS 4，预算不参与"
         );
+    }
+
+    #[test]
+    fn speak_asr_warm_gated_by_mode_and_scheme() {
+        // 默认 speak.mode == Off → 不预热
+        assert!(!should_warm_speak_asr(&cfgv(serde_json::json!({}))));
+        assert!(!should_warm_speak_asr(&cfgv(serde_json::json!({
+            "speak": { "mode": "off" }
+        }))));
+        assert!(!should_warm_speak_asr(&cfgv(serde_json::json!({
+            "speak": { "mode": "hold" },
+            "link": { "speak": { "scheme": "cloud" } }
+        }))));
+        assert!(should_warm_speak_asr(&cfgv(serde_json::json!({
+            "speak": { "mode": "hold" },
+            "link": { "speak": { "scheme": "text" } }
+        }))));
     }
 }

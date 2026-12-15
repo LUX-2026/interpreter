@@ -61,7 +61,7 @@ impl Default for VadConfig {
 
 /// `spec/config.schema.json` 中 `listen.vad.min_silence_s` 与 `end_grace_ms` 的默认值（用于判定是否显式覆盖）。
 pub const SCHEMA_DEFAULT_MIN_SILENCE_S: f32 = 0.6;
-pub const SCHEMA_DEFAULT_END_GRACE_MS: u32 = 800;
+pub const SCHEMA_DEFAULT_END_GRACE_MS: u32 = 450;
 
 /// 用户级「响应速度」（#18）：统一映射 `min_silence_s` 与 `end_grace_ms`。
 /// 默认 `Balanced` 与历史 schema 默认 `0.6s / 800ms` 保持一致。
@@ -975,7 +975,7 @@ mod tests {
             VadResponseSpeed::Accurate
         );
         assert_eq!(VadResponseSpeed::Fast.vad_params(), (0.3, 300));
-        assert_eq!(VadResponseSpeed::Balanced.vad_params(), (0.6, 800));
+        assert_eq!(VadResponseSpeed::Balanced.vad_params(), (0.6, 450));
         assert_eq!(VadResponseSpeed::Accurate.vad_params(), (0.9, 1200));
 
         assert_eq!(VadSubtitleDensity::parse(None), VadSubtitleDensity::Dense);

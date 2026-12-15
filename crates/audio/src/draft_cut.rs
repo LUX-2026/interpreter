@@ -192,7 +192,7 @@ fn jieba() -> &'static jieba_rs::Jieba {
     JIEBA.get_or_init(jieba_rs::Jieba::new)
 }
 
-fn boundaries_for(text: &str) -> Vec<(usize, BoundaryKind)> {
+pub fn boundaries_for(text: &str) -> Vec<(usize, BoundaryKind)> {
     let chars: Vec<char> = text.chars().collect();
     let len = chars.len();
     let code = code_for(text);
@@ -288,13 +288,27 @@ impl DraftCutter {
         if text == self.text {
             return;
         }
+        let boundaries = boundaries_for(text);
+        self.observe_precomputed(text, fed_s, &boundaries);
+    }
+
+    /// 使用后台线程（如 `DraftWorker`）预计算好的分词边界更新状态，避免在 actor 主循环同步分词。
+    pub fn observe_precomputed(
+        &mut self,
+        text: &str,
+        fed_s: f64,
+        boundaries: &[(usize, BoundaryKind)],
+    ) {
+        if text == self.text {
+            return;
+        }
         self.changed_at_s = fed_s;
         self.text.clear();
         self.text.push_str(text);
         // Cicada `noteBoundaries`：每次按当前草稿整体重建，旧边界只为同一位置保留首次时刻。
         // 只增不减会让切点落在上一版草稿才有的位置（陈旧边界）。
         let mut next = Vec::new();
-        for (at, kind) in boundaries_for(text) {
+        for &(at, kind) in boundaries {
             let old = self
                 .boundaries
                 .iter()

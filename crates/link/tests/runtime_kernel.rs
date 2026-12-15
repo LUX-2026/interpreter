@@ -505,8 +505,8 @@ async fn setup_gate_holds_audio_until_setup_complete() {
     assert_eq!(rt.phase(), LinkPhase::Connecting);
     assert!(!states(&events).contains(&LinkPhase::Live));
 
-    // 送一块 100ms 音频；setup 门未过前不得写进传输。
-    rt.feed_audio(&vec![7_i16; 1_600]);
+    // 送一块音频（一个分片）；setup 门未过前不得写进传输。
+    rt.feed_audio(&vec![7_i16; ptt_link::protocol::CHUNK_SAMPLES]);
     rt.tick(1).await;
     assert!(shared
         .outbound()
@@ -572,7 +572,7 @@ async fn usage_flushes_on_disconnect_without_sentence_end() {
     rt.tick(1).await;
     assert_eq!(rt.phase(), LinkPhase::Live);
 
-    rt.feed_audio(&vec![7_i16; 8_000]); // 0.5s
+    rt.feed_audio(&vec![7_i16; ptt_link::protocol::CHUNK_SAMPLES * 12]); // 480ms
     rt.tick(2).await;
 
     script.push(Step::Closed);
@@ -582,7 +582,7 @@ async fn usage_flushes_on_disconnect_without_sentence_end() {
     assert_eq!(
         got.last().copied(),
         Some(UsageSnapshot {
-            audio_ms: 500,
+            audio_ms: 480,
             in_tokens: 0,
             out_tokens: 0,
         }),
