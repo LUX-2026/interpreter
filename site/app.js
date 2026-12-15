@@ -41,6 +41,7 @@
       'hero.secondary': '版本与 SHA256 校验',
       'hero.fact1': 'Apple Silicon & Intel Universal DMG',
       'hero.fact2': 'PolyForm Noncommercial 1.0.0',
+      'replica1.tabDemo': '实机演示',
       'replica1.tabHud': '桌面双语浮窗',
       'replica1.tabLan': '局域网手机同屏',
       'hud.status': '字幕：开',
@@ -74,16 +75,17 @@
       'speak.sub':
         '听与说双通道完全隔离。按住热键收音、松手先看译文预览再确认发送，避免误触把半句话播进会议；也可切换「一直说」连续同传。',
       'ptt.title': '按住热键说话',
+      'ptt.replay': '重播演示',
       'ptt.spaceKey': 'Space',
-      'ptt.idleOrig': '点击左侧 macOS 快捷键组合，体验中文发言实时转为英文译音并注进会场。',
-      'ptt.idleTrans': '松手先看译文预览，确认后再通过虚拟麦克风播出。',
-      'ptt.btnConfirm': '发送注入',
-      'ptt.btnDiscard': '放弃',
+      'ptt.idleOrig': '“下周二的上线计划不变，我们今天下午同步给欧洲团队。”',
+      'ptt.idleTrans': '“Tuesday’s launch plan stays on track; we’ll sync with the Europe team this afternoon.”',
       'ptt.micTag': '麦克风',
+      'ptt.speakingTag': '正在播报',
       'ptt.feishu': '飞书会议',
-      'ptt.footnote': '内置回声消除（AEC）参考轨与说话前门限，防止把对方译音再次收进自己的麦克风。',
-      'media.overlayTitle': '实机录制 · OverlayWindow 字幕浮窗',
-      'media.panelTitle': '实机录制 · PanelWindow 快捷面板',
+      'ptt.footnote': '只传你的发言，不会把会议对面的声音回传回去。',
+      'media.heroTitle': '实机演示 · 听懂 / 说话 / 确认 / 切换',
+      'media.overlayTitle': '真实界面 · 桌面实时双语字幕',
+      'media.panelTitle': '真实界面 · 桌面快捷控制面板',
       'media.pause': '暂停',
       'media.play': '播放',
       'engines.kicker': 'PRIVACY & ROUTING',
@@ -91,21 +93,29 @@
       'engines.sub':
         '会议音频默认不出本机。只有当你显式选择「云端实时同传」并完成首次隐私告知后，音频才会外发；平时可自由混搭纯本地或云端文字通道。',
       'eng.local.name': '纯本地离线',
+      'eng.local.tag': '免费 · 不联网',
       'eng.text.name': '云端文字',
-      'eng.s2s.name': '云端音到音',
+      'eng.text.tag': '录音不出本机',
+      'eng.s2s.name': '云端实时同传',
+      'eng.s2s.tag': 'Gemini / 豆包',
+      'eng.cmpLocalTitle': '纯本地离线 · 0费用 / 录音不出电脑',
+      'eng.cmpLocalDesc': '语音识别、翻译与播报全在本机完成，断网也能开会。',
+      'eng.cmpCloudTitle': '接入云端模型 · 追求极限质量',
+      'eng.cmpCloudDesc': '可选只传文字做高精翻译，或显式开启端到端实时同传。',
       'eng.mPrivacy': '音频隐私',
       'eng.mCost': '调用成本',
       'eng.mLatency': '典型延迟',
       'dl.kicker': 'RELEASES & VERIFICATION',
       'dl.title': '下载 macOS 安装包与校验清单',
       'dl.loading': '正在实时同步 GitHub Releases…',
-      'dl.recName': '标准推荐版（Recommended）',
-      'dl.recDesc': '内置本地语音识别、标点与合成模型，断网即可纯本机离线运行，适合多数用户。',
+      'dl.recName': '标准推荐版 · 开箱即用',
+      'dl.recDesc': '内置离线识别与语音模型，装好断网即可使用，适合绝大多数用户。',
       'dl.recBtn': '下载标准版 DMG',
-      'dl.minName': '轻量版（Minimal）',
-      'dl.minDesc': '不含预置离线大模型，安装包体积小，适合直接接入云端或按需下载模型。',
+      'dl.minName': '轻量版 · 适合自配云端 Key',
+      'dl.minDesc': '不含预置离线大模型，安装包更小巧，适合自配云端 Key 或按需下载模型。',
       'dl.minBtn': '下载轻量版 DMG',
       'dl.notes': '发行说明 ↗',
+      'dl.verifyDrawer': '校验与构建溯源（SHA256 / SBOM，可选）',
       'dl.verifyTitle': '构建溯源与完整性校验',
       'dl.packRec': '标准版',
       'dl.packMin': '轻量版',
@@ -131,6 +141,7 @@
       'hero.secondary': 'Builds & SHA256 Verify',
       'hero.fact1': 'Apple Silicon & Intel Universal DMG',
       'hero.fact2': 'PolyForm Noncommercial 1.0.0',
+      'replica1.tabDemo': 'Product Demo',
       'replica1.tabHud': 'Desktop HUD',
       'replica1.tabLan': 'LAN Phone Mirror',
       'hud.status': 'Captions: On',
@@ -164,38 +175,47 @@
       'speak.sub':
         'Listen and Speak pipelines stay isolated. Hold your hotkey to capture, preview the translation before sending into the meeting mic, or switch to continuous Live mode.',
       'ptt.title': 'Push-to-Talk Hotkey',
+      'ptt.replay': 'Replay',
       'ptt.spaceKey': 'Space',
-      'ptt.idleOrig': 'Click the macOS shortcut keys to preview Mandarin speech morphing into live English audio.',
-      'ptt.idleTrans': 'Review the translated line before injecting it into the meeting microphone.',
-      'ptt.btnConfirm': 'Send & Inject',
-      'ptt.btnDiscard': 'Discard',
+      'ptt.idleOrig': '“Tuesday’s launch plan stays on track; we’ll sync with the Europe team this afternoon.”',
+      'ptt.idleTrans': '“Tuesday’s launch plan stays on track; we’ll sync with the Europe team this afternoon.”',
       'ptt.micTag': 'Mic',
+      'ptt.speakingTag': 'Speaking',
       'ptt.feishu': 'Lark / Feishu',
-      'ptt.footnote': 'Built-in AEC reference track and pre-speech gate prevent translated playback from looping back.',
-      'media.overlayTitle': 'Real App Capture · OverlayWindow HUD',
-      'media.panelTitle': 'Real App Capture · PanelWindow Controls',
+      'ptt.footnote': 'Only your translated speech is sent—meeting audio from others never loops back.',
+      'media.heroTitle': 'Live Demo · Listen / Speak / Confirm / Switch',
+      'media.overlayTitle': 'Real App · Live Desktop Captions',
+      'media.panelTitle': 'Real App · Quick Control Panel',
       'media.pause': 'Pause',
       'media.play': 'Play',
       'engines.kicker': 'PRIVACY & ROUTING',
       'engines.title': 'Three independent channels with explicit audio boundaries',
       'engines.sub':
-        'Meeting audio never leaves your Mac by default. Audio is only streamed externally when you explicitly opt into Cloud Speech-to-Speech after first-use disclosure.',
+        'Meeting audio never leaves your Mac by default. Audio is only streamed externally when you explicitly opt into Cloud Live Interpretation after first-use disclosure.',
       'eng.local.name': 'Local Offline',
+      'eng.local.tag': 'Free · Offline',
       'eng.text.name': 'Cloud Text',
-      'eng.s2s.name': 'Cloud S2S',
+      'eng.text.tag': 'Audio Stays Local',
+      'eng.s2s.name': 'Cloud Live Voice',
+      'eng.s2s.tag': 'Gemini / Doubao',
+      'eng.cmpLocalTitle': 'Local Offline · $0 / Audio Never Leaves Mac',
+      'eng.cmpLocalDesc': 'Speech recognition, translation, and voice output all run locally—works offline.',
+      'eng.cmpCloudTitle': 'Cloud Models · Maximum Quality',
+      'eng.cmpCloudDesc': 'Send text-only for top translation accuracy, or opt in to live voice-to-voice.',
       'eng.mPrivacy': 'Audio Privacy',
       'eng.mCost': 'API Cost',
       'eng.mLatency': 'Latency',
       'dl.kicker': 'RELEASES & VERIFICATION',
       'dl.title': 'Download macOS & Verify Attestation',
       'dl.loading': 'Syncing live data from GitHub Releases…',
-      'dl.recName': 'Recommended Build',
-      'dl.recDesc': 'Bundled offline ASR, punctuation, and TTS models. Works air-gapped out of the box.',
+      'dl.recName': 'Recommended · Ready Out of the Box',
+      'dl.recDesc': 'Includes offline speech & translation models. Works offline right after install.',
       'dl.recBtn': 'Download Recommended DMG',
-      'dl.minName': 'Minimal Build',
-      'dl.minDesc': 'Smallest DMG without bundled offline models. Ideal for cloud routing or on-demand downloads.',
+      'dl.minName': 'Minimal · Bring Your Own Cloud Key',
+      'dl.minDesc': 'Smaller installer without bundled offline models. Ideal for cloud APIs or on-demand downloads.',
       'dl.minBtn': 'Download Minimal DMG',
       'dl.notes': 'Release Notes ↗',
+      'dl.verifyDrawer': 'Checksums & Build Verification (SHA256 / SBOM, optional)',
       'dl.verifyTitle': 'Build Provenance & Integrity',
       'dl.packRec': 'Recommended',
       'dl.packMin': 'Minimal',
@@ -355,20 +375,27 @@
     applyLanguage();
   });
 
-  // Replica 1: Hero HUD / LAN Mirror tabs & HUD controls
+  // Replica 1: Hero Demo / HUD / LAN Mirror tabs & HUD controls
+  const tabDemo = document.getElementById('tab-demo');
   const tabHud = document.getElementById('tab-hud');
   const tabLan = document.getElementById('tab-lan');
+  const panelDemo = document.getElementById('panel-demo');
   const panelHud = document.getElementById('panel-hud');
   const panelLan = document.getElementById('panel-lan');
 
   function setHeroTab(mode) {
+    const isDemo = mode === 'demo';
     const isHud = mode === 'hud';
+    const isLan = mode === 'lan';
+    tabDemo.setAttribute('aria-selected', String(isDemo));
     tabHud.setAttribute('aria-selected', String(isHud));
-    tabLan.setAttribute('aria-selected', String(!isHud));
+    tabLan.setAttribute('aria-selected', String(isLan));
+    panelDemo.hidden = !isDemo;
     panelHud.hidden = !isHud;
-    panelLan.hidden = isHud;
+    panelLan.hidden = !isLan;
   }
 
+  tabDemo.addEventListener('click', () => setHeroTab('demo'));
   tabHud.addEventListener('click', () => setHeroTab('hud'));
   tabLan.addEventListener('click', () => setHeroTab('lan'));
 
@@ -430,94 +457,66 @@
     hudExpanded.hidden = false;
   });
 
-  // Replica 2: PTT State Machine
+  // Replica 2: Auto-playing 3-beat causal loop + click-to-replay
   const pttCapsule = document.getElementById('ptt-capsule');
   const pttStateLabel = document.getElementById('ptt-state-label');
   const pttMeterFill = document.getElementById('ptt-meter-fill');
   const pttOrig = document.getElementById('ptt-orig');
   const pttTrans = document.getElementById('ptt-trans');
   const pttHoldBtn = document.getElementById('ptt-hold-btn');
-  const pttConfirmBtn = document.getElementById('ptt-confirm-btn');
-  const pttDiscardBtn = document.getElementById('ptt-discard-btn');
+  const pttReplayBtn = document.getElementById('ptt-replay-btn');
+  const vmicBadges = document.querySelectorAll('.vmic-badge');
 
   function renderPttState() {
     pttCapsule.dataset.state = pttState;
     const isEn = currentLang === 'en';
-    if (pttState === 'idle') {
-      pttStateLabel.textContent = isEn ? 'Ready' : '待命';
-      pttMeterFill.style.width = '0%';
-      pttOrig.textContent = t('ptt.idleOrig');
-      pttTrans.textContent = t('ptt.idleTrans');
-      pttHoldBtn.disabled = false;
-      pttConfirmBtn.hidden = true;
-      pttDiscardBtn.hidden = true;
-    } else if (pttState === 'capturing') {
-      pttStateLabel.textContent = isEn ? 'Listening…' : '正在收音…';
+    const speaking = pttState === 'outputting';
+    for (const badge of vmicBadges) {
+      badge.textContent = speaking ? t('ptt.speakingTag') : t('ptt.micTag');
+    }
+    if (pttState === 'capturing') {
+      pttStateLabel.textContent = isEn ? '1 · Hold & Speak' : '1 · 按住说话';
+      pttMeterFill.style.width = '38%';
       pttOrig.textContent = '“下周二的上线计划不变，我们今天下午同步给欧洲团队。”';
-      pttTrans.textContent = '“Tuesday’s launch plan stays on track; we’ll sync with the Europe team…”';
-      pttHoldBtn.disabled = false;
-      pttConfirmBtn.hidden = true;
-      pttDiscardBtn.hidden = true;
-    } else if (pttState === 'await_confirm') {
-      pttStateLabel.textContent = isEn ? 'Review Translation' : '确认译文';
+      pttTrans.textContent = isEn ? 'Listening to your voice…' : '正在识别中文发言…';
+    } else if (pttState === 'translating') {
+      pttStateLabel.textContent = isEn ? '2 · Live Translation' : '2 · 译文预览';
+      pttMeterFill.style.width = '74%';
+      pttOrig.textContent = '“下周二的上线计划不变，我们今天下午同步给欧洲团队。”';
+      pttTrans.textContent = '“Tuesday’s launch plan stays on track; we’ll sync with the Europe team this afternoon.”';
+    } else {
+      pttStateLabel.textContent = isEn ? '3 · Sent to Meeting' : '3 · 注入会场';
       pttMeterFill.style.width = '100%';
       pttOrig.textContent = '“下周二的上线计划不变，我们今天下午同步给欧洲团队。”';
       pttTrans.textContent = '“Tuesday’s launch plan stays on track; we’ll sync with the Europe team this afternoon.”';
-      pttHoldBtn.disabled = true;
-      pttConfirmBtn.hidden = false;
-      pttDiscardBtn.hidden = false;
-    } else if (pttState === 'outputting') {
-      pttStateLabel.textContent = isEn ? 'Sent to Meeting Mic' : '已注入会场';
-      pttHoldBtn.disabled = true;
-      pttConfirmBtn.hidden = true;
-      pttDiscardBtn.hidden = true;
     }
   }
 
-  function startCapture() {
-    if (pttState !== 'idle') return;
+  function startPttLoop() {
+    clearTimeout(pttTimer);
     pttState = 'capturing';
-    pttStartMs = Date.now();
     renderPttState();
-    clearInterval(pttTimer);
-    pttTimer = setInterval(() => {
-      const elapsed = Date.now() - pttStartMs;
-      const pct = Math.min(100, (elapsed / 2400) * 100);
-      pttMeterFill.style.width = `${pct.toFixed(0)}%`;
-      if (pct >= 100) {
-        stopCapture();
-      }
-    }, 60);
-  }
-
-  function stopCapture() {
-    if (pttState !== 'capturing') return;
-    clearInterval(pttTimer);
-    pttState = 'await_confirm';
-    renderPttState();
-  }
-
-  pttHoldBtn.addEventListener('click', () => {
-    if (pttState === 'idle') startCapture();
-    else if (pttState === 'capturing') stopCapture();
-  });
-
-  pttDiscardBtn.addEventListener('click', () => {
-    clearInterval(pttTimer);
-    pttState = 'idle';
-    renderPttState();
-  });
-
-  pttConfirmBtn.addEventListener('click', () => {
-    pttState = 'outputting';
-    renderPttState();
-    setTimeout(() => {
-      pttState = 'idle';
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      pttState = 'outputting';
       renderPttState();
-    }, 1800);
-  });
+      return;
+    }
+    pttTimer = setTimeout(() => {
+      pttState = 'translating';
+      renderPttState();
+      pttTimer = setTimeout(() => {
+        pttState = 'outputting';
+        renderPttState();
+        pttTimer = setTimeout(startPttLoop, 2400);
+      }, 2200);
+    }, 2200);
+  }
 
-  // Replica 3: 3-Way Engine Switcher
+  pttHoldBtn.addEventListener('click', startPttLoop);
+  pttReplayBtn.addEventListener('click', startPttLoop);
+  startPttLoop();
+
+  // Replica 3: 3-Way Engine Switcher + 2-Card Comparison
   function renderEngine() {
     const langKey = currentLang === 'en' ? 'en' : 'zh-CN';
     const data = ENGINE_DATA[currentEngine][langKey];
@@ -535,15 +534,10 @@
     }
 
     document.getElementById('engine-summary').textContent = data.summary;
-    document.getElementById('diag-node1').textContent = data.nodes[0];
-    document.getElementById('diag-sub1').textContent = data.nodes[1];
-    document.getElementById('diag-node2').textContent = data.nodes[2];
-    document.getElementById('diag-sub2').textContent = data.nodes[3];
-    document.getElementById('diag-node3').textContent = data.nodes[4];
-    document.getElementById('diag-sub3').textContent = data.nodes[5];
-    document.getElementById('diag-box2').setAttribute('stroke', data.stroke2);
-    document.getElementById('diag-sub2').setAttribute('fill', data.stroke2);
-    document.getElementById('diag-line1').setAttribute('stroke', data.stroke2);
+    const isLocal = currentEngine === 'local';
+    for (const card of document.querySelectorAll('#engine-compare .compare-card')) {
+      card.dataset.active = String((card.dataset.compare === 'local') === isLocal);
+    }
     document.getElementById('engine-privacy').textContent = data.privacy;
     document.getElementById('engine-cost').textContent = data.cost;
     document.getElementById('engine-latency').textContent = data.latency;
