@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import type { PhaseDto } from '$lib/bindings';
+  import HudTooltip from '$lib/components/hud/Tooltip.svelte';
   import { t, tf, type MessageKey } from '$lib/i18n';
   import { region } from './regions';
   import {
@@ -210,9 +211,12 @@
       >{tail === 'done' ? t('hud.phase.done') : t('hud.phase.stopped_half')}</span
     >
     {#if tail === 'done'}
-      <button type="button" class="act" data-testid="speak-progress-replay" disabled={busy} title={t('dock.replay_tip')} onclick={replay}
-        >{replayKey ? tf('hud.phase.replay', { key: replayKey }) : t('dock.replay')}</button
-      >
+      {#snippet replayBtnEl(tipProps: Record<string, unknown>)}
+        <button {...tipProps} type="button" class="act" data-testid="speak-progress-replay" disabled={busy} onclick={replay}
+          >{replayKey ? tf('hud.phase.replay', { key: replayKey }) : t('dock.replay')}</button
+        >
+      {/snippet}
+      <HudTooltip content={t('dock.replay_tip')} trigger={replayBtnEl} />
     {/if}
   </div>
   {#if error}<p role="alert" class="err" data-testid="speak-progress-error">{error}</p>{/if}
