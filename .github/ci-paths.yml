@@ -41,6 +41,8 @@ no_rust:
     reason: agent notes and release footer under .github
   - pattern: '\.github/ci-paths\.yml$'
     reason: this file; read only by the changed-paths job, which validates it itself
+  - pattern: '\.github/ci/'
+    reason: CI container Dockerfile; not read by the Rust build or tests
   - pattern: '\.editorconfig$'
     reason: editor defaults
   - pattern: '\.gitignore$'

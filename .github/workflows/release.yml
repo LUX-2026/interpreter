@@ -1,9 +1,9 @@
 name: release
 
-# Tag v* (e.g. v1.0.0, v1.1.0-rc.1) -> verify -> build installers -> draft GitHub release.
-# Manual run (workflow_dispatch) and the weekly schedule are dry runs: everything is built and gated,
-# nothing is published. The `attest` job still produces SHA256SUMS, the SBOM and provenance.
-# Only tag pushes publish (`publish` is gated to github.event_name == 'push').
+# Tag v* (e.g. v1.0.0, v1.1.0-rc.1) -> reuse verified main CI (or run verify) -> single macOS runner
+# builds & probes DMG(s) -> Ubuntu attest & GitHub release.
+# Manual run (workflow_dispatch) and weekly schedule default to aarch64 dry runs (nothing published
+# unless auto_publish is explicitly enabled on workflow_dispatch).
 on:
   push:
     tags: ["v*"]
@@ -16,11 +16,19 @@ on:
         description: "Also build the recommended package (bundles models; slow, large)"
         type: boolean
         default: false
+      arch:
+        description: "Target architecture (dry runs default to aarch64; universal builds arm64+x86_64)"
+        type: choice
+        options:
+          - aarch64
+          - universal
+        default: aarch64
+      auto_publish:
+        description: "Create GitHub release from this manual run (off by default = dry run)"
+        type: boolean
+        default: false
   schedule:
-    # Weekly dry run: Sunday 18:23 UTC (Monday 02:23 in Beijing). Builds minimal + recommended and
-    # never publishes. It used to sit at Monday 05:23 UTC, in the middle of the working day here,
-    # where its macOS jobs competed with PR runs against the same small runner quota and pushed
-    # queued PR jobs into the ~15 minute cancellation.
+    # Weekly dry run: Sunday 18:23 UTC (Monday 02:23 in Beijing).
     - cron: "23 18 * * 0"
 
 permissions:
@@ -32,108 +40,178 @@ concurrency:
 
 jobs:
   prepare:
-    name: Resolve version and check notes
+    name: Resolve version, arch, and verified-SHA reuse
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     outputs:
       version: ${{ steps.v.outputs.version }}
       prerelease: ${{ steps.v.outputs.prerelease }}
       packs: ${{ steps.v.outputs.packs }}
+      has_recommended: ${{ steps.v.outputs.has_recommended }}
+      arch: ${{ steps.v.outputs.arch }}
+      sherpa_arch: ${{ steps.v.outputs.sherpa_arch }}
+      rust_targets: ${{ steps.v.outputs.rust_targets }}
+      skip_verify: ${{ steps.reuse.outputs.skip_verify }}
+      verified_run_id: ${{ steps.reuse.outputs.verified_run_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Resolve version
+      - name: Resolve version, packs, and arch
         id: v
         env:
           INPUT_VERSION: ${{ github.event.inputs.version }}
           INPUT_FULL: ${{ github.event.inputs.full }}
+          INPUT_ARCH: ${{ github.event.inputs.arch }}
         run: |
           version_source="input"
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             version="${GITHUB_REF_NAME#v}"
           else
             version="$INPUT_VERSION"
-            # Scheduled or keyless manual run: use the version the repo builds.
             if [[ -z "$version" ]]; then
               version="$(jq -r .version apps/desktop/src-tauri/tauri.conf.json)"
               version_source="tauri.conf.json"
             fi
           fi
-          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then echo "not a semantic version: $version" >&2; exit 1; fi
-          echo "version $version (source: $version_source)"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "not a semantic version: $version" >&2
+            exit 1
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          if [[ "$version" == *-* ]]; then echo "prerelease=true" >> "$GITHUB_OUTPUT"; else echo "prerelease=false" >> "$GITHUB_OUTPUT"; fi
-          # minimal always; recommended for stable tags, scheduled/keyless dry runs, or when asked in a manual run
+          if [[ "$version" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
           if [[ "$GITHUB_EVENT_NAME" == push && "$version" != *-* ]] \
             || [[ "$INPUT_FULL" == true ]] \
             || [[ "$GITHUB_EVENT_NAME" == schedule ]] \
             || [[ "$version_source" == "tauri.conf.json" ]]; then
             echo 'packs=["minimal","recommended"]' >> "$GITHUB_OUTPUT"
+            echo "has_recommended=true" >> "$GITHUB_OUTPUT"
           else
             echo 'packs=["minimal"]' >> "$GITHUB_OUTPUT"
+            echo "has_recommended=false" >> "$GITHUB_OUTPUT"
           fi
+
+          # Tag releases always build universal; dry runs default to aarch64 unless universal is chosen.
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            arch="universal"
+          elif [[ "${INPUT_ARCH:-}" == "universal" ]]; then
+            arch="universal"
+          else
+            arch="aarch64"
+          fi
+          if [[ "$arch" == "universal" ]]; then
+            sherpa_arch="all"
+            rust_targets="aarch64-apple-darwin,x86_64-apple-darwin"
+          else
+            sherpa_arch="arm64"
+            rust_targets="aarch64-apple-darwin"
+          fi
+          echo "arch=$arch" >> "$GITHUB_OUTPUT"
+          echo "sherpa_arch=$sherpa_arch" >> "$GITHUB_OUTPUT"
+          echo "rust_targets=$rust_targets" >> "$GITHUB_OUTPUT"
+          echo "release plan: version=$version arch=$arch (source=$version_source)"
+
       - name: Version matches Cargo, Tauri, package.json and CHANGELOG
         run: bash scripts/check-release-version.sh "${{ steps.v.outputs.version }}"
+
+      - name: Check for recent verified main CI on this SHA
+        id: reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          skip="false"
+          run_id=""
+          cutoff="$(python3 -c 'import time; print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 6*86400)))')"
+          candidates="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&branch=main&status=completed&per_page=10" \
+            --jq "[.workflow_runs[] | select(.conclusion == \"success\" and .created_at >= \"$cutoff\") | .id] | .[]" 2>/dev/null || true)"
+          for cid in $candidates; do
+            jobs_ok="$(gh api "repos/$REPO/actions/runs/$cid/jobs?per_page=100" \
+              --jq '([.jobs[] | select(.name == "CI OK" and .conclusion == "success")] | length) > 0 and ([.jobs[] | select(.name == "E2E evidence gate" and .conclusion == "success")] | length) > 0' 2>/dev/null || echo false)"
+            if [ "$jobs_ok" != "true" ]; then
+              continue
+            fi
+            arts_ok="$(gh api "repos/$REPO/actions/runs/$cid/artifacts?per_page=100" \
+              --jq '([.artifacts[] | select(.expired == false) | .name] | (index("e2e-l1-report") != null and index("e2e-l2-ci-junit") != null and index("e2e-l2-realtime-junit") != null))' 2>/dev/null || echo false)"
+            if [ "$arts_ok" = "true" ]; then
+              skip="true"
+              run_id="$cid"
+              break
+            fi
+          done
+          echo "skip_verify=$skip" >> "$GITHUB_OUTPUT"
+          echo "verified_run_id=$run_id" >> "$GITHUB_OUTPUT"
+          if [ "$skip" = "true" ]; then
+            echo "Reusing verified main CI run $run_id for $SHA"
+          else
+            echo "No reusable main CI run (<6d with E2E artifacts) for $SHA; verify job will run"
+          fi
 
   verify:
     name: Full CI on the release commit
     needs: prepare
-    # A reusable workflow may only use scopes its caller grants. `ci-ok` reads this run's jobs to
-    # tell a capacity cancellation apart from a test failure, and `changes` reads the issue timeline
-    # to see who applied a SKIP_* label, so the caller grants `actions: read` and `issues: read`
-    # next to the repository-wide `contents: read`.
+    if: needs.prepare.outputs.skip_verify != 'true'
     permissions:
       contents: read
       actions: read
       issues: read
     uses: ./.github/workflows/ci.yml
 
-  build:
-    name: Build ${{ matrix.pack }} DMG (universal, ad-hoc signed)
+  package:
+    name: Build & probe DMG (${{ needs.prepare.outputs.arch }}, single runner)
     needs: [prepare, verify]
-    strategy:
-      fail-fast: false
-      # A tag release builds both packs at once; a dry run (schedule/dispatch) serializes them so its
-      # two DMG builds do not occupy two macOS runners that in-flight PR runs are waiting for.
-      max-parallel: ${{ github.event_name == 'push' && 2 || 1 }}
-      matrix:
-        pack: ${{ fromJSON(needs.prepare.outputs.packs) }}
-    # The system-mt Swift helper needs the macOS 26 SDK.
-    runs-on: macos-26
+    if: always() && needs.prepare.result == 'success' && (needs.verify.result == 'success' || needs.verify.result == 'skipped')
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
     timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: read
     env:
       PTT_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+      SOURCE_DATE_EPOCH: "0"
+      PTT_SKIP_FRONTEND_BUILD: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: brew install jq
-      # 证据门禁要重算 L1/L2（`ptt_e2e.gate --ci` 读 TOML 需要 tomllib → Python 3.11+），
-      # 而 macOS runner 自带的 python3 是 3.9。Homebrew 把不带版本号的 `python3` 链在 libexec/bin，
-      # 只加 bin/ 拿到的是 `python3.13`，所以这里放 libexec/bin 并排在 PATH 最前。
-      - name: Python for the evidence gate
-        if: matrix.pack == 'recommended'
+
+      - name: Python 3.13 for the evidence gate
+        if: needs.prepare.outputs.has_recommended == 'true'
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Download E2E evidence (reused main CI run)
+        if: needs.prepare.outputs.has_recommended == 'true' && needs.prepare.outputs.skip_verify == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          run-id: ${{ needs.prepare.outputs.verified_run_id }}
+          github-token: ${{ github.token }}
+          pattern: e2e-*
+          merge-multiple: false
+          path: evidence-raw
+
+      - name: Download E2E evidence (current run)
+        if: needs.prepare.outputs.has_recommended == 'true' && needs.prepare.outputs.skip_verify != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: e2e-*
+          merge-multiple: false
+          path: evidence-raw
+
+      - name: Arrange E2E evidence layout
+        if: needs.prepare.outputs.has_recommended == 'true'
         run: |
-          brew install python@3.13
-          echo "$(brew --prefix python@3.13)/libexec/bin" >> "$GITHUB_PATH"
-          echo "$(brew --prefix python@3.13)/bin" >> "$GITHUB_PATH"
-      # 推荐包的证据来自本次 run 的 CI（`verify` 作业）：三份原始 artifact 在这里重算，不读构建机上的旧报告。
-      # 缺 artifact 时不在这里拦住——build-dmg.sh 的消息会点名 E2E evidence gate 和要重跑什么。
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: matrix.pack == 'recommended'
-        continue-on-error: true
-        with:
-          name: e2e-l1-report
-          path: evidence/l1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: matrix.pack == 'recommended'
-        continue-on-error: true
-        with:
-          name: e2e-l2-ci-junit
-          path: evidence/ci
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: matrix.pack == 'recommended'
-        continue-on-error: true
-        with:
-          name: e2e-l2-realtime-junit
-          path: evidence/realtime
+          mkdir -p evidence/l1 evidence/ci evidence/realtime
+          cp evidence-raw/e2e-l1-report/report-l1.json evidence/l1/
+          cp evidence-raw/e2e-l2-ci-junit/junit.xml evidence/ci/
+          cp evidence-raw/e2e-l2-realtime-junit/junit.xml evidence/realtime/
+
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.15.1
@@ -143,76 +221,145 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
           cache-dependency-path: apps/desktop/pnpm-lock.yaml
-      - run: pnpm -C apps/desktop install --frozen-lockfile
+
+      - name: Restore the built frontend
+        id: dist
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/desktop/dist
+          key: desktop-dist-${{ hashFiles('apps/desktop/src/**', 'apps/desktop/*.json', 'apps/desktop/*.ts', 'apps/desktop/*.js', 'apps/desktop/*.yaml', 'apps/desktop/*.cjs', 'spec/audio-pipeline/kokoro-voices.json', 'spec/config.schema.json', '.nvmrc') }}
+      - name: Build frontend once
+        if: steps.dist.outputs.cache-hit != 'true'
+        run: |
+          pnpm -C apps/desktop install --frozen-lockfile
+          pnpm -C apps/desktop build
+      - name: Install frontend CLI deps (tauri)
+        if: steps.dist.outputs.cache-hit == 'true'
+        run: pnpm -C apps/desktop install --frozen-lockfile
+
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
-          target: aarch64-apple-darwin,x86_64-apple-darwin
-          cache: true
+          target: ${{ needs.prepare.outputs.rust_targets }}
+          cache: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-${{ needs.prepare.outputs.arch }}
+          save-if: ${{ github.event_name != 'pull_request' }}
+
       - name: Reset cached sherpa-onnx-sys build
         run: |
           rm -rf target/sherpa-onnx-prebuilt
           [ -d target ] && find target -type d \( -path '*/build/sherpa-onnx-sys-*' -o -path '*/.fingerprint/sherpa-onnx-sys-*' \) -prune -exec rm -rf {} + || true
-      - run: bash scripts/fetch-sherpa-libs.sh
+
+      - name: Restore sherpa-onnx static libs
+        id: sherpa
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/sherpa-libs
+          key: sherpa-libs-${{ runner.os }}-${{ needs.prepare.outputs.sherpa_arch }}-${{ hashFiles('spec/models-manifest.json', 'scripts/fetch-sherpa-libs.sh') }}
+      - name: Fetch sherpa-onnx static libs
+        if: steps.sherpa.outputs.cache-hit != 'true'
+        run: bash scripts/fetch-sherpa-libs.sh --arch "${{ needs.prepare.outputs.sherpa_arch }}"
+      - name: Save sherpa-onnx static libs
+        if: steps.sherpa.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/sherpa-libs
+          key: ${{ steps.sherpa.outputs.cache-primary-key }}
+
+      - name: Restore speech models (~1.3GB)
+        id: models
+        if: needs.prepare.outputs.has_recommended == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/models
+          key: models-${{ runner.os }}-${{ hashFiles('spec/models-manifest.json') }}
       - name: Fetch bundled models
-        if: matrix.pack == 'recommended'
+        if: needs.prepare.outputs.has_recommended == 'true' && steps.models.outputs.cache-hit != 'true'
         run: bash scripts/fetch-models.sh
-      # build-dmg.sh preflight needs cargo-about to render the bundled third-party notices (locally from bootstrap.sh --with-dev-tools).
+
       - name: Install cargo-about
-        run: cargo install cargo-about --version 0.6.6 --locked
-      # Offline license rendering (cargo about --offline in scripts/gen-licenses.sh) reads the
-      # dependency sources from the cargo cache, which a fresh runner does not have; fetch them first.
+        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: cargo-about@0.6.6
+
       - name: Fetch cargo dependencies
         run: cargo fetch --locked
-      - name: Build DMG
-        run: |
-          flags=(--pack "${{ matrix.pack }}" --adhoc --arch universal)
-          if [ "${{ matrix.pack }}" = recommended ]; then
-            # 证据只认同一提交的 CI 产物；真机层（L3）在 runner 上不存在，必须显式声明，产物不声称已验证。
-            flags+=(--e2e-ci-evidence evidence --allow-real-device-missing --allow-yellow)
-          fi
-          bash scripts/build-dmg.sh "${flags[@]}"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: dmg-${{ matrix.pack }}
-          path: |
-            dist/${{ matrix.pack }}/TongChuanXiang-*.dmg
-            dist/${{ matrix.pack }}/TongChuanXiang-*.dmg.sha256
-          if-no-files-found: error
 
-  probe:
-    name: Probe ${{ matrix.pack }} DMG
-    needs: [prepare, build]
-    strategy:
-      fail-fast: false
-      # Probes are short; serializing them on a dry run keeps the rehearsal at one macOS runner at a
-      # time after the builds have finished. Tag releases still probe both packs in parallel.
-      max-parallel: ${{ github.event_name == 'push' && 2 || 1 }}
-      matrix:
-        pack: ${{ fromJSON(needs.prepare.outputs.packs) }}
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: brew install jq
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dmg-${{ matrix.pack }}
-          path: dist
-      - name: Verify checksum file
-        working-directory: dist
-        run: shasum -a 256 -c TongChuanXiang-*.dmg.sha256
+      - name: Build DMG(s)
+        env:
+          HAS_REC: ${{ needs.prepare.outputs.has_recommended }}
+          ARCH: ${{ needs.prepare.outputs.arch }}
+        run: |
+          if [ "$HAS_REC" = "true" ]; then
+            bash scripts/build-dmg.sh --pack both --adhoc --arch "$ARCH" \
+              --e2e-ci-evidence evidence --allow-real-device-missing --allow-yellow
+          else
+            bash scripts/build-dmg.sh --pack minimal --adhoc --arch "$ARCH"
+          fi
+
       - name: Probe selftest (fixture DMG)
         run: bash scripts/verify-dmg.sh --selftest
-      - name: Mount and verify DMG contents
+
+      - name: In-place verify DMG(s)
+        env:
+          HAS_REC: ${{ needs.prepare.outputs.has_recommended }}
+          VER: ${{ needs.prepare.outputs.version }}
         run: |
-          bash scripts/verify-dmg.sh \
-            --dmg dist/TongChuanXiang-*.dmg \
-            --pack "${{ matrix.pack }}" \
-            --version "${{ needs.prepare.outputs.version }}"
+          packs=(minimal)
+          if [ "$HAS_REC" = "true" ]; then
+            packs+=(recommended)
+          fi
+          for p in "${packs[@]}"; do
+            ( cd "dist/$p" && shasum -a 256 -c TongChuanXiang-*.dmg.sha256 )
+            bash scripts/verify-dmg.sh --dmg "dist/$p"/TongChuanXiang-*.dmg --pack "$p" --version "$VER"
+          done
+
+      - name: Write release package summary
+        if: always()
+        env:
+          VER: ${{ needs.prepare.outputs.version }}
+          ARCH: ${{ needs.prepare.outputs.arch }}
+          HAS_REC: ${{ needs.prepare.outputs.has_recommended }}
+          SKIP_VERIFY: ${{ needs.prepare.outputs.skip_verify }}
+          REUSED_RUN: ${{ needs.prepare.outputs.verified_run_id }}
+        run: |
+          {
+            echo "## Release package summary"
+            echo ""
+            echo "- Version: \`$VER\`"
+            echo "- Arch: \`$ARCH\`"
+            echo "- Verified-SHA reuse: \`$SKIP_VERIFY\`${REUSED_RUN:+ (run \`$REUSED_RUN\`)}"
+            echo "- Packs: $([ "$HAS_REC" = "true" ] && echo '`minimal`, `recommended`' || echo '`minimal`')"
+            for d in dist/minimal dist/recommended; do
+              [ -d "$d" ] || continue
+              for f in "$d"/TongChuanXiang-*.dmg; do
+                [ -f "$f" ] && echo "- Artifact \`$(basename "$f")\`: $(du -h "$f" | cut -f1)"
+              done
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dmg-minimal
+          path: |
+            dist/minimal/TongChuanXiang-*.dmg
+            dist/minimal/TongChuanXiang-*.dmg.sha256
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.prepare.outputs.has_recommended == 'true'
+        with:
+          name: dmg-recommended
+          path: |
+            dist/recommended/TongChuanXiang-*.dmg
+            dist/recommended/TongChuanXiang-*.dmg.sha256
+          if-no-files-found: error
 
   attest:
     name: Attest release artifacts
-    needs: [prepare, build]
+    needs: [prepare, package]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -249,8 +396,8 @@ jobs:
 
   publish:
     name: Draft GitHub release
-    needs: [prepare, build, attest, probe]
-    if: github.event_name == 'push'
+    needs: [prepare, package, attest]
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.auto_publish == true)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -285,10 +432,18 @@ jobs:
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
           TAG: ${{ github.ref_name }}
+          VER: ${{ needs.prepare.outputs.version }}
           PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+          SHA: ${{ github.sha }}
         run: |
-          flags=(--verify-tag --title "同传箱 $TAG" --notes-file notes.md)
+          if [ "$EVENT" = "push" ]; then
+            flags=(--verify-tag --title "同传箱 $TAG" --notes-file notes.md)
+          else
+            TAG="v${VER}"
+            flags=(--target "$SHA" --title "同传箱 $TAG" --notes-file notes.md)
+          fi
           if [ "$PRERELEASE" = true ]; then
             flags+=(--prerelease)
           else

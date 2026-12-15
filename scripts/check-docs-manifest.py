@@ -35,16 +35,13 @@ MANIFEST_PATH = "docs/manifest.json"
 SENSITIVE_PATHS = {
     MANIFEST_PATH,
     "scripts/check-docs-manifest.py",
-    ".github/workflows/docs-manifest.yml",
+    ".github/workflows/pr-gate.yml",
     # The change selector decides which CI jobs run, so editing it can silence checks.
     ".github/ci-paths.yml",
     ".github/workflows/ci.yml",
     # The release workflow decides what users download (assets, notes, signing), so an edit there
     # needs the same maintainer approval as the other CI workflows.
     ".github/workflows/release.yml",
-    # The PR body gate: the check runs the base commit's copy, so an edit here is what a PR could
-    # use to weaken its own review. Editing it needs the maintainer's docs-approved label.
-    ".github/workflows/pr-check.yml",
     "scripts/pr-body-check.py",
     # The commit-identity gate: it also runs the base commit's copy, so a PR that widens the
     # allow list would otherwise pass every check and quietly change what every later PR is held
