@@ -751,13 +751,13 @@ svg {
 
 /* Sections */
 .section {
-  padding: 88px 0;
+  padding: 56px 0;
   border-top: 1px solid var(--hairline);
 }
 
 .section-head {
   max-width: 680px;
-  margin-bottom: 40px;
+  margin-bottom: 24px;
 }
 
 .section-kicker {
@@ -799,11 +799,11 @@ svg {
   background: var(--surface);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-xl);
-  padding: 24px;
+  padding: 18px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 20px;
+  gap: 14px;
 }
 
 /* Replica 2: Apple-grade macOS Shortcut + Waveform Capsule */
@@ -1131,9 +1131,9 @@ svg {
   background: var(--canvas);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-lg);
-  padding: 18px;
+  padding: 14px;
   display: grid;
-  gap: 16px;
+  gap: 12px;
 }
 
 .boundary-badges {
@@ -1219,12 +1219,12 @@ svg {
 }
 
 .compare-card {
-  padding: 14px;
+  padding: 10px 12px;
   border-radius: var(--radius-md);
   border: 1px solid var(--hairline);
   background: var(--surface);
   display: grid;
-  gap: 6px;
+  gap: 4px;
   transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
 }
 
