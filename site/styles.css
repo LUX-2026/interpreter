@@ -1161,6 +1161,36 @@ svg {
   color: var(--accent-speak);
 }
 
+.speak-points {
+  display: grid;
+  gap: 16px;
+  align-content: center;
+}
+
+.speak-point {
+  display: grid;
+  gap: 5px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.speak-point:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.speak-point strong {
+  font-size: 14.5px;
+  color: var(--ink);
+}
+
+.speak-point p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+
 .hero-media-frame {
   border-radius: var(--radius-lg);
 }
