@@ -712,4 +712,31 @@ mod tests {
         let tip3 = tooltip(&st, &pill);
         assert!(tip3.contains("已停止"), "{tip3}");
     }
+
+    #[test]
+    fn tooltip_appends_problem_reason_when_restricted() {
+        let mut st = tray_state();
+        st.pill.driver = crate::quick::PillDriver::Missing;
+        let pill = crate::tray::pill::derive(&st.pill);
+        let tip = tooltip(&st, &pill);
+        assert!(tip.contains("受限"), "{tip}");
+        assert!(
+            pill.why.as_deref().is_some_and(|w| tip.contains(w)),
+            "{tip}"
+        );
+    }
+
+    #[test]
+    fn run_off_renders_dimmed_brand_outline_with_no_motion() {
+        let mut st = tray_state();
+        st.run_enabled = false;
+        let s = spec(&st);
+        assert_eq!(s.shape, Shape::RunOff);
+        assert_eq!(s.badge, Badge::None);
+        assert_eq!(
+            render_animated(s, true, 1.0, Some(10)),
+            render(s),
+            "运行关状态不触发任何动画"
+        );
+    }
 }

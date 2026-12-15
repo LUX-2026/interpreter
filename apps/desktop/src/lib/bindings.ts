@@ -3512,7 +3512,7 @@ export type TrayState = {
 	scene_active?: SceneActive | null,
 	/**  上一场已保存会话（FT-106）：重启后菜单「本场已保存 · 查看」仍可用，历史页据此按 id 选中。 */
 	last_session?: LastSession | null,
-	/**  旁听/发言渠道快照（供托盘 tooltip 与 HUD 共享）。 */
+	/**  旁听/发言渠道快照（供托盘 tooltip 与 HUD 共享）；默认（local/local/gemini）不序列化，夹具往返不变。 */
 	channels?: ChannelsSnap | null,
 };
 
