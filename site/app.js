@@ -549,7 +549,7 @@
     });
   }
 
-  // Video play/pause & prefers-reduced-motion
+  // Video & GIF play/pause + prefers-reduced-motion
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   function syncVideoLabels() {
     for (const btn of document.querySelectorAll('[data-video-toggle]')) {
@@ -557,6 +557,25 @@
       if (!vid) continue;
       btn.textContent = vid.paused ? t('media.play') : t('media.pause');
     }
+    for (const btn of document.querySelectorAll('[data-gif-toggle]')) {
+      const img = document.getElementById(btn.dataset.gifToggle);
+      if (!img) continue;
+      const paused = img.dataset.paused === 'true';
+      btn.textContent = paused ? t('media.play') : t('media.pause');
+      btn.setAttribute('aria-pressed', String(paused));
+    }
+  }
+
+  for (const btn of document.querySelectorAll('[data-gif-toggle]')) {
+    const img = document.getElementById(btn.dataset.gifToggle);
+    if (!img) continue;
+    const setGifPaused = (paused) => {
+      img.dataset.paused = String(paused);
+      img.src = paused ? img.dataset.staticSrc : img.dataset.gifSrc;
+      syncVideoLabels();
+    };
+    if (reducedMotion) setGifPaused(true);
+    btn.addEventListener('click', () => setGifPaused(img.dataset.paused !== 'true'));
   }
 
   for (const btn of document.querySelectorAll('[data-video-toggle]')) {

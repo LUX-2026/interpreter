@@ -309,7 +309,7 @@ const DEMO_HOST_HTML = `<!doctype html>
       <div class="feature-pills" id="feature-pills" data-testid="demo-features" data-visible="false">
         <span class="feature-pill">纯本地离线 · 音频不出本机</span>
         <span class="feature-pill">三路引擎热切换 · Gemini Live</span>
-        <span class="feature-pill">屏幕共享默认隐藏 · 建议共享单窗口</span>
+        <span class="feature-pill">屏幕共享尽力隐藏 · 建议共享单窗口</span>
       </div>
     </footer>
   </div>
