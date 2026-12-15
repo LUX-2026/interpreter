@@ -94,6 +94,88 @@ impl std::fmt::Debug for ParsedReply {
     }
 }
 
+/// 流式纠错定界符：译文先纯文本流式输出，遇到该定界符后跟 `{"fixes":[...]}` JSON 块。
+pub const FIXES_DELIMITER: &str = "<<<FIXES>>>";
+
+/// 解析定界符之后的纠偏 JSON（`{"fixes": [...]}` 或直接 `[...]`）；
+/// 截断或格式异常时返回空 `Vec`，绝不影响已流出的译文。
+pub fn parse_fixes_json(raw: &str, subtitle: &str) -> Vec<SourceFix> {
+    let items: Option<Vec<serde_json::Value>> =
+        if let (Some(o), Some(c)) = (raw.find('{'), raw.rfind('}')) {
+            if o < c {
+                serde_json::from_str::<serde_json::Value>(&raw[o..=c])
+                    .ok()
+                    .and_then(|v| v.get("fixes").and_then(|f| f.as_array()).cloned())
+            } else {
+                None
+            }
+        } else if let (Some(o), Some(c)) = (raw.find('['), raw.rfind(']')) {
+            if o < c {
+                serde_json::from_str::<Vec<serde_json::Value>>(&raw[o..=c]).ok()
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+    let Some(items) = items else {
+        return Vec::new();
+    };
+    let mut edits = Vec::new();
+    for f in &items {
+        if edits.len() >= FIX_MAX {
+            break;
+        }
+        let (Some(from), Some(to)) = (
+            f.get("from").and_then(|v| v.as_str()),
+            f.get("to").and_then(|v| v.as_str()),
+        ) else {
+            continue;
+        };
+        if from.is_empty()
+            || to.is_empty()
+            || from == to
+            || !subtitle.contains(from)
+            || from.chars().count() > FIX_ITEM_MAX_CHARS
+            || to.chars().count() > FIX_ITEM_MAX_CHARS
+        {
+            continue;
+        }
+        let confidence = f.get("confidence").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        edits.push(Edit {
+            from: from.to_string(),
+            to: to.to_string(),
+            confidence,
+        });
+    }
+    decide_all(&edits)
+}
+
+/// 剥离流末尾被截断的半个定界符（如 `译文\n<<<FIX` → `译文`），防止半截标记泄露到字幕。
+pub fn strip_trailing_partial_delimiter(s: &str) -> &str {
+    // 从后往前找最多 `FIXES_DELIMITER.len() + 2` 字节窗口，再从最早起点正序匹配，
+    // 优先剥掉紧挨半个定界符前的 `\r\n` / `\n`。
+    let max_hold = FIXES_DELIMITER.len() + 2;
+    let scan_start = s
+        .char_indices()
+        .rev()
+        .take_while(|(i, _)| s.len() - *i <= max_hold)
+        .last()
+        .map_or(s.len(), |(i, _)| i);
+    for (i, _) in s[scan_start..].char_indices() {
+        let idx = scan_start + i;
+        let tail = &s[idx..];
+        let core = tail
+            .strip_prefix("\r\n")
+            .or_else(|| tail.strip_prefix('\n'))
+            .unwrap_or(tail);
+        if core.starts_with("<<<") && FIXES_DELIMITER.starts_with(core) {
+            return &s[..idx];
+        }
+    }
+    s
+}
+
 /// 解析 `{"translation": "...", "fixes": [{"from","to","confidence"}]}`。
 ///
 /// 提示词要求“只回 JSON”，但**不依赖**厂商 JSON mode（部分宿主拒绝，重试会多一次往返，Cicada
@@ -511,5 +593,19 @@ mod tests {
         let f = decide_all(&[edit("莫拉", "Nova", 0.9)]);
         let s = format!("{f:?}");
         assert!(!s.contains("莫拉") && !s.contains("Nova"));
+    }
+
+    #[test]
+    fn parse_fixes_json_and_strip_partial_delimiter() {
+        let fixes = parse_fixes_json(
+            "\n{\"fixes\":[{\"from\":\"质压\",\"to\":\"质押\",\"confidence\":0.9}]}",
+            "我们用质压",
+        );
+        assert_eq!(fixes.len(), 1);
+        assert_eq!(fixes[0].action, FixAction::Apply);
+        assert!(parse_fixes_json("{\"fixes\":[{\"from\":", "质压").is_empty());
+        assert_eq!(strip_trailing_partial_delimiter("你好\n<<<FIX"), "你好");
+        assert_eq!(strip_trailing_partial_delimiter("你好<<<"), "你好");
+        assert_eq!(strip_trailing_partial_delimiter("你好\n正常"), "你好\n正常");
     }
 }

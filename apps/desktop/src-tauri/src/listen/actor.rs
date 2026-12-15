@@ -81,6 +81,8 @@ const DIAR_TIMEOUT: Duration = Duration::from_secs(5);
 /// 翻译发起前等标注的上限（AC-03 major b）：标注未到时最多等这么久；超时按无标签发起，
 /// 之后标签到达只补 `subtitle_patch`，不回填提示词与译文。
 pub(super) const DIAR_PROMPT_WAIT: Duration = Duration::from_millis(200);
+/// 流式翻译启用时等标注上限收紧至 100ms，减少首字上屏延迟。
+pub(super) const DIAR_PROMPT_WAIT_STREAM: Duration = Duration::from_millis(100);
 
 /// 短段合并兜底定时器在窗口剩余部分之外额外留的时间：正常由音频推进释放，
 /// 只有采集停摆（不再来帧）时才靠它避免暂缓句永远不翻。
@@ -193,6 +195,7 @@ pub(super) enum Msg {
         gen: u64,
         text: String,
         terminator_s: Option<f32>,
+        boundaries: Vec<(usize, ptt_audio::draft_cut::BoundaryKind)>,
     },
     AsrDone {
         epoch: u64,
@@ -1123,6 +1126,8 @@ pub(super) struct Actor {
     pub(super) session_terms: Vec<String>,
     /// 上次重读术语的时刻（unix ms）；`None` = 本场还没读过。
     pub(super) terms_at_ms: Option<i64>,
+    /// 上次重读标题/纪要摘要的时刻（unix ms）；`None` = 本场还没读过（按 45s 节流，消除逐句同步锁库）。
+    pub(super) summary_at_ms: Option<i64>,
     /// 旁听已常开（`LiveStarted`）：记录起止不重置字幕上下文、不打断在途句。
     live: bool,
     pub(super) epoch: u64,
@@ -1334,6 +1339,7 @@ impl Actor {
             session_summary: None,
             session_terms: Vec::new(),
             terms_at_ms: None,
+            summary_at_ms: None,
             live: false,
             epoch: 0,
             job: CancellationToken::new(),
@@ -1506,6 +1512,7 @@ impl Actor {
                 // 记录开始：只开始落库，字幕/上下文/在途句保持。术语额度留给第一句定稿翻译再读。
                 self.session = Some(id);
                 self.reset_listen_stats();
+                self.summary_at_ms = None;
                 self.refresh_title_summary();
                 if self.save.reset() == SaveChange::Resumed {
                     self.d.sink.save_paused(false);
@@ -1522,6 +1529,7 @@ impl Actor {
                 self.session = Some(id);
                 self.reset_listen_stats();
                 // 会话开始只刷新标题/摘要；术语留到第一句定稿翻译（纪要轮次产出后再按 45s 节流读）。
+                self.summary_at_ms = None;
                 self.refresh_title_summary();
                 self.history.clear();
                 self.clear_replay();
@@ -1697,7 +1705,8 @@ impl Actor {
                 gen,
                 text,
                 terminator_s,
-            } => self.on_draft_text(gen, text, terminator_s),
+                boundaries,
+            } => self.on_draft_text(gen, text, terminator_s, &boundaries),
             Msg::CaptureStopped => {
                 self.cap = CapState::Idle;
                 // #153：采集停了，旧来源腿的帧事实与权限证据都不再适用。
@@ -3570,6 +3579,7 @@ impl Actor {
                 gen: o.gen,
                 text: o.text,
                 terminator_s: o.terminator_s,
+                boundaries: o.boundaries,
             });
         });
         self.draft = Some(DraftState {
@@ -3659,8 +3669,15 @@ impl Actor {
     }
 
     /// 草稿线程交回的新假设：发 `subtitle_draft(raw=草稿)`（下一句将分配的 `utt_id`，句尾同行替换）；顺带判提前切句。
-    fn on_draft_text(&mut self, gen: u64, text: String, terminator_s: Option<f32>) {
+    fn on_draft_text(
+        &mut self,
+        gen: u64,
+        text: String,
+        terminator_s: Option<f32>,
+        boundaries: &[(usize, ptt_audio::draft_cut::BoundaryKind)],
+    ) {
         let utt = self.next_utt;
+        let fed_s = self.pushed as f64 / ASR_RATE as f64;
         let Some(d) = self.draft.as_mut() else {
             return;
         };
@@ -3675,6 +3692,9 @@ impl Actor {
         d.shown = true;
         d.text.clone_from(&text);
         d.last_terminator_s = terminator_s;
+        if !boundaries.is_empty() {
+            d.cut.observe_precomputed(&text, fed_s, boundaries);
+        }
         let stable_len = u32::try_from(d.stable.committed_text().chars().count())
             .ok()
             .filter(|&n| n > 0);

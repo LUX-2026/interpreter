@@ -52,7 +52,7 @@ pub struct EngineListenVoice {
     warned: Arc<AtomicBool>,
     speed: std::sync::atomic::AtomicU32,
     volume: std::sync::atomic::AtomicU32,
-    prefetched: Arc<tokio::sync::Mutex<Option<PrefetchedTts>>>,
+    prefetched: Arc<std::sync::Mutex<Option<PrefetchedTts>>>,
 }
 
 struct PrefetchedTts {
@@ -60,7 +60,9 @@ struct PrefetchedTts {
     lang: Lang,
     rate_bits: u32,
     speed_bits: u32,
-    chunks: Vec<ptt_platform::TtsChunk>,
+    /// 在途流接收端（`take()` 后由 `speak` 直接消费实时到达的音频块，无需等整句合成结束）。
+    rx: tokio::sync::mpsc::UnboundedReceiver<ptt_platform::TtsChunk>,
+    done: tokio::sync::oneshot::Receiver<Result<(), SpeakError>>,
 }
 
 /// 白话提示出口（生产 = 组合根的错误/横幅事件；参数：错误码、诊断标签）。
@@ -81,7 +83,7 @@ impl EngineListenVoice {
             warned: Arc::new(AtomicBool::new(false)),
             speed: std::sync::atomic::AtomicU32::new(1.0_f32.to_bits()),
             volume: std::sync::atomic::AtomicU32::new(1.0_f32.to_bits()),
-            prefetched: Arc::new(tokio::sync::Mutex::new(None)),
+            prefetched: Arc::new(std::sync::Mutex::new(None)),
         }
     }
 
@@ -212,18 +214,21 @@ impl ListenVoice for EngineListenVoice {
             lang: lang.clone(),
             speed: Some(req_speed),
         };
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<ptt_platform::TtsChunk>();
+        let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+        *prefetched
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(PrefetchedTts {
+            text,
+            lang,
+            rate_bits,
+            speed_bits,
+            rx,
+            done: done_rx,
+        });
         tokio::spawn(async move {
-            if let Ok(chunks) = synth.synth(req, CancellationToken::new()).await {
-                if !chunks.is_empty() {
-                    *prefetched.lock().await = Some(PrefetchedTts {
-                        text,
-                        lang,
-                        rate_bits,
-                        speed_bits,
-                        chunks,
-                    });
-                }
-            }
+            let r = synth.synth_stream(req, CancellationToken::new(), tx).await;
+            let _ = done_tx.send(r);
         });
     }
 
@@ -270,8 +275,10 @@ impl ListenVoice for EngineListenVoice {
                 speed: Some(req_speed),
             };
 
-            let cached = {
-                let mut g = prefetched.lock().await;
+            let in_flight = {
+                let mut g = prefetched
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 match g.take() {
                     Some(p)
                         if p.text == text
@@ -279,7 +286,7 @@ impl ListenVoice for EngineListenVoice {
                             && p.rate_bits == rate.to_bits()
                             && p.speed_bits == voice_speed.to_bits() =>
                     {
-                        Some(p.chunks)
+                        Some((p.rx, p.done))
                     }
                     other => {
                         *g = other;
@@ -288,16 +295,11 @@ impl ListenVoice for EngineListenVoice {
                 }
             };
 
-            let (ctx, mut crx) = tokio::sync::mpsc::unbounded_channel::<ptt_platform::TtsChunk>();
-            let mut synth_done_rx: Option<tokio::sync::oneshot::Receiver<Result<(), SpeakError>>> =
-                None;
-            let cached_hit = cached.is_some();
-            if let Some(chunks) = cached {
-                for c in chunks {
-                    let _ = ctx.send(c);
-                }
-                drop(ctx);
+            let cached_hit = in_flight.is_some();
+            let (mut crx, synth_done_rx) = if let Some((rx, done)) = in_flight {
+                (rx, Some(done))
             } else {
+                let (ctx, crx) = tokio::sync::mpsc::unbounded_channel::<ptt_platform::TtsChunk>();
                 let (res_tx, res_rx) = tokio::sync::oneshot::channel();
                 let synth_clone = Arc::clone(&synth);
                 let cancel_clone = cancel.clone();
@@ -305,8 +307,8 @@ impl ListenVoice for EngineListenVoice {
                     let r = synth_clone.synth_stream(req, cancel_clone, ctx).await;
                     let _ = res_tx.send(r);
                 });
-                synth_done_rx = Some(res_rx);
-            }
+                (crx, Some(res_rx))
+            };
 
             let fmt = sink.format();
             let ch = usize::from(fmt.channels.max(1));
@@ -767,5 +769,18 @@ mod tests {
         tok.cancel();
         h.await.unwrap().unwrap();
         assert!(sink.samples().is_empty());
+    }
+
+    #[tokio::test]
+    async fn prefetch_shares_inflight_stream_without_duplicate_synthesis() {
+        let synth = FakeSynth::new(24_000, 480).with_delay(120);
+        let (v, _s, sink) = rig(synth, Arc::new(NeverRehearsal));
+        v.prefetch("long sentence".into(), zh(), 1.0);
+        // 立刻调用 speak（预取仍在途，尚未结束）：应共享在途流，不再发起第二次合成
+        v.speak("long sentence".into(), zh(), 1.0, CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(_s.calls(), 1, "prefetch 与 speak 之间只应发起一次合成");
+        assert!(!sink.samples().is_empty());
     }
 }

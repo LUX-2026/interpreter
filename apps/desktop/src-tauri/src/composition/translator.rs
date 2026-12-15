@@ -132,17 +132,21 @@ impl Translator for SchemeTranslator {
         Box::pin(async move { t.translate_stream(req, sink, opts).await })
     }
 
-    /// 积压降级对两条文字分支都生效（调用方不区分 scheme）。
+    /// 积压降级只通知当前确实被选中的分支，避免纯本地/cloud 方案下误预热云端文字快速模型。
     fn set_fast_model(&self, active: bool) {
-        self.text.set_fast_model(active);
-        self.local.set_fast_model(active);
+        if self.schemes.any(RouteScheme::Text) {
+            self.text.set_fast_model(active);
+        }
+        if self.schemes.any(RouteScheme::Local) {
+            self.local.set_fast_model(active);
+        }
     }
 
-    /// 只热当前 scheme 会用到的分支（评审 P2-9）：两个方向都选纯本地时绝不碰云端文字分支；
-    /// 原始补全请求（纪要/背景）恒走 text 分支，故 text/cloud 任一方向在用就热 text。
+    /// 只热当前 scheme 会用到的分支（评审 P2-9）：只有确实存在 `RouteScheme::Text` 时才热 `self.text`，
+    /// 纯本地或纯云端音到音（`RouteScheme::Cloud`）都不预热云端文字分支。
     fn warm(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
-            if self.schemes.any(RouteScheme::Text) || self.schemes.any(RouteScheme::Cloud) {
+            if self.schemes.any(RouteScheme::Text) {
                 self.text.warm().await;
             }
             if self.schemes.any(RouteScheme::Local) {
@@ -402,5 +406,68 @@ mod tests {
         );
         // 字幕路径仍走内层。
         assert_eq!(s.translate(&req()).await.unwrap().text, "兜底");
+    }
+
+    #[tokio::test]
+    async fn scheme_translator_warm_does_not_warm_text_for_cloud_scheme() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct CountingTranslator(AtomicUsize);
+        impl Translator for CountingTranslator {
+            fn translate<'a>(
+                &'a self,
+                _req: &'a TranslateRequest,
+            ) -> BoxFuture<'a, Result<TranslateResponse, TranslateError>> {
+                Box::pin(async { Err(TranslateError::new(TrKind::Unconfigured)) })
+            }
+            fn warm(&self) -> BoxFuture<'_, ()> {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async {})
+            }
+        }
+
+        let cfg_with = |patch: serde_json::Value| -> Config {
+            let s = crate::composition::Services::in_memory();
+            s.config.set_patch(&patch).unwrap();
+            s.config.get()
+        };
+        let text = Arc::new(CountingTranslator(AtomicUsize::new(0)));
+        let local = Arc::new(CountingTranslator(AtomicUsize::new(0)));
+        let schemes = Arc::new(SchemeState::new(&cfg_with(serde_json::json!({
+            "link": {
+                "listen": { "scheme": "cloud" },
+                "speak": { "scheme": "cloud" }
+            }
+        }))));
+        let st = SchemeTranslator::new(
+            Arc::clone(&text) as Arc<dyn Translator>,
+            Arc::clone(&local) as Arc<dyn Translator>,
+            Arc::clone(&schemes),
+        );
+        st.warm().await;
+        assert_eq!(text.0.load(Ordering::SeqCst), 0, "cloud 不得预热 text");
+        assert_eq!(local.0.load(Ordering::SeqCst), 0, "cloud 不得预热 local");
+
+        // 混搭 cloud + local：只热 local，不热 text
+        schemes.update(&cfg_with(serde_json::json!({
+            "link": {
+                "listen": { "scheme": "cloud" },
+                "speak": { "scheme": "local" }
+            }
+        })));
+        st.warm().await;
+        assert_eq!(text.0.load(Ordering::SeqCst), 0);
+        assert_eq!(local.0.load(Ordering::SeqCst), 1);
+
+        // 混搭 text + cloud：只热 text
+        schemes.update(&cfg_with(serde_json::json!({
+            "link": {
+                "listen": { "scheme": "text" },
+                "speak": { "scheme": "cloud" }
+            }
+        })));
+        st.warm().await;
+        assert_eq!(text.0.load(Ordering::SeqCst), 1);
+        assert_eq!(local.0.load(Ordering::SeqCst), 1);
     }
 }

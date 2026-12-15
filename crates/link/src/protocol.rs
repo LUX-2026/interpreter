@@ -23,8 +23,8 @@ pub const SUPPORTED_LOCATION: &str = "global";
 pub const AUDIO_IN_RATE: u32 = 16_000;
 /// 输出音频：24kHz / 单声道 / 16bit PCM（研究记录 §2）。
 pub const AUDIO_OUT_RATE: u32 = 24_000;
-/// 推荐分片 100ms = 1600 样本（研究记录 §2）。
-pub const CHUNK_MS: u32 = 100;
+/// 低延迟分片 40ms = 640 样本（40–60ms 区间，兼顾首字延迟与包头开销）。
+pub const CHUNK_MS: u32 = 40;
 pub const CHUNK_SAMPLES: usize = (AUDIO_IN_RATE as usize * CHUNK_MS as usize) / 1000;
 /// 尾部丢译：`audio_stream_end` 后保留 15–20s 接收窗（研究记录 §7）。
 pub const TAIL_RECEIVE_MS: u64 = 18_000;
@@ -252,6 +252,14 @@ fn is_bcp47(s: &str) -> bool {
 /// 形状与官方/实测一致：`translate` 把 `translationConfig` 放在 `generationConfig` 内；
 /// `live` 用 `systemInstruction`，**不注入** `translationConfig`。
 pub fn setup_message(cfg: &LiveConfig) -> Result<String, ConfigError> {
+    setup_message_with_resumption(cfg, None)
+}
+
+/// 同 [`setup_message`]，但可在开启 `session_resumption` 时携带最近 `handle` 续传。
+pub fn setup_message_with_resumption(
+    cfg: &LiveConfig,
+    resumption_handle: Option<&str>,
+) -> Result<String, ConfigError> {
     // 词表是能力投影，不是配置错误：超限/不支持时确定性截断，绝不拒绝连接。
     let projected = cfg.projected().0;
     let cfg = &projected;
@@ -299,7 +307,11 @@ pub fn setup_message(cfg: &LiveConfig) -> Result<String, ConfigError> {
     }
     if cfg.session_resumption {
         // 官方支持：断线重连不从头（研究记录 §8）。
-        setup["sessionResumption"] = json!({});
+        let handle = resumption_handle.map(str::trim).filter(|h| !h.is_empty());
+        setup["sessionResumption"] = match handle {
+            Some(h) => json!({ "handle": h }),
+            None => json!({}),
+        };
     }
     Ok(json!({ "setup": setup }).to_string())
 }
@@ -748,13 +760,26 @@ mod tests {
         assert_eq!(DEFAULT_TRANSLATE_MODEL, "gemini-3.5-live-translate-preview");
         assert_eq!(AUDIO_IN_RATE, 16_000);
         assert_eq!(AUDIO_OUT_RATE, 24_000);
-        assert_eq!(CHUNK_MS, 100);
-        assert_eq!(CHUNK_SAMPLES, 1_600);
+        assert_eq!(CHUNK_MS, 40);
+        assert_eq!(CHUNK_SAMPLES, 640);
         assert!((15_000..=20_000).contains(&TAIL_RECEIVE_MS));
         assert_eq!(SEGMENT_LIMIT_MS, 600_000);
         assert_eq!(SEGMENT_PREBUILD_MS, 480_000);
         assert!((200..=300).contains(&JITTER_BUFFER_MS));
         assert_eq!(SUPPORTED_LOCATION, "global");
+    }
+
+    #[test]
+    fn setup_message_with_resumption_writes_handle_when_enabled() {
+        let cfg = LiveConfig::translate("p1", "en");
+        let v: Value =
+            serde_json::from_str(&setup_message_with_resumption(&cfg, Some("h-abc")).unwrap())
+                .unwrap();
+        assert_eq!(v["setup"]["sessionResumption"]["handle"], "h-abc");
+
+        let v_empty: Value =
+            serde_json::from_str(&setup_message_with_resumption(&cfg, None).unwrap()).unwrap();
+        assert_eq!(v_empty["setup"]["sessionResumption"], json!({}));
     }
 
     #[test]

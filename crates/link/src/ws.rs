@@ -30,7 +30,9 @@ use crate::session::{BoxFuture, Transport, WireFrame};
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// 建连超时（含代理隧道与 TLS 握手）。
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
+/// 独立写任务的队列深度（约 2.5s 的 40ms 音频分片），避免弱网写阻塞卡住下行接收。
+const WRITER_QUEUE_CAP: usize = 64;
 
 /// 认证材料（只在建立连接时使用，不保存）。
 pub enum WsCredential<'a> {
@@ -144,17 +146,52 @@ async fn establish(
     .await
     .map_err(|_| LinkFailure::Offline(OfflineReason::Timeout))?
     .map_err(classify_ws_error)?;
-    Ok(WsTransport {
-        socket,
-        inbound_seq: 0,
-    })
+    Ok(WsTransport::new(socket))
 }
 
-/// 一个已建立的 WebSocket 连接。
+/// 一个已建立的 WebSocket 连接：读写拆分（后台写任务独立 flush），避免弱网写阻塞下行接收。
 pub struct WsTransport {
-    socket: Socket,
+    reader: futures_util::stream::SplitStream<Socket>,
+    writer_tx: tokio::sync::mpsc::Sender<Message>,
+    writer_err: Arc<std::sync::Mutex<Option<LinkFailure>>>,
     /// 任意入站帧（文本 / Ping / Pong / Close）的累计计数，供运行时主动心跳判活。
     inbound_seq: u64,
+}
+
+impl WsTransport {
+    fn new(socket: Socket) -> Self {
+        use futures_util::{SinkExt, StreamExt};
+        let (mut sink, reader) = socket.split();
+        let (writer_tx, mut writer_rx) = tokio::sync::mpsc::channel::<Message>(WRITER_QUEUE_CAP);
+        let writer_err: Arc<std::sync::Mutex<Option<LinkFailure>>> =
+            Arc::new(std::sync::Mutex::new(None));
+        let err_slot = Arc::clone(&writer_err);
+        tokio::spawn(async move {
+            while let Some(msg) = writer_rx.recv().await {
+                if let Err(e) = sink.send(msg).await {
+                    let failure = classify_ws_error(e);
+                    if let Ok(mut g) = err_slot.lock() {
+                        *g = Some(failure);
+                    }
+                    break;
+                }
+            }
+        });
+        Self {
+            reader,
+            writer_tx,
+            writer_err,
+            inbound_seq: 0,
+        }
+    }
+
+    fn take_writer_err(&self) -> LinkFailure {
+        self.writer_err
+            .lock()
+            .ok()
+            .and_then(|mut g| g.take())
+            .unwrap_or(LinkFailure::Drop(DropReason::Closed))
+    }
 }
 
 impl std::fmt::Debug for WsTransport {
@@ -166,12 +203,14 @@ impl std::fmt::Debug for WsTransport {
 impl Transport for WsTransport {
     fn send_frame(&mut self, frame: WireFrame) -> BoxFuture<'_, Result<(), LinkFailure>> {
         Box::pin(async move {
-            use futures_util::SinkExt;
             let message = match frame {
                 WireFrame::Text(text) => Message::text(text),
                 WireFrame::Binary(bytes) => Message::binary(bytes),
             };
-            self.socket.send(message).await.map_err(classify_ws_error)
+            self.writer_tx
+                .send(message)
+                .await
+                .map_err(|_| self.take_writer_err())
         })
     }
 
@@ -179,7 +218,7 @@ impl Transport for WsTransport {
         Box::pin(async move {
             use futures_util::StreamExt;
             loop {
-                let Some(msg) = self.socket.next().await else {
+                let Some(msg) = self.reader.next().await else {
                     return Ok(None);
                 };
                 let msg = msg.map_err(classify_ws_error)?;
@@ -189,12 +228,11 @@ impl Transport for WsTransport {
                     Message::Text(t) => return Ok(Some(WireFrame::Text(t.to_string()))),
                     Message::Binary(b) => return Ok(Some(WireFrame::Binary(b.to_vec()))),
                     Message::Ping(payload) => {
-                        use futures_util::SinkExt;
-                        // 协议要求回 Pong；失败即视为断开。
-                        self.socket
+                        // 协议要求回 Pong；写任务已退出时视为断开。
+                        self.writer_tx
                             .send(Message::Pong(payload))
                             .await
-                            .map_err(classify_ws_error)?;
+                            .map_err(|_| self.take_writer_err())?;
                     }
                     Message::Pong(_) | Message::Frame(_) => {}
                     Message::Close(_) => return Ok(None),
@@ -213,11 +251,10 @@ impl Transport for WsTransport {
 
     fn send_ping(&mut self) -> BoxFuture<'_, Result<(), LinkFailure>> {
         Box::pin(async move {
-            use futures_util::SinkExt;
-            self.socket
+            self.writer_tx
                 .send(Message::Ping(Vec::new().into()))
                 .await
-                .map_err(classify_ws_error)
+                .map_err(|_| self.take_writer_err())
         })
     }
 }
@@ -299,12 +336,17 @@ fn hex_nibble(b: u8) -> Option<u8> {
     }
 }
 
-/// 从环境变量读代理（大小写两种都认）。只支持 HTTP(S) 代理。
+/// 从环境变量读代理并缓存（大小写两种都认）。只支持 HTTP(S) 代理。
 fn proxy_from_env() -> Option<Proxy> {
-    let raw = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"]
-        .iter()
-        .find_map(|k| std::env::var(k).ok())?;
-    proxy_from_url(&raw)
+    static PROXY_CACHE: OnceLock<Option<Proxy>> = OnceLock::new();
+    PROXY_CACHE
+        .get_or_init(|| {
+            let raw = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"]
+                .iter()
+                .find_map(|k| std::env::var(k).ok())?;
+            proxy_from_url(&raw)
+        })
+        .clone()
 }
 
 async fn tcp_stream(host: &str, port: u16) -> Result<TcpStream, LinkFailure> {

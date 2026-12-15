@@ -584,6 +584,17 @@ impl LlmRouter {
         self.call(task, backend, req, None).await
     }
 
+    /// 预热指定后端（快慢模型切换时由上层调用）。
+    pub async fn warm_backend(&self, backend: &str) {
+        let is_cloud = self.specs.get(backend).is_some_and(BackendSpec::is_cloud);
+        if is_cloud && !lk(&self.net).online {
+            return;
+        }
+        if let Ok(t) = self.translator_of(backend) {
+            t.warm().await;
+        }
+    }
+
     /// 预热当前任务活跃后端的连接（不发任何文本；离线时云后端跳过）。
     pub async fn warm(&self, task: Task) {
         let Some(r) = self.routes.get(&task) else {
@@ -661,9 +672,14 @@ impl LlmRouter {
         lk(&self.events).push(RouterEvent::BackendSwitched {
             task,
             from,
-            to: to_name,
+            to: to_name.clone(),
             reason,
         });
+        if let Some(t) = self.backends.get(&to_name).cloned() {
+            if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                handle.spawn(async move { t.warm().await });
+            }
+        }
     }
 
     fn dwell_ok(&self, task: Task) -> bool {

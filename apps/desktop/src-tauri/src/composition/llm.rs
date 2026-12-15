@@ -162,10 +162,10 @@ impl FastModelGate {
             .map(|t| t.backend.clone())
     }
 
-    /// 档位变化时切/恢复；只在状态真的变化时写一条结构化日志（无识别/翻译文本）。
-    fn set_active(&self, active: bool) {
+    /// 档位变化时切/恢复；只在状态真的变化时写一条结构化日志（无识别/翻译文本），返回是否发生切换。
+    fn set_active(&self, active: bool) -> bool {
         if self.active.swap(active, Ordering::SeqCst) == active {
-            return;
+            return false;
         }
         let Some(t) = self
             .target
@@ -173,7 +173,7 @@ impl FastModelGate {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
         else {
-            return;
+            return false;
         };
         if active {
             tracing::info!(
@@ -192,6 +192,7 @@ impl FastModelGate {
                 "backlog recovered: back to primary model"
             );
         }
+        true
     }
 }
 
@@ -261,7 +262,20 @@ impl Translator for RoutedHub {
     }
 
     fn set_fast_model(&self, active: bool) {
-        self.fast.set_active(active);
+        if !self.fast.set_active(active) {
+            return;
+        }
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let router = Arc::clone(&self.router);
+        if active {
+            if let Some(backend) = self.fast.active_backend() {
+                handle.spawn(async move { router.warm_backend(&backend).await });
+            }
+        } else {
+            handle.spawn(async move { router.warm(Task::Translate).await });
+        }
     }
 
     /// 预热只作用于本任务当前主/备用后端（评审 P2-9：此前 RoutedHub 没转发，链路在这里断）。

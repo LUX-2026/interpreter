@@ -94,7 +94,7 @@ impl VadResponseSpeed {
     pub const fn vad_params(self) -> (f32, u32) {
         match self {
             Self::Fast => (0.3, 300),
-            Self::Balanced => (SCHEMA_DEFAULT_MIN_SILENCE_S, SCHEMA_DEFAULT_END_GRACE_MS),
+            Self::Balanced => (SCHEMA_DEFAULT_MIN_SILENCE_S, 450),
             Self::Accurate => (0.9, 1200),
         }
     }
@@ -975,7 +975,7 @@ mod tests {
             VadResponseSpeed::Accurate
         );
         assert_eq!(VadResponseSpeed::Fast.vad_params(), (0.3, 300));
-        assert_eq!(VadResponseSpeed::Balanced.vad_params(), (0.6, 800));
+        assert_eq!(VadResponseSpeed::Balanced.vad_params(), (0.6, 450));
         assert_eq!(VadResponseSpeed::Accurate.vad_params(), (0.9, 1200));
 
         assert_eq!(VadSubtitleDensity::parse(None), VadSubtitleDensity::Dense);

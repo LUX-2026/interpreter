@@ -240,18 +240,24 @@ async fn drop_retries_once_immediately_then_degrades() {
     assert_eq!(rt.phase(), LinkPhase::Live);
     assert_eq!(*attempts.lock().unwrap(), 1);
 
-    rt.tick(10).await; // 对端关闭 → 一次快速重试（不进退避阶梯）
+    rt.tick(10).await; // 对端关闭 → 第一次快速重试（0ms）
     assert_eq!(
         rt.phase(),
         LinkPhase::Reconnecting,
-        "豆包断线先快速重试一次"
+        "豆包断线先快速重试（0ms）"
     );
     rt.tick(20).await; // 立即再建连（第二次尝试；脚本默认再断开）
-    assert_eq!(*attempts.lock().unwrap(), 2, "应恰好重试一次");
-    rt.tick(30).await; // 第二次握手失败 → 直接 degraded
+    assert_eq!(*attempts.lock().unwrap(), 2, "0ms 档立即重试");
+    rt.tick(30).await; // 第二次再断 → 第二次快速重试（300ms）
+    assert_eq!(rt.phase(), LinkPhase::Reconnecting);
+    rt.tick(329).await;
+    assert_eq!(*attempts.lock().unwrap(), 2, "300ms 档到期前不提前建连");
+    rt.tick(330).await; // 300ms 到期 → 第三次尝试
+    assert_eq!(*attempts.lock().unwrap(), 3, "300ms 档发起第二次重试");
+    rt.tick(340).await; // 第三次握手失败 → 直接 degraded
     assert_eq!(rt.phase(), LinkPhase::Degraded);
     rt.tick(100_000).await;
-    assert_eq!(*attempts.lock().unwrap(), 2, "快速重试用尽后不得继续重连");
+    assert_eq!(*attempts.lock().unwrap(), 3, "快速重试用尽后不得继续重连");
     assert_eq!(
         states(&events.lock().unwrap())
             .into_iter()
@@ -259,6 +265,7 @@ async fn drop_retries_once_immediately_then_degrades() {
         vec![
             (Provider::Doubao, LinkMode::S2s, LinkPhase::Connecting),
             (Provider::Doubao, LinkMode::S2s, LinkPhase::Live),
+            (Provider::Doubao, LinkMode::S2s, LinkPhase::Reconnecting),
             (Provider::Doubao, LinkMode::S2s, LinkPhase::Reconnecting),
             (Provider::Doubao, LinkMode::S2s, LinkPhase::Degraded),
         ]
