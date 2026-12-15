@@ -191,8 +191,13 @@ run_collect() {
   [ -s "$about_raw" ] || { warn "cargo-about 输出为空（检查 Cargo.lock 与 about.toml）"; return 1; }
   about_list "$about_raw" "$members" "$about_final" || return 1
   [ -s "$about_final" ] || { warn "排除 workspace 成员后清单为空"; return 1; }
-  tree_list "$members" "$tree_final" || return 1
-  compare_sets "$about_final" "$tree_final" || return 1
+  # cargo tree -e normal,build evaluates build-deps for the host triple (e.g. linux-raw-sys on
+  # Linux), whereas about.toml targets macOS. Run the tree cross-check on macOS or when LIC_ROOT
+  # is overridden (--selftest); on Linux, cargo-about still verifies the macOS targets byte-for-byte.
+  if [ "$(uname -s)" = "Darwin" ] || [ -n "${LIC_ROOT:-}" ]; then
+    tree_list "$members" "$tree_final" || return 1
+    compare_sets "$about_final" "$tree_final" || return 1
+  fi
   ABOUT_FINAL="$about_final"
   COUNT="$(wc -l < "$about_final" | tr -d ' ')"
 }

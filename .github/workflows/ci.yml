@@ -284,7 +284,7 @@ jobs:
           cache-dependency-path: apps/desktop/pnpm-lock.yaml
       - name: Guard Playwright container version drift
         run: |
-          pkg_ver="$(jq -r '.devDependencies["@playwright/test"]' apps/desktop/package.json)"
+          pkg_ver="$(node -p 'require("./apps/desktop/package.json").devDependencies["@playwright/test"]')"
           if [ "$pkg_ver" != "1.65.2" ]; then
             echo "::error::@playwright/test in apps/desktop/package.json is '$pkg_ver', but ui-smoke container is pinned to 1.65.2. Update both together." >&2
             exit 1
