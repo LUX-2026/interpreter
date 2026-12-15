@@ -57,6 +57,12 @@ no_rust:
     reason: static product website; not compiled or read by the Rust build or tests
   - pattern: 'docs/.*\.md$'
     reason: documentation markdown under docs; not compiled or read by the Rust build or tests
+  - pattern: 'apps/desktop/e2e/'
+    reason: Playwright E2E specs and fixtures; covered by ui-smoke on Ubuntu, never compiled into Rust
+  - pattern: 'apps/desktop/src/lib/mock/'
+    reason: browser-only ?mock=1 harness; covered by frontend and ui-smoke on Ubuntu, never compiled into Rust
+  - pattern: 'apps/desktop/src/windows/'
+    reason: Svelte window components; covered by frontend and ui-smoke on Ubuntu, not read by Rust include_str!
 
 # Which pull-request changes need the frontend job. A PR whose changed files match none of these skips it.
 # The ui-smoke job (Playwright) shares this list: it starts exactly when the frontend job does, so a
@@ -106,8 +112,20 @@ no_rust_tests:
 rust_tests_required:
   - path: crates/
     reason: the Rust sources
-  - path: apps/
-    reason: the Tauri crate embeds the frontend; ipc.ts and legend.ts are include_str!'d
+  - path: apps/desktop/src-tauri/
+    reason: the Tauri Rust crate, build.rs, capabilities, and Swift helper
+  - path: apps/desktop/assets/lan-captions/
+    reason: include_str! (LAN captions page)
+  - path: apps/desktop/src/lib/bindings.ts
+    reason: tauri-specta generated IPC bindings checked by gen-bindings.sh --check
+  - path: apps/desktop/src/lib/ipc.ts
+    reason: include_str! in crates/core/src/version.rs
+  - path: apps/desktop/src/lib/wizard/golden.json
+    reason: include_str! in crates/capability/src/wizard_steps.rs
+  - path: apps/desktop/src/lib/i18n/zh-CN.json
+    reason: include_str! in apps/desktop/src-tauri/src/tray.rs
+  - path: apps/desktop/src/lib/tray/legend.ts
+    reason: include_str! in apps/desktop/src-tauri/src/tray.rs
   - path: tests/
     reason: fixtures are read by Rust tests
   - path: assets/
