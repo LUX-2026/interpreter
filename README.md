@@ -14,13 +14,11 @@
 
 <br />
 
-<img src="docs/images/ui-overlay.png" width="96%" alt="同传箱会议悬浮双语字幕" />
+<a href="site/assets/demo.mp4">
+  <img src="site/assets/overlay-live.webp" width="96%" alt="同传箱实机演示视频（点击观看 18 秒 MP4）" />
+</a>
 <br />
-<sub><a href="site/assets/demo.mp4">▶ 观看 18 秒实机演示视频（听懂对方 / 按住说话 / 确认发送 / 模式切换）</a></sub>
-<br />
-<br />
-<img src="docs/images/ui-main.png" width="47.5%" alt="设备状态与自检" />
-<img src="docs/images/ui-settings.png" width="47.5%" alt="听与说三通道设置" />
+<sub><a href="site/assets/demo.mp4">▶ 点击观看 18 秒实机演示视频（听懂对方 / 按住说话 / 确认发送 / 模式切换）</a></sub>
 
 </div>
 
