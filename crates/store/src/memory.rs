@@ -32,6 +32,7 @@ pub struct MemoryStore {
     /// 故障注入（测试用）：为 `Some(e)` 时，`upsert_speaker` / `add_utterance` / `set_translation` 返回 `e`，
     /// 用来模拟“磁盘满 / 写库失败”。默认 `None`，生产路径不设置。
     write_fault: std::sync::Arc<std::sync::Mutex<Option<StoreError>>>,
+    doc_epoch: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl MemoryStore {
@@ -229,6 +230,10 @@ impl Store for MemoryStore {
         Ok((had, paths))
     }
 
+    fn doc_epoch(&self) -> Option<std::sync::Arc<std::sync::atomic::AtomicU64>> {
+        Some(std::sync::Arc::clone(&self.doc_epoch))
+    }
+
     fn rename_session(&mut self, id: i64, title: Option<&str>) -> StoreResult<()> {
         let title = title.map(str::trim).filter(|t| !t.is_empty());
         let title = title.map(|t| t.chars().take(100).collect::<String>());
@@ -236,6 +241,8 @@ impl Store for MemoryStore {
             .get_mut(&id)
             .ok_or(StoreError::NotFound("session"))?
             .title = title;
+        self.doc_epoch
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
         Ok(())
     }
 
@@ -1011,6 +1018,8 @@ impl Store for MemoryStore {
             }
             m.updated_at = c.now;
         }
+        self.doc_epoch
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
         Ok(ids)
     }
 

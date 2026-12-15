@@ -149,31 +149,55 @@ async fn establish(
     Ok(WsTransport::new(socket))
 }
 
-/// 一个已建立的 WebSocket 连接：读写拆分（后台写任务独立 flush），避免弱网写阻塞下行接收。
+type OutboundMsg = (
+    Message,
+    Option<tokio::sync::oneshot::Sender<Result<(), LinkFailure>>>,
+);
+
+/// 一个已建立的 WebSocket 连接：读写拆分（后台写任务独立 flush），避免弱网写阻塞下行接收；
+/// 丢弃时立即中止后台写任务并丢弃未发出帧，确保底层 socket sink 不会泄漏。
 pub struct WsTransport {
     reader: futures_util::stream::SplitStream<Socket>,
-    writer_tx: tokio::sync::mpsc::Sender<Message>,
+    writer_tx: tokio::sync::mpsc::Sender<OutboundMsg>,
     writer_err: Arc<std::sync::Mutex<Option<LinkFailure>>>,
+    writer_task: tokio::task::JoinHandle<()>,
     /// 任意入站帧（文本 / Ping / Pong / Close）的累计计数，供运行时主动心跳判活。
     inbound_seq: u64,
+}
+
+impl Drop for WsTransport {
+    fn drop(&mut self) {
+        self.writer_task.abort();
+    }
 }
 
 impl WsTransport {
     fn new(socket: Socket) -> Self {
         use futures_util::{SinkExt, StreamExt};
         let (mut sink, reader) = socket.split();
-        let (writer_tx, mut writer_rx) = tokio::sync::mpsc::channel::<Message>(WRITER_QUEUE_CAP);
+        let (writer_tx, mut writer_rx) =
+            tokio::sync::mpsc::channel::<OutboundMsg>(WRITER_QUEUE_CAP);
         let writer_err: Arc<std::sync::Mutex<Option<LinkFailure>>> =
             Arc::new(std::sync::Mutex::new(None));
         let err_slot = Arc::clone(&writer_err);
-        tokio::spawn(async move {
-            while let Some(msg) = writer_rx.recv().await {
-                if let Err(e) = sink.send(msg).await {
-                    let failure = classify_ws_error(e);
-                    if let Ok(mut g) = err_slot.lock() {
-                        *g = Some(failure);
+        let writer_task = tokio::spawn(async move {
+            while let Some((msg, ack)) = writer_rx.recv().await {
+                match sink.send(msg).await {
+                    Ok(()) => {
+                        if let Some(tx) = ack {
+                            let _ = tx.send(Ok(()));
+                        }
                     }
-                    break;
+                    Err(e) => {
+                        let failure = classify_ws_error(e);
+                        if let Ok(mut g) = err_slot.lock() {
+                            *g = Some(failure);
+                        }
+                        if let Some(tx) = ack {
+                            let _ = tx.send(Err(failure));
+                        }
+                        break;
+                    }
                 }
             }
         });
@@ -181,6 +205,7 @@ impl WsTransport {
             reader,
             writer_tx,
             writer_err,
+            writer_task,
             inbound_seq: 0,
         }
     }
@@ -191,6 +216,15 @@ impl WsTransport {
             .ok()
             .and_then(|mut g| g.take())
             .unwrap_or(LinkFailure::Drop(DropReason::Closed))
+    }
+
+    async fn write_and_confirm(&self, message: Message) -> Result<(), LinkFailure> {
+        let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
+        self.writer_tx
+            .send((message, Some(ack_tx)))
+            .await
+            .map_err(|_| self.take_writer_err())?;
+        ack_rx.await.unwrap_or_else(|_| Err(self.take_writer_err()))
     }
 }
 
@@ -207,10 +241,7 @@ impl Transport for WsTransport {
                 WireFrame::Text(text) => Message::text(text),
                 WireFrame::Binary(bytes) => Message::binary(bytes),
             };
-            self.writer_tx
-                .send(message)
-                .await
-                .map_err(|_| self.take_writer_err())
+            self.write_and_confirm(message).await
         })
     }
 
@@ -230,7 +261,7 @@ impl Transport for WsTransport {
                     Message::Ping(payload) => {
                         // 协议要求回 Pong；写任务已退出时视为断开。
                         self.writer_tx
-                            .send(Message::Pong(payload))
+                            .send((Message::Pong(payload), None))
                             .await
                             .map_err(|_| self.take_writer_err())?;
                     }
@@ -251,10 +282,8 @@ impl Transport for WsTransport {
 
     fn send_ping(&mut self) -> BoxFuture<'_, Result<(), LinkFailure>> {
         Box::pin(async move {
-            self.writer_tx
-                .send(Message::Ping(Vec::new().into()))
+            self.write_and_confirm(Message::Ping(Vec::new().into()))
                 .await
-                .map_err(|_| self.take_writer_err())
         })
     }
 }

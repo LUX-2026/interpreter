@@ -379,6 +379,10 @@ impl Translator for SystemMtRoute {
         self.primary.set_fast_model(active);
     }
 
+    fn sync_fast_model(&self, active: bool) {
+        self.primary.sync_fast_model(active);
+    }
+
     /// 预热主路线（评审 P2-9：此前本层没转发，真实路由器永远收不到）。兜底的系统翻译是
     /// 平台内进程调用，没有可预热的网络连接，不预热。
     fn warm(&self) -> BoxFuture<'_, ()> {

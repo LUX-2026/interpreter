@@ -261,6 +261,10 @@ impl Translator for RoutedHub {
         })
     }
 
+    fn sync_fast_model(&self, active: bool) {
+        self.fast.set_active(active);
+    }
+
     fn set_fast_model(&self, active: bool) {
         if !self.fast.set_active(active) {
             return;

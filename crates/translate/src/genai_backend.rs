@@ -427,6 +427,7 @@ impl Translator for GenaiTranslator {
 struct FixesStreamFilter<'a> {
     sink: &'a dyn StreamSink,
     pending: String,
+    emitted: String,
     seen_delim: bool,
     legacy_json: Option<bool>,
 }
@@ -436,8 +437,16 @@ impl<'a> FixesStreamFilter<'a> {
         Self {
             sink,
             pending: String::new(),
+            emitted: String::new(),
             seen_delim: false,
             legacy_json: None,
+        }
+    }
+
+    fn emit(&mut self, s: &str) {
+        if !s.is_empty() {
+            self.emitted.push_str(s);
+            self.sink.delta(s);
         }
     }
 
@@ -463,10 +472,10 @@ impl<'a> FixesStreamFilter<'a> {
     fn drain_safe(&mut self) {
         if let Some(pos) = self.pending.find(crate::fixes::FIXES_DELIMITER) {
             self.seen_delim = true;
-            let before = self.pending[..pos].trim_end_matches(['\r', '\n']);
-            if !before.is_empty() {
-                self.sink.delta(before);
-            }
+            let before = self.pending[..pos]
+                .trim_end_matches(['\r', '\n'])
+                .to_string();
+            self.emit(&before);
             self.pending.clear();
             return;
         }
@@ -491,7 +500,8 @@ impl<'a> FixesStreamFilter<'a> {
             }
         }
         if hold_from > 0 {
-            self.sink.delta(&self.pending[..hold_from]);
+            let out = self.pending[..hold_from].to_string();
+            self.emit(&out);
             self.pending.drain(..hold_from);
         }
     }
@@ -502,11 +512,14 @@ impl<'a> FixesStreamFilter<'a> {
             return;
         }
         if !self.seen_delim && !self.pending.is_empty() {
-            let tail = crate::fixes::strip_trailing_partial_delimiter(&self.pending);
-            if !tail.is_empty() {
-                self.sink.delta(tail);
-            }
+            let tail = crate::fixes::strip_trailing_partial_delimiter(&self.pending).to_string();
+            self.emit(&tail);
             self.pending.clear();
+        }
+        // 若流式上屏的增量与最终清洗后的译文不一致（如去除了前缀「译文：」或夹带分析/JSON），reset 后补发终稿。
+        if self.emitted != final_text {
+            self.sink.reset();
+            self.sink.delta(final_text);
         }
     }
 }

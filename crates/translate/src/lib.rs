@@ -171,6 +171,11 @@ pub trait Translator: Send + Sync {
     /// 积压降级（`translate.backlog.fast_model`）：L4 时切快速模型，解除时回主模型。
     /// 只影响**后续**调用，在途请求照旧完成。默认无操作；真实路由（`RoutedHub`）覆盖。
     fn set_fast_model(&self, _active: bool) {}
+
+    /// 仅同步快速模型开关状态而不触发连接预热（供未被当前 scheme 选中的分支保持状态一致）。
+    fn sync_fast_model(&self, active: bool) {
+        self.set_fast_model(active);
+    }
 }
 
 /// 睡眠注入（测试里记录而不真睡）。

@@ -675,9 +675,12 @@ impl LlmRouter {
             to: to_name.clone(),
             reason,
         });
-        if let Some(t) = self.backends.get(&to_name).cloned() {
-            if let Ok(handle) = tokio::runtime::Handle::try_current() {
-                handle.spawn(async move { t.warm().await });
+        let is_cloud = self.specs.get(&to_name).is_some_and(BackendSpec::is_cloud);
+        if !(is_cloud && !lk(&self.net).online) {
+            if let Some(t) = self.backends.get(&to_name).cloned() {
+                if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                    handle.spawn(async move { t.warm().await });
+                }
             }
         }
     }

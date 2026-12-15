@@ -441,8 +441,13 @@ impl TtsHub {
         })
     }
 
-    /// 配置快照到达：指纹变了才重建引擎链（`PipelineHandle::configure` 每次分发都会推一份快照）。
+    /// 配置快照到达：先刷新策略快照（`warm_up` 读 `link.*.scheme` / `fallback_local`），
+    /// 引擎链重建仍按 `cfg_fingerprint` 去重。
     pub fn configure(&self, cfg: &Config) {
+        *self
+            .latest_cfg
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = cfg.clone();
         let fp = Self::cfg_fingerprint(cfg);
         {
             let mut last = self

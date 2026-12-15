@@ -132,13 +132,17 @@ impl Translator for SchemeTranslator {
         Box::pin(async move { t.translate_stream(req, sink, opts).await })
     }
 
-    /// 积压降级只通知当前确实被选中的分支，避免纯本地/cloud 方案下误预热云端文字快速模型。
+    /// 积压降级状态始终同步到两条分支，但仅对当前选中的分支触发连接预热。
     fn set_fast_model(&self, active: bool) {
         if self.schemes.any(RouteScheme::Text) {
             self.text.set_fast_model(active);
+        } else {
+            self.text.sync_fast_model(active);
         }
         if self.schemes.any(RouteScheme::Local) {
             self.local.set_fast_model(active);
+        } else {
+            self.local.sync_fast_model(active);
         }
     }
 
@@ -341,6 +345,10 @@ impl Translator for SwappableTranslator {
     /// 积压降级开关：转发给当前内层（真实路由 `RoutedHub` 消费；未配置/测试后端忽略）。
     fn set_fast_model(&self, active: bool) {
         self.current().set_fast_model(active);
+    }
+
+    fn sync_fast_model(&self, active: bool) {
+        self.current().sync_fast_model(active);
     }
 
     /// 预热转发给当前内层（评审 P2-9：此前在这里断链，真实路由器永远收不到预热）。

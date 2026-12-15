@@ -73,17 +73,26 @@ impl Actor {
         self.refresh_terms();
     }
 
-    /// 标题 + 会中纪要摘要（票 10）；会话开始时（`summary_at_ms == None`）立即读，
-    /// 会中按 45s 节流重读（同 `refresh_terms`），消除每句在 actor 主循环同步锁 SQLite 全表扫。
+    /// 标题 + 会中纪要摘要（票 10）：优先通过 `doc_epoch` 无锁原子版本号判重，无变更时跳过锁库与 SQLite 扫表；
+    /// 未实现 `doc_epoch` 的测试 Store 退回 45s 节流。
     pub(super) fn refresh_title_summary(&mut self) {
         let Some(sid) = self.session.and_then(|s| i64::try_from(s).ok()) else {
             self.clear_doc_context();
             return;
         };
         let now = wall_ms();
-        if !super::terms::refresh_due(self.summary_at_ms, now) {
-            return;
-        }
+        let next_epoch = if let Some(ref h) = self.doc_epoch {
+            let epoch = h.load(std::sync::atomic::Ordering::Acquire);
+            if self.summary_at_ms.is_some() && epoch == self.last_doc_epoch {
+                return;
+            }
+            Some(epoch)
+        } else {
+            if !super::terms::refresh_due(self.summary_at_ms, now) {
+                return;
+            }
+            None
+        };
         let (title, summary) = {
             let store = self
                 .d
@@ -121,6 +130,9 @@ impl Actor {
         self.session_title = title.filter(|t| !t.trim().is_empty());
         self.session_summary = summary.filter(|t| !t.trim().is_empty());
         self.summary_at_ms = Some(now);
+        if let Some(epoch) = next_epoch {
+            self.last_doc_epoch = epoch;
+        }
     }
 
     /// 纪要术语（票 18）：最多每 45s 重读一次；额度内复用上一版，避免逐句抖动。
@@ -274,8 +286,15 @@ impl Actor {
             return false;
         }
         let now = Instant::now();
-        let started = self.utts.get(&utt).map_or(now, |u| u.translatable_at);
-        let deadline = started + self.diar_prompt_wait();
+        let wait_dur = self.diar_prompt_wait();
+        let (started, deadline) = if let Some(u) = self.utts.get_mut(&utt) {
+            let d = *u
+                .prompt_wait_deadline
+                .get_or_insert_with(|| u.translatable_at + wait_dur);
+            (u.translatable_at, d)
+        } else {
+            (now, now + wait_dur)
+        };
         if now >= deadline {
             // 识别完成到现在已经超过 200ms（调度/名额迟到）：窗口不延长，直接按「无标签」封口。
             self.decide_prompt_speaker(utt);
@@ -421,7 +440,9 @@ impl Actor {
         if u.prompt_speaker != PromptSpeaker::Pending {
             return;
         }
-        let deadline = u.translatable_at + self.diar_prompt_wait();
+        let deadline = u
+            .prompt_wait_deadline
+            .unwrap_or_else(|| u.translatable_at + self.diar_prompt_wait());
         let label = self.prompt_tag_in_window(utt, deadline);
         if let Some(u) = self.utts.get_mut(&utt) {
             u.prompt_speaker = label.map_or(PromptSpeaker::NoLabel, PromptSpeaker::Label);

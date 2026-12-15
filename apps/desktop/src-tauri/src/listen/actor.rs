@@ -447,6 +447,8 @@ pub(super) struct Utt {
     /// 本句「可以开始翻译」的时刻（识别完成）。等标注的 200ms 窗口从这里起算：
     /// 用请求翻译的时刻算，调度/名额造成的迟到会把窗口整体推后，迟到的标签就挤得进来。
     pub(super) translatable_at: Instant,
+    /// 本次识别尝试在开启等标注窗口时锁定的截止时刻（配置热切换不改已开启的窗口）。
+    pub(super) prompt_wait_deadline: Option<Instant>,
     /// 是否已记过「首译上屏」（第一段译文草稿真的出现在屏幕；不是定稿到达）。
     pub(super) tr_first_shown: bool,
     /// 逐句判方向（`lang.per_sentence`）判定这句已是我的语言：不调翻译，原文直接作译文。
@@ -1126,8 +1128,10 @@ pub(super) struct Actor {
     pub(super) session_terms: Vec<String>,
     /// 上次重读术语的时刻（unix ms）；`None` = 本场还没读过。
     pub(super) terms_at_ms: Option<i64>,
-    /// 上次重读标题/纪要摘要的时刻（unix ms）；`None` = 本场还没读过（按 45s 节流，消除逐句同步锁库）。
+    /// 上次重读标题/纪要摘要的时刻（unix ms）；`None` = 本场还没读过（按无锁 `doc_epoch` 或 45s 节流，消除逐句同步锁库）。
     pub(super) summary_at_ms: Option<i64>,
+    pub(super) doc_epoch: Option<Arc<std::sync::atomic::AtomicU64>>,
+    pub(super) last_doc_epoch: u64,
     /// 旁听已常开（`LiveStarted`）：记录起止不重置字幕上下文、不打断在途句。
     live: bool,
     pub(super) epoch: u64,
@@ -1322,6 +1326,11 @@ impl Actor {
     pub(super) fn new(d: ListenDeps, shared: Arc<Shared>, tx: mpsc::UnboundedSender<Msg>) -> Self {
         let cfg = Cfg::from_config(&Config::default());
         let spill_store = SpillStore::open(d.spill_dir.clone());
+        let doc_epoch = d
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .doc_epoch();
         Self {
             spill: AsrSpill::new(cfg.asr_queue_max, cfg.audio_retention_hours),
             spill_store,
@@ -1340,6 +1349,8 @@ impl Actor {
             session_terms: Vec::new(),
             terms_at_ms: None,
             summary_at_ms: None,
+            doc_epoch,
+            last_doc_epoch: 0,
             live: false,
             epoch: 0,
             job: CancellationToken::new(),
@@ -3519,6 +3530,7 @@ impl Actor {
                 store_id: None,
                 tr_t0: None,
                 translatable_at: Instant::now(),
+                prompt_wait_deadline: None,
                 tr_first_shown: false,
                 same_lang: false,
                 engine: None,
@@ -4178,6 +4190,7 @@ impl Actor {
                     store_id: None,
                     tr_t0: None,
                     translatable_at: Instant::now(),
+                    prompt_wait_deadline: None,
                     tr_first_shown: false,
                     same_lang: false,
                     engine: None,
@@ -4384,6 +4397,7 @@ impl Actor {
             u.phase = UttPhase::Translating;
             // 等标注窗口从「这句可以翻译了」起算（识别完成），不从请求翻译/拿到名额起算。
             u.translatable_at = Instant::now();
+            u.prompt_wait_deadline = None;
             u.raw.clone_from(&text);
             u.same_lang = same_lang;
         }
@@ -5856,6 +5870,7 @@ mod helper_tests {
             store_id: None,
             tr_t0: None,
             translatable_at: Instant::now(),
+            prompt_wait_deadline: None,
             tr_first_shown: false,
             same_lang: false,
             engine: None,

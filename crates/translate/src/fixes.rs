@@ -100,24 +100,24 @@ pub const FIXES_DELIMITER: &str = "<<<FIXES>>>";
 /// 解析定界符之后的纠偏 JSON（`{"fixes": [...]}` 或直接 `[...]`）；
 /// 截断或格式异常时返回空 `Vec`，绝不影响已流出的译文。
 pub fn parse_fixes_json(raw: &str, subtitle: &str) -> Vec<SourceFix> {
-    let items: Option<Vec<serde_json::Value>> =
-        if let (Some(o), Some(c)) = (raw.find('{'), raw.rfind('}')) {
-            if o < c {
-                serde_json::from_str::<serde_json::Value>(&raw[o..=c])
-                    .ok()
-                    .and_then(|v| v.get("fixes").and_then(|f| f.as_array()).cloned())
-            } else {
-                None
-            }
-        } else if let (Some(o), Some(c)) = (raw.find('['), raw.rfind(']')) {
-            if o < c {
-                serde_json::from_str::<Vec<serde_json::Value>>(&raw[o..=c]).ok()
-            } else {
-                None
-            }
-        } else {
-            None
-        };
+    let first_obj = raw.find('{');
+    let first_arr = raw.find('[');
+    let items: Option<Vec<serde_json::Value>> = match (first_obj, first_arr) {
+        (Some(o), Some(a)) if a < o => raw
+            .rfind(']')
+            .filter(|&c| a < c)
+            .and_then(|c| serde_json::from_str::<Vec<serde_json::Value>>(&raw[a..=c]).ok()),
+        (None, Some(a)) => raw
+            .rfind(']')
+            .filter(|&c| a < c)
+            .and_then(|c| serde_json::from_str::<Vec<serde_json::Value>>(&raw[a..=c]).ok()),
+        (Some(o), _) => raw.rfind('}').filter(|&c| o < c).and_then(|c| {
+            serde_json::from_str::<serde_json::Value>(&raw[o..=c])
+                .ok()
+                .and_then(|v| v.get("fixes").and_then(|f| f.as_array()).cloned())
+        }),
+        _ => None,
+    };
     let Some(items) = items else {
         return Vec::new();
     };
@@ -169,7 +169,7 @@ pub fn strip_trailing_partial_delimiter(s: &str) -> &str {
             .strip_prefix("\r\n")
             .or_else(|| tail.strip_prefix('\n'))
             .unwrap_or(tail);
-        if core.starts_with("<<<") && FIXES_DELIMITER.starts_with(core) {
+        if !core.is_empty() && FIXES_DELIMITER.starts_with(core) {
             return &s[..idx];
         }
     }
@@ -597,15 +597,25 @@ mod tests {
 
     #[test]
     fn parse_fixes_json_and_strip_partial_delimiter() {
-        let fixes = parse_fixes_json(
+        let obj_fixes = parse_fixes_json(
             "\n{\"fixes\":[{\"from\":\"质压\",\"to\":\"质押\",\"confidence\":0.9}]}",
             "我们用质压",
         );
-        assert_eq!(fixes.len(), 1);
-        assert_eq!(fixes[0].action, FixAction::Apply);
+        assert_eq!(obj_fixes.len(), 1);
+        assert_eq!(obj_fixes[0].action, FixAction::Apply);
+
+        let arr_fixes = parse_fixes_json(
+            r#"[{"from":"novo","to":"Nova","confidence":0.9}]"#,
+            "we use novo",
+        );
+        assert_eq!(arr_fixes.len(), 1);
+        assert_eq!(arr_fixes[0].action, FixAction::Apply);
+
         assert!(parse_fixes_json("{\"fixes\":[{\"from\":", "质压").is_empty());
         assert_eq!(strip_trailing_partial_delimiter("你好\n<<<FIX"), "你好");
         assert_eq!(strip_trailing_partial_delimiter("你好<<<"), "你好");
+        assert_eq!(strip_trailing_partial_delimiter("你好\n<<"), "你好");
+        assert_eq!(strip_trailing_partial_delimiter("你好\n<"), "你好");
         assert_eq!(strip_trailing_partial_delimiter("你好\n正常"), "你好\n正常");
     }
 }

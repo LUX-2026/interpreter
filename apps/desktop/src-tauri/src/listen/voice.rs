@@ -52,7 +52,7 @@ pub struct EngineListenVoice {
     warned: Arc<AtomicBool>,
     speed: std::sync::atomic::AtomicU32,
     volume: std::sync::atomic::AtomicU32,
-    prefetched: Arc<std::sync::Mutex<Option<PrefetchedTts>>>,
+    prefetched: Arc<std::sync::Mutex<std::collections::VecDeque<PrefetchedTts>>>,
 }
 
 struct PrefetchedTts {
@@ -83,7 +83,7 @@ impl EngineListenVoice {
             warned: Arc::new(AtomicBool::new(false)),
             speed: std::sync::atomic::AtomicU32::new(1.0_f32.to_bits()),
             volume: std::sync::atomic::AtomicU32::new(1.0_f32.to_bits()),
-            prefetched: Arc::new(std::sync::Mutex::new(None)),
+            prefetched: Arc::new(std::sync::Mutex::new(std::collections::VecDeque::new())),
         }
     }
 
@@ -216,20 +216,33 @@ impl ListenVoice for EngineListenVoice {
         };
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<ptt_platform::TtsChunk>();
         let (done_tx, done_rx) = tokio::sync::oneshot::channel();
-        *prefetched
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(PrefetchedTts {
-            text,
-            lang,
-            rate_bits,
-            speed_bits,
-            rx,
-            done: done_rx,
-        });
-        tokio::spawn(async move {
-            let r = synth.synth_stream(req, CancellationToken::new(), tx).await;
-            let _ = done_tx.send(r);
-        });
+        {
+            let mut q = prefetched
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if !q.iter().any(|p| {
+                p.text == text
+                    && p.lang == lang
+                    && p.rate_bits == rate_bits
+                    && p.speed_bits == speed_bits
+            }) {
+                if q.len() >= 2 {
+                    q.pop_front();
+                }
+                q.push_back(PrefetchedTts {
+                    text,
+                    lang,
+                    rate_bits,
+                    speed_bits,
+                    rx,
+                    done: done_rx,
+                });
+                tokio::spawn(async move {
+                    let r = synth.synth_stream(req, CancellationToken::new(), tx).await;
+                    let _ = done_tx.send(r);
+                });
+            }
+        }
     }
 
     fn speak(
@@ -276,23 +289,18 @@ impl ListenVoice for EngineListenVoice {
             };
 
             let in_flight = {
-                let mut g = prefetched
+                let mut q = prefetched
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                match g.take() {
-                    Some(p)
-                        if p.text == text
+                q.iter()
+                    .position(|p| {
+                        p.text == text
                             && p.lang == lang
                             && p.rate_bits == rate.to_bits()
-                            && p.speed_bits == voice_speed.to_bits() =>
-                    {
-                        Some((p.rx, p.done))
-                    }
-                    other => {
-                        *g = other;
-                        None
-                    }
-                }
+                            && p.speed_bits == voice_speed.to_bits()
+                    })
+                    .and_then(|idx| q.remove(idx))
+                    .map(|p| (p.rx, p.done))
             };
 
             let cached_hit = in_flight.is_some();
