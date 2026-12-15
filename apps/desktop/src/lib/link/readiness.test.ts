@@ -218,4 +218,78 @@ describe('readiness 4 个配置就绪 Bug 回归测试', () => {
       expect(textRouteConfigured(cfg)).toBe(true);
     });
   });
+
+  describe('边界 1: 纯旁听（speak.mode === "off"）不检查 speak 方向的翻译配置', () => {
+    it('speak.mode=off 且 listen=local(已配) + speak=cloud(未配) 时，aiConfigured 与 translateInlineState 均就绪', () => {
+      const cfg = {
+        speak: { mode: 'off' },
+        link: {
+          listen: { scheme: 'local' },
+          speak: { scheme: 'cloud' },
+          cloud: { provider: 'gemini', consent: { gemini: false } },
+        },
+        llm: {
+          local: { primary: 'ollama' },
+          backends: {
+            ollama: { kind: 'ollama', base_url: 'http://127.0.0.1:11434', model: 'qwen3:4b' },
+          },
+          tasks: { translate: { mode: 'local', primary: 'ollama', fallback: null } },
+        },
+      };
+      expect(aiConfigured(cfg, null)).toBe(true);
+      expect(translateInlineState(cfg, false, null)).toMatchObject({
+        kind: 'in_use',
+        reason: 'ready',
+      });
+    });
+
+    it('speak.mode=off 且 listen=text(已配) + speak=cloud(未配) 时就绪；speak.mode=hold 时仍拦住', () => {
+      const base = {
+        link: {
+          listen: { scheme: 'text' },
+          speak: { scheme: 'cloud' },
+          cloud: { provider: 'gemini', consent: { gemini: false } },
+        },
+        llm: {
+          backends: {
+            deepseek: { kind: 'deepseek', base_url: 'https://api.deepseek.com/v1', model: 'deepseek-chat', api_key: '********' },
+          },
+          tasks: { translate: { mode: 'cloud', primary: 'deepseek', fallback: null } },
+        },
+      };
+      expect(aiConfigured({ ...base, speak: { mode: 'off' } }, null)).toBe(true);
+      expect(translateInlineState({ ...base, speak: { mode: 'off' } }, false, null)).toMatchObject({
+        kind: 'in_use',
+        reason: 'ready',
+        text: '现在用：deepseek-chat',
+      });
+      expect(aiConfigured({ ...base, speak: { mode: 'hold' } }, null)).toBe(false);
+    });
+  });
+
+  describe('边界 2: aiConfigured(config, cloudStatus) 区分 undefined（未传入）与 null/DTO', () => {
+    it('未传 cloudStatus（undefined）时仅核对 consent，已同意则返回 true，未同意返回 false；显式传 null 时严格校验并阻断', () => {
+      const consented = {
+        link: {
+          listen: { scheme: 'cloud' },
+          speak: { scheme: 'cloud' },
+          cloud: { provider: 'gemini', consent: { gemini: true } },
+        },
+        llm: {},
+      };
+      const unconsented = {
+        link: {
+          listen: { scheme: 'cloud' },
+          speak: { scheme: 'cloud' },
+          cloud: { provider: 'gemini', consent: { gemini: false } },
+        },
+        llm: {},
+      };
+      expect(aiConfigured(consented)).toBe(true);
+      expect(aiConfigured(unconsented)).toBe(false);
+      expect(aiConfigured(consented, null)).toBe(false);
+      expect(aiConfigured(consented, cloudStatus({ gemini: { available: false, reason: 'api_key_missing' } }))).toBe(false);
+      expect(aiConfigured(consented, cloudStatus({ gemini: { available: true, reason: null } }))).toBe(true);
+    });
+  });
 });

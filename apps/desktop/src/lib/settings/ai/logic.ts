@@ -10,6 +10,7 @@ import {
   directionReadiness,
   localBackendUsable,
   primaryTextBackendId,
+  speakEnabled,
   type ReadinessReason,
 } from '../../link/readiness';
 import { getPath } from '../logic';
@@ -108,7 +109,7 @@ export function providerForDisplay(config: ConfigView | null | undefined, id: st
  */
 export function aiConfigured(
   config: ConfigView | null | undefined,
-  cloudStatus: CloudStatusDto | null | undefined = null,
+  cloudStatus?: CloudStatusDto | null,
 ): boolean {
   return sharedAiConfigured(config, cloudStatus);
 }
@@ -265,7 +266,8 @@ export const providerName = (id: string): string => providerById(id)?.display ??
  */
 export function currentTranslateProvider(config: ConfigView | null | undefined): AiProvider | null {
   if (!config) return null;
-  for (const dir of ['listen', 'speak'] as const) {
+  const dirs = speakEnabled(config) ? (['listen', 'speak'] as const) : (['listen'] as const);
+  for (const dir of dirs) {
     const r = directionReadiness(config, null, dir);
     if (r.method !== 'cloud' && !r.ready) return null;
   }
@@ -402,41 +404,45 @@ function reasonText(reason: ReadinessReason): string {
 export function translateInlineState(
   config: ConfigView | null | undefined,
   failed = false,
-  cloudStatus: CloudStatusDto | null | undefined = null,
+  cloudStatus?: CloudStatusDto | null,
 ): TranslateInlineState | null {
   if (!hasTranslateConfig(config)) return null;
+  const speakOn = speakEnabled(config);
   const { coverage, text: cloudText } = cloudCoverageText(config);
   const listen = directionReadiness(config, cloudStatus, 'listen');
   const speak = directionReadiness(config, cloudStatus, 'speak');
+  const activeDirs = speakOn ? [listen, speak] : [listen];
 
-  if (coverage === 'both_cloud') {
-    if (!listen.ready) {
-      return { kind: 'missing_key', reason: listen.reason, text: reasonText(listen.reason) };
+  if (activeDirs.every((d) => d.method === 'cloud')) {
+    const firstBad = activeDirs.find((d) => !d.ready);
+    if (firstBad) {
+      return { kind: 'missing_key', reason: firstBad.reason, text: reasonText(firstBad.reason) };
     }
-    if (!speak.ready) {
-      return { kind: 'missing_key', reason: speak.reason, text: reasonText(speak.reason) };
-    }
-    return { kind: 'in_use', reason: 'ready', text: cloudText ?? t('translate.inline.cloud_all') };
+    return {
+      kind: 'in_use',
+      reason: 'ready',
+      text: coverage === 'both_cloud' ? (cloudText ?? t('translate.inline.cloud_all')) : t('translate.inline.cloud_all'),
+    };
   }
 
+  const effectiveCloudText = speakOn ? cloudText : null;
   const withCloud = (
     kind: TranslateInlineState['kind'],
     text: string,
     reason?: ReadinessReason,
   ): TranslateInlineState => ({
     kind,
-    text: cloudText ?? text,
+    text: effectiveCloudText ?? text,
     ...(reason ? { reason } : {}),
   });
 
-  // 优先检查非云端方向的不就绪（单方向云端时，本地腿的缺失决定结论；双方向非云端时按 listen -> speak）。
-  const nonCloudDirs = [listen, speak].filter((d) => d.method !== 'cloud');
+  // 优先检查激活方向中的非云端不就绪（speak.mode === 'off' 时跳过 speak 方向）。
+  const nonCloudDirs = activeDirs.filter((d) => d.method !== 'cloud');
   const firstBadNonCloud = nonCloudDirs.find((d) => !d.ready);
   if (firstBadNonCloud) {
     return withCloud('missing_key', reasonText(firstBadNonCloud.reason), firstBadNonCloud.reason);
   }
-  // 再检查云端方向是否未配好/未同意。
-  const firstBadCloud = [listen, speak].find((d) => !d.ready);
+  const firstBadCloud = activeDirs.find((d) => !d.ready);
   if (firstBadCloud) {
     return { kind: 'missing_key', reason: firstBadCloud.reason, text: reasonText(firstBadCloud.reason) };
   }
@@ -464,7 +470,7 @@ export function translateInlineState(
 export function deriveTranslateRealtime(
   config: ConfigView | null | undefined,
   items: readonly { id: string; state: string }[] | null | undefined,
-  cloudStatus: CloudStatusDto | null | undefined = null,
+  cloudStatus?: CloudStatusDto | null,
 ): TranslateInlineState | null {
   return translateInlineState(config, isTranslateCheckFailed(items), cloudStatus);
 }

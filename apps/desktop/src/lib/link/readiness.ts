@@ -289,6 +289,11 @@ function unconfiguredTextReason(config: ConfigLike, taskPath = 'llm.tasks.transl
   return 'cloud_text_incomplete';
 }
 
+/** 是否开启了发言（`speak.mode !== 'off'`）；缺省时按开启处理（兼容未带 speak 段的最小配置夹具）。 */
+export function speakEnabled(config: ConfigLike): boolean {
+  return stringAt(config, 'speak.mode', 'hold') !== 'off';
+}
+
 /** Bug 2 & 3 修复：按方向独立评估翻译就绪状态并返回结构化原因。 */
 export function directionReadiness(
   config: ConfigLike,
@@ -301,13 +306,21 @@ export function directionReadiness(
   const method = textMethodOf(config, direction);
   if (method === 'cloud') {
     const provider = asProvider(node(config, 'link.cloud.provider'));
+    const consented = cloudConsent(config)[provider];
+    // 未传 cloudStatus（undefined）时仅核对 consent，兼容单参数旧调用方；显式传 null 或 DTO 时严格校验 cloudStatus。
+    if (cloudStatus === undefined) {
+      if (!consented) {
+        return { direction, method, ready: false, reason: 'cloud_realtime_no_consent', backendId: provider };
+      }
+      return { direction, method, ready: true, reason: 'ready', backendId: provider };
+    }
     if (!cloudStatusKnown(cloudStatus)) {
       return { direction, method, ready: false, reason: 'cloud_status_unknown', backendId: provider };
     }
     if (providerStatus(cloudStatus, provider)?.available !== true) {
       return { direction, method, ready: false, reason: 'cloud_realtime_unconfigured', backendId: provider };
     }
-    if (!cloudConsent(config)[provider]) {
+    if (!consented) {
       return { direction, method, ready: false, reason: 'cloud_realtime_no_consent', backendId: provider };
     }
     return { direction, method, ready: true, reason: 'ready', backendId: provider };
@@ -337,17 +350,16 @@ export function directionReadiness(
 
 /**
  * AI 是否已配置（首页「去设置 AI」横幅、托盘 `ai_unconfigured` 的共同判据）：
- * 每个方向按自身 `scheme` 校验就绪（`cloud` 校验 `cloudLinkReady`，`text` 校验 `textRouteConfigured`，`local` 校验 `localRouteConfigured`）。
+ * - 纯旁听（`speak.mode === 'off'`）只检查 `listen` 方向；否则双方向都检查；
+ * - 未传 `cloudStatus`（`undefined`）时仅核对 `consent`；显式传入 `null`/DTO 时严格校验 `cloudStatus`。
  */
 export function aiConfigured(
   config: ConfigLike,
-  cloudStatus: CloudStatusDto | null | undefined = null,
+  cloudStatus?: CloudStatusDto | null,
 ): boolean {
   if (!configKnown(config)) return false;
-  return (
-    directionReadiness(config, cloudStatus, 'listen').ready &&
-    directionReadiness(config, cloudStatus, 'speak').ready
-  );
+  if (!directionReadiness(config, cloudStatus, 'listen').ready) return false;
+  return !speakEnabled(config) || directionReadiness(config, cloudStatus, 'speak').ready;
 }
 
 /**
