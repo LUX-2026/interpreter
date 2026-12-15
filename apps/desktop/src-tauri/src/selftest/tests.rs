@@ -1428,7 +1428,13 @@ async fn speak_off_gates_vmic_driver_and_path() {
     assert_eq!(r.done.verdict, "ok", "{:?}", r.done.issues);
     assert!(!ids(&r).contains(&"bh_missing"));
     let vmic = item_of(&r, "env.vmic_driver");
-    assert_eq!((vmic.state.as_str(), vmic.reason.as_str()), ("na", "speak_off"));
+    assert_eq!(
+        (vmic.state.as_str(), vmic.reason.as_str()),
+        ("na", "speak_off")
+    );
     let path = item_of(&r, "env.vmic_path");
-    assert_eq!((path.state.as_str(), path.reason.as_str()), ("na", "speak_off"));
+    assert_eq!(
+        (path.state.as_str(), path.reason.as_str()),
+        ("na", "speak_off")
+    );
 }

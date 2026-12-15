@@ -2263,7 +2263,10 @@ mod tests {
         }))
         .unwrap();
         let roles = required_model_roles_missing(&listen_only, &ModelRoots::new(d.path())).unwrap();
-        assert!(!roles.contains(&ModelRoleDto::Tts), "纯旁听不开朗读不应要求 TTS: {roles:?}");
+        assert!(
+            !roles.contains(&ModelRoleDto::Tts),
+            "纯旁听不开朗读不应要求 TTS: {roles:?}"
+        );
 
         let listen_voice_on = ptt_core::Config::from_value(serde_json::json!({
             "speak": { "mode": "off" },
@@ -2273,7 +2276,10 @@ mod tests {
         .unwrap();
         let roles =
             required_model_roles_missing(&listen_voice_on, &ModelRoots::new(d.path())).unwrap();
-        assert!(roles.contains(&ModelRoleDto::Tts), "开启听译文朗读应要求 TTS: {roles:?}");
+        assert!(
+            roles.contains(&ModelRoleDto::Tts),
+            "开启听译文朗读应要求 TTS: {roles:?}"
+        );
 
         let cloud_speak = ptt_core::Config::from_value(serde_json::json!({
             "speak": { "mode": "hold" },
@@ -2282,7 +2288,10 @@ mod tests {
         }))
         .unwrap();
         let roles = required_model_roles_missing(&cloud_speak, &ModelRoots::new(d.path())).unwrap();
-        assert!(!roles.contains(&ModelRoleDto::Tts), "发言走云端且不开朗读不应要求 TTS: {roles:?}");
+        assert!(
+            !roles.contains(&ModelRoleDto::Tts),
+            "发言走云端且不开朗读不应要求 TTS: {roles:?}"
+        );
     }
 
     #[test]

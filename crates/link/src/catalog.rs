@@ -11,8 +11,7 @@ const CATALOG_TIMEOUT: Duration = Duration::from_secs(5);
 pub fn vertex_models_url(location: &str) -> String {
     let loc = location.trim();
     if loc.is_empty() || loc == "global" {
-        "https://aiplatform.googleapis.com/v1beta1/publishers/google/models?pageSize=200"
-            .to_owned()
+        "https://aiplatform.googleapis.com/v1beta1/publishers/google/models?pageSize=200".to_owned()
     } else {
         format!(
             "https://{loc}-aiplatform.googleapis.com/v1beta1/publishers/google/models?pageSize=200"

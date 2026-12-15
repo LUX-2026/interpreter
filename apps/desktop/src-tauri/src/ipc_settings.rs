@@ -3256,7 +3256,10 @@ mod link_status_tests {
         let api_key_no_project = cfg(json!({"link": {"cloud": {"gemini": {
             "auth": "api_key", "api_key": "k", "project": "", "location": "us-central1"
         }}}}));
-        assert_eq!(cloud_status_of(&api_key_no_project, false).gemini.available, true);
+        assert_eq!(
+            cloud_status_of(&api_key_no_project, false).gemini.available,
+            true
+        );
     }
 }
 

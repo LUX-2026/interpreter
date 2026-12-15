@@ -875,7 +875,10 @@ mod tests {
 
         let mut bad_loc = LiveConfig::translate("p1", "en");
         bad_loc.location = "us central1".into();
-        assert_eq!(setup_message(&bad_loc), Err(ConfigError::UnsupportedLocation));
+        assert_eq!(
+            setup_message(&bad_loc),
+            Err(ConfigError::UnsupportedLocation)
+        );
 
         let mut api_key_no_proj = LiveConfig::translate("", "en");
         api_key_no_proj.requires_project = false;
