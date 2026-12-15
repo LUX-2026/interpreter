@@ -277,8 +277,8 @@ svg {
 
 .hero-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.02fr) minmax(0, 1.18fr);
-  gap: 44px;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.35fr);
+  gap: 36px;
   align-items: center;
 }
 
@@ -1196,18 +1196,21 @@ svg {
 }
 
 .hero-media-viewport {
-  padding: 10px;
+  padding: 0;
 }
 
 .hero-media-viewport video,
 .hero-media-viewport img {
   width: 100%;
   height: auto;
-  border-radius: 8px;
-  border: 1px solid var(--hairline);
+  display: block;
+  border-radius: 0;
+  border: 0;
 }
 
 .engine-card {
+  align-self: start;
+  justify-content: flex-start;
   align-content: start;
   gap: 14px;
 }
