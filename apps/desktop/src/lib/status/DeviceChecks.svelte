@@ -67,6 +67,7 @@
   let modelRows = $state<ModelRowDto[] | null>(null);
   $effect(() => {
     void selftest.result;
+    void home?.modelsEpoch;
     void home?.downloadProgress;
     void (async () => {
       try {
@@ -93,6 +94,8 @@
       config: home?.config ?? null,
       permOverrides: home?.permOverrides,
       downloadProgress: home?.downloadProgress ?? null,
+      devices: home?.devices ?? null,
+      vmicStatus: home?.vmicStatus ?? null,
     }),
   );
   const readiness = $derived(

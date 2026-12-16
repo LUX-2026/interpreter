@@ -6,7 +6,15 @@
 // - 权限行只聚合麦克风 / 系统声音；输入监控不需要（热键走 Carbon），不参与聚合；读不到授权 = 无法确认 + 再检查。
 // - 模型行正常态不出现任何模型名；只有缺项时才给白话组件名（v1 后端尚未给组件分解，见票末偏差）。
 // - 检查进行中只出现「检查中 / 等待检查」；「正在检查」只属于顶部状态条。
-import type { CheckItem, DefaultInputSnap, DeviceWarningDto, ModelRowDto, SelftestAction } from '$lib/bindings';
+import type {
+  AudioDevicesDto,
+  CheckItem,
+  DefaultInputSnap,
+  DeviceWarningDto,
+  ModelRowDto,
+  SelftestAction,
+  VirtualMicStatusDto,
+} from '$lib/bindings';
 import { t, tf, type MessageKey } from '$lib/i18n';
 import { readLinkConfig, providerLabel } from '$lib/link/scheme';
 import type { ReadinessReason } from '$lib/link/readiness';
@@ -111,6 +119,10 @@ export interface DeviceChecksInput {
   permOverrides?: Partial<Record<'microphone' | 'system_audio', string>>;
   /** 事件驱动模型下载进度（download_progress）。 */
   downloadProgress?: { model: string; file: string; doneBytes: number; totalBytes: number; percent: number } | null;
+  /** 实时音频设备清单（`audio_devices_list`，随 `device_changed` 刷新）。 */
+  devices?: AudioDevicesDto | null;
+  /** 实时虚拟麦驱动状态（`virtual_mic_status`，随 `device_changed` 刷新）。 */
+  vmicStatus?: VirtualMicStatusDto | null;
 }
 
 const STATE_KEY: Record<Exclude<CheckRowState, 'checking' | 'waiting'>, MessageKey> = {
@@ -189,8 +201,37 @@ function text(key: MessageKey): string {
   return t(key);
 }
 
-function micRow(items: readonly CheckItem[], running: boolean): CheckRow {
+function micRow(
+  items: readonly CheckItem[],
+  running: boolean,
+  devices?: AudioDevicesDto | null,
+): CheckRow {
   const item = find(items, 'env.mic_path');
+  if (
+    !running &&
+    devices !== null &&
+    devices !== undefined &&
+    item?.reason !== 'need_restart_app' &&
+    item?.reason !== 'load_failed'
+  ) {
+    if (devices.inputs.length === 0) {
+      return baseRow('mic', 'needs', text('device.conclusion.mic.silent'), {
+        action: item?.fix ? 'fix' : 'retest',
+        fix: item?.fix ?? null,
+        retest: true,
+        retestEnabled: true,
+        itemIds: ['env.mic_path'],
+      });
+    }
+    if (item && item.state !== 'pass' && (item.reason === 'no_device' || item.reason === 'device_missing')) {
+      return baseRow('mic', 'ok', text('device.conclusion.mic.ok'), {
+        action: 'retest',
+        retest: true,
+        retestEnabled: true,
+        itemIds: ['env.mic_path'],
+      });
+    }
+  }
   if (!item) {
     return running
       ? baseRow('mic', 'waiting', '', { retest: true, retestEnabled: false, itemIds: ['env.mic_path'] })
@@ -229,8 +270,42 @@ function micRow(items: readonly CheckItem[], running: boolean): CheckRow {
   });
 }
 
-function systemRow(items: readonly CheckItem[], running: boolean): CheckRow {
+function systemRow(
+  items: readonly CheckItem[],
+  running: boolean,
+  devices?: AudioDevicesDto | null,
+): CheckRow {
   const item = find(items, 'env.capture_path');
+  if (
+    !running &&
+    devices !== null &&
+    devices !== undefined &&
+    item?.reason !== 'need_restart_app' &&
+    item?.reason !== 'load_failed'
+  ) {
+    const hasOutput = devices.outputs.length > 0 || devices.auto_selected_output !== null;
+    if (!hasOutput) {
+      return baseRow('system', 'needs', text('device.conclusion.system.silent'), {
+        action: item?.fix ? 'fix' : 'retest',
+        fix: item?.fix ?? null,
+        retest: true,
+        retestEnabled: true,
+        itemIds: ['env.capture_path', 'env.output_device'],
+      });
+    }
+    if (
+      item &&
+      item.state !== 'pass' &&
+      (item.reason === 'no_output' || item.reason === 'no_device' || item.reason === 'device_missing')
+    ) {
+      return baseRow('system', 'ok', text('device.conclusion.system.ok'), {
+        action: 'retest',
+        retest: true,
+        retestEnabled: true,
+        itemIds: ['env.capture_path', 'env.output_device'],
+      });
+    }
+  }
   if (!item) {
     return running
       ? baseRow('system', 'waiting', '', {
@@ -274,7 +349,12 @@ export function vmicCheckShowsIssue(items: readonly CheckItem[] | null | undefin
   return !!path && path.state !== 'pass' && path.state !== 'na';
 }
 
-function vmicRow(items: readonly CheckItem[], running: boolean, speakOff: boolean): CheckRow {
+function vmicRow(
+  items: readonly CheckItem[],
+  running: boolean,
+  speakOff: boolean,
+  vmicStatus?: VirtualMicStatusDto | null,
+): CheckRow {
   const driver = find(items, 'env.vmic_driver');
   const path = find(items, 'env.vmic_path');
   if (speakOff) {
@@ -284,6 +364,46 @@ function vmicRow(items: readonly CheckItem[], running: boolean, speakOff: boolea
       guidance: null,
       itemIds: ['env.vmic_driver', 'env.vmic_path'],
     });
+  }
+  const protectedDriverFailure =
+    driver?.reason === 'driver_restart' ||
+    driver?.reason === 'need_restart_app' ||
+    driver?.reason === 'load_failed';
+  if (!running && !protectedDriverFailure && vmicStatus !== null && vmicStatus !== undefined) {
+    const pathIssue = !!path && path.state !== 'pass' && path.state !== 'na';
+    if (vmicStatus.state === 'ready' && !pathIssue) {
+      return baseRow('vmic', 'ok', text('device.conclusion.vmic.installed'), {
+        action: 'retest',
+        fix: null,
+        retest: true,
+        retestLabel: 'device.action.send_test_tone',
+        retestEnabled: true,
+        guidance: text('device.vmic.guidance'),
+        itemIds: ['env.vmic_driver', 'env.vmic_path'],
+      });
+    }
+    if (vmicStatus.state === 'not_installed') {
+      return baseRow('vmic', 'needs', text('device.conclusion.vmic.missing'), {
+        action: 'fix',
+        fix: driver?.fix ?? { label: text('conclusion.fix'), action: 'driver_install' },
+        retest: true,
+        retestLabel: 'device.action.send_test_tone',
+        retestEnabled: false,
+        guidance: null,
+        itemIds: ['env.vmic_driver', 'env.vmic_path'],
+      });
+    }
+    if (vmicStatus.state === 'driver_on_disk_not_visible') {
+      return baseRow('vmic', 'needs', text('device.conclusion.vmic.restart'), {
+        action: driver?.fix ? 'fix' : 'retest',
+        fix: driver?.fix ?? null,
+        retest: true,
+        retestLabel: 'device.action.send_test_tone',
+        retestEnabled: false,
+        guidance: null,
+        itemIds: ['env.vmic_driver', 'env.vmic_path'],
+      });
+    }
   }
   if (!driver || driver.reason === 'speak_off') {
     return running
@@ -362,11 +482,24 @@ function missingModelComponents(models: readonly ModelRowDto[] | null | undefine
     .map((k) => text(k));
 }
 
+function isModelDownloading(m: ModelRowDto): boolean {
+  const j = m.job?.state;
+  return j === 'queued' || j === 'copying' || j === 'running' || j === 'verifying';
+}
+
+/** 当前路径需要的计划内模型（遵循 TTS 门控：speakOff 时不把 tts 算作阻塞项）。 */
+function isRequiredPlanModel(m: ModelRowDto, speakOff: boolean): boolean {
+  if (!m.in_plan || m.runnable === false) return false;
+  if (speakOff && m.role === 'tts') return false;
+  return true;
+}
+
 function modelsRow(
   items: readonly CheckItem[],
   models: readonly ModelRowDto[] | null | undefined,
   running: boolean,
   downloadingLive: boolean,
+  speakOff: boolean,
 ): CheckRow {
   if (downloadingLive) {
     return baseRow('models', 'progress', text('device.conclusion.models.downloading'), {
@@ -377,6 +510,21 @@ function modelsRow(
     });
   }
   const item = find(items, 'env.models');
+  const required = (models ?? []).filter((m) => isRequiredPlanModel(m, speakOff));
+  if (
+    models !== null &&
+    models !== undefined &&
+    required.length > 0 &&
+    required.every((m) => m.status === 'ready') &&
+    item?.reason !== 'load_failed'
+  ) {
+    return baseRow('models', 'ok', text('device.conclusion.models.ok'), {
+      action: 'retest',
+      retest: true,
+      retestEnabled: true,
+      itemIds: ['env.models'],
+    });
+  }
   if (!item) {
     return running
       ? baseRow('models', 'waiting', '', { retest: true, retestEnabled: false, itemIds: ['env.models'] })
@@ -583,6 +731,12 @@ function applyPermOverrides(
   const mapKind = (id: string): 'microphone' | 'system_audio' | null =>
     id === 'auth.microphone' ? 'microphone' : id === 'auth.system_audio' ? 'system_audio' : null;
   const out = items.map((item) => {
+    if (item.id === 'env.capture_path' && item.reason === 'denied' && overrides.system_audio === 'granted') {
+      return { ...item, state: 'na' as const, reason: 'perm_granted_recheck', fix: null };
+    }
+    if (item.id === 'env.mic_path' && item.reason === 'perm_blocked' && overrides.microphone === 'granted') {
+      return { ...item, state: 'na' as const, reason: 'perm_granted_recheck', fix: null };
+    }
     const kind = mapKind(item.id);
     if (!kind) return item;
     const ov = overrides[kind];
@@ -615,11 +769,18 @@ export function deriveDeviceChecks(input: DeviceChecksInput): CheckRow[] {
   const items = applyPermOverrides(input.items ?? [], input.permOverrides);
   const speakMode = (input.config as { speak?: { mode?: unknown } } | null | undefined)?.speak?.mode;
   const speakOff = speakMode === 'off';
+  const requiredModels = (input.models ?? []).filter((m) => isRequiredPlanModel(m, speakOff));
+  const progressModelRow = input.downloadProgress
+    ? input.models?.find((m) => m.id === input.downloadProgress!.model)
+    : undefined;
+  const progressBlocks =
+    Boolean(input.downloadProgress) && (!progressModelRow || isRequiredPlanModel(progressModelRow, speakOff));
+  const downloadingLive = progressBlocks || requiredModels.some(isModelDownloading);
   const rows = [
-    micRow(items, running),
-    systemRow(items, running),
-    vmicRow(items, running, speakOff),
-    modelsRow(items, input.models, running, Boolean(input.downloadProgress)),
+    micRow(items, running, input.devices),
+    systemRow(items, running, input.devices),
+    vmicRow(items, running, speakOff, input.vmicStatus),
+    modelsRow(items, input.models, running, downloadingLive, speakOff),
     translateRow(items, running),
     permissionRow(items),
   ];
@@ -787,15 +948,7 @@ function summarizeCells(config: Record<string, unknown> | null | undefined): Hom
       : listenSrc === 'both'
         ? `${text('device.row.mic')} · ${text('device.row.system')}`
         : text('device.row.system');
-  const speakModeRaw = (config as { speak?: { mode?: unknown } } | null | undefined)?.speak?.mode;
-  const speakModeLabel =
-    speakModeRaw === 'auto'
-      ? text('settings.v3.speak_mode.auto')
-      : speakModeRaw === 'hold'
-        ? text('settings.v3.speak_mode.hold')
-        : text('settings.v3.speak_mode.off');
-  const speakMethod =
-    speakModeRaw === 'off' ? speakModeLabel : `${speakModeLabel} · ${schemeText(link.speakScheme)}`;
+  const speakMethod = schemeText(link.speakScheme);
   return {
     audioSource,
     listenMethod: schemeText(link.listenScheme),
@@ -859,7 +1012,10 @@ export function deriveHomeReadiness(
       row,
       title: row.title,
       whatMissing: row.fact || row.conclusion || row.status,
-      whyMatters: todoWhy(key),
+      whyMatters:
+        key === 'models' && row.state === 'progress'
+          ? text('home.todo.why.models_downloading')
+          : todoWhy(key),
       ...act,
       progressPercent: key === 'models' && input.downloadProgress ? input.downloadProgress.percent : null,
     });

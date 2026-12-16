@@ -11,6 +11,9 @@ export const SCENE_FLASH_MS = 1500;
 /** 可重试错误提示的自动消失时间（不可重试的留到用户处理）。 */
 export const ERROR_TTL_MS = 15000;
 
+/** 需要查询系统声音权限以精准分流的健康分类（区分“没授权”与“静音/采集失败”）。 */
+const needsSysPerm = (k: ListenHealth): boolean =>
+  k === 'perm_lost' || k === 'silent_frames' || k === 'capture_failed';
 /** 本会话「知道了」收起的横幅由后端 `AppState` 记住（票 133 MIC-5）：跨主窗重开仍有效，不落盘。 */
 export class QuickStateStore {
   tray = $state<TrayState | null>(null);
@@ -18,7 +21,7 @@ export class QuickStateStore {
   /** 旁听侧翻译健康（`listen_health.translate_broken` / `tr_fail_streak`，事实由 listen actor 计数）。 */
   translateBroken = $state(false);
   trFailStreak = $state(0);
-  /** 系统声音权限的真实状态（只在 `perm_lost` 时查；N-789）：提示据此区分“没授权”与“授权没生效”。 */
+  /** 系统声音权限的真实状态（在 `perm_lost` / `silent_frames` / `capture_failed` 时查）；提示据此区分“没授权”与“授权已开/纯静音”。 */
   sysPerm = $state<SysPerm | null>(null);
   private permApi: QuickApi | null = null;
   private permSeq = 0;
@@ -126,7 +129,7 @@ export class QuickStateStore {
     try {
       const snap = await api.trayState();
       if (snap && !this.tray) this.applyTray(snap);
-      if (this.health === 'perm_lost' && this.sysPerm === null) void this.refreshSysPerm();
+      if (needsSysPerm(this.health) && this.sysPerm === null) void this.refreshSysPerm();
     } catch {
       // 读不到快照：等事件；界面按“未知”处理，不报错
     }
@@ -141,8 +144,8 @@ export class QuickStateStore {
     const was = this.health;
     this.health = k;
     if (k === 'ok') this.ignored = null;
-    if (k === 'perm_lost' && was !== 'perm_lost') void this.refreshSysPerm();
-    if (k !== 'perm_lost') this.sysPerm = null;
+    if (needsSysPerm(k) && (!needsSysPerm(was) || this.sysPerm === null)) void this.refreshSysPerm();
+    if (!needsSysPerm(k)) this.sysPerm = null;
   }
 
   /** 重新查一次系统声音权限（`perms_check`，只读、不弹系统框）；查不到就回到泛化文案。重新检测按钮也走这里。 */
@@ -156,7 +159,7 @@ export class QuickStateStore {
     } catch {
       r = null;
     }
-    if (seq === this.permSeq && this.health === 'perm_lost') this.sysPerm = r;
+    if (seq === this.permSeq && needsSysPerm(this.health)) this.sysPerm = r;
   }
 
   private flash(): void {

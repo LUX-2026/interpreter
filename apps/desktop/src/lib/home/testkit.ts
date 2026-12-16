@@ -8,6 +8,7 @@ export function fakeHome(
     lastSelftest?: SelfTestResult | null;
     ui?: Partial<import('$lib/bindings').UiState>;
     devices?: import('$lib/bindings').AudioDevicesDto | null;
+    vmicStatus?: import('$lib/bindings').VirtualMicStatusDto | null;
     micRoutes?: import('$lib/bindings').MicRoutingFactsDto | null;
     unread?: import('$lib/bindings').ListenUnreadSnapshot | null;
     recordState?: import('$lib/bindings').RecordStateDto | null;
@@ -78,6 +79,7 @@ export function fakeHome(
     speakModeState: listen(cbs.speakMode),
     selftestDone: listen(cbs.done),
     audioDevicesList: vi.fn(async () => over.devices ?? null),
+    virtualMicStatus: vi.fn(async () => over.vmicStatus ?? null),
     micRoutingFacts: vi.fn(async () =>
       over.micRoutes === undefined
         ? { readable: true, apps: [] }
