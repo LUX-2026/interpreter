@@ -4,6 +4,7 @@
   import X from '@lucide/svelte/icons/x';
   import { rovingIndex } from '$lib/a11y/roving';
   import IconButton from '$lib/components/hud/IconButton.svelte';
+  import HudTooltip from '$lib/components/hud/Tooltip.svelte';
   import PillGlyph from '$lib/components/PillGlyph.svelte';
   import { t } from '$lib/i18n';
   import type { PillState, PillTone } from '$lib/pill/pill';
@@ -170,16 +171,19 @@
         if (e.target === e.currentTarget || (e.target as HTMLElement).dataset.miniText !== undefined) onexpand();
       }}
     >
-      <span
-        class="mini-dot"
-        data-testid="collapsed-state"
-        data-tone={ps.tone}
-        role="img"
-        aria-label={ps.text}
-        title={ps.text}
-        style:color={toneInk[ps.tone]}
-        ><span aria-hidden="true"><PillGlyph state={ps} size={16} /></span></span
-      >
+      {#snippet miniDotEl(tipProps: Record<string, unknown>)}
+        <span
+          {...tipProps}
+          class="mini-dot"
+          data-testid="collapsed-state"
+          data-tone={ps.tone}
+          role="img"
+          aria-label={ps.text}
+          style:color={toneInk[ps.tone]}
+          ><span aria-hidden="true"><PillGlyph state={ps} size={16} /></span></span
+        >
+      {/snippet}
+      <HudTooltip content={ps.text} trigger={miniDotEl} />
       <span
         bind:this={miniTextEl}
         class="mini-text"

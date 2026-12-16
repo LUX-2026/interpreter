@@ -14,20 +14,61 @@
   }: { text: string; label?: string; side?: 'top' | 'bottom' | 'left' | 'right'; testid?: string } = $props();
   // 读屏：提示正文始终挂在 DOM 里（sr-only），问号按钮用 aria-describedby 指过去——不依赖悬停才播报（N-805）
   const uid = $props.id();
+  let open = $state(false);
+  let pinned = $state(false);
+  let triggerEl = $state<HTMLElement | null>(null);
+
+  function handleTriggerClick() {
+    pinned = !pinned;
+    open = pinned;
+  }
+
+  $effect(() => {
+    if (!pinned) return;
+    function onDocPointerDown(e: PointerEvent) {
+      if (triggerEl && e.target instanceof Node && triggerEl.contains(e.target)) return;
+      pinned = false;
+      open = false;
+    }
+    function onDocKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        pinned = false;
+        open = false;
+      }
+    }
+    document.addEventListener('pointerdown', onDocPointerDown, true);
+    document.addEventListener('keydown', onDocKeyDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', onDocPointerDown, true);
+      document.removeEventListener('keydown', onDocKeyDown, true);
+    };
+  });
 </script>
 
-<Tooltip.Provider delayDuration={300}>
-  <Tooltip.Root>
+<Tooltip.Provider delayDuration={300} disableHoverableContent>
+  <Tooltip.Root
+    bind:open={
+      () => open,
+      (next) => {
+        if (!next && pinned) return;
+        open = next;
+      }
+    }
+    disableCloseOnTriggerClick
+  >
     <Tooltip.Trigger
+      bind:ref={triggerEl}
       type="button"
       aria-label={label || t('common.help')}
+      aria-expanded={open}
       data-testid={testid}
       aria-describedby="{uid}-d"
+      onclick={handleTriggerClick}
       class="inline-flex size-7 shrink-0 -m-1 items-center justify-center rounded-full text-[var(--ink-3)] hover:text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]"
     >
       <CircleHelp size={14} aria-hidden="true" />
     </Tooltip.Trigger>
     <span id="{uid}-d" class="sr-only" data-testid="{testid}-text">{text}</span>
-    <Tooltip.Content {side} data-testid="{testid}-content">{text}</Tooltip.Content>
+    <Tooltip.Content {side} sideOffset={6} class="pointer-events-none" data-testid="{testid}-content">{text}</Tooltip.Content>
   </Tooltip.Root>
 </Tooltip.Provider>

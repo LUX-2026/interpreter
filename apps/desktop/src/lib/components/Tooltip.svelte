@@ -32,7 +32,7 @@
 
 <style>
   :global(.ptt-tip) {
-    z-index: 30;
+    z-index: 60;
     max-width: 260px;
     padding: 4px 8px;
     border-radius: var(--radius-sm);

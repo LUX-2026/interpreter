@@ -4,6 +4,7 @@
   import NotebookText from '@lucide/svelte/icons/notebook-text';
   import { t, tf } from '$lib/i18n';
   import IconButton from '$lib/components/hud/IconButton.svelte';
+  import HudTooltip from '$lib/components/hud/Tooltip.svelte';
   import Switch from '$lib/components/hud/Switch.svelte';
   import { region } from './regions';
   import { switchesFitWhenWide, topbarStatusSqueezed, type TopSlot, type TopStatusTone } from './topbar';
@@ -305,7 +306,10 @@
   {#if schemeLabel && !narrow}
     <!-- 方案标识：固定宽胶囊，文案变化不抖动；只读、不可点（ADR-0020 票 05）。
          票 21：硬窄（<620）时收进「⋯」，把顶栏宽度还给标题与在听。 -->
-    <span class="scheme" data-testid="subtitle-scheme-badge" title={schemeLabel}>{schemeLabel}</span>
+    {#snippet schemeBadgeEl(tipProps: Record<string, unknown>)}
+      <span {...tipProps} class="scheme" data-testid="subtitle-scheme-badge">{schemeLabel}</span>
+    {/snippet}
+    <HudTooltip content={schemeLabel} trigger={schemeBadgeEl} />
   {/if}
   {#if failedCount > 0}
     <!-- 失败句被新句顶替降入滚动区后，顶栏仍保留可见计数；点它滚到最近的失败行（§5.5） -->
@@ -359,15 +363,18 @@
     data-testid="handle-display"
     onclick={toggleDisplay}
   />
-  <button
-    type="button"
-    class="icon collapse-btn"
-    data-handle-item
-    data-testid="collapse-button"
-    aria-label={t('overlay.topbar.collapse')}
-    title={t('overlay.topbar.collapse')}
-    onclick={onCollapse}>{t('overlay.topbar.collapse')}</button
-  >
+  {#snippet collapseBtnEl(tipProps: Record<string, unknown>)}
+    <button
+      {...tipProps}
+      type="button"
+      class="icon collapse-btn"
+      data-handle-item
+      data-testid="collapse-button"
+      aria-label={t('overlay.topbar.collapse')}
+      onclick={onCollapse}>{t('overlay.topbar.collapse')}</button
+    >
+  {/snippet}
+  <HudTooltip content={t('overlay.topbar.collapse')} trigger={collapseBtnEl} />
 </div>
 
 {#if effectiveNarrow && overflowOpen}
