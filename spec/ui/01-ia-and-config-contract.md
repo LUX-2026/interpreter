@@ -37,8 +37,9 @@
 | `devices.auto_default_input` | **Settings** | Home、Panel | 仅在 Settings 修改 |
 | `devices.tts_out`、`devices.tts_out_uid` | **Settings** | Home（`DeviceChecks`）、Panel（`DeviceGroup` 摘要） | 归属 Settings（`LocalServiceSection` / 设备区） |
 | `devices.virtual_mic`、`devices.virtual_mic_uid`、`devices.virtual_mic_ack`、`devices.allow_same_device_with_cooldown`、`devices.mic_prefer_builtin`、`devices.sys_out_uid` | **Settings** | Home（`DeviceChecks`）、Panel（`SpeakGroup`）、Wizard（仅首启） | 归属 Settings 虚拟麦克风行；Wizard 仅首次引导可写 |
-| `perf.diarization` | **Settings**（`LocalServiceSection`） | Home（`DeviceChecks`）、History（`HistoryPage` / `SpeakersSection`）、Overlay（`SubtitleRow`） | 唯一写入口在 `LocalServiceSection`；其余界面一律只读 |
-| `perf.*`（其余全部键：`tier_override`、`asr_share`、`idle_unload_min`、`denoise`、`draft_asr`、`accelerator`、`adaptive`、`self_recognition`、`subtitle_refresh`、`threads`） | **Settings** | Home（`DeviceChecks` 卡顿提示深链至 `settings?section=more`）、Overlay | 仅在 Settings 修改 |
+| `perf.diarization` | **Settings**（第 1 组「设备与声音」） | Home（`DeviceChecks`）、History（`HistoryPage` / `SpeakersSection`）、Overlay（`SubtitleRow`） | 唯一写入口在 Settings 第 1 组高级区；其余界面一律只读 |
+| `perf.denoise` | **Settings**（第 4 组「说话方式」） | Home（`DeviceChecks`） | 仅 `speak.mode !== 'off'` 时在 Settings 第 4 组显示（标 `[仅发言麦克风]`） |
+| `perf.*`（其余全部键：`tier_override`、`asr_share`、`idle_unload_min`、`draft_asr`、`accelerator`、`adaptive`、`self_recognition`、`subtitle_refresh`、`threads`） | **Settings** | Home（`DeviceChecks` 卡顿提示深链至 `settings?section=more`）、Overlay | 仅在 Settings 修改 |
 | `listen.enabled` | **Panel**（会中开关） | Overlay（`SubtitleTopBar` 反映状态；点击调用运行期切换）、Home（状态）、Settings | **区分 `subtitle.enabled` 与 `listen.enabled`**：`listen.enabled` = 翻译管线开/关 |
 | `listen.voice` | **Panel**（会中开关） | Overlay（`SubtitleTopBar` 反映状态）、Home（状态） | 运行期译文语音播报开关 |
 | `listen.*`（管线调优：`context_turns`、`draft_asr`、`early_split`、`merge_gap_ms`、`punctuation`、`stable_prefix.*`、`use_itn`、`vad.*`） | **Settings** | — | 持久化 ASR/VAD 调优参数 |

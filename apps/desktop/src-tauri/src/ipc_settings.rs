@@ -17,10 +17,10 @@ use crate::composition::privacy_svc::{self, erase_error, AppEraser, Probe, SelfC
 use crate::composition::translate_probe_svc::TranslateProbe;
 use crate::composition::usage::{cloud_usage_lines, usage_lines, RangeArg};
 use crate::dto::{
-    CloudProviderStatusDto, CloudStatusDto, CloudUsageLine, ConfigExport, ConfigImportArgs,
-    DataFlowReport, EraseItem, EraseReport, HotkeyIssue, HotkeyIssueKind, HotkeyMap, Hotword,
-    HotwordSide, ImportOutcome, LlmModelDto, LlmModelsResult, LlmTestResult, LocalLlmProbe,
-    LocalModelDto, Persisted, PinyinPreview, PresetApplied, PresetId, SelfCheckId, SelfCheckItem,
+    CloudStatusDto, CloudUsageLine, ConfigExport, ConfigImportArgs, DataFlowReport, EraseItem,
+    EraseReport, HotkeyIssue, HotkeyIssueKind, HotkeyMap, Hotword, HotwordSide, ImportOutcome,
+    LlmModelDto, LlmModelsResult, LlmTestResult, LocalLlmProbe, LocalModelDto, Persisted,
+    PinyinPreview, PresetApplied, PresetId, ProviderAvailability, SelfCheckId, SelfCheckItem,
     SessionSummary, UsageLine, UsageRangeArg,
 };
 use crate::ipc::{emit_applied, AppErrorDto, AppState, ChainTag, Res};
@@ -1579,15 +1579,24 @@ fn adc_present() -> bool {
         .is_some_and(ptt_link::auth::adc_available)
 }
 
-/// 纯函数：按配置与 ADC 存在性计算两家服务商的可用性（可单测，不碰文件系统）。
+/// 纯函数：按配置与 ADC 存在性计算各注册服务商的可用性（可单测，不碰文件系统）。
 pub(crate) fn cloud_status_of(cfg: &Config, adc: bool) -> CloudStatusDto {
-    CloudStatusDto {
-        gemini: gemini_status(cfg, adc),
-        doubao: doubao_status(cfg),
+    let mut providers = std::collections::HashMap::new();
+    for spec in ptt_link::providers::LIVE_PROVIDERS {
+        let avail = match spec.id {
+            "gemini" => gemini_status(cfg, adc),
+            "doubao" => doubao_status(cfg),
+            _ => ProviderAvailability {
+                available: false,
+                reason: Some("not_wired".to_owned()),
+            },
+        };
+        providers.insert(spec.id.to_owned(), avail);
     }
+    CloudStatusDto { providers }
 }
 
-fn gemini_status(cfg: &Config, adc: bool) -> CloudProviderStatusDto {
+fn gemini_status(cfg: &Config, adc: bool) -> ProviderAvailability {
     let auth = cfg.get_str("link.cloud.gemini.auth").unwrap_or("adc");
     let project = cfg
         .get_str("link.cloud.gemini.project")
@@ -1625,13 +1634,13 @@ fn gemini_status(cfg: &Config, adc: bool) -> CloudProviderStatusDto {
     } else {
         None
     };
-    CloudProviderStatusDto {
+    ProviderAvailability {
         available: reason.is_none(),
         reason: reason.map(str::to_owned),
     }
 }
 
-fn doubao_status(cfg: &Config) -> CloudProviderStatusDto {
+fn doubao_status(cfg: &Config) -> ProviderAvailability {
     let has = |k: &str| {
         cfg.get_str(&format!("link.cloud.doubao.{k}"))
             .is_some_and(|v| !v.trim().is_empty())
@@ -1656,7 +1665,7 @@ fn doubao_status(cfg: &Config) -> CloudProviderStatusDto {
                 .map(doubao_config_reason)
         })
     };
-    CloudProviderStatusDto {
+    ProviderAvailability {
         available: reason.is_none(),
         reason: reason.map(str::to_owned),
     }
@@ -3095,18 +3104,34 @@ mod link_status_tests {
     }
 
     #[test]
+    fn cloud_status_covers_all_registered_live_providers() {
+        let s = cloud_status_of(&Config::default(), false);
+        for spec in ptt_link::providers::LIVE_PROVIDERS {
+            assert!(
+                s.providers.contains_key(spec.id),
+                "cloud_status 缺少已注册服务商 {}",
+                spec.id
+            );
+        }
+    }
+
+    #[test]
     fn gemini_requires_adc_or_key_and_project() {
         let no_project = cfg(json!({"link": {"cloud": {"gemini": {"auth": "adc"}}}}));
         assert_eq!(
-            cloud_status_of(&no_project, false).gemini.reason.as_deref(),
+            cloud_status_of(&no_project, false).providers["gemini"]
+                .reason
+                .as_deref(),
             Some("adc_missing")
         );
         assert_eq!(
-            cloud_status_of(&no_project, true).gemini.reason.as_deref(),
+            cloud_status_of(&no_project, true).providers["gemini"]
+                .reason
+                .as_deref(),
             Some("project_missing")
         );
         let ready = cfg(json!({"link": {"cloud": {"gemini": {"auth": "adc", "project": "p1"}}}}));
-        let s = cloud_status_of(&ready, true).gemini;
+        let s = &cloud_status_of(&ready, true).providers["gemini"];
         assert!(s.available);
         assert_eq!(s.reason, None);
     }
@@ -3115,18 +3140,22 @@ mod link_status_tests {
     fn gemini_api_key_path_and_live_model_requirement() {
         let key_only = cfg(json!({"link": {"cloud": {"gemini": {"auth": "api_key"}}}}));
         assert_eq!(
-            cloud_status_of(&key_only, true).gemini.reason.as_deref(),
+            cloud_status_of(&key_only, true).providers["gemini"]
+                .reason
+                .as_deref(),
             Some("api_key_missing")
         );
         let key_ready = cfg(json!({"link": {"cloud": {"gemini": {
             "auth": "api_key", "api_key": "k", "project": "p1"
         }}}}));
-        assert!(cloud_status_of(&key_ready, false).gemini.available);
+        assert!(cloud_status_of(&key_ready, false).providers["gemini"].available);
         let live = cfg(json!({"link": {"cloud": {"gemini": {
             "auth": "adc", "project": "p1", "mode": "live", "model": ""
         }}}}));
         assert_eq!(
-            cloud_status_of(&live, true).gemini.reason.as_deref(),
+            cloud_status_of(&live, true).providers["gemini"]
+                .reason
+                .as_deref(),
             Some("model_missing")
         );
     }
@@ -3134,19 +3163,19 @@ mod link_status_tests {
     #[test]
     fn doubao_reports_key_missing_then_available_once_credentials_are_complete() {
         let none = cfg(json!({"link": {"cloud": {"doubao": {}}}}));
-        let s = cloud_status_of(&none, true).doubao;
+        let s = &cloud_status_of(&none, true).providers["doubao"];
         assert!(!s.available);
         assert_eq!(s.reason.as_deref(), Some("key_missing"));
 
         // 只有 app_key、缺 access_key：凭据没填全（批 D 与「完全没填」分开说），不回显值。
         let partial = cfg(json!({"link": {"cloud": {"doubao": {"app_key": "app"}}}}));
-        let s = cloud_status_of(&partial, true).doubao;
+        let s = &cloud_status_of(&partial, true).providers["doubao"];
         assert!(!s.available);
         assert_eq!(s.reason.as_deref(), Some("credential_incomplete"));
 
         // 15b：api_key 齐且配置可校验 → 可选（发言/旁听两个方向都已接通）。
         let keyed = cfg(json!({"link": {"cloud": {"doubao": {"api_key": "k"}}}}));
-        let s = cloud_status_of(&keyed, true).doubao;
+        let s = &cloud_status_of(&keyed, true).providers["doubao"];
         assert!(s.available, "凭据完整时豆包必须可选: {s:?}");
         assert_eq!(s.reason, None);
     }
@@ -3160,7 +3189,9 @@ mod link_status_tests {
             "link": {"cloud": {"doubao": {"api_key": "k"}}}
         }));
         assert_eq!(
-            cloud_status_of(&no_chinese, true).doubao.reason.as_deref(),
+            cloud_status_of(&no_chinese, true).providers["doubao"]
+                .reason
+                .as_deref(),
             Some("s2s_needs_chinese")
         );
 
@@ -3171,7 +3202,7 @@ mod link_status_tests {
                 "api_key": "k", "voice": "zh_female_vv_uranus_bigtts"
             }}}
         }));
-        let s = cloud_status_of(&voice_target, true).doubao;
+        let s = &cloud_status_of(&voice_target, true).providers["doubao"];
         assert_eq!(s.reason.as_deref(), Some("voice_unsupported"));
         assert_ne!(
             s.reason.as_deref(),
@@ -3183,7 +3214,7 @@ mod link_status_tests {
         let voice_unknown = cfg(json!({
             "link": {"cloud": {"doubao": {"api_key": "k", "voice": "not-a-voice"}}}
         }));
-        let s = cloud_status_of(&voice_unknown, true).doubao;
+        let s = &cloud_status_of(&voice_unknown, true).providers["doubao"];
         assert_eq!(s.reason.as_deref(), Some("voice_unknown"));
         assert_ne!(
             s.reason.as_deref(),
@@ -3197,7 +3228,9 @@ mod link_status_tests {
             "link": {"cloud": {"doubao": {"api_key": "k"}}}
         }));
         assert_eq!(
-            cloud_status_of(&bad_lang, true).doubao.reason.as_deref(),
+            cloud_status_of(&bad_lang, true).providers["doubao"]
+                .reason
+                .as_deref(),
             Some("lang_invalid")
         );
 
@@ -3207,7 +3240,7 @@ mod link_status_tests {
                 "api_key": "k", "voice": "not-a-voice", "mode": "s2t"
             }}}
         }));
-        assert!(cloud_status_of(&s2t_voice, true).doubao.available);
+        assert!(cloud_status_of(&s2t_voice, true).providers["doubao"].available);
     }
 
     /// 凭据预检通过后，任何校验失败都不得再折成 `key_missing`（用户已填对 Key 时最误导）。
@@ -3240,7 +3273,9 @@ mod link_status_tests {
             "mode": "live", "model": ""
         }}}}));
         assert_eq!(
-            cloud_status_of(&bad, true).gemini.reason.as_deref(),
+            cloud_status_of(&bad, true).providers["gemini"]
+                .reason
+                .as_deref(),
             Some("location_unsupported"),
             "非法区域格式先于模型报"
         );
@@ -3249,14 +3284,16 @@ mod link_status_tests {
             "mode": "live", "model": ""
         }}}}));
         assert_eq!(
-            cloud_status_of(&regional, true).gemini.reason.as_deref(),
+            cloud_status_of(&regional, true).providers["gemini"]
+                .reason
+                .as_deref(),
             Some("model_missing"),
             "合法非 global 区域放行"
         );
         let api_key_no_project = cfg(json!({"link": {"cloud": {"gemini": {
             "auth": "api_key", "api_key": "k", "project": "", "location": "us-central1"
         }}}}));
-        assert!(cloud_status_of(&api_key_no_project, false).gemini.available);
+        assert!(cloud_status_of(&api_key_no_project, false).providers["gemini"].available);
     }
 }
 

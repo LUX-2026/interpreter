@@ -85,7 +85,7 @@ describe('deriveSharedState：在听原因与顺序', () => {
       }),
     );
     expect(s.listen.reasons).toEqual(['subtitle', 'listen_voice', 'record', 'minutes']);
-    expect(s.listen.text).toBe('在听 · 翻译字幕、听译文、记录、及时总结');
+    expect(s.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译字幕、听译文、记录、及时总结');
     expect(s.listen.active).toBe(true);
   });
 
@@ -99,14 +99,14 @@ describe('deriveSharedState：在听原因与顺序', () => {
       }),
     );
     expect(s.listen.reasons).toEqual(['record', 'minutes']);
-    expect(s.listen.text).toBe('在听 · 记录、及时总结');
+    expect(s.listen.text).toBe('正在接收对方声音（系统声音）→ 记录、及时总结');
   });
 
-  it('全关：没在听', () => {
+  it('全关：旁听已关', () => {
     const s = deriveSharedState(input());
     expect(s.listen.active).toBe(false);
     expect(s.listen.reasons).toEqual([]);
-    expect(s.listen.text).toBe('没在听');
+    expect(s.listen.text).toBe('旁听已关');
   });
 
   it('受限且实际没跑：不列进原因；全部受限时显示没在听', () => {
@@ -119,7 +119,7 @@ describe('deriveSharedState：在听原因与顺序', () => {
       }),
     );
     expect(partial.listen.reasons).toEqual(['record']);
-    expect(partial.listen.text).toBe('在听 · 记录');
+    expect(partial.listen.text).toBe('正在接收对方声音（系统声音）→ 记录');
 
     const allBlocked = deriveSharedState(
       input({
@@ -132,7 +132,7 @@ describe('deriveSharedState：在听原因与顺序', () => {
       }),
     );
     expect(allBlocked.listen.active).toBe(false);
-    expect(allBlocked.listen.text).toBe('没在听');
+    expect(allBlocked.listen.text).toBe('旁听已关');
   });
 
   it('运行关 = 没在听（即使消费者意愿值还开着）', () => {
@@ -143,7 +143,7 @@ describe('deriveSharedState：在听原因与顺序', () => {
       }),
     );
     expect(s.listen.active).toBe(false);
-    expect(s.listen.text).toBe('没在听');
+    expect(s.listen.text).toBe('已停止 · 不采集不翻译');
   });
 
   it('一直说开着只由 speak.mode=auto 且运行开派生', () => {
@@ -197,7 +197,7 @@ describe('fromBackend：真实装配点（tray_state + 配置快照）', () => {
       }),
     );
     expect(trayOff.runEnabled).toBe(false);
-    expect(trayOff.listen.text).toBe('没在听');
+    expect(trayOff.listen.text).toBe('已停止 · 不采集不翻译');
     const trayOn = deriveSharedState(
       fromBackend({
         tray: trayFixture({ run_enabled: true }),
@@ -214,7 +214,7 @@ describe('fromBackend：真实装配点（tray_state + 配置快照）', () => {
         config: { run: { enabled: true }, listen: { enabled: true } },
       }),
     );
-    expect(derived.listen.text).toBe('在听 · 翻译字幕、记录');
+    expect(derived.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译字幕、记录');
   });
 
   it('听译文从 listen.voice 读取并强制翻译字幕；及时总结从 llm.tasks.minutes.enabled 读取', () => {
@@ -237,7 +237,7 @@ describe('fromBackend：真实装配点（tray_state + 配置快照）', () => {
         config: { subtitle: { enabled: true } },
       }),
     );
-    expect(blocked.listen.text).toBe('没在听');
+    expect(blocked.listen.text).toBe('旁听已关');
     expect(blocked.conclusion.level).toBe('restricted');
 
     const micDenied = deriveSharedState(
@@ -320,7 +320,7 @@ describe('#153 权限 / 来源腿 / 流快照 → 在听与结论', () => {
 
     const i = fromBackend({ tray, config: listenConfig });
     const d = deriveSharedState(i);
-    expect(d.listen.text).toBe('没在听');
+    expect(d.listen.text).toBe('旁听已关');
     expect(i.problems.permissionUnknown).toBe(true);
     expect(d.conclusion.level).toBe('restricted');
   });
@@ -355,7 +355,7 @@ describe('#153 权限 / 来源腿 / 流快照 → 在听与结论', () => {
     });
     const d = deriveSharedState(i);
     expect(i.problems.permissionUnknown).toBe(false);
-    expect(d.listen.text).toBe('在听 · 翻译字幕');
+    expect(d.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译字幕');
     expect(d.conclusion.level).toBe('ready');
   });
 
@@ -370,7 +370,7 @@ describe('#153 权限 / 来源腿 / 流快照 → 在听与结论', () => {
       config: listenConfig,
     });
     const d = deriveSharedState(i);
-    expect(d.listen.text).toBe('没在听');
+    expect(d.listen.text).toBe('旁听已关');
     expect(d.conclusion.level).toBe('restricted');
 
     const legacy = fromBackend({
@@ -390,7 +390,7 @@ describe('#153 权限 / 来源腿 / 流快照 → 在听与结论', () => {
       config: listenConfig,
     });
     const d = deriveSharedState(i);
-    expect(d.listen.text).toBe('在听 · 翻译字幕');
+    expect(d.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译字幕');
     expect(i.problems.permissionUnknown).toBe(false);
     expect(d.conclusion.level).toBe('ready');
   });
@@ -405,7 +405,7 @@ describe('#153 权限 / 来源腿 / 流快照 → 在听与结论', () => {
       config: listenConfig,
     });
     const d = deriveSharedState(i);
-    expect(d.listen.text).toBe('在听（麦克风） · 翻译字幕');
+    expect(d.listen.text).toBe('正在接收对方声音（房间麦）→ 翻译字幕');
     expect(i.problems.restricted).toBe(false);
     expect(i.problems.permissionUnknown).toBe(true);
     expect(d.conclusion.level).toBe('permission_unknown');
@@ -424,7 +424,7 @@ describe('#153 权限 / 来源腿 / 流快照 → 在听与结论', () => {
       config: listenConfig,
     });
     const systemSilent = deriveSharedState(systemSilentInput);
-    expect(systemSilent.listen.text).toBe('在听（麦克风） · 翻译字幕');
+    expect(systemSilent.listen.text).toBe('正在接收对方声音（房间麦）→ 翻译字幕');
     expect(systemSilentInput.problems.restricted).toBe(false);
 
     const sourceSilent = deriveSharedState(
@@ -437,7 +437,7 @@ describe('#153 权限 / 来源腿 / 流快照 → 在听与结论', () => {
         config: listenConfig,
       }),
     );
-    expect(sourceSilent.listen.text).toBe('没在听');
+    expect(sourceSilent.listen.text).toBe('旁听已关');
     expect(sourceSilent.conclusion.level).toBe('restricted');
   });
 
@@ -451,7 +451,7 @@ describe('#153 权限 / 来源腿 / 流快照 → 在听与结论', () => {
       config: listenConfig,
     });
     const d = deriveSharedState(i);
-    expect(d.listen.text).toBe('在听 · 翻译字幕');
+    expect(d.listen.text).toBe('正在接收对方声音（房间麦）→ 翻译字幕');
     expect(i.problems.permissionUnknown).toBe(false);
     expect(d.conclusion.level).toBe('ready');
   });
@@ -487,7 +487,7 @@ describe('#153 权限 / 来源腿 / 流快照 → 在听与结论', () => {
     const i = fromBackend({ tray: trayFixture({ health: 'ok' }), config: listenConfig });
     const d = deriveSharedState(i);
     expect(i.problems.permissionUnknown).toBe(false);
-    expect(d.listen.text).toBe('在听 · 翻译字幕');
+    expect(d.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译字幕');
   });
 });
 
@@ -501,7 +501,7 @@ describe('三窗口一致性：各自实例化、读同一后端来源', () => {
     const tray = trayFixture({ record_on: false });
     // 初始都没在听
     windows.forEach((w) => w.emit(tray));
-    stores.forEach((s) => expect(s.derived.listen.text).toBe('没在听'));
+    stores.forEach((s) => expect(s.derived.listen.text).toBe('旁听已关'));
 
     // 关字幕、开记录 → 三个窗口同时变成「在听 · 记录」
     const recordOn = trayFixture({ record_on: true });
@@ -511,7 +511,7 @@ describe('三窗口一致性：各自实例化、读同一后端来源', () => {
     expect(stores[0]!.derived).toEqual(canonical);
     expect(stores[1]!.derived).toEqual(canonical);
     expect(stores[2]!.derived).toEqual(canonical);
-    expect(stores[0]!.derived.listen.text).toBe('在听 · 记录');
+    expect(stores[0]!.derived.listen.text).toBe('正在接收对方声音（系统声音）→ 记录');
     stores.forEach((s) => s.dispose());
   });
 

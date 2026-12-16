@@ -16,6 +16,7 @@
   import { announceMinutesSeen } from '$lib/window/minutesSeen';
   import HistoryPage from '$lib/history/HistoryPage.svelte';
   import SettingsShell from '$lib/settings/SettingsShell.svelte';
+  import { isMinutesAiConfigured } from '$lib/link/scheme';
   import { deriveTranslateRealtime } from '$lib/settings/ai/logic';
   import { loadSetupState } from '$lib/settings/ai/services';
   import type { ConfigView } from '$lib/settings/types';
@@ -503,6 +504,9 @@
           focus={histFocus}
           recording={home.rec}
           recBusy={home.recBusy}
+          minutesAvailable={home.config ? isMinutesAiConfigured(home.config) : false}
+          configLoadFailed={home.config === null && home.configState === 'failed'}
+          onRetryConfig={() => void home.refreshConfig()}
           onToggleRecord={(on) => void home.setRecord(on)}
           notify={notifyHistory}
           onGoSettings={() => go('settings')}

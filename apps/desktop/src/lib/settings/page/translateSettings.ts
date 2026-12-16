@@ -81,8 +81,7 @@ interface StatusLike {
 }
 
 function statusOf(status: CloudStatusDto | null | undefined, provider: Provider): StatusLike | null {
-  if (!status) return null;
-  return provider === 'gemini' ? status.gemini : status.doubao;
+  return status?.providers?.[provider] ?? null;
 }
 
 function backendKind(view: ConfigView | null | undefined, id: string): string {

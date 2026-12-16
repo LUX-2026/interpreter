@@ -109,6 +109,26 @@ export function conclusionLine(derived: Pick<SharedDerivedState, 'conclusion'>):
   };
 }
 
+/** 合并「七态 + 结论 + 相位 + 在听」为 1 句明确主状态（Panel 顶部唯一只读主状态）。 */
+export function primaryRunStatus(
+  derived: Pick<SharedDerivedState, 'runEnabled' | 'listen' | 'conclusion' | 'onAir'>,
+  phaseLine: string | null = null,
+): string {
+  if (!derived.runEnabled) return derived.listen.text;
+  const abnormal = sevenStateAbnormal(derived);
+  const conclusion = derived.conclusion.text;
+  let base: string;
+  if (abnormal) {
+    const stateText = sevenStateText(derived);
+    base = stateText === conclusion ? conclusion : `${stateText} · ${conclusion}`;
+  } else if (derived.listen.active && derived.conclusion.level === 'ready') {
+    base = derived.listen.text;
+  } else {
+    base = conclusion;
+  }
+  return phaseLine ? `${base} · ${phaseLine}` : base;
+}
+
 /** 运行关着且面板里做过设备改动：组尾提示「开运行后生效」（U-07）。 */
 export function deviceHintVisible(runEnabled: boolean, deviceTouched: boolean): boolean {
   return !runEnabled && deviceTouched;

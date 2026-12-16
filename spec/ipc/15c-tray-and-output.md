@@ -9,7 +9,7 @@
 - **一键全停/恢复 与 静音我的麦克风 是两项**：全停=`cmd.panic`（⌃⌥X，全停后同一位置变「恢复」=`cmd.stop.resume`）；静音=`cmd.speak.mute_toggle`（`hotkeys.mute`，默认空不显示键位）。
 - **记录**：`cmd.record.toggle`，勾选读 `record_on`。**退出**：仅 `meeting_active`（记录中/发言进行中，沿用 1C-a 语义）才确认；确认是行内形态（不用模态 NSAlert）：首次点击置 `quit_ask`（5 秒有效），菜单重建为说明行+[退出/保存并退出][取消]；原生无法在点击后自动重弹菜单，降级为「点击后再打开菜单即见确认形态」（真机项）。
 - **新增 quick id**：`cmd.undo.last`（=`speak_undo`，撤回窗口期间菜单首项）、`cmd.scene.next`（=⌃⌥G `scene_next`）。`cmd.plan.apply` 不另立：常用方案切换沿用既有 `scene.<id>`（=`scene_apply`）。
-- **图标（06 §3.3a 方案 B）**：运行时由 `tray/icon.rs` 绘制 36×36 单色模板图（`icon_as_template(true)`，无需新资源/新依赖）：形状=准备中虚线圈/全停双竖线/静音斜杠/翻译开实心/不翻译空心；角标全用模板内不透明形状（红点=记录中、三角=有事要处理、问号=等你确认、勾=刚送出），不靠颜色；tooltip=`menu.tooltip`。
+- **图标（固定单一品牌轮廓）**：运行时由 `tray/icon.rs` 绘制 36×36 单色模板图（`icon_as_template(true)`，无需新资源/新依赖）：固定单一品牌主轮廓（取消准备中/工作/一直说/停用 4 态形状变形及帧动画；`RunOff` 仅降低轮廓透明度，`Muted` 叠静音斜杠）；角标全用模板内不透明形状（圆点=记录中、三角=真阻塞告警，**废除 `selftest_needs_badge` 过期快照依赖**、改用实时路径门控就绪真值、问号=等你确认、勾=刚送出），不靠颜色；tooltip=`menu.tooltip`（明确表达「状态 + 旁听/发言渠道（本地/文字/Gemini Live/豆包 Live）」，全停先判 `stopped` 显示 `tray.status.emergency_stop`）。
 
 ### 输出设备读取（保留）
 

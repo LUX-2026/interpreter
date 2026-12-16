@@ -9,11 +9,9 @@
   import Group from './Group.svelte';
   import {
     conclusionLine,
-    listeningText,
+    primaryRunStatus,
     runActionKey,
     runRowLabel,
-    sevenStateAbnormal,
-    sevenStateText,
   } from './panel-model';
 
   let {
@@ -51,14 +49,8 @@
     void permissionDenied;
   });
 
-  const status = $derived.by(() => {
-    if (!sevenStateAbnormal({ ...state, runEnabled })) return null;
-    const text = sevenStateText({ ...state, runEnabled });
-    // 票 21：受限时七态与结论同为「受限」，只由结论行说一次。
-    return text === conclusionLine(state).text ? null : text;
-  });
   const conclusion = $derived(conclusionLine(state));
-  const listening = $derived(listeningText(state));
+  const primaryStatus = $derived(primaryRunStatus(state, phaseLine));
 </script>
 
 <Group id="run" title={t('panel.run.title')}>
@@ -72,14 +64,14 @@
     />
   </div>
 
-  <!-- 只读事实：结论回答「能不能用」，管道事实回答「有没有在跑」；两层同处一块，不再与开关读成三条并列状态。 -->
+  <!-- 只读事实：合并七态 + 结论 + 相位 + 旁听状态为 1 句明确主状态。 -->
   <div class="readonly" data-testid="panel-run-readonly">
-    {#if status}
-      <p class="status" data-testid="panel-run-status">{status}</p>
-    {/if}
-
     <div class="conclusion-block" data-role="conclusion">
-      <p class="conclusion" data-testid="panel-run-conclusion">
+      <p
+        class="conclusion"
+        data-testid="panel-run-conclusion"
+        data-listening={state.listen.active ? 'true' : 'false'}
+      >
         <span
           class="conclusion-dot"
           data-testid="panel-run-conclusion-dot"
@@ -87,7 +79,7 @@
           style:background={dotColor(state.conclusion.level)}
           aria-hidden="true"
         ></span>
-        <span>{conclusion.text}</span>
+        <span>{primaryStatus}</span>{#if phaseLine}<span class="phase" aria-hidden="true"></span>{/if}
         {#if conclusion.fixable}
           <button type="button" class="link panel-link" data-testid="panel-run-go-fix" onclick={() => onGoFix?.()}>
             {t('panel.run.go_fix')}
@@ -114,17 +106,6 @@
           </button>
         </p>
       {/if}
-    </div>
-
-    <div class="pipeline" data-role="pipeline">
-      {#if phaseLine}
-        <p class="phase" data-testid="panel-run-phase" role="status">{phaseLine}</p>
-      {/if}
-
-      <p class="listen" data-testid="panel-run-listen" data-listening={state.listen.active ? 'true' : 'false'}>
-        <span class="dot" class:on={state.listen.active} aria-hidden="true"></span>
-        <span>{listening}</span>
-      </p>
     </div>
   </div>
 
@@ -158,23 +139,14 @@
     border-left: 2px solid var(--line);
   }
 
-  .conclusion-block,
-  .pipeline {
+  .conclusion-block {
     display: flex;
     flex-direction: column;
     gap: 2px;
   }
 
-  .status {
-    margin: 0;
-    font-size: var(--fs-body);
-    font-weight: 600;
-  }
-
   .conclusion,
-  .phase,
-  .restart,
-  .listen {
+  .restart {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -202,21 +174,6 @@
 
   .phase {
     color: var(--ink-2);
-  }
-
-  /* 在听 = ink 实心圆点；没在听 = ink-3 空心圆点（令牌 §2.3 R15）；文字本身区分，不靠颜色。 */
-  .dot {
-    box-sizing: border-box;
-    flex: none;
-    width: 7px;
-    height: 7px;
-    border: 1px solid var(--ink-3);
-    border-radius: 50%;
-  }
-
-  .dot.on {
-    border-color: var(--ink);
-    background: var(--ink);
   }
 
   /* 命中区与皮肤在 styles/panel.css 的 .panel-link（票 18）。 */

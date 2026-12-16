@@ -26,6 +26,7 @@
     onUndoReplace,
     picked,
     onToggleSelect,
+    minutesAvailable = true,
   }: {
     session: SessionSummary;
     selected: number | null;
@@ -46,6 +47,7 @@
     /** 批量删除的勾选集合（票 78）。 */
     picked: ReadonlySet<number>;
     onToggleSelect: (id: number, next: boolean) => void;
+    minutesAvailable?: boolean;
   } = $props();
 
   const live = $derived(isLiveRecord(session, newestId, recording));
@@ -364,7 +366,7 @@
               <button type="button" role="menuitem" class="rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-body text-[var(--ink)] hover:bg-[var(--surface-2)]" data-testid="hp-menu-rename" onclick={startRename}>
                 {t('history.menu.rename')}
               </button>
-              <button type="button" role="menuitem" class="rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-body text-[var(--ink)] hover:bg-[var(--surface-2)]" data-testid="hp-menu-summary" onclick={() => { menuOpen = false; onGenerateSummary?.(session.id); }}>
+              <button type="button" role="menuitem" class="rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-body text-[var(--ink)] hover:bg-[var(--surface-2)] disabled:cursor-not-allowed disabled:opacity-50" data-testid="hp-menu-summary" disabled={!minutesAvailable} title={minutesAvailable ? undefined : t('minutes.need_text_llm')} onclick={() => { if (!minutesAvailable) return; menuOpen = false; onGenerateSummary?.(session.id); }}>
                 {t('history.menu.summary')}
               </button>
               <button type="button" role="menuitem" class="rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-body text-[var(--ink)] hover:bg-[var(--surface-2)]" data-testid="hp-menu-replace" onclick={() => void startReplace()}>

@@ -61,6 +61,7 @@
     onReplace,
     onUndoReplace,
     onToggleSelect,
+    minutesAvailable = true,
     detail,
   }: {
     query: string;
@@ -95,6 +96,7 @@
     onReplace: (id: number, from: string, to: string) => Promise<ReplaceSaveResult>;
     onUndoReplace: (opId: number, id: number) => Promise<EditUndoResult>;
     onToggleSelect: (id: number, next: boolean) => void;
+    minutesAvailable?: boolean;
     detail: Snippet;
   } = $props();
 
@@ -353,13 +355,13 @@
         {#if groups.today.length > 0}
           <div class="hist-group" data-testid="hp-group-card-today">
             <h3 class="hist-group-title" data-testid="hp-group-today">{t('history.date.today')}</h3>
-            <HistoryRecordList sessions={groups.today} selected={selectedId} onSelect={onPick} {recording} {newestId} {onRename} {onDelete} {onStop} {onGenerateSummary} {onReplacePreview} {onReplace} {onUndoReplace} {picked} {onToggleSelect} />
+            <HistoryRecordList sessions={groups.today} selected={selectedId} onSelect={onPick} {recording} {newestId} {onRename} {onDelete} {onStop} {onGenerateSummary} {onReplacePreview} {onReplace} {onUndoReplace} {picked} {onToggleSelect} {minutesAvailable} />
           </div>
         {/if}
         {#if groups.yesterday.length > 0}
           <div class="hist-group" data-testid="hp-group-card-yesterday">
             <h3 class="hist-group-title" data-testid="hp-group-yesterday">{t('history.date.yesterday')}</h3>
-            <HistoryRecordList sessions={groups.yesterday} selected={selectedId} onSelect={onPick} {recording} {newestId} {onRename} {onDelete} {onStop} {onGenerateSummary} {onReplacePreview} {onReplace} {onUndoReplace} {picked} {onToggleSelect} />
+            <HistoryRecordList sessions={groups.yesterday} selected={selectedId} onSelect={onPick} {recording} {newestId} {onRename} {onDelete} {onStop} {onGenerateSummary} {onReplacePreview} {onReplace} {onUndoReplace} {picked} {onToggleSelect} {minutesAvailable} />
           </div>
         {/if}
         {#if groups.months.length > 0}
@@ -378,7 +380,7 @@
                   {m.label}
                 </button>
                 {#if monthOpen(m)}
-                  <HistoryRecordList sessions={m.sessions} selected={selectedId} onSelect={onPick} {recording} {newestId} {onRename} {onDelete} {onStop} {onGenerateSummary} {onReplacePreview} {onReplace} {onUndoReplace} {picked} {onToggleSelect} />
+                  <HistoryRecordList sessions={m.sessions} selected={selectedId} onSelect={onPick} {recording} {newestId} {onRename} {onDelete} {onStop} {onGenerateSummary} {onReplacePreview} {onReplace} {onUndoReplace} {picked} {onToggleSelect} {minutesAvailable} />
                 {/if}
               </div>
             {/each}

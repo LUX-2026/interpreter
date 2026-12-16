@@ -17,6 +17,8 @@
     path = undefined,
     applies = undefined,
     help = '',
+    scopeBadge = undefined,
+    capPill = undefined,
     children,
     below,
   }: {
@@ -32,6 +34,10 @@
     applies?: 'next' | 'session' | 'restart';
     /** 可删的补充说明：行标题旁出一个问号 HelpTip（N-832）；关键信息仍放 description。 */
     help?: string;
+    /** 通道作用域角标（如 `[用于旁听朗读]`、`[仅发言麦克风]`）。 */
+    scopeBadge?: string;
+    /** 能力限制胶囊（仅在有限制/不生效时渲染，正常全支持零噪音）。 */
+    capPill?: { label: string; warn?: boolean } | null;
     children?: Snippet;
     /** 行标题与控件之下就地展开的整行内容（票 09「同网络看字幕」开态详情）。 */
     below?: Snippet;
@@ -47,8 +53,15 @@
 
 <div class="setting-row" data-testid={testid} data-setting-row={testid} data-setting-path={path}>
   <div class="min-w-0" data-row-label>
-    <span class="flex items-center gap-1">
+    <span class="flex flex-wrap items-center gap-1.5">
       <span id={`lbl-${testid}`} class="block text-body font-medium">{title}</span>
+      {#if scopeBadge}<Badge tone="neutral" data-testid="scope-{testid}">{scopeBadge}</Badge>{/if}
+      {#if capPill}
+        <span class="cap-pill" data-testid="cap-pill-{testid}">
+          {#if capPill.warn !== false}<span class="cap-dot" aria-hidden="true"></span>{/if}
+          <span>{capPill.label}</span>
+        </span>
+      {/if}
       {#if changed}<Badge tone="listen" data-testid="changed-{testid}">{t('settings.changed')}</Badge>{/if}
       {#if help}<HelpTip text={help} testid="help-{testid}" />{/if}
     </span>
@@ -97,6 +110,25 @@
     /* 评审 P1-6：按行自身宽度切换两行，而不是按视口——弹框（520）与设置页（更宽）同屏共存。 */
     container-type: inline-size;
     container-name: setting-row;
+  }
+  .cap-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 1px 8px;
+    border-radius: var(--radius-pill);
+    background: var(--raised);
+    border: 1px solid var(--hairline);
+    color: var(--ink-2);
+    font-size: var(--fs-small);
+    line-height: 1.4;
+  }
+  .cap-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--state-warn);
+    flex: none;
   }
   .setting-row:last-child {
     border-bottom: 0;

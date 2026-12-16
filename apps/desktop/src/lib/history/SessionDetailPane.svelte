@@ -43,6 +43,9 @@
     readOnly,
     speakerColors,
     provider,
+    minutesAvailable = true,
+    configLoadFailed = false,
+    onRetryConfig,
     query,
     searchActive,
     hitsEmpty,
@@ -69,6 +72,9 @@
     readOnly: boolean;
     speakerColors: 'auto' | 'off';
     provider: string;
+    minutesAvailable?: boolean;
+    configLoadFailed?: boolean;
+    onRetryConfig?: () => void;
     query: string;
     searchActive: boolean;
     hitsEmpty: boolean;
@@ -607,6 +613,9 @@
         {timely}
         {lines}
         {provider}
+        {minutesAvailable}
+        {configLoadFailed}
+        {onRetryConfig}
         generating={genBusy}
         failed={genFailed}
         bind:panel={genPanel}

@@ -38,9 +38,11 @@ const cfg = (over: Record<string, unknown> = {}): ConfigView => ({
 });
 
 const status: CloudStatusDto = {
-  gemini: { available: true, reason: null },
-  doubao: { available: false, reason: 'credentials_missing' },
-} as CloudStatusDto;
+  providers: {
+    gemini: { available: true, reason: null },
+    doubao: { available: false, reason: 'credentials_missing' },
+  },
+};
 
 function services(over: Partial<typeof realAiServices> = {}) {
   return {

@@ -228,6 +228,10 @@ describe('完成页四分支（票 37，WA-9 / WA-10 / WA-12）', () => {
     expect(v.rows).toEqual([]);
     expect(v.vmicHint).toBe(true);
     expect(v.vmicSuggestion).toBe(true);
+
+    const pureListen = completionView({ missing: [], vmicState: 'not_installed', speakEnabled: false });
+    expect(pureListen.vmicHint).toBe(false);
+    expect(pureListen.vmicSuggestion).toBe(false);
   });
 
   it('任意地基缺失：还差一步，按固定顺序只列缺失项；虚拟麦未装只加能力行、不出会前建议', () => {

@@ -284,7 +284,7 @@ describe('运行关：其余可见但置灰，设备与出口例外', () => {
     expect(wraps.every((el) => el.inert)).toBe(true);
   });
 
-  it('运行关：不常显七态（正常态折叠），在听「没在听」，设备组尾写「开运行后生效」', () => {
+  it('运行关：合并主状态写「已停止 · 不采集不翻译」，设备组尾写「开运行后生效」', () => {
     render(
       PanelBody,
       props({
@@ -293,7 +293,7 @@ describe('运行关：其余可见但置灰，设备与出口例外', () => {
       }),
     );
     expect(screen.queryByTestId('panel-run-status')).toBeNull();
-    expect(screen.getByTestId('panel-run-listen')).toHaveTextContent('没在听');
+    expect(screen.getByTestId('panel-run-conclusion')).toHaveTextContent('已停止 · 不采集不翻译');
     expect(screen.getByTestId('panel-device-after-run')).toHaveTextContent('开运行后生效');
   });
 });
@@ -352,11 +352,11 @@ describe('七态（只读，与字幕顶栏同一套词）', () => {
         problems: { ...baseInput().problems, translateDown: true },
       }),
     ],
-  ])('异常态「%s」常显且只有这一行', (text, input) => {
+  ])('异常态「%s」合并进唯一主状态行', (text, input) => {
     expect(sevenState(deriveSharedState(input as SharedDerivedInput))).toBeDefined();
     render(PanelBody, props({ derived: deriveSharedState(input as SharedDerivedInput) }));
-    expect(screen.getByTestId('panel-run-status').textContent).toBe(text);
-    expect(screen.getAllByTestId('panel-run-status')).toHaveLength(1);
+    expect(screen.getByTestId('panel-run-conclusion')).toHaveTextContent(text);
+    expect(screen.getAllByTestId('panel-run-conclusion')).toHaveLength(1);
   });
 
   it('受限只由结论行说一次，不再重复七态行（票 21）', () => {
@@ -389,25 +389,25 @@ describe('七态（只读，与字幕顶栏同一套词）', () => {
         ),
       }),
     );
-    const status = screen.getByTestId('panel-run-status');
-    expect(status.querySelector('button')).toBeNull();
+    const status = screen.getByTestId('panel-run-conclusion');
+    expect(status).toHaveTextContent('原声 ←');
     expect(status.getAttribute('role')).toBeNull();
   });
 
-  it('链路相位行只在有值时出现，且留在运行组内（不挤进开关行）', () => {
+  it('链路相位合并进唯一主状态行，且留在运行组内（不挤进开关行）', () => {
     render(PanelBody, props());
-    expect(screen.queryByTestId('panel-run-phase')).toBeNull();
+    expect(screen.getByTestId('panel-run-conclusion')).not.toHaveTextContent('连接中');
     cleanup();
     render(PanelBody, props({ phaseLine: '连接中' }));
-    const line = screen.getByTestId('panel-run-phase');
+    const line = screen.getByTestId('panel-run-conclusion');
     expect(line).toHaveTextContent('连接中');
     const runGroup = screen.getByTestId('panel-shell').querySelector('[data-group="run"]');
     expect(runGroup).toContainElement(line);
   });
 });
 
-describe('结论行与在听行', () => {
-  it('结论与管道状态分层：开关行独立，结论在管道之前，不再读成三条并列状态（票 06）', () => {
+describe('结论行与主状态合并', () => {
+  it('合并后只读区只有 1 句明确主状态，开关行独立（不重复堆叠 4 行）', () => {
     const input = baseInput({
       consumers: {
         subtitle: { on: true, available: true },
@@ -421,22 +421,14 @@ describe('结论行与在听行', () => {
     const switchRow = screen.getByTestId('panel-run-switch-row');
     const readonly = screen.getByTestId('panel-run-readonly');
     const conclusion = screen.getByTestId('panel-run-conclusion');
-    const listen = screen.getByTestId('panel-run-listen');
 
-    // 开关是动作，只读事实在另一个容器；三者仍各自可见。
     expect(switchRow).toHaveTextContent('运行中');
     expect(switchRow).not.toContainElement(readonly);
     expect(readonly).toContainElement(conclusion);
-    expect(readonly).toContainElement(listen);
-    expect(conclusion).toHaveTextContent('可以开会了');
-    expect(listen).toHaveTextContent('在听 · 翻译字幕');
-
-    // 结论（能不能用）先于管道（有没有在跑）。
-    expect(conclusion.closest('[data-role="conclusion"]')).not.toBeNull();
-    expect(listen.closest('[data-role="pipeline"]')).not.toBeNull();
-    expect(
-      conclusion.compareDocumentPosition(listen) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    expect(conclusion).toHaveTextContent('正在接收对方声音（系统声音）→ 翻译字幕');
+    expect(screen.queryByTestId('panel-run-status')).toBeNull();
+    expect(screen.queryByTestId('panel-run-listen')).toBeNull();
+    expect(screen.queryByTestId('panel-run-phase')).toBeNull();
   });
 
   it('结论是运行组最大文字、独占一行；「运行中」回到开关行名（票 21）', () => {
@@ -507,7 +499,7 @@ describe('结论行与在听行', () => {
     expect(screen.getByTestId('panel-run-conclusion-dot')).toHaveAttribute('data-level', 'restricted');
   });
 
-  it('只显示最严重一条，其余折成「还有 N 项」；在听按固定顺序列出原因', () => {
+  it('只显示最严重一条，其余折成「还有 N 项」；合并主状态保留受限结论', () => {
     const input = baseInput({
       consumers: {
         subtitle: { on: true, available: true },
@@ -526,14 +518,12 @@ describe('结论行与在听行', () => {
     render(PanelBody, props({ derived: deriveSharedState(input) }));
     expect(screen.getByTestId('panel-run-conclusion')).toHaveTextContent('受限');
     expect(screen.getByTestId('panel-run-extra')).toHaveTextContent('还有 3 项');
-    expect(screen.getByTestId('panel-run-listen')).toHaveTextContent('在听 · 翻译字幕、听译文、记录');
   });
 
-  it('在听行不是第五个开关：没有 switch / button', () => {
+  it('只读主状态不是第五个开关：运行组只有一个 switch', () => {
     render(PanelBody, props());
-    const line = screen.getByTestId('panel-run-listen');
+    const line = screen.getByTestId('panel-run-conclusion');
     expect(within(line).queryByRole('switch')).toBeNull();
-    expect(within(line).queryByRole('button')).toBeNull();
     // 运行组只有运行总开关一个开关。
     expect(within(screen.getByTestId('panel-run-group')).getAllByRole('switch')).toHaveLength(1);
   });
@@ -623,6 +613,10 @@ describe('听、说、记', () => {
     expect(onToggleRecord).toHaveBeenCalledWith(false);
     await fireEvent.click(screen.getByRole('switch', { name: '及时总结开关' }));
     expect(onToggleMinutes).toHaveBeenCalledWith(false);
+
+    cleanup();
+    render(PanelBody, props({ minutesAvailable: false }));
+    expect(screen.getByTestId('panel-minutes-hint')).toHaveTextContent('需配置文字模型以生成纪要');
   });
 });
 

@@ -231,8 +231,10 @@ describe('AI 服务页逻辑', () => {
     expect(aiConfigured(cloudBoth, null)).toBe(false);
     expect(
       aiConfigured(cloudBoth, {
-        gemini: { available: true, reason: null },
-        doubao: { available: false, reason: null },
+        providers: {
+          gemini: { available: true, reason: null },
+          doubao: { available: false, reason: null },
+        },
       }),
     ).toBe(true);
   });
@@ -461,8 +463,10 @@ describe('translateInlineState 按方案判定（N-1298）', () => {
       },
     });
     const okCloud = {
-      gemini: { available: true, reason: null },
-      doubao: { available: false, reason: null },
+      providers: {
+        gemini: { available: true, reason: null },
+        doubao: { available: false, reason: null },
+      },
     };
     expect(translateInlineState(cfg, false, null)).toMatchObject({ kind: 'missing_key', reason: 'cloud_status_unknown' });
     expect(translateInlineState(cfg, false, okCloud)).toEqual({
@@ -508,8 +512,10 @@ describe('translateInlineState 按方案判定（N-1298）', () => {
       },
     });
     const okCloud = {
-      gemini: { available: true, reason: null },
-      doubao: { available: false, reason: null },
+      providers: {
+        gemini: { available: true, reason: null },
+        doubao: { available: false, reason: null },
+      },
     };
     expect(translateInlineState(cfg, false, okCloud)).toEqual({
       kind: 'in_use',

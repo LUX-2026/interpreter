@@ -15,9 +15,11 @@
   import { getPath } from '../logic';
   import { ADC_LOGIN_COMMAND, AUTH_LABEL_KEY, adcState, apiKeyState, type AuthState } from '../page/cloud.logic';
   import {
+    LIVE_PROVIDER_LIST,
     modeLabel,
     modeNote,
     MODE_OPTIONS,
+    providerDescriptor,
     providerLabel,
     type Provider,
   } from '$lib/link/scheme';
@@ -145,7 +147,7 @@
   });
 
   const provider = $derived<Provider>(draft.provider);
-  const isDoubao = $derived(provider === 'doubao');
+  const desc = $derived(providerDescriptor(provider));
   const consentNeeded = $derived(draft.consented[provider] !== true);
   const gemini = $derived(draft.gemini);
   const doubao = $derived(draft.doubao);
@@ -159,13 +161,13 @@
         : 'logged_out',
   );
   const authText = $derived(
-    isDoubao
+    desc.authKind === 'api_key_or_pair'
       ? t(AUTH_LABEL_KEY[doubaoAuthState] as MessageKey)
       : gemini.auth === 'adc'
         ? t(AUTH_LABEL_KEY[adc] as MessageKey)
         : t(AUTH_LABEL_KEY[geminiKeyState] as MessageKey),
   );
-  const showLogin = $derived(!isDoubao && gemini.auth === 'adc' && adc !== 'logged_in');
+  const showLogin = $derived(desc.authKind === 'adc_or_api_key' && gemini.auth === 'adc' && adc !== 'logged_in');
   const GEMINI_VOICES = ['Puck', 'Charon', 'Kore', 'Fenrir', 'Aoede'] as const;
   let liveModels = $state<string[]>([]);
   let liveVoices = $state<string[]>([]);
@@ -253,7 +255,9 @@
       catalogLoading = false;
     }
   }
-  const activeMode = $derived(isDoubao ? doubao.mode : gemini.mode);
+  const activeMode = $derived(desc.authKind === 'api_key_or_pair' ? doubao.mode : gemini.mode);
+  const activeVoice = $derived(desc.authKind === 'api_key_or_pair' ? doubao.voice : gemini.voice);
+  const providerOptions = $derived(LIVE_PROVIDER_LIST.map((p) => ({ value: p.id, label: t(p.labelKey) })));
   const modeNoteText = $derived(`${modeLabel(provider, activeMode)}：${modeNote(provider, activeMode)}`);
   const errorText = $derived(saveError ?? (localError ? t(localError) : null));
 
@@ -343,10 +347,7 @@
       aria-label={t('settings.cloud.provider')}
       data-testid="set-s2s-provider-select"
       value={provider}
-      options={[
-        { value: 'gemini', label: t('scheme.provider.gemini') },
-        { value: 'doubao', label: t('scheme.provider.doubao') },
-      ]}
+      options={providerOptions}
       onchange={(e) => chooseProvider(e.currentTarget.value as Provider)}
     />
   </SettingRow>
@@ -356,7 +357,7 @@
       <ConsentCard
         provider={provider}
         testid="set-s2s-consent"
-        showClone={provider === 'doubao' && doubao.mode === 's2s' && doubao.voice === ''}
+        showClone={desc.showsCloneConsent?.(activeMode, activeVoice) === true}
         cancelLabel={t('common.cancel')}
         onConfirm={confirmConsent}
         onCancel={cancelConsent}
@@ -368,12 +369,12 @@
     title={t('settings.cloud.auth')}
     description={t('settings.cloud.auth.desc')}
     testid="set-lang-s2s-auth"
-    path={isDoubao ? 'link.cloud.doubao' : 'link.cloud.gemini.auth'}
+    path={desc.paths.auth}
   >
     {#snippet descriptionSnippet()}
       <span style="color: var(--ink-2)" data-testid="set-s2s-auth-state">{authText}</span>
     {/snippet}
-    {#if isDoubao}
+    {#if desc.authKind === 'api_key_or_pair'}
       <!-- 豆包凭据是三选一（API Key）或成对（App Key + Access Key），只显示事实，不替用户做选择。 -->
       <span class="text-small" style="color: var(--ink-2)">{t('settings.cloud.key.desc')}</span>
     {:else}
@@ -394,7 +395,7 @@
     {/if}
   </SettingRow>
 
-  {#if !isDoubao && showLogin}
+  {#if showLogin}
     <div class="flex flex-col gap-2 border-b border-[var(--line)] py-2" role="note" data-testid="set-s2s-adc-hint">
       <p class="m-0 text-small" style="color: var(--ink-2)">{t('settings.cloud.auth.login_hint')}</p>
       <code class="select-all self-start rounded border border-[var(--line-strong)] bg-[var(--surface-2)] px-1.5 py-0.5 text-small" data-testid="set-s2s-adc-command">{ADC_LOGIN_COMMAND}</code>
@@ -404,7 +405,7 @@
     </div>
   {/if}
 
-  {#if isDoubao}
+  {#if desc.authKind === 'api_key_or_pair'}
     <SettingRow title={t('settings.cloud.doubao_key')} testid="set-lang-s2s-doubao-key" path="link.cloud.doubao.api_key">
       {#if doubao.hasApiKey && !editing.doubaoKey}
         <span class="select-none font-mono tracking-[0.15em]" aria-label={t('settings.v3.key.mask_aria')} data-testid="set-s2s-doubao-key-mask">••••••••</span>
@@ -533,12 +534,12 @@
     </SettingRow>
   {/if}
 
-  {#if !isDoubao}
+  {#if desc.caps.supportsProject}
     <SettingRow
       title={t('settings.cloud.project')}
       description={gemini.auth === 'api_key' ? t('settings.cloud.project.optional_desc') : undefined}
       testid="set-lang-s2s-project"
-      path="link.cloud.gemini.project"
+      path={desc.paths.project}
     >
       <Input
         class="w-64 max-w-full"
@@ -548,12 +549,14 @@
         oninput={() => markEdited()}
       />
     </SettingRow>
+  {/if}
+  {#if desc.caps.supportsLocation}
     <SettingRow
       title={t('settings.cloud.location')}
       description={t('settings.cloud.location.desc')}
       help={t('settings.cloud.location.help')}
       testid="set-lang-s2s-location"
-      path="link.cloud.gemini.location"
+      path={desc.paths.location}
     >
       <Input
         class="w-40 max-w-full"
@@ -584,11 +587,13 @@
         }}
       />
     </SettingRow>
+  {/if}
+  {#if desc.caps.supportsModelPicker}
     <SettingRow
       title={t('settings.cloud.model')}
       description={t('settings.cloud.model.desc')}
       testid="set-lang-s2s-model"
-      path="link.cloud.gemini.model"
+      path={desc.paths.model}
     >
       <Input
         class="w-64 max-w-full"
@@ -606,11 +611,13 @@
         }}
       />
     </SettingRow>
+  {/if}
+  {#if desc.caps.supportsCatalogRefresh}
     <SettingRow
       title={t('settings.cloud.voice')}
       description={t('settings.cloud.gemini.voice.desc')}
       testid="set-lang-s2s-gemini-voice"
-      path="link.cloud.gemini.voice"
+      path={desc.paths.voice}
     >
       <SelectField
         class="w-44"
@@ -636,12 +643,14 @@
         <span class="text-small" style="color: var(--ink-2)" data-testid="set-s2s-gemini-catalog-note">{catalogNote}</span>
       {/if}
     </SettingRow>
+  {/if}
+  {#if desc.caps.supportsKeepalive}
     <SettingRow
       title={t('settings.cloud.keepalive')}
       description={t('settings.cloud.keepalive.desc')}
       help={t('settings.cloud.keepalive.help')}
       testid="set-lang-s2s-keepalive"
-      path="link.cloud.keepalive_ms"
+      path={desc.paths.keepalive}
     >
       <NumberField
         value={keepaliveMs}
@@ -677,7 +686,7 @@
   <SettingRow
     title={t('settings.cloud.mode')}
     testid="set-lang-s2s-mode"
-    path={`link.cloud.${provider}.mode`}
+    path={desc.paths.mode}
   >
     {#snippet descriptionSnippet()}
       <span data-testid="set-s2s-mode-note">{providerLabel(provider)} {modeNoteText}</span>
@@ -689,7 +698,7 @@
       value={activeMode}
       options={modeOptions}
       onchange={(e) => {
-        if (isDoubao) draft.doubao.mode = e.currentTarget.value;
+        if (desc.authKind === 'api_key_or_pair') draft.doubao.mode = e.currentTarget.value;
         else draft.gemini.mode = e.currentTarget.value;
         markEdited();
       }}

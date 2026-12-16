@@ -20,6 +20,7 @@
     onUndoReplace,
     picked,
     onToggleSelect,
+    minutesAvailable = true,
   }: {
     sessions: SessionSummary[];
     selected: number | null;
@@ -35,6 +36,7 @@
     onUndoReplace?: (opId: number, sessionId: number) => Promise<EditUndoResult>;
     picked: ReadonlySet<number>;
     onToggleSelect: (id: number, next: boolean) => void;
+    minutesAvailable?: boolean;
   } = $props();
 </script>
 
@@ -56,6 +58,7 @@
       {onUndoReplace}
       {picked}
       {onToggleSelect}
+      {minutesAvailable}
     />
   {/each}
 </ul>

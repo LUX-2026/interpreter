@@ -1218,6 +1218,23 @@ impl AppState {
                 }
             }),
             last_session,
+            channels: Some(crate::quick::ChannelsSnap {
+                listen_scheme: cfg.get_str("link.listen.scheme").unwrap_or("local").into(),
+                speak_scheme: cfg.get_str("link.speak.scheme").unwrap_or("local").into(),
+                cloud_provider: cfg
+                    .get_str("link.cloud.provider")
+                    .unwrap_or("gemini")
+                    .into(),
+                cloud_mode: cfg
+                    .get_str(
+                        if cfg.get_str("link.cloud.provider").unwrap_or("gemini") == "doubao" {
+                            "link.cloud.doubao.mode"
+                        } else {
+                            "link.cloud.gemini.mode"
+                        },
+                    )
+                    .map(str::to_owned),
+            }),
         }
     }
 

@@ -8,6 +8,8 @@
   import { deriveContextChars, getPath } from '../../logic';
   import { TRANSLATE_RANGES } from '../../ranges';
   import { isWizardDraftBackend, providerName, translatePrimary } from '../../ai/logic';
+  import { capabilitiesFor } from '$lib/link/capabilities';
+  import { modeOf, readLinkConfig } from '$lib/link/scheme';
   import type { ConfigView, LangOption, PatchFn } from '../../types';
 
   // 高级设置·会话记忆（票 24）：纪要的间隔/语言与任务路由、固定会议背景（多行）、背景开关、上下文轮数。
@@ -28,6 +30,12 @@
   type Route = 'cloud' | 'local' | 'primary_fallback';
   type Task = 'minutes' | 'background';
   const disabled = $derived(!ready);
+  const linkView = $derived(readLinkConfig(view as Record<string, unknown> | null));
+  const bgCapPill = $derived.by(() => {
+    if (linkView.listenScheme !== 'cloud' && linkView.speakScheme !== 'cloud') return null;
+    const caps = capabilitiesFor(linkView.provider, modeOf(linkView));
+    return caps.caps.background.state === 'no' ? { label: t('settings.cap.cloud_unsupported') } : null;
+  });
 
   function flag(path: string, fallback = false): boolean {
     const v = getPath(view, path);
@@ -259,6 +267,7 @@
     <SettingRow
       title={t('settings.tr.bg.auto.row')}
       description={t('settings.tr.bg.auto.desc')}
+      capPill={bgCapPill}
       testid="set-adv-memory-bg-auto"
       path="llm.tasks.background.enabled"
     >
