@@ -57,6 +57,8 @@ pub struct SubtitleDraftData {
     pub heard: Option<Vec<HeardWordData>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub person: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -100,6 +102,8 @@ pub struct SubtitleFinalData {
     pub heard: Option<Vec<HeardWordData>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub person: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -117,6 +121,8 @@ pub struct SubtitlePatchData {
     /// 双同传方案字段（ADR-0020；缺省 = 本地腿旧行为，不序列化）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<u64>,
 }
 
 /// `link_state`（ADR-0020）：方案级链路状态。生产者 = 本地腿（既有相位派生）/ 云端腿。
@@ -777,6 +783,11 @@ event_struct!(BenchStepEvent, "bench_step", BenchStepData);
 // 快捷操作体系（T-0048）：聚合状态与场景变化，数据形状见 `crate::quick`。
 event_struct!(TrayStateEvent, "tray_state", crate::quick::TrayState);
 event_struct!(
+    SystemSnapshotEvent,
+    "system_snapshot",
+    crate::system_state::SystemSnapshotDto
+);
+event_struct!(
     SceneChangedEvent,
     "scene_changed",
     crate::quick::SceneChangedData
@@ -862,6 +873,7 @@ pub enum UiOut {
     LlmStatus(LlmStatusEvent),
     PerfWarning(PerfWarningEvent),
     TrayState(Box<TrayStateEvent>),
+    SystemSnapshot(Box<SystemSnapshotEvent>),
     SceneChanged(Box<SceneChangedEvent>),
     OverlayModeChanged(OverlayModeChangedEvent),
     OverlayMinutesMode(OverlayMinutesModeEvent),
@@ -919,23 +931,63 @@ impl UiOut {
             UiOut::MicVoiced(e) => e.emit(app),
             UiOut::SysStats(e) => e.emit(app),
             UiOut::SubtitleDraft(e) => {
-                // 发言句（按住说话）：窗口收起也要露出固定区（字幕窗 §3 的保底）；旁听仍按字幕习惯自动出窗。
-                if e.data.chain == ChainTag::Speak {
-                    crate::overlay_auto::on_speak(app);
-                } else {
-                    crate::overlay_auto::on_subtitle(app);
+                let (active_sid, sharing_hidden, sub_enabled) = subtitle_gate_ctx(app);
+                if !ptt_core::system_state::SubtitleStreamGate::should_emit_packet(
+                    active_sid,
+                    e.data.session_id,
+                ) {
+                    return Ok(());
                 }
-                e.emit(app)
+                let is_speak = e.data.chain == ChainTag::Speak;
+                if ptt_core::system_state::SubtitleStreamGate::should_auto_show_overlay(
+                    sub_enabled,
+                    sharing_hidden,
+                    is_speak,
+                ) {
+                    if is_speak {
+                        crate::overlay_auto::on_speak(app);
+                    } else {
+                        crate::overlay_auto::on_subtitle(app);
+                    }
+                }
+                if tauri::Manager::get_webview_window(app, "overlay").is_some() {
+                    tauri::Emitter::emit_to(app, "overlay", SubtitleDraftEvent::NAME, e)
+                } else {
+                    Ok(())
+                }
             }
             UiOut::SubtitleFinal(e) => {
-                if e.data.chain == ChainTag::Speak {
-                    crate::overlay_auto::on_speak(app);
-                } else {
-                    crate::overlay_auto::on_subtitle(app);
+                let (active_sid, sharing_hidden, sub_enabled) = subtitle_gate_ctx(app);
+                if !ptt_core::system_state::SubtitleStreamGate::should_emit_packet(
+                    active_sid,
+                    e.data.session_id,
+                ) {
+                    return Ok(());
+                }
+                let is_speak = e.data.chain == ChainTag::Speak;
+                if ptt_core::system_state::SubtitleStreamGate::should_auto_show_overlay(
+                    sub_enabled,
+                    sharing_hidden,
+                    is_speak,
+                ) {
+                    if is_speak {
+                        crate::overlay_auto::on_speak(app);
+                    } else {
+                        crate::overlay_auto::on_subtitle(app);
+                    }
                 }
                 e.emit(app)
             }
-            UiOut::SubtitlePatch(e) => e.emit(app),
+            UiOut::SubtitlePatch(e) => {
+                let (active_sid, _, _) = subtitle_gate_ctx(app);
+                if !ptt_core::system_state::SubtitleStreamGate::should_emit_packet(
+                    active_sid,
+                    e.data.session_id,
+                ) {
+                    return Ok(());
+                }
+                e.emit(app)
+            }
             UiOut::LinkState(e) => e.emit(app),
             UiOut::Degraded(e) => e.emit(app),
             UiOut::LinkRecovered(e) => e.emit(app),
@@ -951,6 +1003,7 @@ impl UiOut {
             UiOut::LlmStatus(e) => e.emit(app),
             UiOut::PerfWarning(e) => e.emit(app),
             UiOut::TrayState(e) => e.emit(app),
+            UiOut::SystemSnapshot(e) => e.emit(app),
             UiOut::SceneChanged(e) => e.emit(app),
             UiOut::OverlayModeChanged(e) => e.emit(app),
             UiOut::OverlayMinutesMode(e) => e.emit(app),
@@ -975,6 +1028,17 @@ fn level_name(l: ptt_core::backlog::BacklogLevel) -> String {
 
 pub fn draft_event(env: Env, d: SubtitleDraft) -> UiOut {
     draft_event_for(env, ChainTag::Listen, d)
+}
+
+fn subtitle_gate_ctx(app: &AppHandle) -> (Option<u64>, bool, bool) {
+    let Some(state) = tauri::Manager::try_state::<crate::ipc::AppState>(app) else {
+        return (None, false, true);
+    };
+    let snap = state.snapshot();
+    let svc = state.services();
+    let sharing_hidden = svc.quick.health() == crate::quick::ListenHealth::SharingHidden;
+    let sub_enabled = svc.config.get().get_bool("subtitle.enabled").unwrap_or(true);
+    (snap.session_id, sharing_hidden, sub_enabled)
 }
 
 /// 同 [`draft_event`]，但链路可指定（15b：发言方向云端字幕走 `speak` 链）。
@@ -1009,6 +1073,7 @@ pub fn draft_event_for(env: Env, chain: ChainTag, d: SubtitleDraft) -> UiOut {
                     .collect()
             }),
             person: ext.person,
+            session_id: None,
         },
     ))
 }
@@ -1038,6 +1103,7 @@ pub fn speak_draft_event(
             stable_len: None,
             heard: None,
             person: None,
+            session_id: None,
         },
     ))
 }
@@ -1072,6 +1138,7 @@ pub fn speak_final_event(
             stable_len: None,
             heard: None,
             person: None,
+            session_id: None,
         },
     ))
 }
@@ -1113,6 +1180,7 @@ pub fn final_event_for(env: Env, chain: ChainTag, f: SubtitleFinal) -> UiOut {
                     .collect()
             }),
             person: ext.person,
+            session_id: None,
         },
     ))
 }
@@ -1133,6 +1201,7 @@ pub fn patch_event(env: Env, p: SubtitlePatch) -> UiOut {
             status: p.status.as_str().into(),
             speaker_uncertain: p.speaker_uncertain,
             origin,
+            session_id: None,
         },
     ))
 }

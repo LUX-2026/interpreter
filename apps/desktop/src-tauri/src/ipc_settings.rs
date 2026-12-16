@@ -459,6 +459,24 @@ pub fn set_config(app: AppHandle, state: State<'_, AppState>, patch: Value) -> R
     let svc = &state.services().config;
     let old = svc.get();
     let new = set_patch_with_hotkey_preflight(state.services(), &patch)?;
+    state.record_config_commit(None);
+    after_change(&app, &state, &old, &new);
+    Ok(mask_secrets(new.as_value()))
+}
+
+/// 带客户端因果序号的配置写入（Item 262）：防止在途旧 `system_snapshot` 回弹闪烁。
+#[tauri::command]
+#[specta::specta]
+pub fn set_config_with_seq(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    patch: Value,
+    local_config_seq: u64,
+) -> Res<Value> {
+    let svc = &state.services().config;
+    let old = svc.get();
+    let new = set_patch_with_hotkey_preflight(state.services(), &patch)?;
+    state.record_config_commit(Some(local_config_seq));
     after_change(&app, &state, &old, &new);
     Ok(mask_secrets(new.as_value()))
 }
@@ -475,6 +493,7 @@ pub(crate) fn set_run_enabled(app: &AppHandle, state: &AppState) -> bool {
     let Ok(new) = set_patch_with_hotkey_preflight(state.services(), &patch) else {
         return false;
     };
+    state.record_config_commit(None);
     after_change(app, state, &old, &new);
     true
 }

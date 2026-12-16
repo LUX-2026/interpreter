@@ -1,0 +1,111 @@
+{
+  "seq": 5,
+  "applied_config_seq": 2,
+  "mode": {
+    "run_enabled": true,
+    "speak_mode": "auto",
+    "listen_enabled": true,
+    "listen_voice": true,
+    "listen_state": "on",
+    "listen_source": "system",
+    "channels": {
+      "listen_scheme": "cloud",
+      "speak_scheme": "cloud",
+      "cloud_provider": "gemini",
+      "cloud_mode": "live",
+      "capabilities": {
+        "diarization": false,
+        "glossary": false,
+        "background": false
+      }
+    },
+    "lang": { "peer": "en", "mine": "zh" },
+    "preset": { "id": "custom", "degraded": false },
+    "scene": { "dirty": false, "scenes": [] }
+  },
+  "readiness": {
+    "mic_perm": "granted",
+    "system_audio_perm": "granted",
+    "vmic_installed": true,
+    "vmic_state": "ok",
+    "default_input_state": "normal",
+    "default_input_original": "unknown",
+    "warnings": [],
+    "models_status": "ready",
+    "models_load_failed": false,
+    "models_missing_roles": [],
+    "ai_unconfigured": false,
+    "cloud_status": "ready",
+    "cloud_consent": true,
+    "translate_route": "cloud_realtime",
+    "onboarding": { "done": true, "step": 4, "later_left": 0, "guided": false },
+    "selftest_running": false
+  },
+  "runtime": {
+    "status": { "id": "listening", "glyph": "dot", "label": "旁听中", "tone": "ok" },
+    "phase": "listening",
+    "listen_health": "ok",
+    "listen_source_actual": "system_audio",
+    "permission_missing": false,
+    "permission_unknown": false,
+    "mic_fallback": false,
+    "capture_ok": true,
+    "tr_fail_streak": 0,
+    "translate_broken": false,
+    "offline": false
+  },
+  "speak": {
+    "phase": "idle",
+    "muted": false,
+    "mic_failed": false,
+    "confirm_depth": 0,
+    "confirm_enabled": false,
+    "output_locked": false,
+    "stopped": false,
+    "on_air": true,
+    "can_replay": false,
+    "listen_tts_paused": false,
+    "just_sent": false,
+    "undo_open": false,
+    "phrases": []
+  },
+  "subtitle_ctl": {
+    "enabled": true,
+    "collapsed": false,
+    "mode": "bilingual",
+    "show": "both",
+    "overlay_visible": true,
+    "font_size": 16,
+    "opacity": 0.88,
+    "sharing_hidden": false,
+    "active_session_id": 99,
+    "listen_active": true
+  },
+  "recording": {
+    "meeting_active": true,
+    "elapsed_s": 5,
+    "record_on": true,
+    "minutes_enabled": false,
+    "minutes_route_configured": false,
+    "rehearsal": false
+  },
+  "lifecycle": {
+    "notify_denied": false,
+    "hotkeys": {},
+    "quit_ask": false
+  },
+  "derived": {
+    "listen_active": true,
+    "listen_reasons": ["subtitle", "listen_voice", "record"],
+    "subtitle_on": true,
+    "conclusion_level": "ready",
+    "conclusion_fixable": false,
+    "conclusion_priority": 0,
+    "conclusion_extra_count": 0,
+    "restriction_count": 0,
+    "vmic_missing": false,
+    "room_leg_failed": false,
+    "permission_denied": false,
+    "mic_denied": false
+  }
+}

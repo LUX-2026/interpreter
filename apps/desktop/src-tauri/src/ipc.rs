@@ -600,6 +600,8 @@ pub struct AppState {
     tray_last_session_scans: std::sync::Arc<AtomicU64>,
     /// 本会话用户点过「知道了」的横幅种类（票 133 MIC-5）：跨主窗重开有效，不落盘。
     dismissed_banners: std::sync::Arc<Mutex<std::collections::BTreeSet<String>>>,
+    /// 控制面单一真源状态机（Item 262）。
+    system_state: std::sync::Arc<Mutex<ptt_core::system_state::SystemState>>,
 }
 
 /// 托盘「上一场会话」缓存的存活时间。短到用户无感，长到连续 dispatch 不再全表扫描。
@@ -794,11 +796,31 @@ impl AppState {
             tray_builds: std::sync::Arc::new(AtomicU64::new(0)),
             tray_last_session_scans: std::sync::Arc::new(AtomicU64::new(0)),
             dismissed_banners: std::sync::Arc::new(Mutex::new(std::collections::BTreeSet::new())),
+            system_state: std::sync::Arc::new(Mutex::new(
+                ptt_core::system_state::SystemState::new(),
+            )),
         }
     }
 
     pub fn services(&self) -> &Services {
         &self.svc
+    }
+
+    pub fn project_system_state(
+        &self,
+        inputs: ptt_core::system_state::SystemStateInputs,
+    ) -> ptt_core::system_state::SystemSnapshot {
+        self.system_state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .project(inputs)
+    }
+
+    pub fn record_config_commit(&self, local_config_seq: Option<u64>) -> u64 {
+        self.system_state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .record_config_commit(local_config_seq)
     }
 
     /// 本会话把某类横幅「知道了」收起（票 133 MIC-5）：不落盘，关闭主窗再打开仍有效。
@@ -3398,6 +3420,15 @@ pub fn tray_state_get(state: State<'_, AppState>) -> Res<crate::quick::TrayState
     Ok(state.tray_state())
 }
 
+/// 冷启动/重连补一次控制面单一真源快照，之后订阅 `system_snapshot` 事件。
+#[tauri::command]
+#[specta::specta]
+pub fn system_snapshot_get(
+    state: State<'_, AppState>,
+) -> Res<crate::system_state::SystemSnapshotDto> {
+    Ok(state.system_snapshot())
+}
+
 /// 唯一动作执行器（原生菜单、字幕内联、热键共用）。
 #[tauri::command]
 #[specta::specta]
@@ -3714,6 +3745,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             crate::ipc_history::utt_store_id,
             crate::ipc_history::backfill_undo,
             crate::ipc_history::backfill_recent,
+            system_snapshot_get,
+            crate::ipc_settings::set_config_with_seq,
         ])
         .events(collect_events![
             crate::ipc_hotkey_test::HotkeyTestResult,
@@ -3768,6 +3801,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             ipc_events::DownloadProgressEvent,
             ipc_events::BenchStepEvent,
             ipc_events::TrayStateEvent,
+            ipc_events::SystemSnapshotEvent,
             ipc_events::SceneChangedEvent,
             ipc_events::OverlayModeChangedEvent,
             ipc_events::OverlayMinutesModeEvent

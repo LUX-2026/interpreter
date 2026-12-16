@@ -29,6 +29,7 @@ pub mod session;
 pub mod speak_est;
 pub mod speak_mode;
 pub mod state;
+pub mod system_state;
 pub mod types;
 pub mod ui_state;
 pub mod version;

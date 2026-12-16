@@ -56,6 +56,7 @@ pub mod replay;
 pub mod selftest;
 pub mod speak;
 pub mod speak_mode_ctl;
+pub mod system_state;
 pub mod tray;
 pub mod window_key;
 pub mod window_layout;
@@ -257,6 +258,7 @@ pub(crate) struct TrayStatePublisher {
 struct PublisherInner {
     coalescer: quick::Coalescer,
     last: Option<quick::TrayState>,
+    last_sys_seq: Option<u64>,
     /// 已为其安排过到期补发的回执 op_id。
     expiry_op: Option<u64>,
 }
@@ -337,16 +339,24 @@ fn emit_tray_state_now_with(app: &AppHandle, st: quick::TrayState) {
     ) else {
         return;
     };
+    let sys_snap = state.system_snapshot();
     // 判定（内容没变不重复发；回执到期补发只排一次）在纯函数 `quick_publish::plan_publish`。
-    let plan = {
+    let (plan, emit_sys) = {
         let mut g = p.lock();
         let plan = quick_publish::plan_publish(g.last.as_ref(), &st, g.expiry_op);
         if plan.emit {
             g.last = Some(st.clone());
         }
         g.expiry_op = plan.expiry_op;
-        plan
+        let emit_sys = g.last_sys_seq != Some(sys_snap.seq);
+        if emit_sys {
+            g.last_sys_seq = Some(sys_snap.seq);
+        }
+        (plan, emit_sys)
     };
+    if emit_sys {
+        ipc::emit_outbound(app, &state.system_snapshot_outbound(sys_snap));
+    }
     if !plan.emit {
         return;
     }
