@@ -1,7 +1,7 @@
 // 快捷操作体系的 IPC 与事件接线：组件和 store 只依赖这里的接口，测试注入替身；生产用 tauri 实现。
 // 事实来源在 Rust：前端不判断平台、不拼错误码，失败文案取后端的 user_message。
 import { listen } from '@tauri-apps/api/event';
-import { commands, events, type AppErrorDto, type ChainTag } from '$lib/bindings';
+import { commands, events, type AppErrorDto, type ChainTag, type SystemSnapshotDto } from '$lib/bindings';
 import { unwrap, type IpcResult } from '$lib/ipc';
 import type {
   ListenHealthData,
@@ -33,6 +33,7 @@ export interface QuickApi {
   sceneUpdate(id: string, patch: SceneUpdatePatch): Promise<SceneDto | null>;
   sceneDelete(id: string): Promise<QuickReceipt | null>;
   trayState(): Promise<TrayState | null>;
+  systemSnapshot?(): Promise<SystemSnapshotDto | null>;
   getConfig(): Promise<Record<string, unknown> | null>;
   /** JSON merge patch；返回新配置（密钥已脱敏）。 */
   setConfig(patch: Record<string, unknown>): Promise<Record<string, unknown> | null>;
@@ -95,6 +96,8 @@ export interface QuickEvents {
   error: Listen<QuickErrorEvent>;
   /** `config://changed`：载荷 {paths}（本次变化的配置路径，不含值；N-044）。字幕窗据此重读配置。 */
   configChanged?: Listen<{ paths: string[] }>;
+  /** 控制面单一真源快照事件（Item 262）。 */
+  systemSnapshot?: Listen<SystemSnapshotDto>;
 }
 
 /** 与 unwrap 同，但失败抛后端原样的 AppErrorDto（普通对象），常用语界面据此取白话文案。 */
@@ -113,6 +116,7 @@ export const tauriQuickApi: QuickApi = {
   sceneUpdate: (id, p) => ok(commands.sceneUpdate(id, p.name ?? null, p.pinned ?? null, p.hotkey ?? null)),
   sceneDelete: (id) => ok(commands.sceneDelete(id)),
   trayState: () => ok(commands.trayStateGet()),
+  systemSnapshot: () => ok(commands.systemSnapshotGet()),
   getConfig: async () => ((await ok(commands.getConfig())) as Record<string, unknown> | null),
   setConfig: async (patch) => ((await ok(commands.setConfig(patch as never))) as Record<string, unknown> | null),
   // 后端负责：主窗口已开 → 发事件；未开 → 存为待取落点再开窗（前端自己“先开窗再发事件”会丢事件）。
@@ -175,4 +179,5 @@ export const tauriQuickEvents: QuickEvents = {
   sceneChanged: (cb) => events.sceneChanged.listen((e) => cb(e.payload.data)),
   error: (cb) => events.error.listen((e) => cb({ dto: e.payload.data, chain: e.payload.chain })),
   configChanged: (cb) => listen<{ paths: string[] }>('config://changed', (e) => cb(e.payload)),
+  systemSnapshot: (cb) => events.systemSnapshot.listen((e) => cb(e.payload.data)),
 };

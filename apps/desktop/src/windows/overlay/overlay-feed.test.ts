@@ -173,4 +173,35 @@ describe('票 11 关闭态三选一面板：真实事件链路（P1 接线）', 
     expect(store.offPrompt).toBe(false);
     expect(screen.queryByTestId('off-prompt')).toBeNull();
   });
+
+  it('drops stale-session subtitle packets when activeSessionId mismatches', async () => {
+    const subs: Record<string, (e: { payload: unknown }) => void> = {};
+    const listen = (k: string) => async (cb: (e: { payload: unknown }) => void) => {
+      subs[k] = cb;
+      return () => {};
+    };
+    const src: FeedSource = {
+      subtitleDraft: listen('draft') as FeedSource['subtitleDraft'],
+      subtitleFinal: listen('final') as FeedSource['subtitleFinal'],
+      subtitlePatch: listen('patch') as FeedSource['subtitlePatch'],
+      backlogLevel: listen('backlog') as FeedSource['backlogLevel'],
+      langHint: listen('hint') as FeedSource['langHint'],
+    };
+    const drafts: unknown[] = [];
+    const feed = createSubtitleFeed(src, { now: () => now, activeSessionId: () => 42 });
+    const unsub = await feed.subscribe({
+      onDraft: (d) => drafts.push(d),
+      onFinal: () => {},
+      onTranslation: () => {},
+      onBacklog: () => {},
+      onUnspoken: () => {},
+    });
+
+    subs.draft?.({ payload: { seq: 1, chain: 'listen', gen: 0, ts: 0, type: 'subtitle_draft', data: { utt_id: 1, chain: 'listen', speaker: 'spk1', speaker_uncertain: false, raw: 'stale', translated: null, stage: 'draft', append: false, session_id: 41 } } });
+    expect(drafts).toHaveLength(0);
+
+    subs.draft?.({ payload: { seq: 2, chain: 'listen', gen: 0, ts: 0, type: 'subtitle_draft', data: { utt_id: 2, chain: 'listen', speaker: 'spk1', speaker_uncertain: false, raw: 'active', translated: null, stage: 'draft', append: false, session_id: 42 } } });
+    expect(drafts).toHaveLength(1);
+    unsub();
+  });
 });

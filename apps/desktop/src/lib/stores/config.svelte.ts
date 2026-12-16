@@ -11,6 +11,7 @@ export type ConfigState = ReadState;
 export interface ConfigTransport {
   getConfig(): Promise<ConfigView | null>;
   setConfig?(patch: Record<string, unknown>): Promise<ConfigView | null>;
+  setConfigWithSeq?(patch: Record<string, unknown>, localConfigSeq: number): Promise<ConfigView | null>;
   onConfigChanged?(cb: (paths: string[]) => void): Promise<() => void>;
   onFocus?(cb: () => void): Promise<() => void>;
 }
@@ -161,19 +162,22 @@ export class ConfigStore {
 
   /** Apply a JSON merge patch with optimistic preview and automatic rollback on failure. */
   async patch(patch: Record<string, unknown>): Promise<ConfigView | null> {
-    if (!this.#transport.setConfig) {
+    if (!this.#transport.setConfig && !this.#transport.setConfigWithSeq) {
       throw new Error('ConfigTransport.setConfig is not configured');
     }
     const prevConfig = this.config;
     const prevState = this.state;
     this.#writeSeq += 1;
+    const seq = this.#writeSeq;
 
     if (prevConfig !== null) {
       this.config = mergeOptimistic(prevConfig, patch);
     }
 
     try {
-      const next = await this.#transport.setConfig(patch);
+      const next = this.#transport.setConfigWithSeq
+        ? await this.#transport.setConfigWithSeq(patch, seq)
+        : await this.#transport.setConfig!(patch);
       if (configKnown(next)) {
         this.config = next;
         this.state = 'ready';

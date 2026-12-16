@@ -763,6 +763,7 @@ mod tests {
             stable_len: None,
             heard: None,
             person: None,
+            session_id: None,
         }
     }
 
@@ -774,6 +775,7 @@ mod tests {
             status: "done".into(),
             speaker_uncertain: None,
             origin: None,
+            session_id: None,
         }
     }
 

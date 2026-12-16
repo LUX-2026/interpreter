@@ -4,6 +4,7 @@ import { errorNotice } from './errors';
 import { asSysPerm, healthNotice, type HealthNotice, type SysPerm } from './health';
 import type { QuickApi, QuickErrorEvent, QuickEvents } from './api';
 import { subscribeAll } from './subscribe';
+import type { SystemSnapshotDto } from '$lib/bindings';
 import type { ListenHealth, ListenHealthData, RoomLegSnap, SceneChangedData, TrayState } from './types';
 
 /** 切换场景后角标高亮的时长（UI设计 §22.4：循环切换时用它确认切到哪个）。 */
@@ -31,6 +32,8 @@ export class QuickStateStore {
   sceneName = $state<string | null>(null);
   sceneDirty = $state(false);
   flashScene = $state(false);
+  activeSessionId = $state<number | null>(null);
+  private hasSystemSnapshot = false;
   private flashTimer: ReturnType<typeof setTimeout> | null = null;
   private sceneKnown = false;
 
@@ -49,6 +52,23 @@ export class QuickStateStore {
   );
   /** `both` 听源下房间影子腿的运行时状态（N-1293）；听源行据此在失效时写「只听电脑声音」。 */
   roomLeg: RoomLegSnap | null = $derived(this.tray?.room_leg ?? null);
+
+  applySystemSnapshot(snap: SystemSnapshotDto): void {
+    this.hasSystemSnapshot = true;
+    this.activeSessionId = snap.subtitle_ctl.active_session_id ?? null;
+    this.health = snap.runtime.listen_health as ListenHealth;
+    if (this.health === 'ok') this.ignored = null;
+    this.translateBroken = snap.runtime.translate_broken;
+    this.trFailStreak = snap.runtime.tr_fail_streak;
+    this.sceneId = snap.mode.scene.current_id ?? null;
+    this.sceneName = snap.mode.scene.name ?? null;
+    this.sceneDirty = snap.mode.scene.dirty;
+    this.sceneKnown = true;
+    this.sysPerm =
+      snap.runtime.listen_source_actual === 'microphone'
+        ? null
+        : asSysPerm(snap.readiness.system_audio_perm);
+  }
 
   /** 收到后端错误：显示一行提示；可重试的（多半是单句的临时失败）到期自动消失，其余留到用户处理或旁听恢复。 */
   onError(e: QuickErrorEvent): void {
@@ -126,7 +146,14 @@ export class QuickStateStore {
       () => ev.listenHealth((d) => this.onListenHealth(d)),
       () => ev.sceneChanged((d) => this.onSceneChanged(d)),
       () => ev.error((e) => this.onError(e)),
+      ...(ev.systemSnapshot ? [() => ev.systemSnapshot!((s) => this.applySystemSnapshot(s))] : []),
     ]);
+    try {
+      const sysSnap = await api.systemSnapshot?.();
+      if (sysSnap) this.applySystemSnapshot(sysSnap);
+    } catch {
+      // 快照命令不可用时回退 tray_state
+    }
     try {
       const snap = await api.trayState();
       if (snap && !this.tray) this.applyTray(snap);
@@ -158,6 +185,7 @@ export class QuickStateStore {
 
   /** 重新查一次系统声音权限（`perms_check`，只读、不弹系统框）；查不到就回到泛化文案。重新检测按钮也走这里。 */
   async refreshSysPerm(): Promise<void> {
+    if (this.hasSystemSnapshot) return;
     if (this.isMicOnly()) {
       this.sysPerm = null;
       return;

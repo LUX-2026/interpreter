@@ -579,6 +579,10 @@ export const commands = {
 	backfillUndo: (opId: number) => typedError<null, AppErrorDto>(__TAURI_INVOKE("backfill_undo", { opId })),
 	/**  最近的回填操作（按 `op_id` 倒序；`session_id=null` = 全部会话）。跨重启重建撤销栈用，只读不消耗日志。 */
 	backfillRecent: (sessionId: number | null, limit: number | null) => typedError<BackfillRecentOp[], AppErrorDto>(__TAURI_INVOKE("backfill_recent", { sessionId, limit })),
+	/**  冷启动/重连补一次控制面单一真源快照，之后订阅 `system_snapshot` 事件。 */
+	systemSnapshotGet: () => typedError<SystemSnapshotDto, AppErrorDto>(__TAURI_INVOKE("system_snapshot_get")),
+	/**  带客户端因果序号的配置写入（Item 262）：防止在途旧 `system_snapshot` 回弹闪烁。 */
+	setConfigWithSeq: (patch: Value, localConfigSeq: number) => typedError<Value, AppErrorDto>(__TAURI_INVOKE("set_config_with_seq", { patch, localConfigSeq })),
 };
 
 /** Events */
@@ -632,6 +636,7 @@ export const events = {
 	subtitlePatch: makeEvent<SubtitlePatchEvent, SubtitlePatchEvent>("subtitle_patch"),
 	subtitleUnread: makeEvent<SubtitleUnreadEvent, SubtitleUnreadEvent>("subtitle_unread"),
 	sysStats: makeEvent<SysStatsEvent, SysStatsEvent>("sys_stats"),
+	systemSnapshot: makeEvent<SystemSnapshotEvent, SystemSnapshotEvent>("system_snapshot"),
 	tapCaps: makeEvent<TapCapsEvent, TapCapsEvent>("tap_caps"),
 	trayState: makeEvent<TrayStateEvent, TrayStateEvent>("tray_state"),
 	ttsListenFailed: makeEvent<TtsListenFailedEvent, TtsListenFailedEvent>("tts_listen_failed"),
@@ -780,11 +785,22 @@ export type BannerAction = {
 	cmd: string,
 };
 
+export type BannerActionStateDto = {
+	label: string,
+	cmd: string,
+};
+
 export type BannerKind = "ai" | "vmic" | "perm" | "model" | 
 /**  本次不保存历史（会话库打不开 / 写库失败 / 磁盘满，`E_DB` / `E_DISK_FULL`）；字幕与翻译不受影响。 */
 "storage" | 
 /**  系统默认输入还指向同传箱麦克风且没有采集在用（票 133）：一次性横幅 +「恢复原输入」。 */
 "default_input";
+
+export type BannerStateDto = {
+	kind: string,
+	text: string,
+	action: BannerActionStateDto,
+};
 
 /**  “检查这台电脑”结果。`measured=false` = 没有真实测量（预计档位或被取消的保守值）。 */
 export type BenchReport = {
@@ -867,11 +883,25 @@ export type Change = {
 	after: Value,
 };
 
+export type ChannelCapabilitiesDto = {
+	diarization: boolean,
+	glossary: boolean,
+	background: boolean,
+};
+
 export type ChannelsSnap = {
 	listen_scheme: string,
 	speak_scheme: string,
 	cloud_provider: string,
 	cloud_mode?: string | null,
+};
+
+export type ChannelsStateDto = {
+	listen_scheme: string,
+	speak_scheme: string,
+	cloud_provider: string,
+	cloud_mode?: string | null,
+	capabilities: ChannelCapabilitiesDto,
 };
 
 export type CheckItem = {
@@ -1086,6 +1116,25 @@ export type DegradedInfo = {
 	reason: string,
 };
 
+export type DegradedStateDto = {
+	reason: string,
+};
+
+export type DerivedSummaryDto = {
+	listen_active: boolean,
+	listen_reasons: string[],
+	subtitle_on: boolean,
+	conclusion_level: string,
+	conclusion_fixable: boolean,
+	conclusion_priority: number,
+	conclusion_extra_count: number,
+	restriction_count: number,
+	vmic_missing: boolean,
+	room_leg_failed: boolean,
+	permission_denied: boolean,
+	mic_denied: boolean,
+};
+
 export type Destination = {
 	backend: string,
 	kind: string,
@@ -1119,6 +1168,11 @@ export type DeviceWarningDto = {
 	 *  前端 `parseAction` 认识的动作串：输出问题为 `open_settings:sound_output`（声音 → 输出），
 	 *  输入问题为 `open_settings:sound_input`（声音 → 输入）。
 	 */
+	action: string,
+};
+
+export type DeviceWarningStateDto = {
+	code: string,
 	action: string,
 };
 
@@ -1517,8 +1571,18 @@ export type LangPair = {
 	mine: string,
 };
 
+export type LangPairStateDto = {
+	peer: string,
+	mine: string,
+};
+
 /**  上一场已保存会话（FT-106）：只给 id 与结束时间，不含标题/正文；重启后菜单仍能“回到上一场”。 */
 export type LastSession = {
+	id: number,
+	ended_at: number,
+};
+
+export type LastSessionStateDto = {
 	id: number,
 	ended_at: number,
 };
@@ -1553,6 +1617,20 @@ export type LeftoverDto = {
 export type LeftoversDto = {
 	total_bytes: number | null,
 	items: LeftoverDto[],
+};
+
+export type LifecycleDomainDto = {
+	read_only?: ReadOnlyStateDto | null,
+	recovery?: RecoveryStateDto | null,
+	notify_denied: boolean,
+	hotkeys: { [key in string]: string },
+	quit_ask: boolean,
+};
+
+export type LinkRebuildStateDto = {
+	direction: string,
+	state: string,
+	reason?: string | null,
 };
 
 /**  `link_recovered`（fix-04）：云端腿断线后自动重建成功的事实（不中断本场，不放文本）。 */
@@ -1845,6 +1923,20 @@ export type MinutesItemDto = {
 	user_edited: boolean,
 };
 
+export type ModeDomainDto = {
+	run_enabled: boolean,
+	speak_mode: string,
+	listen_enabled: boolean,
+	listen_voice: boolean,
+	listen_state: string,
+	listen_source: string,
+	channels: ChannelsStateDto,
+	lang: LangPairStateDto,
+	preset: PresetStateDto,
+	scene: SceneStateSnapDto,
+	last_session?: LastSessionStateDto | null,
+};
+
 /**  失败信息（白话）。`kind`：`download` | `hash` | `disk_full`。 */
 export type ModelFailureDto = {
 	kind: string,
@@ -1941,6 +2033,14 @@ export type NetworkPeer = {
 export type OnboardingSnap = {
 	done: boolean,
 	remaining?: number | null,
+};
+
+export type OnboardingStateDto = {
+	done: boolean,
+	remaining?: number | null,
+	step: number,
+	later_left: number,
+	guided: boolean,
 };
 
 export type OptionalStep = "models" | "vmic" | "voice" | "guide" | "rehearsal" | "perms" | "ai" | "mode" | "selftest";
@@ -2193,6 +2293,12 @@ export type PhraseSnap = {
 	state: string,
 };
 
+export type PhraseStateDto = {
+	id: string,
+	label: string,
+	state: string,
+};
+
 /**  `PillInputsDto.driver`。 */
 export type PillDriver = "ok" | "missing" | "unknown";
 
@@ -2391,6 +2497,11 @@ export type PrepareProgress = {
 	total: number,
 };
 
+export type PrepareProgressStateDto = {
+	done: number,
+	total: number,
+};
+
 export type PresetApplied = {
 	/**  配置（密钥已脱敏）。 */
 	config: Value,
@@ -2410,6 +2521,11 @@ export type PresetSnap = {
 	/**  `subtitle_only|listen_voice|careful|fast|custom` */
 	id: string,
 	/**  当前整体处于降级（见 `TrayState.degraded`）。 */
+	degraded: boolean,
+};
+
+export type PresetStateDto = {
+	id: string,
 	degraded: boolean,
 };
 
@@ -2496,6 +2612,35 @@ export type ReadOnlySnap = {
 	found: number,
 };
 
+export type ReadOnlyStateDto = {
+	reason: string,
+	found?: number | null,
+};
+
+export type ReadinessDomainDto = {
+	mic_perm: string,
+	system_audio_perm: string,
+	vmic_installed: boolean,
+	vmic_state: string,
+	default_input_state: string,
+	default_input_original: string,
+	warnings: DeviceWarningStateDto[],
+	models_status: string,
+	models_load_failed: boolean,
+	models_missing_roles: string[],
+	prepare_progress?: PrepareProgressStateDto | null,
+	ai_unconfigured: boolean,
+	ai_problem?: string | null,
+	cloud_status: string,
+	cloud_consent: boolean,
+	translate_route: string,
+	onboarding: OnboardingStateDto,
+	banner?: BannerStateDto | null,
+	selftest?: SelftestSummaryStateDto | null,
+	selftest_running: boolean,
+	selftest_run_id?: string | null,
+};
+
 export type RealtimeFlow = {
 	listen: RealtimeLeg,
 	speak: RealtimeLeg,
@@ -2558,6 +2703,21 @@ export type RecordStopped = {
 	text: string,
 };
 
+export type RecordStoppedStateDto = {
+	reason: string,
+	text: string,
+};
+
+export type RecordingDomainDto = {
+	meeting_active: boolean,
+	elapsed_s?: number | null,
+	record_on: boolean,
+	record_stopped?: RecordStoppedStateDto | null,
+	minutes_enabled: boolean,
+	minutes_route_configured: boolean,
+	rehearsal: boolean,
+};
+
 /**  `recovery_abnormal_get` 的返回（WD-5）：首页崩溃恢复行数据。 */
 export type RecoveryAbnormalDto = {
 	count: number,
@@ -2565,6 +2725,12 @@ export type RecoveryAbnormalDto = {
 	session_id: number | null,
 	/**  启动时是否因「崩溃前在记录」把运行恢复为开（GC-2）。 */
 	run_restored: boolean,
+};
+
+export type RecoveryStateDto = {
+	session_id: number,
+	started_at: number,
+	pending_count: number,
 };
 
 /**  前端上报的交互矩形（相对字幕窗左上角，逻辑像素）。 */
@@ -2672,13 +2838,41 @@ export type RoomLegState =
 /**  房间腿失效，系统腿继续；听源行写「只听电脑声音」。 */
 "failed";
 
+export type RoomLegStateDto = {
+	state: string,
+	reason?: string | null,
+};
+
 export type RouteResetDto = {
 	/**  被切回主后端的任务数（0 = 本来就在主后端，熔断计数已清零） */
 	switched_back: number,
 };
 
+export type RuntimeDomainDto = {
+	status: StatusSummaryDto,
+	phase: string,
+	listen_health: string,
+	listen_source_actual?: string | null,
+	stream?: StreamSummaryDto | null,
+	permission_missing: boolean,
+	permission_unknown: boolean,
+	mic_fallback: boolean,
+	capture_ok: boolean,
+	degraded?: DegradedStateDto | null,
+	tr_fail_streak: number,
+	translate_broken: boolean,
+	room_leg?: RoomLegStateDto | null,
+	link_rebuild?: LinkRebuildStateDto | null,
+	offline: boolean,
+};
+
 /**  当前方案 `{id,name}`（名称按 D51 展示）。 */
 export type SceneActive = {
+	id: string,
+	name: string,
+};
+
+export type SceneActiveStateDto = {
 	id: string,
 	name: string,
 };
@@ -2735,6 +2929,12 @@ export type SceneRef = {
 	builtin: boolean,
 };
 
+export type SceneRefStateDto = {
+	id: string,
+	name: string,
+	builtin: boolean,
+};
+
 /**  `SceneState & {name?}`。 */
 export type SceneSnap = {
 	current_id: string | null,
@@ -2746,6 +2946,14 @@ export type SceneSnap = {
 export type SceneStateDto = {
 	current_id: string | null,
 	dirty: boolean,
+};
+
+export type SceneStateSnapDto = {
+	current_id?: string | null,
+	dirty: boolean,
+	name?: string | null,
+	active?: SceneActiveStateDto | null,
+	scenes: SceneRefStateDto[],
 };
 
 /**  全文检索命中的一句或一篇总结（按时间新到旧；含文本，不得写日志）。 */
@@ -2911,6 +3119,13 @@ export type SelftestStartResult = {
 	rejected: string | null,
 };
 
+export type SelftestSummaryStateDto = {
+	status: string,
+	at: number,
+	failed_count: number,
+	blocks_sending: boolean,
+};
+
 export type SessionDetail = {
 	session: SessionSummary,
 	lines: HistoryLineDto[],
@@ -2977,6 +3192,24 @@ export type Snapshot = {
 	session_id: number | null,
 	/**  机型档位 "A"/"B"/"C"；骨架期尚未检测为 None（前端显示“未检测”）。 */
 	tier: string | null,
+};
+
+export type SpeakDomainDto = {
+	phase: string,
+	muted: boolean,
+	mic_failed: boolean,
+	confirm_utt?: number | null,
+	confirm_depth: number,
+	confirm_enabled: boolean,
+	output_locked: boolean,
+	stopped: boolean,
+	on_air: boolean,
+	can_replay: boolean,
+	listen_tts_paused: boolean,
+	just_sent: boolean,
+	undo?: UndoStateDto | null,
+	undo_open: boolean,
+	phrases: PhraseStateDto[],
 };
 
 /**  `speak_failed`：发言单次路终局失败（S4 / N-1121）：整句保留，前端出红色感叹号并调 `speak_retry{utt_id}`。 */
@@ -3137,6 +3370,13 @@ export type StatusDto = {
 	tone: string,
 };
 
+export type StatusSummaryDto = {
+	id: string,
+	glyph: string,
+	label: string,
+	tone: string,
+};
+
 /**  全停前快照（G08，**全包统一命名**）：`mode`=`off|hold|auto`、`record`=全停前记录是否开、`listen_visible`=全停前字幕窗是否可见。 */
 export type StopPrevDto = {
 	mode: string,
@@ -3158,6 +3398,28 @@ export type StreamSnap = {
 	silent_frames_after_ms: number,
 };
 
+export type StreamSummaryDto = {
+	last_frame_at?: number | null,
+	frames_1s: number,
+	nonzero_rms_1s: number | null,
+	silent_ms?: number | null,
+	silent_frames_after_ms: number,
+};
+
+export type SubtitleCtlDomainDto = {
+	enabled: boolean,
+	collapsed: boolean,
+	mode: string,
+	show: string,
+	overlay_visible: boolean,
+	font_size: number,
+	opacity: number | null,
+	sharing_hidden: boolean,
+	active_session_id?: number | null,
+	listen_active: boolean,
+	blocked_reason?: string | null,
+};
+
 export type SubtitleDraftData = {
 	utt_id: number,
 	chain: ChainTag,
@@ -3176,6 +3438,7 @@ export type SubtitleDraftData = {
 	stable_len?: number | null,
 	heard?: HeardWordData[] | null,
 	person?: string | null,
+	session_id?: number | null,
 };
 
 export type SubtitleDraftEvent = {
@@ -3224,6 +3487,7 @@ export type SubtitleFinalData = {
 	stable_len?: number | null,
 	heard?: HeardWordData[] | null,
 	person?: string | null,
+	session_id?: number | null,
 };
 
 export type SubtitleFinalEvent = {
@@ -3247,6 +3511,7 @@ export type SubtitlePatchData = {
 	speaker_uncertain?: boolean | null,
 	/**  双同传方案字段（ADR-0020；缺省 = 本地腿旧行为，不序列化）。 */
 	origin?: number | null,
+	session_id?: number | null,
 };
 
 export type SubtitlePatchEvent = {
@@ -3353,6 +3618,28 @@ export type SystemMtStatusDto = {
 	/**  旁听方向（`lang.peer` → `lang.mine`）的独立状态：语言包按方向判定，只查一个方向会让旁听逐句报缺包。 */
 	reverse_state: string,
 	reverse_pair: SystemMtPairDto,
+};
+
+export type SystemSnapshotDto = {
+	seq: number,
+	applied_config_seq: number,
+	mode: ModeDomainDto,
+	readiness: ReadinessDomainDto,
+	runtime: RuntimeDomainDto,
+	speak: SpeakDomainDto,
+	subtitle_ctl: SubtitleCtlDomainDto,
+	recording: RecordingDomainDto,
+	lifecycle: LifecycleDomainDto,
+	derived: DerivedSummaryDto,
+};
+
+export type SystemSnapshotEvent = {
+	seq: number,
+	chain: ChainTag,
+	gen: number,
+	ts: number,
+	type: string,
+	data: SystemSnapshotDto,
 };
 
 /**  系统声音 tap 的声道探测结果（只读事实，三态）。 */
@@ -3577,6 +3864,12 @@ export type UndoSnap = {
 	op_id: number,
 	label: string,
 	/**  剩余毫秒。 */
+	expires_ms: number,
+};
+
+export type UndoStateDto = {
+	op_id: number,
+	label: string,
 	expires_ms: number,
 };
 

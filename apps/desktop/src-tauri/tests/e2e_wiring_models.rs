@@ -470,6 +470,10 @@ async fn e2e_wiring_every_registered_command_answers_plainly_on_a_fresh_install(
         "读进程级 services() 会创建真实临时 CoreAudio tap（spec/engineering.md §7）；命令体仅为 spawn_blocking + DTO 转换，探测语义见 crates/platform-macos 的 Fake backend 用例"
     );
     call!("tray_state_get", ptt_app::ipc::tray_state_get(app.state()));
+    call!(
+        "system_snapshot_get",
+        ptt_app::ipc::system_snapshot_get(app.state())
+    );
     // 同网络看字幕（ADR-0022，票 07）：只读命令可直接调；开关命令核心由专用装配用例覆盖。
     call!(
         "lan_captions_status",
@@ -700,6 +704,7 @@ async fn e2e_wiring_every_registered_command_answers_plainly_on_a_fresh_install(
     skip!("uninstall_run", "AppHandle<Wry>；会议中拦截见 e2e_wiring_erase_and_delete_are_refused_*");
     call!("get_config", ptt_app::ipc_settings::get_config(app.state()));
     skip!("set_config", "AppHandle<Wry>");
+    skip!("set_config_with_seq", "AppHandle<Wry>");
     skip!("apply_preset", "AppHandle<Wry>");
     skip!("restore_recommended", "AppHandle<Wry>");
     call!("config_export", ptt_app::ipc_settings::config_export(app.state()));
