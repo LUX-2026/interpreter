@@ -138,5 +138,14 @@ describe('QuickStateStore', () => {
     await Promise.resolve();
     expect(s.notice?.sub).toBe('no_perm');
     expect(s.notice?.textKey).toBe('quick.health.no_perm');
+
+    // 仅听房间麦克风（source === 'microphone'）时，不查也不套用 system_audio 缺权限提示
+    perm.mockClear();
+    s.applyTray({ ...tray(meeting), source: 'microphone', health: 'silent_frames' });
+    await Promise.resolve();
+    expect(perm).not.toHaveBeenCalled();
+    expect(s.sysPerm).toBeNull();
+    expect(s.notice?.sub).toBeUndefined();
+    expect(s.notice?.textKey).toBe('quick.health.silent_frames');
   });
 });

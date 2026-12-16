@@ -226,6 +226,8 @@ export class HomeStore {
   private token = 0;
   /** `cloud_status` 请求序号：只接受最新一次的结果，先发后到的旧响应不得回退界面。 */
   private cloudStatusReq = 0;
+  /** `refreshDevices` 请求序号：丢弃过期并发响应，避免旧结果覆盖新设备/虚拟麦状态。 */
+  private devicesReq = 0;
   private lastWriteError: unknown = null;
 
   constructor(
@@ -418,10 +420,12 @@ export class HomeStore {
   }
 
   async refreshDevices(): Promise<void> {
+    const req = ++this.devicesReq;
     const [dev, vmic] = await Promise.all([
       this.api.audioDevicesList().catch(() => undefined),
       this.api.virtualMicStatus ? this.api.virtualMicStatus().catch(() => undefined) : Promise.resolve(undefined),
     ]);
+    if (req !== this.devicesReq) return;
     if (dev !== undefined) this.devices = dev;
     if (vmic !== undefined) this.vmicStatus = vmic;
   }

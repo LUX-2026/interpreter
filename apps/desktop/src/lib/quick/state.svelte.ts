@@ -80,6 +80,7 @@ export class QuickStateStore {
     // 旁听从没在听变成在听：之前的启动失败提示已过时
     if (this.tray && this.tray.listen !== 'on' && t.listen === 'on') this.dismissError();
     this.tray = t;
+    if (t.source === 'microphone') this.sysPerm = null;
     this.setHealth(t.health);
     this.setTranslateHealth(t.tr_fail_streak ?? 0, t.translate_broken ?? false);
     this.sceneId = t.scene.current_id;
@@ -140,16 +141,27 @@ export class QuickStateStore {
     };
   }
 
+  private isMicOnly(): boolean {
+    return this.tray?.source === 'microphone';
+  }
+
   private setHealth(k: ListenHealth): void {
     const was = this.health;
     this.health = k;
     if (k === 'ok') this.ignored = null;
-    if (needsSysPerm(k) && (!needsSysPerm(was) || this.sysPerm === null)) void this.refreshSysPerm();
-    if (!needsSysPerm(k)) this.sysPerm = null;
+    const systemAudioActive = !this.isMicOnly();
+    if (needsSysPerm(k) && systemAudioActive && (!needsSysPerm(was) || this.sysPerm === null)) {
+      void this.refreshSysPerm();
+    }
+    if (!needsSysPerm(k) || !systemAudioActive) this.sysPerm = null;
   }
 
   /** 重新查一次系统声音权限（`perms_check`，只读、不弹系统框）；查不到就回到泛化文案。重新检测按钮也走这里。 */
   async refreshSysPerm(): Promise<void> {
+    if (this.isMicOnly()) {
+      this.sysPerm = null;
+      return;
+    }
     const api = this.permApi;
     if (!api?.permCheck) return;
     const seq = ++this.permSeq;
@@ -159,7 +171,9 @@ export class QuickStateStore {
     } catch {
       r = null;
     }
-    if (seq === this.permSeq && needsSysPerm(this.health)) this.sysPerm = r;
+    if (seq === this.permSeq && needsSysPerm(this.health) && !this.isMicOnly()) {
+      this.sysPerm = r;
+    }
   }
 
   private flash(): void {

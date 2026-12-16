@@ -487,10 +487,10 @@ function isModelDownloading(m: ModelRowDto): boolean {
   return j === 'queued' || j === 'copying' || j === 'running' || j === 'verifying';
 }
 
-/** 当前路径需要的计划内模型（遵循 TTS 门控：speakOff 时不把 tts 算作阻塞项）。 */
-function isRequiredPlanModel(m: ModelRowDto, speakOff: boolean): boolean {
+/** 当前路径需要的计划内模型（遵循 TTS 门控：仅当 speakOff 且 listen.voice 未开时才不把 tts 算作阻塞项）。 */
+function isRequiredPlanModel(m: ModelRowDto, ttsNeeded: boolean): boolean {
   if (!m.in_plan || m.runnable === false) return false;
-  if (speakOff && m.role === 'tts') return false;
+  if (!ttsNeeded && m.role === 'tts') return false;
   return true;
 }
 
@@ -499,7 +499,7 @@ function modelsRow(
   models: readonly ModelRowDto[] | null | undefined,
   running: boolean,
   downloadingLive: boolean,
-  speakOff: boolean,
+  ttsNeeded: boolean,
 ): CheckRow {
   if (downloadingLive) {
     return baseRow('models', 'progress', text('device.conclusion.models.downloading'), {
@@ -510,7 +510,7 @@ function modelsRow(
     });
   }
   const item = find(items, 'env.models');
-  const required = (models ?? []).filter((m) => isRequiredPlanModel(m, speakOff));
+  const required = (models ?? []).filter((m) => isRequiredPlanModel(m, ttsNeeded));
   if (
     models !== null &&
     models !== undefined &&
@@ -769,18 +769,20 @@ export function deriveDeviceChecks(input: DeviceChecksInput): CheckRow[] {
   const items = applyPermOverrides(input.items ?? [], input.permOverrides);
   const speakMode = (input.config as { speak?: { mode?: unknown } } | null | undefined)?.speak?.mode;
   const speakOff = speakMode === 'off';
-  const requiredModels = (input.models ?? []).filter((m) => isRequiredPlanModel(m, speakOff));
+  const listenVoice = (input.config as { listen?: { voice?: unknown } } | null | undefined)?.listen?.voice === true;
+  const ttsNeeded = !speakOff || listenVoice;
+  const requiredModels = (input.models ?? []).filter((m) => isRequiredPlanModel(m, ttsNeeded));
   const progressModelRow = input.downloadProgress
     ? input.models?.find((m) => m.id === input.downloadProgress!.model)
     : undefined;
   const progressBlocks =
-    Boolean(input.downloadProgress) && (!progressModelRow || isRequiredPlanModel(progressModelRow, speakOff));
+    Boolean(input.downloadProgress) && (!progressModelRow || isRequiredPlanModel(progressModelRow, ttsNeeded));
   const downloadingLive = progressBlocks || requiredModels.some(isModelDownloading);
   const rows = [
     micRow(items, running, input.devices),
     systemRow(items, running, input.devices),
     vmicRow(items, running, speakOff, input.vmicStatus),
-    modelsRow(items, input.models, running, downloadingLive, speakOff),
+    modelsRow(items, input.models, running, downloadingLive, ttsNeeded),
     translateRow(items, running),
     permissionRow(items),
   ];

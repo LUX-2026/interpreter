@@ -120,6 +120,18 @@ describe('模型行缺项按 models_status.role 归因（V4 / U-20）', () => {
     expect(r.state).toBe('ok');
   });
 
+  it('speak.mode=off 但 listen.voice=true 时仍要求计划内 tts 模型，不能误报 ok', () => {
+    const items = [checkItem('env.models', { state: 'fail', reason: 'missing' })];
+    const rows = deriveDeviceChecks({
+      items,
+      models: [m('vad', 'asr'), m('asr', 'asr'), m('tts_melo', 'tts', 'missing', true)],
+      config: { speak: { mode: 'off' }, listen: { voice: true } },
+    });
+    const r = rows.find((x) => x.key === 'models')!;
+    expect(r.state).toBe('needs');
+    expect(r.components).toEqual(['合成']);
+  });
+
   it('deriveHomeReadiness：models 处于 progress（正在下载）时，whyMatters 显示下载提示而非「缺少模型」', () => {
     const items = [checkItem('env.models', { state: 'need_you', reason: 'downloading' })];
     const rows = deriveDeviceChecks({
