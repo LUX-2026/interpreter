@@ -424,6 +424,7 @@ pub struct RuntimeRawInputs {
     pub status: StatusSummary,
     pub phase: String,
     pub listen_health: String,
+    pub listen_permission: Option<String>,
     pub listen_source_actual: Option<String>,
     pub stream: Option<StreamSummary>,
     pub degraded: Option<DegradedState>,
@@ -561,18 +562,15 @@ pub fn derive_cloud_status(
 /// 纯函数：采集与权限消歧（与前端 `listenStatusOf` 完全同源，彻底收口到 Rust）。
 pub fn disambiguate_listen_capture(
     listen_health: &str,
-    system_audio_perm: &str,
+    listen_permission: Option<&str>,
     source_actual: Option<&str>,
     stream: Option<&StreamSummary>,
 ) -> (bool, bool, bool, bool) {
-    let present = !system_audio_perm.is_empty() && system_audio_perm != "unknown"
-        || source_actual.is_some();
-    let mic_fallback =
-        source_actual == Some("microphone") && system_audio_perm != "not_applicable";
-    let missing_by_snapshot = matches!(
-        system_audio_perm,
-        "denied" | "not_determined" | "unknown"
-    ) && source_actual != Some("system_audio");
+    let present = listen_permission.is_some() || source_actual.is_some();
+    let perm = listen_permission.unwrap_or("");
+    let mic_fallback = source_actual == Some("microphone") && perm != "not_applicable";
+    let missing_by_snapshot = matches!(perm, "denied" | "not_determined" | "unknown")
+        && source_actual != Some("system_audio");
     let permission_missing = missing_by_snapshot && !mic_fallback;
     let permission_unknown = missing_by_snapshot;
 
@@ -583,11 +581,10 @@ pub fn disambiguate_listen_capture(
 
     let capture_ok = if !present
         || source_actual == Some("system_audio")
-        || system_audio_perm == "not_applicable"
+        || perm == "not_applicable"
     {
         // 已明确授权（granted）时，silent_frames 只表示后台没在放声音（正常待机），不判定为受限。
-        let silent_while_granted =
-            listen_health == "silent_frames" && system_audio_perm == "granted";
+        let silent_while_granted = listen_health == "silent_frames" && perm == "granted";
         !capture_blocked || silent_while_granted
     } else if source_actual == Some("microphone") {
         let silent_ms = stream.and_then(|s| s.silent_ms);
@@ -629,7 +626,7 @@ pub fn project_snapshot(
     let (permission_missing, permission_unknown, mic_fallback, capture_ok) =
         disambiguate_listen_capture(
             &rt.listen_health,
-            &r.system_audio_perm,
+            rt.listen_permission.as_deref(),
             rt.listen_source_actual.as_deref(),
             rt.stream.as_ref(),
         );
@@ -896,6 +893,7 @@ mod tests {
                 },
                 phase: "listening".into(),
                 listen_health: "ok".into(),
+                listen_permission: Some("granted".into()),
                 listen_source_actual: Some("system_audio".into()),
                 stream: None,
                 degraded: None,
@@ -956,6 +954,7 @@ mod tests {
         let mut sm = SystemState::new();
         let mut inp = base_inputs();
         inp.runtime.listen_health = "silent_frames".into();
+        inp.runtime.listen_permission = Some("granted".into());
         inp.readiness.system_audio_perm = "granted".into();
 
         let snap = sm.project(inp);
@@ -970,6 +969,7 @@ mod tests {
         let mut sm = SystemState::new();
         let mut inp = base_inputs();
         inp.runtime.listen_health = "silent_frames".into();
+        inp.runtime.listen_permission = Some("denied".into());
         inp.readiness.system_audio_perm = "denied".into();
         inp.runtime.listen_source_actual = Some("none".into());
 

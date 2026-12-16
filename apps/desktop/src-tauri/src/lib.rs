@@ -56,6 +56,7 @@ pub mod replay;
 pub mod selftest;
 pub mod speak;
 pub mod speak_mode_ctl;
+pub mod system_shadow;
 pub mod system_state;
 pub mod tray;
 pub mod window_key;
@@ -340,6 +341,14 @@ fn emit_tray_state_now_with(app: &AppHandle, st: quick::TrayState) {
         return;
     };
     let sys_snap = state.system_snapshot();
+    #[cfg(debug_assertions)]
+    {
+        let cfg = state.services().config.get();
+        let diffs = crate::system_shadow::compare_parity(&sys_snap, &st, &cfg);
+        if !diffs.is_empty() {
+            tracing::warn!(target: "ptt::app", diffs = ?diffs, "system_state shadow parity mismatch");
+        }
+    }
     // 判定（内容没变不重复发；回执到期补发只排一次）在纯函数 `quick_publish::plan_publish`。
     let (plan, emit_sys) = {
         let mut g = p.lock();

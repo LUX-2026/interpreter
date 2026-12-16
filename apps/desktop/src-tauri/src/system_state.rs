@@ -839,6 +839,10 @@ impl AppState {
                 },
                 phase: hud_phase_str(tray.phase).into(),
                 listen_health: listen_health_str(tray.health).into(),
+                listen_permission: tray
+                    .permission
+                    .as_ref()
+                    .map(|p| sys_perm_str(p.system_audio).into()),
                 listen_source_actual: tray.source.map(|s| source_actual_str(s).into()),
                 stream: tray.stream.map(|st| core::StreamSummary {
                     last_frame_at: st.last_frame_at,
