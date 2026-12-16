@@ -650,8 +650,20 @@ fn source_actual_str(s: ListenSourceActual) -> &'static str {
 }
 
 impl AppState {
-    /// 构建控制面单一真源快照 `SystemSnapshotDto`。
+    /// 构建控制面单一真源快照 `SystemSnapshotDto`（原子采样配置版本号与快照输入）。
     pub fn system_snapshot(&self) -> SystemSnapshotDto {
+        for _ in 0..4 {
+            let seq_before = self.current_config_commit_seq();
+            let inputs = self.collect_system_state_inputs();
+            if let Some(projected) = self.try_project_system_state_at(seq_before, inputs) {
+                return SystemSnapshotDto::from(projected);
+            }
+        }
+        let inputs = self.collect_system_state_inputs();
+        SystemSnapshotDto::from(self.project_system_state(inputs))
+    }
+
+    fn collect_system_state_inputs(&self) -> ptt_core::system_state::SystemStateInputs {
         use ptt_core::system_state as core;
         let tray = self.tray_state();
         let svc = self.services();
@@ -693,16 +705,20 @@ impl AppState {
             PillPerm::Unknown => "unknown".into(),
         };
 
-        let vmic_installed = tray
-            .banner
-            .as_ref()
-            .is_none_or(|b| b.kind.as_str() != "vmic");
-        let vmic_state = if !vmic_installed {
-            "missing".into()
-        } else if matches!(tray.pill.driver, crate::quick::PillDriver::Ok) {
-            "ok".into()
-        } else {
-            "unknown".into()
+        let vmic_probe = svc.vmic.get().map(|v| v.detect());
+        let (vmic_installed, vmic_state) = match vmic_probe {
+            Some(Ok(ptt_platform::VmicState::Present { .. })) => (true, "ok".into()),
+            Some(Ok(ptt_platform::VmicState::Missing)) => (false, "missing".into()),
+            _ => (
+                tray.banner
+                    .as_ref()
+                    .is_none_or(|b| b.kind.as_str() != "vmic"),
+                if matches!(tray.pill.driver, crate::quick::PillDriver::Ok) {
+                    "ok".into()
+                } else {
+                    "unknown".into()
+                },
+            ),
         };
 
         let default_input_state = match tray.default_input.state {
@@ -721,18 +737,36 @@ impl AppState {
         let cloud_consent = cfg
             .get_bool(&format!("link.cloud.{cloud_provider}.consented"))
             .unwrap_or(false);
-        let translate_route = if listen_scheme == "cloud" || speak_scheme == "cloud" {
-            "cloud_realtime".into()
-        } else if tray.ai_unconfigured {
+        let text_route: String = if !crate::quick_run::ai_configured(&cfg)
+            || svc.llm.get().and_then(|h| h.config_problem()).is_some()
+        {
             "unconfigured".into()
         } else if cfg.get_str("llm.tasks.translate.mode").unwrap_or("local") == "local" {
             "local_llm".into()
         } else {
             "cloud_llm".into()
         };
+        let translate_route = if listen_scheme == "cloud" && speak_scheme == "cloud" {
+            "cloud_realtime".into()
+        } else if listen_scheme == "cloud" || speak_scheme == "cloud" {
+            "mixed".into()
+        } else {
+            text_route.clone()
+        };
 
         let minutes_enabled = cfg.get_bool("llm.tasks.minutes.enabled").unwrap_or(false);
-        let minutes_route_configured = !tray.ai_unconfigured;
+        let minutes_route_configured = text_route != "unconfigured";
+
+        let models_pending = svc.config.onboarding_pending().iter().any(|s| s == "model");
+        let models_status = if tray.prepare_progress.is_some() {
+            "downloading".into()
+        } else if models_pending {
+            "missing".into()
+        } else {
+            "ready".into()
+        };
+        let selftest_run_id = svc.selftest.get().and_then(|s| s.running_id());
+        let selftest_running = selftest_run_id.is_some();
 
         let selftest_summary = tray.selftest.as_ref().map(|st| core::SelftestSummaryState {
             status: st.verdict.clone().unwrap_or_else(|| "unknown".into()),
@@ -807,11 +841,7 @@ impl AppState {
                 default_input_state,
                 default_input_original,
                 warnings: vec![],
-                models_status: if tray.prepare_progress.is_some() {
-                    "downloading".into()
-                } else {
-                    "ready".into()
-                },
+                models_status,
                 models_load_failed: false,
                 models_missing_roles: vec![],
                 prepare_progress: tray.prepare_progress.map(|p| core::PrepareProgressState {
@@ -842,8 +872,8 @@ impl AppState {
                     },
                 }),
                 selftest: selftest_summary,
-                selftest_running: false,
-                selftest_run_id: None,
+                selftest_running,
+                selftest_run_id,
             },
             runtime: core::RuntimeRawInputs {
                 status: core::StatusSummary {
@@ -950,9 +980,7 @@ impl AppState {
                 quit_ask: tray.quit_ask,
             },
         };
-
-        let projected = self.project_system_state(inputs);
-        SystemSnapshotDto::from(projected)
+        inputs
     }
 
     pub fn system_snapshot_outbound(&self, st: SystemSnapshotDto) -> Outbound {

@@ -700,6 +700,8 @@ pub fn project_snapshot(
         Some("sharing_hidden".to_string())
     } else if permission_missing {
         Some("permission_missing".to_string())
+    } else if rt.listen_health == "silent_frames" && capture_ok {
+        None
     } else if rt.listen_health != "ok" && rt.listen_health != "idle" {
         Some(rt.listen_health.clone())
     } else {
@@ -806,15 +808,16 @@ pub struct SubtitleStreamGate;
 
 impl SubtitleStreamGate {
     /// 丢弃与当前活跃会话不匹配的历史延迟包。
-    /// 若包未携带 `session_id`（`None`，兼容旧路径）或当前无活跃会话限制，则放行；
-    /// 若双方均有 `Some`，必须严格相等才放行。
+    /// 若包未携带 `session_id`（`None`，兼容无会话旁听），则放行；
+    /// 若包携带 `Some(pkt)`，必须有活跃会话且严格相等才放行（会话结束后丢弃迟到包）。
     pub fn should_emit_packet(
         active_session_id: Option<u64>,
         packet_session_id: Option<u64>,
     ) -> bool {
         match (active_session_id, packet_session_id) {
             (Some(active), Some(pkt)) => active == pkt,
-            _ => true,
+            (None, Some(_)) => false,
+            (_, None) => true,
         }
     }
 
@@ -1054,7 +1057,7 @@ mod tests {
         assert!(SubtitleStreamGate::should_emit_packet(Some(42), Some(42)));
         assert!(!SubtitleStreamGate::should_emit_packet(Some(42), Some(41)));
         assert!(SubtitleStreamGate::should_emit_packet(Some(42), None));
-        assert!(SubtitleStreamGate::should_emit_packet(None, Some(41)));
+        assert!(!SubtitleStreamGate::should_emit_packet(None, Some(41)));
     }
 
     #[test]

@@ -84,8 +84,7 @@
     "opacity": 0.88,
     "sharing_hidden": false,
     "active_session_id": 42,
-    "listen_active": true,
-    "blocked_reason": "silent_frames"
+    "listen_active": true
   },
   "recording": {
     "meeting_active": true,

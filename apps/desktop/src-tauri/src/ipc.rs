@@ -816,6 +816,28 @@ impl AppState {
             .project(inputs)
     }
 
+    pub fn current_config_commit_seq(&self) -> u64 {
+        self.system_state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .applied_config_seq()
+    }
+
+    pub fn try_project_system_state_at(
+        &self,
+        expected_config_seq: u64,
+        inputs: ptt_core::system_state::SystemStateInputs,
+    ) -> Option<ptt_core::system_state::SystemSnapshot> {
+        let mut guard = self
+            .system_state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if guard.applied_config_seq() != expected_config_seq {
+            return None;
+        }
+        Some(guard.project(inputs))
+    }
+
     pub fn record_config_commit(&self, local_config_seq: Option<u64>) -> u64 {
         self.system_state
             .lock()

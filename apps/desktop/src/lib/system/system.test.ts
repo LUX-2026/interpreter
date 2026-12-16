@@ -70,6 +70,15 @@ describe('SystemStore + MockSystemAdapter + shared JSON fixtures', () => {
     expect(store.applySnapshot({ ...FIXTURES.idle, seq: 2, applied_config_seq: 1 })).toBe(false);
     expect(store.snapshot?.seq).toBe(3);
 
+    // Newly opened panel starting at server watermark 5 writes with seq 6 and rejects pre-commit 5
+    const store2 = new SystemStore(new MockSystemAdapter({ ...FIXTURES.listening, seq: 10, applied_config_seq: 5 }));
+    await store2.init();
+    const nextSeq = store2.beginConfigWrite();
+    expect(nextSeq).toBe(6);
+    expect(store2.applySnapshot({ ...FIXTURES.idle, seq: 11, applied_config_seq: 5 })).toBe(false);
+    expect(store2.applySnapshot({ ...FIXTURES.idle, seq: 12, applied_config_seq: 6 })).toBe(true);
+    store2.dispose();
+
     store.dispose();
   });
 });

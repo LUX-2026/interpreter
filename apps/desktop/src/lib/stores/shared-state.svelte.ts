@@ -209,6 +209,13 @@ export class SharedStateStore {
   }
 
   #recompute(): void {
+    if (this.systemStore.snapshot !== null) {
+      const vm = deriveViewModel(this.systemStore.snapshot);
+      this.derived = vm.shared;
+      this.micDenied = vm.micDenied;
+      this.permissionDenied = vm.permissionDenied;
+      return;
+    }
     if (this.#tray === null) return;
     this.derived = deriveSharedState(fromBackend({ tray: this.#tray, config: this.configStore.config }));
     this.micDenied = this.#tray.pill?.micPerm === 'denied';

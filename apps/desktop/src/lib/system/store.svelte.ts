@@ -27,9 +27,10 @@ export class SystemStore {
     return this.#localPendingConfigSeq;
   }
 
-  /** 开始一次本地配置写入，返回单调 `localConfigSeq` 以防止在途旧快照回弹闪烁。 */
+  /** 开始一次本地配置写入，返回严格高于当前服务端水位线的 `localConfigSeq` 以防止在途旧快照回弹闪烁。 */
   beginConfigWrite(): number {
-    this.#localConfigSeq += 1;
+    const floor = this.snapshot?.applied_config_seq ?? 0;
+    this.#localConfigSeq = Math.max(this.#localConfigSeq, floor) + 1;
     this.#localPendingConfigSeq = this.#localConfigSeq;
     return this.#localConfigSeq;
   }

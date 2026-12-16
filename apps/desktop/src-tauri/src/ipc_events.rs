@@ -1007,20 +1007,15 @@ pub fn draft_event(env: Env, d: SubtitleDraft) -> UiOut {
 }
 
 fn gate_and_auto_show_subtitle(app: &AppHandle, pkt_sid: Option<u64>, is_speak: bool) -> bool {
-    let (active_sid, sharing_hidden, sub_enabled) = subtitle_gate_ctx(app);
+    let (active_sid, sharing_hidden, _sub_enabled) = subtitle_gate_ctx(app);
     if !ptt_core::system_state::SubtitleStreamGate::should_emit_packet(active_sid, pkt_sid) {
         return false;
     }
-    if ptt_core::system_state::SubtitleStreamGate::should_auto_show_overlay(
-        sub_enabled,
-        sharing_hidden,
-        is_speak,
-    ) {
-        if is_speak {
-            crate::overlay_auto::on_speak(app);
-        } else {
-            crate::overlay_auto::on_subtitle(app);
-        }
+    if is_speak {
+        crate::overlay_auto::on_speak(app);
+    } else if !sharing_hidden {
+        // 即使 subtitle.enabled=false，on_subtitle 仍负责发送首次语音通知（spec/ipc/17-windowless-feedback.md）。
+        crate::overlay_auto::on_subtitle(app);
     }
     true
 }

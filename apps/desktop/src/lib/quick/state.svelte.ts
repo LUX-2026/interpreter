@@ -151,6 +151,10 @@ export class QuickStateStore {
     try {
       const sysSnap = await api.systemSnapshot?.();
       if (sysSnap) this.applySystemSnapshot(sysSnap);
+    } catch {
+      // 快照命令不可用时回退 tray_state
+    }
+    try {
       const snap = await api.trayState();
       if (snap && !this.tray) this.applyTray(snap);
       if (needsSysPerm(this.health) && this.sysPerm === null) void this.refreshSysPerm();
