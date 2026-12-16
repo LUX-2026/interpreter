@@ -4,7 +4,11 @@
 //
 // 票 02：`config://changed` 统一委托 `ConfigStore` 订阅；窗口获焦 / 从隐藏恢复时
 // 主动重拉配置与 tray 快照，兜住失焦期间漏掉的广播（不是轮询）。
+import type { SystemSnapshotDto } from '$lib/bindings';
 import { tauriQuickApi, tauriQuickEvents } from '$lib/quick/api';
+import { tauriSystemAdapter } from '$lib/system/adapter';
+import { SystemStore } from '$lib/system/store.svelte';
+import { deriveViewModel } from '$lib/system/view-model';
 import { ConfigStore } from './config.svelte';
 import {
   affectsDerived,
@@ -26,6 +30,10 @@ export interface SharedStateApi {
   onFocus?(cb: () => void): Promise<() => void>;
   /** 主动拉一次 tray 快照（获焦兜底用）。可选。 */
   getTrayState?(): Promise<BackendTray | null>;
+  /** 控制面单一真源快照事件（Item 262 Step 3 Thin Facade）。可选。 */
+  onSystemSnapshot?(cb: (snap: SystemSnapshotDto) => void): Promise<() => void>;
+  /** 主动拉一次控制面单一真源快照。可选。 */
+  getSystemSnapshot?(): Promise<SystemSnapshotDto | null>;
 }
 
 /** Tauri 窗口获焦 / 重新可见的回调来源；非 Tauri 环境（测试注入）不会走到这里。 */
@@ -56,6 +64,8 @@ export const tauriSharedStateApi: SharedStateApi = {
       ? tauriQuickEvents.configChanged((p) => cb(p.paths))
       : Promise.resolve(() => {}),
   onFocus: tauriOnFocus,
+  onSystemSnapshot: tauriSystemAdapter.onSnapshot,
+  getSystemSnapshot: tauriSystemAdapter.getSnapshot,
 };
 
 export class SharedStateStore {
@@ -82,6 +92,7 @@ export class SharedStateStore {
   displaySeq = $state(0);
 
   readonly configStore: ConfigStore;
+  readonly systemStore: SystemStore;
 
   #api: SharedStateApi;
   #tray: BackendTray | null = null;
@@ -89,6 +100,10 @@ export class SharedStateStore {
 
   constructor(api: SharedStateApi = tauriSharedStateApi, configStore?: ConfigStore) {
     this.#api = api;
+    this.systemStore = new SystemStore({
+      getSnapshot: () => this.#api.getSystemSnapshot?.() ?? Promise.resolve(null),
+      onSnapshot: (cb) => this.#api.onSystemSnapshot?.(cb) ?? Promise.resolve(() => {}),
+    });
     this.configStore =
       configStore ??
       new ConfigStore(
@@ -114,9 +129,23 @@ export class SharedStateStore {
     this.#recompute();
   }
 
+  /** 应用控制面单一真源快照 `system_snapshot`（Thin Facade 路径）。 */
+  applySystemSnapshot(snap: SystemSnapshotDto): void {
+    if (!this.systemStore.applySnapshot(snap)) return;
+    const vm = deriveViewModel(snap);
+    this.derived = vm.shared;
+    this.micDenied = vm.micDenied;
+    this.permissionDenied = vm.permissionDenied;
+  }
+
   /** 先订阅再取快照：两者都到齐前按最保守输入显示。返回是否读到配置。 */
   async init(): Promise<boolean> {
     this.#offs.push(await this.#api.onTrayState((tray) => this.applyTray(tray)));
+    if (this.#api.onSystemSnapshot) {
+      this.#offs.push(
+        await this.#api.onSystemSnapshot((snap) => this.applySystemSnapshot(snap)),
+      );
+    }
     this.#offs.push(this.configStore.start());
     await this.configStore.whenStarted();
     if (this.#api.onFocus) {
@@ -127,6 +156,14 @@ export class SharedStateStore {
         }),
       );
     }
+    if (this.#api.getSystemSnapshot) {
+      try {
+        const sysSnap = await this.#api.getSystemSnapshot();
+        if (sysSnap) this.applySystemSnapshot(sysSnap);
+      } catch {
+        /* fallback to tray_state */
+      }
+    }
     const tray = await this.#pullTray();
     if (tray) this.applyTray(tray);
     const config = await this.configStore.load();
@@ -135,6 +172,14 @@ export class SharedStateStore {
 
   /** 获焦 / 从隐藏恢复的兜底：重拉配置与 tray 快照，覆盖失焦期间漏掉的广播。 */
   async refresh(): Promise<void> {
+    if (this.#api.getSystemSnapshot) {
+      try {
+        const sysSnap = await this.#api.getSystemSnapshot();
+        if (sysSnap) this.applySystemSnapshot(sysSnap);
+      } catch {
+        /* ignore */
+      }
+    }
     const tray = await this.#pullTray();
     if (tray) this.applyTray(tray);
     await this.configStore.load();
@@ -149,6 +194,7 @@ export class SharedStateStore {
   reset(): void {
     this.dispose();
     this.#tray = null;
+    this.systemStore.reset();
     this.configStore.reset();
     this.derived = deriveSharedState(EMPTY_SHARED_INPUT);
   }

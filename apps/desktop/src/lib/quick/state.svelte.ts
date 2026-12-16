@@ -4,6 +4,7 @@ import { errorNotice } from './errors';
 import { asSysPerm, healthNotice, type HealthNotice, type SysPerm } from './health';
 import type { QuickApi, QuickErrorEvent, QuickEvents } from './api';
 import { subscribeAll } from './subscribe';
+import type { SystemSnapshotDto } from '$lib/bindings';
 import type { ListenHealth, ListenHealthData, RoomLegSnap, SceneChangedData, TrayState } from './types';
 
 /** 切换场景后角标高亮的时长（UI设计 §22.4：循环切换时用它确认切到哪个）。 */
@@ -49,6 +50,21 @@ export class QuickStateStore {
   );
   /** `both` 听源下房间影子腿的运行时状态（N-1293）；听源行据此在失效时写「只听电脑声音」。 */
   roomLeg: RoomLegSnap | null = $derived(this.tray?.room_leg ?? null);
+
+  applySystemSnapshot(snap: SystemSnapshotDto): void {
+    this.health = snap.runtime.listen_health as ListenHealth;
+    if (this.health === 'ok') this.ignored = null;
+    this.translateBroken = snap.runtime.translate_broken;
+    this.trFailStreak = snap.runtime.tr_fail_streak;
+    this.sceneId = snap.mode.scene.current_id ?? null;
+    this.sceneName = snap.mode.scene.name ?? null;
+    this.sceneDirty = snap.mode.scene.dirty;
+    this.sceneKnown = true;
+    this.sysPerm =
+      snap.runtime.listen_source_actual === 'microphone'
+        ? null
+        : asSysPerm(snap.readiness.system_audio_perm);
+  }
 
   /** 收到后端错误：显示一行提示；可重试的（多半是单句的临时失败）到期自动消失，其余留到用户处理或旁听恢复。 */
   onError(e: QuickErrorEvent): void {
