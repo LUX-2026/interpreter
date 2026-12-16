@@ -63,6 +63,14 @@ no_rust:
     reason: browser-only ?mock=1 harness; covered by frontend and ui-smoke on Ubuntu, never compiled into Rust
   - pattern: 'apps/desktop/src/windows/'
     reason: Svelte window components; covered by frontend and ui-smoke on Ubuntu, not read by Rust include_str!
+  - pattern: 'apps/desktop/src/.*\.(svelte|css)$'
+    reason: Svelte components and stylesheets; covered by frontend and ui-smoke on Ubuntu, never compiled into Rust
+  - pattern: 'apps/desktop/src/.*\.test\.ts$'
+    reason: frontend Vitest unit tests; covered by frontend on Ubuntu, never compiled into Rust
+  - pattern: 'tests/e2e/l1/'
+    reason: pure Python L1 E2E tests; covered by e2e-l1 on Ubuntu, never read by Rust
+  - pattern: 'tests/e2e/l3/'
+    reason: L3 E2E suite; not compiled or read by Rust unit/integration tests
 
 # Which pull-request changes need the frontend job. A PR whose changed files match none of these skips it.
 # The ui-smoke job (Playwright) shares this list: it starts exactly when the frontend job does, so a
@@ -126,8 +134,12 @@ rust_tests_required:
     reason: include_str! in apps/desktop/src-tauri/src/tray.rs
   - path: apps/desktop/src/lib/tray/legend.ts
     reason: include_str! in apps/desktop/src-tauri/src/tray.rs
-  - path: tests/
+  - path: tests/fixtures/
     reason: fixtures are read by Rust tests
+  - path: tests/e2e/fixtures/
+    reason: E2E parity fixtures are read by Rust tests
+  - path: tests/e2e/ci-expectations.toml
+    reason: E2E evidence manifest checked against Rust test suites
   - path: assets/
     reason: include_str! (LAN captions page)
   - path: Cargo.toml

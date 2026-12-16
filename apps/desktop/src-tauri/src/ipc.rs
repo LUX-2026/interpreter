@@ -4935,4 +4935,17 @@ mod tests {
         let row = store.get_session(i64::try_from(sum_id).unwrap()).unwrap();
         assert_eq!(row.source, ptt_store::SessionSource::Record);
     }
+
+    #[test]
+    fn bindings_ts_matches_rust() {
+        let tmp = tempfile::NamedTempFile::new().expect("create temp file for bindings");
+        let path = tmp.path().to_str().expect("temp path is valid UTF-8");
+        export_bindings(path).expect("export TypeScript bindings");
+        let generated = std::fs::read_to_string(tmp.path()).expect("read generated bindings");
+        let committed = include_str!("../../src/lib/bindings.ts");
+        assert!(
+            generated == committed,
+            "apps/desktop/src/lib/bindings.ts is out of date; run `bash scripts/gen-bindings.sh` and commit the result"
+        );
+    }
 }

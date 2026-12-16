@@ -140,7 +140,7 @@ if [[ $NEED_RUST == 1 ]]; then
   {
     echo "==> cargo fmt";    cargo fmt --all -- --check
     echo "==> cargo clippy"; cargo clippy --workspace --all-targets -- -D warnings
-    echo "==> IPC 绑定漂移（gen-bindings --check）"; bash scripts/gen-bindings.sh --check
+    echo "==> IPC 绑定漂移（bindings_ts_matches_rust）"; cargo test -p ptt-app --lib bindings_ts_matches_rust
     echo "==> 许可（cargo deny）"
     if command -v cargo-deny >/dev/null 2>&1; then
       cargo deny check licenses
