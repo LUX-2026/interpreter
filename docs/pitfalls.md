@@ -191,10 +191,11 @@
 - **正确做法**：要逐字节比较的生成物，脚本里固定 `LC_ALL=C` 并在同一提交重新生成；只变顺序的 diff 先按 `name@version@license` 排序确认集合没变，再提交。
 - **自动检查**：本机 `check.sh --full` 在装有 cargo-about 时跑 `gen-licenses.sh --check` 与 `--selftest`；CI 静态作业只跑不依赖 cargo-about 的 `--check-docs`，这类漂移靠本机门禁兜底。
 
-## 28. 排队超时被取消，不是测试失败
+## 28. 排队超时被取消，不是测试失败（CI 与发布）
 
 - **症状**：macOS job 在 PR 上红叉，点进去 `conclusion` 是 `cancelled`、`runner_name` 为空、日志 404；同一提交本地全绿，重跑就过。
 - **原因与正确做法**：macOS runner 容量争用：账号可用并发下界实测为 4（4 条分支同时起跑都能拿到 runner；官方未写明上限），但仍会排队，排太久未分到 runner 就会被取消（实测 13m26s 与 15m02s 各一次，`runner_name` 为 `null`）。一个 Rust PR 占 1 个 macOS job（lint、`ci`、`realtime` 在同一步骤序列里顺序跑，`realtime` 不再有干净 VM：它开始偶发红时先怀疑上一步留下的后台进程或 `target/` 状态，别加 `retries` 盖过去），A push to `main` takes 1 macOS slot only when compiled or runtime-embedded paths changed (docs-only merges skip `rust` and `frontend`); each push has its own per-commit concurrency group so consecutive merges queue rather than cancelling each other—do not mistake two queued push builds for duplicate runs.演练的 DMG 构建与探针串行；仍可能与别的 run 叠加。要同时验证多个 PR 就并行开 PR：没有合并队列，各自必需检查跑完即可 squash 合入，没人要求补 main。别当测试失败改代码：`CI OK` 会输出 `::error title=Runner capacity::` 点名 job，按提示 `gh run rerun <id> --failed`。
+- **发布 run（v0.0.1，run 49288517691）同一原因**：attempt 2 的 `Build recommended DMG (universal, ad-hoc signed)` 与 attempt 3 的 `Probe recommended DMG` 结论为 `cancelled`，没有任何 step 日志，下游 `Attest release artifacts` / `Draft GitHub release` 变 `skipped`；check-run 注解原文：`The job was not acquired by Runner of type hosted even after multiple attempts` / `Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.`。原因是 hosted macOS arm64 runner 容量不足，不是构建失败；确认方式：job 从未分到 runner（`runner_name` 为空）、零 step 日志、注解如上。对同一 run 执行 `gh run rerun --failed`（attempt 4 全绿并出 draft）；不要挪 tag，也不必重跑 `prepare` 与 full CI。
 - **自动检查**：`ci-ok` 的 capacity 分支（`runner_name` 为空且结论为 `cancelled`/`failure`/`abandoned`）。容量本身不可控，这条只保证红叉可解释、可恢复。
 
 ## 29. 公开仓里 `pull_request_target` 起不来
@@ -209,4 +210,3 @@
 - **原因**：一次失败分两条事件上报：先同步发状态事件（`SpeakMicSink::failed` 里的 `set_mic_ok(false)`），再取配置/状态锁构造并发错误事件；这段间隔平时几十微秒，被调度放大到毫秒级时测试的 5ms 轮询正好落在中间。
 - **正确做法**：错误事件一律用 `wait_until(…, || r.has_error(…))` 等，不紧跟另一个事件的等待立即断言；同一错误受 5s 同因限流，状态与错误本就不一一对应，别把两者的先后当契约。
 - **自动检查**：无机械检查；评审新增 e2e 断言时按本条核对。
-
