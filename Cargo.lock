@@ -4386,7 +4386,7 @@ dependencies = [
 name = "ptt-link"
 version = "0.0.1"
 dependencies = [
- "base64 0.21.7",
+ "base64 0.23.1",
  "futures-util",
  "prost",
  "ptt-core",
