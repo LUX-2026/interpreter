@@ -4,7 +4,7 @@ members = [
   "crates/core", "crates/platform", "crates/platform-macos", "crates/platform-windows",
   "crates/audio", "crates/asr", "crates/tts", "crates/diar", "crates/translate",
   "crates/store", "crates/models", "crates/capability", "crates/minutes", "crates/langid",
-  "crates/link",
+  "crates/link", "crates/runtime",
   "apps/desktop/src-tauri",
 ]
 

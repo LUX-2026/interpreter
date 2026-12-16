@@ -41,6 +41,7 @@ e2e-hooks = []
 [dependencies]
 ptt-platform = { path = "../../../crates/platform", features = ["mock"] }
 ptt-core = { path = "../../../crates/core" }
+ptt-runtime = { path = "../../../crates/runtime" }
 # 发言链路（T-0010）：app 用 trait 组装各实现 crate（实现 crate 之间互不依赖）
 ptt-asr = { path = "../../../crates/asr" }
 ptt-translate = { path = "../../../crates/translate" }
@@ -120,6 +121,7 @@ tauri-plugin-autostart = "2"
 ptt-platform-windows = { path = "../../../crates/platform-windows" }
 
 [dev-dependencies]
+ptt-runtime = { path = "../../../crates/runtime", features = ["test-helpers"] }
 tempfile = "3"
 # migration-truth/02：测试里把库的 user_version 拨回旧版以触发真实迁移失败；与 ptt-store 同一锁定版本（0.41），不新增依赖。
 rusqlite = { version = "0.41", features = ["bundled"] }

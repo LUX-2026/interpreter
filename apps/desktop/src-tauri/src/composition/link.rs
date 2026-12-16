@@ -150,11 +150,11 @@ impl ListenSink for LocalListenSink {
         self.inner.listen_health(e);
     }
 
-    fn room_leg(&self, snap: Option<crate::quick::RoomLegSnap>) {
+    fn room_leg(&self, snap: Option<crate::listen::RoomLegSnap>) {
         self.inner.room_leg(snap);
     }
 
-    fn listen_status(&self, snap: Option<crate::quick::ListenStatusSnap>) {
+    fn listen_status(&self, snap: Option<crate::listen::ListenStatusSnap>) {
         self.inner.listen_status(snap);
     }
 
@@ -377,8 +377,8 @@ mod tests {
     /// 只记 #153 的 `listen_status` 与 N-1293 的 `room_leg`；其余事件不需要（空实现足够）。
     #[derive(Default)]
     struct StatusRecorder {
-        statuses: Mutex<Vec<Option<crate::quick::ListenStatusSnap>>>,
-        room_legs: Mutex<Vec<Option<crate::quick::RoomLegSnap>>>,
+        statuses: Mutex<Vec<Option<crate::listen::ListenStatusSnap>>>,
+        room_legs: Mutex<Vec<Option<crate::listen::RoomLegSnap>>>,
     }
 
     impl ListenSink for StatusRecorder {
@@ -388,10 +388,10 @@ mod tests {
         fn backlog_level(&self, _: BacklogEvent) {}
         fn lang_hint(&self, _: LangHintEvent) {}
         fn listen_health(&self, _: ListenHealthEvent) {}
-        fn listen_status(&self, snap: Option<crate::quick::ListenStatusSnap>) {
+        fn listen_status(&self, snap: Option<crate::listen::ListenStatusSnap>) {
             self.statuses.lock().unwrap().push(snap);
         }
-        fn room_leg(&self, snap: Option<crate::quick::RoomLegSnap>) {
+        fn room_leg(&self, snap: Option<crate::listen::RoomLegSnap>) {
             self.room_legs.lock().unwrap().push(snap);
         }
     }
@@ -407,12 +407,12 @@ mod tests {
             Arc::clone(&inner) as Arc<dyn ListenSink>,
             LocalInterpreter::new(Direction::Listen),
         )));
-        let snap = crate::quick::ListenStatusSnap {
-            permission: crate::quick::PermissionSnap {
-                system_audio: crate::quick::SystemAudioPermission::NotDetermined,
+        let snap = crate::listen::ListenStatusSnap {
+            permission: crate::listen::PermissionSnap {
+                system_audio: crate::listen::SystemAudioPermission::NotDetermined,
             },
-            source: crate::quick::ListenSourceActual::None,
-            stream: crate::quick::StreamSnap {
+            source: crate::listen::ListenSourceActual::None,
+            stream: crate::listen::StreamSnap {
                 last_frame_at: None,
                 frames_1s: 0,
                 nonzero_rms_1s: 0.0,
@@ -421,7 +421,7 @@ mod tests {
             },
         };
         slot.listen_status(Some(snap.clone()));
-        slot.room_leg(Some(crate::quick::RoomLegSnap::active()));
+        slot.room_leg(Some(crate::listen::RoomLegSnap::active()));
 
         assert_eq!(
             *inner.statuses.lock().unwrap(),
@@ -430,7 +430,7 @@ mod tests {
         );
         assert_eq!(
             *inner.room_legs.lock().unwrap(),
-            vec![Some(crate::quick::RoomLegSnap::active())],
+            vec![Some(crate::listen::RoomLegSnap::active())],
             "room_leg 必须穿过 SinkSlot 与 LocalListenSink"
         );
     }

@@ -66,7 +66,7 @@ use crate::listen::ports::PeerBus;
 use crate::speak::gate::{EchoGate, GateCfg};
 
 /// 会话库（`Mutex` 内是 trait 对象，便于日后替换后端）。
-pub type SharedStore = Mutex<Box<dyn Store + Send>>;
+pub use ptt_runtime::SharedStore;
 
 /// 云端同传降级态（票 06）：按方向分槽。托盘/菜单栏只读 `any()`——一个方向恢复（或停止）
 /// 不得清掉另一个方向仍在降级的标记。

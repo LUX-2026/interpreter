@@ -3586,9 +3586,25 @@ async fn e2e_wiring_cloud_reconnect_budget_exhausted_degrades_without_local_fall
     );
     r.play_meeting(&tone_stream(1, 1_000, 1_000)).await;
 
-    // 预算耗尽（约 30s）→ degraded{E_LINK_DROP, reason=exhausted}。
+    // 预算耗尽（30s）→ degraded{E_LINK_DROP, reason=exhausted}。
+    // Drive the runtime's clock via leg.tick(now_ms) instead of sleeping 30s wall-clock.
+    for t in (500..=60_000).step_by(500) {
+        leg.tick(t);
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        if r.has(|o| {
+            matches!(
+                o,
+                Outbound::Ui(UiOut::Degraded(e))
+                    if e.data.direction == "listen"
+                        && e.data.code == "E_LINK_DROP"
+                        && e.data.detail.as_deref() == Some("reason=exhausted")
+            )
+        }) {
+            break;
+        }
+    }
     assert!(
-        wait_until(45, || r.has(|o| matches!(
+        wait_until(5, || r.has(|o| matches!(
             o,
             Outbound::Ui(UiOut::Degraded(e))
                 if e.data.direction == "listen"

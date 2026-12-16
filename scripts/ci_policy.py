@@ -44,10 +44,11 @@ EFFECTS = {
 class Decision:
     """一组作业是否运行，以及写进 `CI OK` summary 的理由。"""
 
-    __slots__ = ("mac", "frontend", "e2e", "reasons")
+    __slots__ = ("mac", "rust", "frontend", "e2e", "reasons")
 
-    def __init__(self, mac: bool, frontend: bool, e2e: bool, reasons: list[str]):
+    def __init__(self, mac: bool, frontend: bool, e2e: bool, reasons: list[str], rust: bool | None = None):
         self.mac = mac
+        self.rust = mac if rust is None else rust
         self.frontend = frontend
         self.e2e = e2e
         self.reasons = reasons
@@ -59,6 +60,7 @@ class Decision:
     def as_outputs(self) -> dict[str, str]:
         return {
             "mac": "true" if self.mac else "false",
+            "rust": "true" if self.rust else "false",
             "frontend": "true" if self.frontend else "false",
             "e2e": "true" if self.e2e else "false",
             "note": self.note,
@@ -67,9 +69,9 @@ class Decision:
 
 def _assert_full(decision: Decision, where: str) -> Decision:
     """组构建必须全量：断言而不是靠条件表达式，改坏了直接炸，不会静默少跑。"""
-    if not (decision.mac and decision.frontend and decision.e2e):
+    if not (decision.mac and decision.rust and decision.frontend and decision.e2e):
         raise AssertionError(
-            f"{where} 必须全量，实际为 mac={decision.mac} frontend={decision.frontend} e2e={decision.e2e}"
+            f"{where} 必须全量，实际为 mac={decision.mac} rust={decision.rust} frontend={decision.frontend} e2e={decision.e2e}"
         )
     return decision
 
@@ -112,7 +114,7 @@ def decide(
         push_reasons.append("macOS Rust job: runs" if rust_changed else "macOS Rust job: no matching change")
         push_reasons.append("frontend: runs" if frontend_changed else "frontend: no matching change")
         push_reasons.append("E2E layer: runs")
-        return Decision(rust_changed, frontend_changed, True, push_reasons)
+        return Decision(rust_changed, frontend_changed, True, push_reasons, rust=rust_changed)
 
     if event != "pull_request":
         # Release dry runs (workflow_call) and manual dispatches have no diff context: full build.
@@ -157,7 +159,7 @@ def decide(
     if e2e:
         reasons.append("E2E layer: runs")
 
-    return Decision(mac, frontend, e2e, reasons)
+    return Decision(mac, frontend, e2e, reasons, rust=rust_changed)
 
 
 # --- 自检 ---------------------------------------------------------------------
@@ -281,11 +283,16 @@ def _selftest() -> int:
     check("workflow_call", decide("workflow_call", [], {}, "", ""), True, True, True)
 
     # 输出格式：布尔值必须是 GitHub Actions 认的 true/false，摘要里要看得到是谁贴的。
+    # SKIP_CI_MAC_TEST skips macOS `mac` only; `rust` remains true so Ubuntu rust-lint/rust-linux still run.
     outputs = decide(
         "pull_request", [LABEL_SKIP_MAC_TEST], {LABEL_SKIP_MAC_TEST: owner}, "", owner
     ).as_outputs()
-    if outputs["mac"] != "false" or outputs["e2e"] != "true" or owner not in outputs["note"]:
-        failures.append(f"as_outputs: {outputs}")
+    if outputs["mac"] != "false" or outputs["rust"] != "true" or outputs["e2e"] != "true" or owner not in outputs["note"]:
+        failures.append(f"as_outputs (SKIP_CI_MAC_TEST): {outputs}")
+
+    no_rust_outputs = decide("pull_request", [], {}, "", owner, rust_changed=False).as_outputs()
+    if no_rust_outputs["mac"] != "false" or no_rust_outputs["rust"] != "false":
+        failures.append(f"as_outputs (rust_changed=False): {no_rust_outputs}")
 
     # 显式断言确实会炸：全量为假时必须报错，而不是静默返回。
     try:
@@ -330,7 +337,7 @@ def main(argv: list[str]) -> int:
         with open(args.github_output, "a", encoding="utf-8") as handle:
             for key, value in decision.as_outputs().items():
                 handle.write(f"{key}={value}\n")
-    print(f"mac={decision.mac} frontend={decision.frontend} e2e={decision.e2e} :: {decision.note}")
+    print(f"mac={decision.mac} rust={decision.rust} frontend={decision.frontend} e2e={decision.e2e} :: {decision.note}")
     return 0
 
 

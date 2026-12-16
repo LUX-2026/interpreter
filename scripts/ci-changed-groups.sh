@@ -51,8 +51,14 @@ selftest() {
     "$(printf 'rust=false\nfrontend=false')" \
     "$(printf 'README.md\ndocs/pitfalls.md')"
   run_case "frontend" \
-    "$(printf 'rust=true\nfrontend=true')" \
+    "$(printf 'rust=false\nfrontend=true')" \
     "$(printf 'apps/desktop/src/lib/home/HomePage.svelte')"
+  run_case "e2e l1 only" \
+    "$(printf 'rust=false\nfrontend=false')" \
+    "$(printf 'tests/e2e/l1/test_metrics.py')"
+  run_case "e2e fixtures" \
+    "$(printf 'rust=true\nfrontend=false')" \
+    "$(printf 'tests/e2e/fixtures/parity.json')"
   # 旧写法 `grep -v ... | grep -q .` 在 pipefail 下会因 SIGPIPE 误判：后者命中一行就退出，
   # 前者还在写就被打断。只有非跳过行足够多、撑满管道缓冲（Linux 64 KiB）时才稳定复现。
   # 上限同样存在：这个列表经环境变量传入，Linux 单个环境变量上限 128 KiB，超了整个 exec 失败、

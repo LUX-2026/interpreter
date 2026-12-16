@@ -827,6 +827,92 @@ pub struct ListenStatusSnap {
     pub stream: StreamSnap,
 }
 
+impl From<ptt_runtime::listen::ListenHealth> for ListenHealth {
+    fn from(v: ptt_runtime::listen::ListenHealth) -> Self {
+        match v {
+            ptt_runtime::listen::ListenHealth::Ok => Self::Ok,
+            ptt_runtime::listen::ListenHealth::Idle => Self::Idle,
+            ptt_runtime::listen::ListenHealth::PermLost => Self::PermLost,
+            ptt_runtime::listen::ListenHealth::SilentFrames => Self::SilentFrames,
+            ptt_runtime::listen::ListenHealth::PlaybackPaused => Self::PlaybackPaused,
+            ptt_runtime::listen::ListenHealth::TooQuiet => Self::TooQuiet,
+            ptt_runtime::listen::ListenHealth::AsrDown => Self::AsrDown,
+            ptt_runtime::listen::ListenHealth::CaptureFailed => Self::CaptureFailed,
+            ptt_runtime::listen::ListenHealth::SharingHidden => Self::SharingHidden,
+        }
+    }
+}
+
+impl From<ptt_runtime::listen::RoomLegState> for RoomLegState {
+    fn from(v: ptt_runtime::listen::RoomLegState) -> Self {
+        match v {
+            ptt_runtime::listen::RoomLegState::Active => Self::Active,
+            ptt_runtime::listen::RoomLegState::Failed => Self::Failed,
+        }
+    }
+}
+
+impl From<ptt_runtime::listen::RoomLegSnap> for RoomLegSnap {
+    fn from(v: ptt_runtime::listen::RoomLegSnap) -> Self {
+        Self {
+            state: v.state.into(),
+            reason: v.reason,
+        }
+    }
+}
+
+impl From<ptt_runtime::listen::SystemAudioPermission> for SystemAudioPermission {
+    fn from(v: ptt_runtime::listen::SystemAudioPermission) -> Self {
+        match v {
+            ptt_runtime::listen::SystemAudioPermission::Granted => Self::Granted,
+            ptt_runtime::listen::SystemAudioPermission::Denied => Self::Denied,
+            ptt_runtime::listen::SystemAudioPermission::NotDetermined => Self::NotDetermined,
+            ptt_runtime::listen::SystemAudioPermission::Unknown => Self::Unknown,
+            ptt_runtime::listen::SystemAudioPermission::NotApplicable => Self::NotApplicable,
+        }
+    }
+}
+
+impl From<ptt_runtime::listen::ListenSourceActual> for ListenSourceActual {
+    fn from(v: ptt_runtime::listen::ListenSourceActual) -> Self {
+        match v {
+            ptt_runtime::listen::ListenSourceActual::SystemAudio => Self::SystemAudio,
+            ptt_runtime::listen::ListenSourceActual::Microphone => Self::Microphone,
+            ptt_runtime::listen::ListenSourceActual::None => Self::None,
+        }
+    }
+}
+
+impl From<ptt_runtime::listen::PermissionSnap> for PermissionSnap {
+    fn from(v: ptt_runtime::listen::PermissionSnap) -> Self {
+        Self {
+            system_audio: v.system_audio.into(),
+        }
+    }
+}
+
+impl From<ptt_runtime::listen::StreamSnap> for StreamSnap {
+    fn from(v: ptt_runtime::listen::StreamSnap) -> Self {
+        Self {
+            last_frame_at: v.last_frame_at,
+            frames_1s: v.frames_1s,
+            nonzero_rms_1s: v.nonzero_rms_1s,
+            silent_ms: v.silent_ms,
+            silent_frames_after_ms: v.silent_frames_after_ms,
+        }
+    }
+}
+
+impl From<ptt_runtime::listen::ListenStatusSnap> for ListenStatusSnap {
+    fn from(v: ptt_runtime::listen::ListenStatusSnap) -> Self {
+        Self {
+            permission: v.permission.into(),
+            source: v.source.into(),
+            stream: v.stream.into(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct UndoSnap {
     pub op_id: u64,

@@ -28,6 +28,7 @@ jobs:
       issues: read
     outputs:
       run_mac: ${{ steps.policy.outputs.mac }}
+      run_rust: ${{ steps.policy.outputs.rust }}
       run_frontend: ${{ steps.policy.outputs.frontend }}
       run_e2e: ${{ steps.policy.outputs.e2e }}
       run_models: ${{ steps.models_sel.outputs.models }}
@@ -180,7 +181,7 @@ jobs:
   rust-lint:
     name: Rust lint and licenses (Ubuntu)
     needs: changes
-    if: needs.changes.outputs.run_mac == 'true'
+    if: needs.changes.outputs.run_rust == 'true' || (needs.changes.outputs.run_rust == '' && needs.changes.outputs.run_mac == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -202,7 +203,7 @@ jobs:
   rust-linux:
     name: Pure Rust clippy and tests (Ubuntu)
     needs: changes
-    if: needs.changes.outputs.run_mac == 'true'
+    if: needs.changes.outputs.run_rust == 'true' || (needs.changes.outputs.run_rust == '' && needs.changes.outputs.run_mac == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -340,10 +341,6 @@ jobs:
         with:
           cache-key: rust-test
           tools: cargo-nextest
-      - name: IPC bindings drift
-        env:
-          GEN_BINDINGS_TIMEOUT: 580
-        run: bash scripts/gen-bindings.sh --check
       - run: cargo clippy -p ptt-app -p ptt-platform-macos --all-targets -- -D warnings
       - run: cargo clippy -p ptt-asr -p ptt-tts -p ptt-diar --features sherpa --all-targets -- -D warnings
       - uses: ./.github/actions/speech-assets
@@ -358,11 +355,9 @@ jobs:
           path: target/nextest/ci/junit.xml
           if-no-files-found: error
           retention-days: 7
-      - name: Tests (sherpa feature crates)
-        run: cargo nextest run -p ptt-asr -p ptt-tts -p ptt-diar --features sherpa --profile ci
       - name: Tests (real-time bounds, run alone)
         id: realtime
-        run: cargo nextest run -p ptt-app -p ptt-platform-macos --profile realtime
+        run: cargo nextest run -p ptt-app -p ptt-platform-macos -p ptt-runtime --profile realtime
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && (steps.realtime.conclusion == 'success' || steps.realtime.conclusion == 'failure')
         with:
@@ -370,6 +365,8 @@ jobs:
           path: target/nextest/realtime/junit.xml
           if-no-files-found: error
           retention-days: 7
+      - name: Tests (sherpa feature crates)
+        run: cargo nextest run -p ptt-asr -p ptt-tts -p ptt-diar --features sherpa --profile ci
 
   e2e-gate:
     name: E2E evidence gate

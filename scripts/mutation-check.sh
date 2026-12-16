@@ -26,7 +26,7 @@ MUT_IDS="M1 M2"
 M1_FILE="apps/desktop/src-tauri/src/composition/mic_wiring.rs"
 M1_FILTER="e2e_wiring_passthrough_without_mic_permission_is_off_with_reason_and_does_not_hammer"
 M1_DESC="mic_wiring：去掉开麦失败的 sink.failed 上报"
-M2_FILE="apps/desktop/src-tauri/src/speak/mod.rs"
+M2_FILE="crates/runtime/src/speak/mod.rs"
 M2_FILTER="live_hung_synth_is_released_by_deadline_and_later_sentences_play_in_order"
 M2_DESC="speak：删除 live 合成的 LIVE_TTS_DEADLINE 兜底分支"
 

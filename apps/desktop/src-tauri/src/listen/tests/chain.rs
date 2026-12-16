@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::listen::ports::{ListenReplay, PatchField, PatchStatus};
-use crate::quick::{HudPhase, ListenHealth};
+use crate::quick::HudPhase;
 
 /// 仍保留落盘音频、可“重新识别”的句 id（与 `spill.rs` 同口径）。
 fn retryable(rig: &Rig) -> Vec<u64> {
@@ -985,7 +985,7 @@ async fn capture_without_self_exclusion_does_not_block_tts_or_show_error_banner(
         !rig.sink
             .healths()
             .iter()
-            .any(|h| h.kind == ListenHealth::PlaybackPaused),
+            .any(|h| h.kind == crate::listen::ListenHealth::PlaybackPaused),
         "没在播报时不报“已暂停收听”"
     );
 }
@@ -1014,7 +1014,7 @@ async fn playback_without_self_exclusion_pauses_capture_and_resumes_after_it_end
             .sink
             .healths()
             .iter()
-            .any(|h| h.kind == ListenHealth::PlaybackPaused))
+            .any(|h| h.kind == crate::listen::ListenHealth::PlaybackPaused))
         .await,
         "播报期间字幕窗应收到「播报中 · 已暂停收听」"
     );
@@ -1036,7 +1036,7 @@ async fn playback_without_self_exclusion_pauses_capture_and_resumes_after_it_end
             .sink
             .healths()
             .iter()
-            .any(|h| h.kind == ListenHealth::Ok))
+            .any(|h| h.kind == crate::listen::ListenHealth::Ok))
         .await,
         "播完应自动恢复收听"
     );

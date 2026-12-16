@@ -3,7 +3,7 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
-pub mod blocking;
+pub use ptt_runtime::blocking;
 pub mod build_info;
 // 构建期纯函数：由 build.rs 经 #[path] 引入；本 crate 只在测试里编译以守住解析/缺省口径。
 #[cfg(test)]
@@ -35,7 +35,7 @@ pub mod listen;
 pub mod logging;
 pub mod loopback_analysis;
 pub mod meeting_detect;
-pub mod meeting_ux;
+pub use ptt_runtime::meeting_ux;
 pub mod notify_user;
 pub mod onboarding_entry;
 pub mod onboarding_runtime;
@@ -54,7 +54,9 @@ pub mod quick_run;
 pub mod quit;
 pub mod replay;
 pub mod selftest;
-pub mod speak;
+pub use ptt_runtime::speak;
+#[cfg(test)]
+mod speak_latency_stages_test;
 pub mod speak_mode_ctl;
 pub mod system_shadow;
 pub mod system_state;
@@ -984,6 +986,15 @@ pub fn run() -> tauri::Result<()> {
         }
         overlay_auto::install(app.handle());
         // e2e 钩子（缺省构建为空实现；启用需 --features e2e-hooks + PTT_E2E=1，见 e2e_hooks/mod.rs）。
+        #[cfg(feature = "e2e-hooks")]
+        {
+            ptt_runtime::hooks::set_tts_engine_hook(|lang, engine| {
+                if e2e_hooks::enabled() {
+                    e2e_hooks::note_tts_engine(lang, engine);
+                }
+            });
+            ptt_runtime::hooks::set_listen_ready_hook(e2e_hooks::notify_listen_ready);
+        }
         e2e_hooks::install(app.handle());
         meeting_detect::spawn(app.handle());
         // V2-8c：自测自动触发（G27）——会议软件探针（G26，受 `meeting_detect.enabled` 控制，N-302）+ 应用启动一次（上次没测过/没通过才测）。

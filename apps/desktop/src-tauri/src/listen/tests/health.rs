@@ -16,7 +16,7 @@ fn health_rig(asr: OnceAsrFactory) -> (Rig, Arc<ManualClock>) {
 }
 
 fn kinds(rig: &Rig) -> Vec<ListenHealth> {
-    rig.sink.healths().iter().map(|h| h.kind).collect()
+    rig.sink.healths().iter().map(|h| h.kind.into()).collect()
 }
 
 /// 给 actor 的定时器几个周期来复核。

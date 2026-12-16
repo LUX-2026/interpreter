@@ -1292,7 +1292,7 @@ pub fn listen_health_event(env: Env, h: crate::listen::ports::ListenHealthEvent)
     UiOut::ListenHealth(ListenHealthEvt::new(
         env,
         ListenHealthData {
-            kind: h.kind,
+            kind: h.kind.into(),
             since_ms: h.since_ms,
             tr_fail_streak: h.tr_fail_streak,
             translate_broken: h.translate_broken,
@@ -1879,7 +1879,7 @@ mod tests {
     fn listen_health_carries_translate_facts_only_when_non_default() {
         // B-P1-03：0/false 不序列化（老样例与老前端照旧）；断了才带事实。
         let plain = crate::listen::ports::ListenHealthEvent {
-            kind: crate::quick::ListenHealth::Ok,
+            kind: crate::listen::ListenHealth::Ok,
             since_ms: 0,
             tr_fail_streak: 0,
             translate_broken: false,
@@ -1891,7 +1891,7 @@ mod tests {
         assert!(v.get("tr_fail_streak").is_none());
         assert!(v.get("translate_broken").is_none());
         let broken = crate::listen::ports::ListenHealthEvent {
-            kind: crate::quick::ListenHealth::Ok,
+            kind: crate::listen::ListenHealth::Ok,
             since_ms: 0,
             tr_fail_streak: 2,
             translate_broken: true,

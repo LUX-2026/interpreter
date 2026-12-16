@@ -70,10 +70,10 @@ else
   echo "（跳过 check-fixtures.sh：无 .cache/eval-venv；仅做存在性检查）"
 fi
 
-# 2) 跑 e2e_replay_* 集成测试（apps/desktop/src-tauri/tests/e2e_replay.rs）
-echo "==> cargo test --offline -p ptt-app --test e2e_replay（超时 ${TMO}s）"
+# 2) 跑 e2e_replay_* 集成测试（apps/desktop/src-tauri/tests/pipeline/e2e_replay.rs）
+echo "==> cargo test --offline -p ptt-app --test e2e_pipeline e2e_replay::（超时 ${TMO}s）"
 set +e
-with_timeout "$TMO" cargo test --offline -p ptt-app --test e2e_replay -- --test-threads=1
+with_timeout "$TMO" cargo test --offline -p ptt-app --test e2e_pipeline e2e_replay:: -- --test-threads=1
 rc=$?
 set -e
 if [ "$rc" -ne 0 ]; then
@@ -88,7 +88,7 @@ if [ "$rc" -ne 0 ]; then
   cat >&2 <<'EOF'
   1. 看上方 panic 信息：测试名 e2e_replay_listen_* 是旁听链路（core step 事件序列），e2e_replay_speak_* 是发言链路（speak::Actor 通知序列）；
      “日志缺 …/未按序出现”会打印实际序列，对照 spec/state-machine.md 与 tests/e2e/README.md。
-  2. 单跑一个：cargo test --offline -p ptt-app --test e2e_replay <测试名> -- --nocapture
+  2. 单跑一个：cargo test --offline -p ptt-app --test e2e_pipeline <测试名> -- --nocapture
   3. 输出被 hook 过滤时加环境变量重跑：CARGO_NO_FILTER=1 bash scripts/e2e-replay.sh
   4. 编译失败/依赖缺失：确认 --offline 缓存可用（见 docs/pitfalls.md 的依赖与离线相关条目），不要联网升级依赖。
   5. fixtures 异常：bash scripts/gen-fixtures.sh && bash scripts/check-fixtures.sh
