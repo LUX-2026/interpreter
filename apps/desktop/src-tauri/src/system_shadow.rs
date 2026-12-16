@@ -64,8 +64,10 @@ pub fn compare_parity(snap: &SystemSnapshotDto, tray: &TrayState, cfg: &Config) 
     // 3. 运行期健康与降级域（复现 shared-derived.ts::listenStatusOf）
     let tray_perm = tray.permission.as_ref().map(|p| p.system_audio);
     let tray_present = tray_perm.is_some() || tray.source.is_some();
-    let tray_mic_fallback = matches!(tray.source, Some(crate::quick::ListenSourceActual::Microphone))
-        && !matches!(tray_perm, Some(SystemAudioPermission::NotApplicable));
+    let tray_mic_fallback = matches!(
+        tray.source,
+        Some(crate::quick::ListenSourceActual::Microphone)
+    ) && !matches!(tray_perm, Some(SystemAudioPermission::NotApplicable));
     let tray_missing_by_snap = matches!(
         tray_perm,
         Some(
@@ -73,7 +75,10 @@ pub fn compare_parity(snap: &SystemSnapshotDto, tray: &TrayState, cfg: &Config) 
                 | SystemAudioPermission::NotDetermined
                 | SystemAudioPermission::Unknown
         )
-    ) && !matches!(tray.source, Some(crate::quick::ListenSourceActual::SystemAudio));
+    ) && !matches!(
+        tray.source,
+        Some(crate::quick::ListenSourceActual::SystemAudio)
+    );
     let tray_perm_missing = tray_missing_by_snap && !tray_mic_fallback;
     let tray_perm_unknown = tray_missing_by_snap;
 
@@ -85,13 +90,19 @@ pub fn compare_parity(snap: &SystemSnapshotDto, tray: &TrayState, cfg: &Config) 
             | ListenHealth::CaptureFailed
     );
     let tray_capture_ok = if !tray_present
-        || matches!(tray.source, Some(crate::quick::ListenSourceActual::SystemAudio))
+        || matches!(
+            tray.source,
+            Some(crate::quick::ListenSourceActual::SystemAudio)
+        )
         || matches!(tray_perm, Some(SystemAudioPermission::NotApplicable))
     {
         let silent_while_granted = matches!(tray.health, ListenHealth::SilentFrames)
             && matches!(tray_perm, Some(SystemAudioPermission::Granted));
         !capture_blocked || silent_while_granted
-    } else if matches!(tray.source, Some(crate::quick::ListenSourceActual::Microphone)) {
+    } else if matches!(
+        tray.source,
+        Some(crate::quick::ListenSourceActual::Microphone)
+    ) {
         match (
             tray.stream.as_ref().and_then(|s| s.silent_ms),
             tray.stream.as_ref().map(|s| s.silent_frames_after_ms),
@@ -240,7 +251,10 @@ mod tests {
         let snap = state.system_snapshot();
         let cfg = svc.config.get();
         let diffs = compare_parity(&snap, &tray, &cfg);
-        assert!(diffs.is_empty(), "parity diffs after config mutations: {diffs:?}");
+        assert!(
+            diffs.is_empty(),
+            "parity diffs after config mutations: {diffs:?}"
+        );
     }
 
     #[test]

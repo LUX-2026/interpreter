@@ -8,7 +8,9 @@ use specta::Type;
 
 use crate::ipc::{AppState, Outbound};
 use crate::ipc_events::{SystemSnapshotEvent, UiOut};
-use crate::quick::{DefaultInputOriginal, DefaultInputState, ListenSourceActual, PillPerm, SystemAudioPermission};
+use crate::quick::{
+    DefaultInputOriginal, DefaultInputState, ListenSourceActual, PillPerm, SystemAudioPermission,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct ChannelCapabilitiesDto {
@@ -423,10 +425,13 @@ impl From<ptt_core::system_state::SystemSnapshot> for SystemSnapshotDto {
                 models_status: s.readiness.models_status,
                 models_load_failed: s.readiness.models_load_failed,
                 models_missing_roles: s.readiness.models_missing_roles,
-                prepare_progress: s.readiness.prepare_progress.map(|p| PrepareProgressStateDto {
-                    done: p.done,
-                    total: p.total,
-                }),
+                prepare_progress: s
+                    .readiness
+                    .prepare_progress
+                    .map(|p| PrepareProgressStateDto {
+                        done: p.done,
+                        total: p.total,
+                    }),
                 ai_unconfigured: s.readiness.ai_unconfigured,
                 ai_problem: s.readiness.ai_problem,
                 cloud_status: s.readiness.cloud_status,
@@ -477,7 +482,10 @@ impl From<ptt_core::system_state::SystemSnapshot> for SystemSnapshotDto {
                 permission_unknown: s.runtime.permission_unknown,
                 mic_fallback: s.runtime.mic_fallback,
                 capture_ok: s.runtime.capture_ok,
-                degraded: s.runtime.degraded.map(|d| DegradedStateDto { reason: d.reason }),
+                degraded: s
+                    .runtime
+                    .degraded
+                    .map(|d| DegradedStateDto { reason: d.reason }),
                 tr_fail_streak: s.runtime.tr_fail_streak,
                 translate_broken: s.runtime.translate_broken,
                 room_leg: s.runtime.room_leg.map(|rl| RoomLegStateDto {
@@ -685,7 +693,10 @@ impl AppState {
             PillPerm::Unknown => "unknown".into(),
         };
 
-        let vmic_installed = tray.banner.as_ref().is_none_or(|b| b.kind.as_str() != "vmic");
+        let vmic_installed = tray
+            .banner
+            .as_ref()
+            .is_none_or(|b| b.kind.as_str() != "vmic");
         let vmic_state = if !vmic_installed {
             "missing".into()
         } else if matches!(tray.pill.driver, crate::quick::PillDriver::Ok) {
@@ -808,7 +819,11 @@ impl AppState {
                     total: p.total,
                 }),
                 ai_unconfigured: tray.ai_unconfigured,
-                ai_problem: svc.llm.get().and_then(|h| h.config_problem()).map(str::to_owned),
+                ai_problem: svc
+                    .llm
+                    .get()
+                    .and_then(|h| h.config_problem())
+                    .map(str::to_owned),
                 cloud_consent,
                 translate_route,
                 onboarding: core::OnboardingState {
@@ -877,7 +892,10 @@ impl AppState {
                 stopped: tray.stopped,
                 on_air: tray.on_air,
                 can_replay: tray.can_replay,
-                listen_tts_paused: matches!(tray.health, crate::quick::ListenHealth::PlaybackPaused),
+                listen_tts_paused: matches!(
+                    tray.health,
+                    crate::quick::ListenHealth::PlaybackPaused
+                ),
                 just_sent: tray.just_sent,
                 undo: tray.undo.map(|u| core::UndoState {
                     op_id: u.op_id,
@@ -901,7 +919,8 @@ impl AppState {
                 mode: cfg.get_str("subtitle.mode").unwrap_or("bilingual").into(),
                 show: cfg.get_str("subtitle.show").unwrap_or("both").into(),
                 overlay_visible: tray.toggles.overlay_visible,
-                font_size: u32::try_from(cfg.get_i64("subtitle.font_size").unwrap_or(16)).unwrap_or(16),
+                font_size: u32::try_from(cfg.get_i64("subtitle.font_size").unwrap_or(16))
+                    .unwrap_or(16),
                 opacity: cfg.get_f64("subtitle.opacity").unwrap_or(0.88) as f32,
                 active_session_id: snap.session_id,
             },
