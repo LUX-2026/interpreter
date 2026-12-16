@@ -47,15 +47,36 @@ impl AppSink {
 
 impl ListenSink for AppSink {
     fn subtitle_draft(&self, e: SubtitleDraft) {
-        self.out(|env| ev::draft_event(env, e));
+        let sid = self.state.snapshot().session_id;
+        self.out(|env| {
+            let mut out = ev::draft_event(env, e);
+            if let ev::UiOut::SubtitleDraft(ref mut d) = out {
+                d.data.session_id = sid;
+            }
+            out
+        });
     }
     fn subtitle_final(&self, e: SubtitleFinal) {
         // WB-1：本次运行有定稿字幕内容（退出 / 关运行告知的事实源）。
         self.state.mark_subtitle_seen();
-        self.out(|env| ev::final_event(env, e));
+        let sid = self.state.snapshot().session_id;
+        self.out(|env| {
+            let mut out = ev::final_event(env, e);
+            if let ev::UiOut::SubtitleFinal(ref mut f) = out {
+                f.data.session_id = sid;
+            }
+            out
+        });
     }
     fn subtitle_patch(&self, e: SubtitlePatch) {
-        self.out(|env| ev::patch_event(env, e));
+        let sid = self.state.snapshot().session_id;
+        self.out(|env| {
+            let mut out = ev::patch_event(env, e);
+            if let ev::UiOut::SubtitlePatch(ref mut p) = out {
+                p.data.session_id = sid;
+            }
+            out
+        });
     }
     fn backlog_level(&self, e: BacklogEvent) {
         self.out(|env| ev::backlog_event(env, e));

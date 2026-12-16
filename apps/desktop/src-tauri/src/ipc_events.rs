@@ -931,24 +931,12 @@ impl UiOut {
             UiOut::MicVoiced(e) => e.emit(app),
             UiOut::SysStats(e) => e.emit(app),
             UiOut::SubtitleDraft(e) => {
-                let (active_sid, sharing_hidden, sub_enabled) = subtitle_gate_ctx(app);
-                if !ptt_core::system_state::SubtitleStreamGate::should_emit_packet(
-                    active_sid,
+                if !gate_and_auto_show_subtitle(
+                    app,
                     e.data.session_id,
+                    e.data.chain == ChainTag::Speak,
                 ) {
                     return Ok(());
-                }
-                let is_speak = e.data.chain == ChainTag::Speak;
-                if ptt_core::system_state::SubtitleStreamGate::should_auto_show_overlay(
-                    sub_enabled,
-                    sharing_hidden,
-                    is_speak,
-                ) {
-                    if is_speak {
-                        crate::overlay_auto::on_speak(app);
-                    } else {
-                        crate::overlay_auto::on_subtitle(app);
-                    }
                 }
                 if tauri::Manager::get_webview_window(app, "overlay").is_some() {
                     tauri::Emitter::emit_to(app, "overlay", SubtitleDraftEvent::NAME, e)
@@ -957,24 +945,12 @@ impl UiOut {
                 }
             }
             UiOut::SubtitleFinal(e) => {
-                let (active_sid, sharing_hidden, sub_enabled) = subtitle_gate_ctx(app);
-                if !ptt_core::system_state::SubtitleStreamGate::should_emit_packet(
-                    active_sid,
+                if !gate_and_auto_show_subtitle(
+                    app,
                     e.data.session_id,
+                    e.data.chain == ChainTag::Speak,
                 ) {
                     return Ok(());
-                }
-                let is_speak = e.data.chain == ChainTag::Speak;
-                if ptt_core::system_state::SubtitleStreamGate::should_auto_show_overlay(
-                    sub_enabled,
-                    sharing_hidden,
-                    is_speak,
-                ) {
-                    if is_speak {
-                        crate::overlay_auto::on_speak(app);
-                    } else {
-                        crate::overlay_auto::on_subtitle(app);
-                    }
                 }
                 e.emit(app)
             }
@@ -1030,6 +1006,25 @@ pub fn draft_event(env: Env, d: SubtitleDraft) -> UiOut {
     draft_event_for(env, ChainTag::Listen, d)
 }
 
+fn gate_and_auto_show_subtitle(app: &AppHandle, pkt_sid: Option<u64>, is_speak: bool) -> bool {
+    let (active_sid, sharing_hidden, sub_enabled) = subtitle_gate_ctx(app);
+    if !ptt_core::system_state::SubtitleStreamGate::should_emit_packet(active_sid, pkt_sid) {
+        return false;
+    }
+    if ptt_core::system_state::SubtitleStreamGate::should_auto_show_overlay(
+        sub_enabled,
+        sharing_hidden,
+        is_speak,
+    ) {
+        if is_speak {
+            crate::overlay_auto::on_speak(app);
+        } else {
+            crate::overlay_auto::on_subtitle(app);
+        }
+    }
+    true
+}
+
 fn subtitle_gate_ctx(app: &AppHandle) -> (Option<u64>, bool, bool) {
     let Some(state) = tauri::Manager::try_state::<crate::ipc::AppState>(app) else {
         return (None, false, true);
@@ -1037,7 +1032,11 @@ fn subtitle_gate_ctx(app: &AppHandle) -> (Option<u64>, bool, bool) {
     let snap = state.snapshot();
     let svc = state.services();
     let sharing_hidden = svc.quick.health() == crate::quick::ListenHealth::SharingHidden;
-    let sub_enabled = svc.config.get().get_bool("subtitle.enabled").unwrap_or(true);
+    let sub_enabled = svc
+        .config
+        .get()
+        .get_bool("subtitle.enabled")
+        .unwrap_or(true);
     (snap.session_id, sharing_hidden, sub_enabled)
 }
 

@@ -1,5 +1,6 @@
 import { commands, events, type SystemSnapshotDto } from '$lib/bindings';
 import { unwrap } from '$lib/ipc';
+import defaultMockSnapshot from '../../../../../tests/fixtures/system_snapshot/listening_active.json';
 
 export interface SystemAdapter {
   getSnapshot(): Promise<SystemSnapshotDto | null>;
@@ -91,7 +92,7 @@ export function isMockMode(): boolean {
 
 export function createDefaultSystemAdapter(): SystemAdapter {
   if (isMockMode()) {
-    return new MockSystemAdapter(null);
+    return new MockSystemAdapter(defaultMockSnapshot as SystemSnapshotDto);
   }
   return tauriSystemAdapter;
 }

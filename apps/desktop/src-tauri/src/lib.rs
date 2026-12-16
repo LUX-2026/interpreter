@@ -346,7 +346,7 @@ fn emit_tray_state_now_with(app: &AppHandle, st: quick::TrayState) {
         let cfg = state.services().config.get();
         let diffs = crate::system_shadow::compare_parity(&sys_snap, &st, &cfg);
         if !diffs.is_empty() {
-            tracing::warn!(target: "ptt::app", diffs = ?diffs, "system_state shadow parity mismatch");
+            tracing::warn!(target: "ptt::app", count = diffs.len(), "system_state shadow parity mismatch");
         }
     }
     // 判定（内容没变不重复发；回执到期补发只排一次）在纯函数 `quick_publish::plan_publish`。

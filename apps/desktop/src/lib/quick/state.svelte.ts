@@ -146,8 +146,11 @@ export class QuickStateStore {
       () => ev.listenHealth((d) => this.onListenHealth(d)),
       () => ev.sceneChanged((d) => this.onSceneChanged(d)),
       () => ev.error((e) => this.onError(e)),
+      ...(ev.systemSnapshot ? [() => ev.systemSnapshot!((s) => this.applySystemSnapshot(s))] : []),
     ]);
     try {
+      const sysSnap = await api.systemSnapshot?.();
+      if (sysSnap) this.applySystemSnapshot(sysSnap);
       const snap = await api.trayState();
       if (snap && !this.tray) this.applyTray(snap);
       if (needsSysPerm(this.health) && this.sysPerm === null) void this.refreshSysPerm();

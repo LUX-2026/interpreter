@@ -34,12 +34,25 @@ export class SystemStore {
     return this.#localConfigSeq;
   }
 
+  /** 写入失败时回滚未提交的 `localPendingConfigSeq`，防止后续快照被永久阻塞。 */
+  rollbackConfigWrite(seq: number): void {
+    if (this.#localPendingConfigSeq === seq) {
+      this.#localPendingConfigSeq = 0;
+    }
+  }
+
   /** 提交带因果序号的配置写入。 */
   async writeConfigWithSeq(patch: Record<string, unknown>): Promise<Record<string, unknown> | null> {
     const seq = this.beginConfigWrite();
     if (this.#adapter.setConfigWithSeq) {
-      return this.#adapter.setConfigWithSeq(patch, seq);
+      try {
+        return await this.#adapter.setConfigWithSeq(patch, seq);
+      } catch (e) {
+        this.rollbackConfigWrite(seq);
+        throw e;
+      }
     }
+    this.rollbackConfigWrite(seq);
     return null;
   }
 

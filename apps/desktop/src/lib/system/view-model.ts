@@ -2,7 +2,6 @@ import type { SystemSnapshotDto } from '$lib/bindings';
 import { t, tf } from '$lib/i18n';
 import { conclusionText, type ConclusionLevel } from '$lib/stores/conclusion-core';
 import type {
-  BackendTray,
   ListenConsumer,
   SharedDerivedState,
 } from '$lib/stores/shared-derived';
@@ -245,25 +244,3 @@ export const EMPTY_VIEW_MODEL: SystemViewModel = {
   permissionDenied: false,
   micDenied: false,
 };
-
-export function toBackendTrayCompat(snap: SystemSnapshotDto): BackendTray {
-  return {
-    run_enabled: snap.mode.run_enabled,
-    health: snap.runtime.listen_health as BackendTray['health'],
-    ai_unconfigured: snap.readiness.ai_unconfigured,
-    degraded: snap.runtime.degraded ?? null,
-    record_on: snap.recording.record_on,
-    speak_mode: snap.mode.speak_mode,
-    pill: {
-      micPerm:
-        snap.readiness.mic_perm === 'granted' || snap.readiness.mic_perm === 'denied'
-          ? snap.readiness.mic_perm
-          : 'unknown',
-    },
-    banner: snap.readiness.banner ? { kind: snap.readiness.banner.kind } : null,
-    room_leg: snap.runtime.room_leg ?? null,
-    permission: { system_audio: snap.readiness.system_audio_perm },
-    source: snap.runtime.listen_source_actual ?? null,
-    stream: snap.runtime.stream ?? null,
-  };
-}

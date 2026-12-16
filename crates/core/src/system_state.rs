@@ -579,25 +579,28 @@ pub fn disambiguate_listen_capture(
         "perm_lost" | "silent_frames" | "asr_down" | "capture_failed"
     );
 
-    let capture_ok = if !present
-        || source_actual == Some("system_audio")
-        || perm == "not_applicable"
-    {
-        // 已明确授权（granted）时，silent_frames 只表示后台没在放声音（正常待机），不判定为受限。
-        let silent_while_granted = listen_health == "silent_frames" && perm == "granted";
-        !capture_blocked || silent_while_granted
-    } else if source_actual == Some("microphone") {
-        let silent_ms = stream.and_then(|s| s.silent_ms);
-        let threshold = stream.map(|s| s.silent_frames_after_ms);
-        match (silent_ms, threshold) {
-            (Some(s), Some(t)) => s < t,
-            _ => true,
-        }
-    } else {
-        false
-    };
+    let capture_ok =
+        if !present || source_actual == Some("system_audio") || perm == "not_applicable" {
+            // 已明确授权（granted）时，silent_frames 只表示后台没在放声音（正常待机），不判定为受限。
+            let silent_while_granted = listen_health == "silent_frames" && perm == "granted";
+            !capture_blocked || silent_while_granted
+        } else if source_actual == Some("microphone") {
+            let silent_ms = stream.and_then(|s| s.silent_ms);
+            let threshold = stream.map(|s| s.silent_frames_after_ms);
+            match (silent_ms, threshold) {
+                (Some(s), Some(t)) => s < t,
+                _ => true,
+            }
+        } else {
+            false
+        };
 
-    (permission_missing, permission_unknown, mic_fallback, capture_ok)
+    (
+        permission_missing,
+        permission_unknown,
+        mic_fallback,
+        capture_ok,
+    )
 }
 
 /// 纯函数：将原始事实投影为完整的 [`SystemSnapshot`]。
@@ -672,10 +675,15 @@ pub fn project_snapshot(
         ("ready".to_string(), 0)
     };
 
-    let restriction_count = [restricted, permission_unknown, translate_down, setup_incomplete]
-        .into_iter()
-        .filter(|&b| b)
-        .count() as u8;
+    let restriction_count = [
+        restricted,
+        permission_unknown,
+        translate_down,
+        setup_incomplete,
+    ]
+    .into_iter()
+    .filter(|&b| b)
+    .count() as u8;
     let conclusion_extra_count = if conclusion_level == "sharing" {
         restriction_count
     } else {
@@ -683,7 +691,8 @@ pub fn project_snapshot(
     };
     let conclusion_fixable = conclusion_level != "sharing" && conclusion_level != "ready";
 
-    let vmic_missing = r.banner.as_ref().is_some_and(|b| b.kind == "vmic");
+    let both_cloud = m.listen_scheme == "cloud" && m.speak_scheme == "cloud";
+    let vmic_missing = !both_cloud && r.banner.as_ref().is_some_and(|b| b.kind == "vmic");
     let room_leg_failed = rt.room_leg.as_ref().is_some_and(|rl| rl.state == "failed");
     let permission_denied = mic_denied || rt.listen_health == "perm_lost";
 
@@ -1051,7 +1060,10 @@ mod tests {
     #[test]
     fn shared_json_fixtures_round_trip_all_8_domains() {
         let fixtures = [
-            ("idle", include_str!("../../../tests/fixtures/system_snapshot/idle.json")),
+            (
+                "idle",
+                include_str!("../../../tests/fixtures/system_snapshot/idle.json"),
+            ),
             (
                 "listening_active",
                 include_str!("../../../tests/fixtures/system_snapshot/listening_active.json"),

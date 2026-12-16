@@ -294,8 +294,8 @@
   }
 
   async function applyConfig(patch: Record<string, unknown>): Promise<boolean> {
+    const seq = shared.systemStore.beginConfigWrite();
     try {
-      const seq = shared.systemStore.beginConfigWrite();
       const setWithSeq = (commands as { setConfigWithSeq?: (p: never, s: number) => Promise<unknown> }).setConfigWithSeq;
       const next = setWithSeq
         ? unwrap(await setWithSeq(patch as never, seq) as never)
@@ -304,6 +304,7 @@
       if ('link' in patch) void refreshCloudStatus();
       return true;
     } catch (e) {
+      shared.systemStore.rollbackConfigWrite(seq);
       fail(e);
       return false;
     }
