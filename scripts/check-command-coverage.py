@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """命令注册表 ↔ e2e 遍历表静态对账。
 
-`apps/desktop/src-tauri/tests/e2e_wiring_models.rs` 里有一条运行时用例会遍历注册表并
+`apps/desktop/src-tauri/tests/wiring/e2e_wiring_models.rs` 里有一条运行时用例会遍历注册表并
 panic 于漏登记；它只在 macOS 的 Rust 测试作业里跑。本脚本在 `static` 作业（ubuntu，秒级）
 就把同一类差异拦下来：新增命令却没有在遍历表里 `call!`/`via_state!`/`skip!` 登记。
 
@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 IPC = ROOT / "apps/desktop/src-tauri/src/ipc.rs"
-COVERAGE = ROOT / "apps/desktop/src-tauri/tests/e2e_wiring_models.rs"
+COVERAGE = ROOT / "apps/desktop/src-tauri/tests/wiring/e2e_wiring_models.rs"
 
 REGISTRY_OPEN = "collect_commands!["
 COVERAGE_RE = re.compile(
@@ -85,7 +85,7 @@ def main() -> None:
         if extra:
             print(f"遍历表里有、注册表里没有：{extra}", file=sys.stderr)
         print(
-            "在 apps/desktop/src-tauri/tests/e2e_wiring_models.rs 的遍历表里补登记"
+            "在 apps/desktop/src-tauri/tests/wiring/e2e_wiring_models.rs 的遍历表里补登记"
             "（call!/via_state!/skip!，skip 必须写原因）。",
             file=sys.stderr,
         )
