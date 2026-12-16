@@ -124,6 +124,12 @@ describe('HelpTip', () => {
     expect(content).toHaveClass('pointer-events-none');
     expect(b).toHaveAttribute('aria-expanded', 'true');
 
+    // 固定后鼠标移出或失焦也不会误关
+    await fireEvent.pointerLeave(b);
+    await fireEvent.blur(b);
+    expect(b).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('help-tip-content')).not.toHaveAttribute('data-state', 'closed');
+
     await fireEvent.click(b);
     expect(b).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByTestId('help-tip-content')).toHaveAttribute('data-state', 'closed');

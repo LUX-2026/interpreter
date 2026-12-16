@@ -47,12 +47,14 @@
 
 <Tooltip.Provider delayDuration={300} disableHoverableContent>
   <Tooltip.Root
-    {open}
+    bind:open={
+      () => open,
+      (next) => {
+        if (!next && pinned) return;
+        open = next;
+      }
+    }
     disableCloseOnTriggerClick
-    onOpenChange={(next) => {
-      if (!next && pinned) return;
-      open = next;
-    }}
   >
     <Tooltip.Trigger
       bind:ref={triggerEl}
