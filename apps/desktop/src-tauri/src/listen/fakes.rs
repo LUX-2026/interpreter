@@ -307,11 +307,11 @@ impl ListenSink for CollectSink {
     fn listen_health(&self, e: ListenHealthEvent) {
         push(&self.healths, e);
     }
-    fn room_leg(&self, snap: Option<crate::quick::RoomLegSnap>) {
-        push(&self.room_legs, snap);
+    fn room_leg(&self, snap: Option<crate::listen::RoomLegSnap>) {
+        push(&self.room_legs, snap.map(Into::into));
     }
-    fn listen_status(&self, snap: Option<crate::quick::ListenStatusSnap>) {
-        push(&self.statuses, snap);
+    fn listen_status(&self, snap: Option<crate::listen::ListenStatusSnap>) {
+        push(&self.statuses, snap.map(Into::into));
     }
     fn save_paused(&self, paused: bool) {
         push(&self.save_pauses, paused);
@@ -759,11 +759,11 @@ impl Rig {
                 self.collect.listen_health(e);
                 self.inner.listen_health(e);
             }
-            fn room_leg(&self, snap: Option<crate::quick::RoomLegSnap>) {
+            fn room_leg(&self, snap: Option<crate::listen::RoomLegSnap>) {
                 self.collect.room_leg(snap.clone());
                 self.inner.room_leg(snap);
             }
-            fn listen_status(&self, snap: Option<crate::quick::ListenStatusSnap>) {
+            fn listen_status(&self, snap: Option<crate::listen::ListenStatusSnap>) {
                 self.collect.listen_status(snap.clone());
                 self.inner.listen_status(snap);
             }

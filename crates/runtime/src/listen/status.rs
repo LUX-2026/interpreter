@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 
 use ptt_platform::{derive_system_audio_perm, DeriveMode, SystemAudioPerm, TapProbe, TccPreflight};
 
-use crate::quick::{ListenSourceActual, PermissionSnap, StreamSnap, SystemAudioPermission};
+use super::types::{ListenSourceActual, PermissionSnap, StreamSnap, SystemAudioPermission};
 
 /// 监听实时快照侧权限派生（`DeriveMode::Strict`）。
 pub fn derive_permission(

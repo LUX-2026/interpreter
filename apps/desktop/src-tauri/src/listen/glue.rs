@@ -86,20 +86,26 @@ impl ListenSink for AppSink {
     }
     fn listen_health(&self, e: ListenHealthEvent) {
         // 先写 `tray_state.health` 与翻译健康（变化时服务会触发 `tray_state` 发布），再发 `listen_health` 事件。
-        self.state.services().quick.set_health(e.kind);
+        self.state.services().quick.set_health(e.kind.into());
         self.state
             .services()
             .quick
             .set_translate_health(e.tr_fail_streak, e.translate_broken);
         self.out(|env| ev::listen_health_event(env, e));
     }
-    fn room_leg(&self, snap: Option<crate::quick::RoomLegSnap>) {
+    fn room_leg(&self, snap: Option<crate::listen::RoomLegSnap>) {
         // `both` 房间腿运行时事实：写 `tray_state.room_leg`（变化时触发发布），听源行据此显示「只听电脑声音」。
-        self.state.services().quick.set_room_leg(snap);
+        self.state
+            .services()
+            .quick
+            .set_room_leg(snap.map(Into::into));
     }
-    fn listen_status(&self, snap: Option<crate::quick::ListenStatusSnap>) {
+    fn listen_status(&self, snap: Option<crate::listen::ListenStatusSnap>) {
         // #153：权限 / 来源腿 / 帧事实写进 `tray_state`（权限缺失时同一条横幅走既有 `TrayState.banner`）。
-        self.state.services().quick.set_listen_status(snap);
+        self.state
+            .services()
+            .quick
+            .set_listen_status(snap.map(Into::into));
     }
     fn tts_skipped(&self, utt_id: u64, reason: &'static str) {
         self.out(|env| ev::tts_skipped_event(env, utt_id, reason));

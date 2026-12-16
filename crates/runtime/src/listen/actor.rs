@@ -46,9 +46,8 @@ use super::scheme_text::{tr_call_deadline, translate_nonstream};
 use super::spill::SpillStore;
 use super::status::{derive_permission, permission_snap, resolve_source, StreamCounters};
 use super::tts_queue::TtsItem;
+use super::types::{ListenSourceActual, ListenStatusSnap, RoomLegSnap, SystemAudioPermission};
 use super::{ListenDeps, Shared};
-use crate::quick::RoomLegSnap;
-use crate::quick::{ListenSourceActual, ListenStatusSnap, SystemAudioPermission};
 use crate::speak::audio::{downmix_mono, StreamResampler};
 use crate::speak::gate::GatePath;
 
@@ -334,66 +333,66 @@ pub(super) enum Msg {
         utt: u64,
         attempt: u64,
     },
-    /// 测试专用：查询某句的标注槽是否还在（`#[cfg(test)]`，不进发布构建）。
-    #[cfg(test)]
+    /// 测试专用：查询某句的标注槽是否还在（`#[cfg(any(test, feature = "test-helpers"))]`，不进发布构建）。
+    #[cfg(any(test, feature = "test-helpers"))]
     QueryDiar {
         utt: u64,
         reply: tokio::sync::oneshot::Sender<bool>,
     },
-    /// 测试专用：查询某句是否还有等标注窗口（`#[cfg(test)]`）。
-    #[cfg(test)]
+    /// 测试专用：查询某句是否还有等标注窗口（`#[cfg(any(test, feature = "test-helpers"))]`）。
+    #[cfg(any(test, feature = "test-helpers"))]
     QueryDiarWait {
         utt: u64,
         reply: tokio::sync::oneshot::Sender<bool>,
     },
-    /// 测试专用：查询某句当前等标注窗口的代际（`#[cfg(test)]`）。
-    #[cfg(test)]
+    /// 测试专用：查询某句当前等标注窗口的代际（`#[cfg(any(test, feature = "test-helpers"))]`）。
+    #[cfg(any(test, feature = "test-helpers"))]
     QueryDiarWaitAttempt {
         utt: u64,
         reply: tokio::sync::oneshot::Sender<Option<u64>>,
     },
-    /// 测试专用：查询某句的标注槽是否已产出标签（`#[cfg(test)]`）。
-    #[cfg(test)]
+    /// 测试专用：查询某句的标注槽是否已产出标签（`#[cfg(any(test, feature = "test-helpers"))]`）。
+    #[cfg(any(test, feature = "test-helpers"))]
     QueryDiarTag {
         utt: u64,
         reply: tokio::sync::oneshot::Sender<bool>,
     },
-    /// 测试专用：查询某句的翻译是否已在途（`#[cfg(test)]`）。
-    #[cfg(test)]
+    /// 测试专用：查询某句的翻译是否已在途（`#[cfg(any(test, feature = "test-helpers"))]`）。
+    #[cfg(any(test, feature = "test-helpers"))]
     QueryTrInflight {
         utt: u64,
         reply: tokio::sync::oneshot::Sender<bool>,
     },
-    /// 测试专用：查询某句是否在翻译暂缓队列里（`#[cfg(test)]`）。
-    #[cfg(test)]
+    /// 测试专用：查询某句是否在翻译暂缓队列里（`#[cfg(any(test, feature = "test-helpers"))]`）。
+    #[cfg(any(test, feature = "test-helpers"))]
     QueryTrDeferred {
         utt: u64,
         reply: tokio::sync::oneshot::Sender<bool>,
     },
-    /// 测试专用：按当前句状态摘除一句（模拟“取消/摘除”，`#[cfg(test)]`）。
-    #[cfg(test)]
+    /// 测试专用：按当前句状态摘除一句（模拟“取消/摘除”，`#[cfg(any(test, feature = "test-helpers"))]`）。
+    #[cfg(any(test, feature = "test-helpers"))]
     CancelUtt {
         utt: u64,
     },
-    /// 测试专用：为某句补一份“保留的落盘音频”并立即重新识别（模拟 N-286 重新识别，`#[cfg(test)]`）。
-    #[cfg(test)]
+    /// 测试专用：为某句补一份“保留的落盘音频”并立即重新识别（模拟 N-286 重新识别，`#[cfg(any(test, feature = "test-helpers"))]`）。
+    #[cfg(any(test, feature = "test-helpers"))]
     RetryForTest {
         utt: u64,
         pcm: Vec<f32>,
     },
-    /// 测试专用：取消并立即重新识别（同一个 actor 消息内完成，避免定时器插到两条消息之间；`#[cfg(test)]`）。
-    #[cfg(test)]
+    /// 测试专用：取消并立即重新识别（同一个 actor 消息内完成，避免定时器插到两条消息之间；`#[cfg(any(test, feature = "test-helpers"))]`）。
+    #[cfg(any(test, feature = "test-helpers"))]
     CancelRetryForTest {
         utt: u64,
         pcm: Vec<f32>,
     },
-    /// 测试专用：直接调用 `spawn_translate_now`（验证发起路径的不变量，`#[cfg(test)]`）。
-    #[cfg(test)]
+    /// 测试专用：直接调用 `spawn_translate_now`（验证发起路径的不变量，`#[cfg(any(test, feature = "test-helpers"))]`）。
+    #[cfg(any(test, feature = "test-helpers"))]
     TranslateNowForTest {
         utt: u64,
     },
-    /// 测试专用：按指定代际投递一次等标注到期（`#[cfg(test)]`）。
-    #[cfg(test)]
+    /// 测试专用：按指定代际投递一次等标注到期（`#[cfg(any(test, feature = "test-helpers"))]`）。
+    #[cfg(any(test, feature = "test-helpers"))]
     FireDiarWait {
         utt: u64,
         attempt: u64,
@@ -1072,7 +1071,7 @@ fn platform_err(e: &PlatformError) -> AppError {
 /// 房间麦启动失败 → 票 A1 三码（`spec/errors.md`）：权限被拒 `E_LISTEN_ROOM_PERM`；
 /// UID 失效 / 设备拔出 / 打开失败（含被其他进程占用，不单立错误码）统一 `E_LISTEN_ROOM_LOST`，
 /// `detail` 标明是 `room` 还是 `both` 的腿（errors.md 的 `detail.reason`）。
-pub(super) fn room_err(e: &PlatformError, source: ListenSource) -> AppError {
+pub fn room_err(e: &PlatformError, source: ListenSource) -> AppError {
     let code = match e {
         PlatformError::PermissionDenied(_) => ErrorCode::ListenRoomPerm,
         _ => ErrorCode::ListenRoomLost,
@@ -1086,11 +1085,7 @@ pub(super) fn room_err(e: &PlatformError, source: ListenSource) -> AppError {
 }
 
 /// 触发该档的主要条件（`backlog_level.reason`）。
-pub(super) fn backlog_reason(
-    i: &BacklogInput,
-    level: BacklogLevel,
-    prev: BacklogLevel,
-) -> &'static str {
+pub fn backlog_reason(i: &BacklogInput, level: BacklogLevel, prev: BacklogLevel) -> &'static str {
     if level < prev {
         return "recovered";
     }
@@ -1117,7 +1112,7 @@ pub(super) fn backlog_reason(
 
 pub(super) struct Actor {
     pub(super) d: ListenDeps,
-    pub(super) shared: Arc<Shared>,
+    pub shared: Arc<Shared>,
     pub(super) tx: mpsc::UnboundedSender<Msg>,
     pub(super) cfg: Cfg,
     pub(super) session: Option<u64>,
@@ -1624,55 +1619,55 @@ impl Actor {
                 }
             }
             Msg::VadRebuilt(r) => self.on_vad_rebuilt(r),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-helpers"))]
             Msg::QueryDiar { utt, reply } => {
                 // 允许丢弃：测试查询通道，接收方（用例）可能已退出；查询结果本身不影响 actor。
                 let _ = reply.send(self.diar.contains_key(&utt));
             }
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-helpers"))]
             Msg::QueryDiarWait { utt, reply } => {
                 // 允许丢弃：同 `QueryDiar`（测试查询通道）。
                 let _ = reply.send(self.diar_wait.contains_key(&utt));
             }
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-helpers"))]
             Msg::QueryDiarWaitAttempt { utt, reply } => {
                 // 允许丢弃：同 `QueryDiar`（测试查询通道）。
                 let _ = reply.send(self.diar_wait.get(&utt).map(|w| w.attempt));
             }
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-helpers"))]
             Msg::FireDiarWait { utt, attempt } => {
                 // 测试专用：按指定代际投递一次到期，走与真实定时器相同的恢复路径。
                 self.resume_diar_prompt_wait(utt, Some(attempt), true);
             }
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-helpers"))]
             Msg::QueryDiarTag { utt, reply } => {
                 // 允许丢弃：同 `QueryDiar`（测试查询通道）。
                 let _ = reply.send(self.diar.get(&utt).is_some_and(|d| d.tag.is_some()));
             }
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-helpers"))]
             Msg::QueryTrInflight { utt, reply } => {
                 // 允许丢弃：同 `QueryDiar`（测试查询通道）。
                 let _ = reply.send(self.tr_inflight.contains(&utt));
             }
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-helpers"))]
             Msg::QueryTrDeferred { utt, reply } => {
                 // 允许丢弃：同 `QueryDiar`（测试查询通道）。
                 let _ = reply.send(self.tr_deferred.contains(&utt));
             }
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-helpers"))]
             Msg::CancelUtt { utt } => self.cancel_utt_for_test(utt),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-helpers"))]
             Msg::RetryForTest { utt, pcm } => {
                 self.seed_retry_for_test(utt, pcm);
                 self.on_retry_asr(utt);
             }
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-helpers"))]
             Msg::CancelRetryForTest { utt, pcm } => {
                 self.cancel_utt_for_test(utt);
                 self.seed_retry_for_test(utt, pcm);
                 self.on_retry_asr(utt);
             }
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-helpers"))]
             Msg::TranslateNowForTest { utt } => self.spawn_translate_now(utt),
             Msg::RoomSubscribed {
                 gen,
@@ -2976,7 +2971,7 @@ impl Actor {
                         self.emit_health(c);
                         // spec/ipc/18：云端方案下本地引擎被推迟（asr/draft=false），
                         // `listen_ready` 仍表示采集已开。房间影子腿走 `RoomStarted`，不会到这里。
-                        crate::e2e_hooks::notify_listen_ready(false, false);
+                        crate::hooks::notify_listen_ready(false, false);
                     } else {
                         // 采音打开期间云端已回本地：立即补跑一次本地引擎加载。
                         self.engines_deferred = false;
@@ -3064,7 +3059,7 @@ impl Actor {
         self.maybe_apply_src_change();
         // both：主腿引擎就绪后起房间影子腿（未选/失败只报一次，系统腿照常）。
         self.maybe_start_room_leg();
-        crate::e2e_hooks::notify_listen_ready(self.asr.is_some(), self.draft.is_some());
+        crate::hooks::notify_listen_ready(self.asr.is_some(), self.draft.is_some());
     }
 
     /// 引擎装载失败：先停掉已经打开的 tap，再报采集失败（与旧行为一致：用户看到“采集失败”，可重新检测）。
@@ -4048,7 +4043,7 @@ impl Actor {
         tokio::spawn(async move {
             let asr_pcm = Arc::clone(&pcm);
             // 测试钩子：模拟「识别任务已起跑但还没开始识别」（ORD-3）。
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-helpers"))]
             admission::pass(utt).await;
             if gated && !gate.wait_turn(utt, epoch).await {
                 // epoch 失效（暂停/会话结束/一键全停）：`clear_spill` 已重建队列表，
@@ -4922,7 +4917,7 @@ impl Actor {
     }
 
     /// 测试专用：按“句被取消/摘除”的终态路径摘掉一句（不落库、不出 final）。
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-helpers"))]
     fn cancel_utt_for_test(&mut self, utt: u64) {
         self.drop_utt_diar_state(utt);
         self.tr_deferred.retain(|x| *x != utt);
@@ -4933,7 +4928,7 @@ impl Actor {
     }
 
     /// 测试专用：给一句补一份保留音频并登记为可重识别（模拟 N-286 的落盘保留）。
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-helpers"))]
     fn seed_retry_for_test(&mut self, utt: u64, pcm: Vec<f32>) {
         self.spill.park_failed(utt, self.d.clock.now_ms());
         self.spill_store.put(utt, pcm);
@@ -5671,8 +5666,8 @@ async fn recv_opt<T: Clone>(
 ///
 /// 只存在于 `cfg(test)` 构建；生产路径不引用（`run_asr` 里的调用点也在 `cfg(test)` 下）。
 /// 用途见 ORD-3：构造「大 utt 先起跑」的调度，验证定稿顺序不依赖它。
-#[cfg(test)]
-pub(crate) mod admission {
+#[cfg(any(test, feature = "test-helpers"))]
+pub mod admission {
     use std::collections::BTreeSet;
     use std::sync::{Mutex, OnceLock};
     use tokio::sync::Notify;
@@ -5694,7 +5689,7 @@ pub(crate) mod admission {
     }
 
     /// 让 `utt` 的识别任务停在入口，直到 [`release`]。
-    pub(crate) fn hold(utt: u64) {
+    pub fn hold(utt: u64) {
         state()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -5703,7 +5698,7 @@ pub(crate) mod admission {
     }
 
     /// 该句的识别任务是否已跑到入口（被闸住也算）。
-    pub(crate) fn started(utt: u64) -> bool {
+    pub fn started(utt: u64) -> bool {
         state()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -5712,7 +5707,7 @@ pub(crate) mod admission {
     }
 
     /// 放行被闸住的 `utt`。
-    pub(crate) fn release(utt: u64) {
+    pub fn release(utt: u64) {
         state()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -5722,7 +5717,7 @@ pub(crate) mod admission {
     }
 
     /// 清空闸门与已起跑记录（用例开始时调用，避免上一条用例的残留）。
-    pub(crate) fn reset() {
+    pub fn reset() {
         {
             let mut g = state()
                 .lock()

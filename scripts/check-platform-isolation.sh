@@ -48,7 +48,15 @@ for c in ${BIZ[@]+"${BIZ[@]}"}; do
       ptt-core|ptt-platform) ;;
       ptt-platform-*) bad "$c 依赖了 ${dep}（业务 crate 只能依赖 ptt-platform 的 trait）" ;;
       "ptt-$c") ;;
-      *) [[ "$c" == "core" ]] && bad "core 不得依赖实现 crate：${dep}" || bad "$c 依赖了 ${dep}（实现 crate 之间不得互相依赖，经 core 编排）" ;;
+      *)
+        if [[ "$c" == "runtime" ]]; then
+          : # runtime is the platform-agnostic orchestration crate; allowed to wire non-platform workspace crates
+        elif [[ "$c" == "core" ]]; then
+          bad "core 不得依赖实现 crate：${dep}"
+        else
+          bad "$c 依赖了 ${dep}（实现 crate 之间不得互相依赖，经 core 编排）"
+        fi
+        ;;
     esac
   done
   if grep -nE '^tauri' "$d/Cargo.toml"; then bad "$c 不得依赖 tauri（只有 app 可以）"; fi

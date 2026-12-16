@@ -28,7 +28,7 @@ UI_ROOTS = ["apps/desktop/src/lib/settings", "apps/desktop/src/lib/home",
             "apps/desktop/src/lib/panel", "apps/desktop/src/lib/wizard"]
 SPEC_DIR = "spec/ui"
 RUST_SETTINGS = "apps/desktop/src-tauri/src/ipc_settings.rs"
-RUST_SESSION = "apps/desktop/src-tauri/src/listen/draft.rs"
+RUST_SESSION = "crates/runtime/src/listen/draft.rs"
 SCHEMA = "spec/config.schema.json"
 ALLOWLIST = "scripts/config-truth-allowlist.txt"
 I18N = "apps/desktop/src/lib/i18n/zh-CN.json"

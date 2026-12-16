@@ -10,7 +10,7 @@ use ptt_store::StoreError;
 /// 非磁盘满的写库失败，连续多少次才进入暂停。
 pub(super) const PAUSE_AFTER_FAILS: u32 = 3;
 /// 暂停后探测写的最小间隔（毫秒）。
-pub(super) const PROBE_GAP_MS: u64 = 10_000;
+pub const PROBE_GAP_MS: u64 = 10_000;
 /// 暂停后连续成功多少次写才算恢复并撤横幅。
 pub(super) const RESUME_AFTER_OKS: u32 = 3;
 

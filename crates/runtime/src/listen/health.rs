@@ -22,7 +22,7 @@
 //! “对方没说话”（帧正常到达、音量正常、只是没人讲话）不是故障：任何一条判据都不会因为 VAD 无语音而成立；
 //! `idle` 只是等待态，不降级托盘状态、不弹故障横幅。
 
-use crate::quick::ListenHealth;
+use super::types::ListenHealth;
 
 /// `idle`：采集在跑时，连续无系统声音帧超过此毫秒数即判定（自拟初值，待标定）。
 pub const IDLE_AFTER_MS: u64 = 3_000;

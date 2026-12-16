@@ -4,12 +4,15 @@
 //!
 //! 说明：tracing 的 callsite 兴趣缓存是进程级的，线程局部订阅者会被并行跑的其他用例抢先缓存成
 //! “不采集”；本用例用进程级订阅者（本文件只有这一个用例），并在独立 runtime 里跑真实链路。
-use super::*;
-
+use crate::speak::fakes::FakeSynth;
+use crate::speak::testkit::Harness;
+use crate::speak::{Input, Notice, SpeakCfg};
+use ptt_core::Phase;
 use ptt_translate::fake::{FakeStreamTranslator, StreamPlan};
 use ptt_translate::Translator;
 use std::io::Write;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 #[derive(Clone)]
 struct Buf(Arc<Mutex<Vec<u8>>>);
@@ -51,7 +54,7 @@ fn speak_chain_logs_the_three_latency_points_and_metrics_parse() {
             vec![],
         ));
         let mut h = Harness::with_translator(
-            cfg(),
+            SpeakCfg::new("zh", "en"),
             vec![Ok("你好")],
             tr as Arc<dyn Translator>,
             FakeSynth::new(24_000, 500),

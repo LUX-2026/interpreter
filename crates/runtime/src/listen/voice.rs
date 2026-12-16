@@ -649,17 +649,26 @@ mod tests {
 
     // ───────────── X-06：回声门控 ─────────────
 
-    fn gated(
-        risk: bool,
-    ) -> (
-        Arc<EngineListenVoice>,
-        Arc<EchoGate>,
-        Arc<crate::listen::fakes::ManualClock>,
-    ) {
+    #[derive(Default)]
+    struct TestClock(std::sync::atomic::AtomicU64);
+
+    impl TestClock {
+        fn advance(&self, ms: u64) {
+            self.0.fetch_add(ms, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    impl ptt_translate::Clock for TestClock {
+        fn now_ms(&self) -> u64 {
+            self.0.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    fn gated(risk: bool) -> (Arc<EngineListenVoice>, Arc<EchoGate>, Arc<TestClock>) {
         use crate::speak::gate::GateCfg;
         let gate = Arc::new(EchoGate::new(GateCfg::default()));
         gate.set_listen_self_loop(risk);
-        let clock = Arc::new(crate::listen::fakes::ManualClock::default());
+        let clock = Arc::new(TestClock::default());
         let v = Arc::new(
             EngineListenVoice::new(
                 Arc::new(FakeSynth::new(24_000, 1_000)),

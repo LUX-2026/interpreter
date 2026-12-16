@@ -31,7 +31,7 @@ pub(crate) fn rms_of(sq_sum: f64, n: usize) -> f32 {
 }
 
 /// 采样块的峰值与 RMS。
-pub(crate) fn peak_and_rms(samples: &[f32]) -> (f32, f32) {
+pub fn peak_and_rms(samples: &[f32]) -> (f32, f32) {
     let (peak, sq) = peak_and_sq(samples);
     (peak, rms_of(sq, samples.len()))
 }

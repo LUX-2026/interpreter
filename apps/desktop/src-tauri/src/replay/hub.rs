@@ -18,12 +18,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::listen::ports::{AsrFactory, AsrRole, ListenAsr, SpeakerTagger, VadFactory};
 
-use super::runner::run_replay;
 use super::{
     discard_outputs, probe_recording, ReplayControl, ReplayDiarizer, ReplayDisabled, ReplayError,
     ReplayLine, ReplayMode, ReplayRecognizer, ReplayRunRequest, ReplaySettings, ReplayState,
     ReplayTranslateInput, ReplayTranslator,
 };
+use ptt_runtime::replay::runner::run_replay;
 
 /// 状态里最多保留的逐句结果（界面轮询用；完整结果在 `.jsonl`）。
 const MAX_STATUS_LINES: usize = 200;

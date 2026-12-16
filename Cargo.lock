@@ -4290,6 +4290,7 @@ dependencies = [
  "ptt-platform",
  "ptt-platform-macos",
  "ptt-platform-windows",
+ "ptt-runtime",
  "ptt-store",
  "ptt-translate",
  "ptt-tts",
@@ -4480,6 +4481,34 @@ name = "ptt-platform-windows"
 version = "0.0.1"
 dependencies = [
  "ptt-platform",
+]
+
+[[package]]
+name = "ptt-runtime"
+version = "0.0.1"
+dependencies = [
+ "hound",
+ "ptt-asr",
+ "ptt-audio",
+ "ptt-capability",
+ "ptt-core",
+ "ptt-diar",
+ "ptt-langid",
+ "ptt-link",
+ "ptt-platform",
+ "ptt-store",
+ "ptt-translate",
+ "ptt-tts",
+ "rubato",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

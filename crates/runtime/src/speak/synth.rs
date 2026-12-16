@@ -359,15 +359,11 @@ fn source_engine(source: &str) -> Option<EngineId> {
 /// `select` 已处理 auto 默认与“该引擎当前不可用 → 下一个来源”，因此日志反映的是本句真正会走的来源，
 /// 不是配置原值；`SubtitleOnly` 记为 `none`。只在 e2e 测试构建且 `PTT_E2E=1` 时真正落盘。
 fn note_resolved_engine(router: &dyn SynthRoute, lang: &str) {
-    // 缺省构建的 `enabled()` 是 const false，优化后连 `select` 都不会调用（不改变生产路径）。
-    if !crate::e2e_hooks::enabled() {
-        return;
-    }
     let engine = match router.select(lang) {
         Selection::Engine(id) => id.token(),
         Selection::SubtitleOnly(_) => "none",
     };
-    crate::e2e_hooks::note_tts_engine(lang, engine);
+    crate::hooks::note_tts_engine(lang, engine);
 }
 
 impl EngineSynth {

@@ -12,8 +12,6 @@
 //!
 //! 日志与通知的 Debug 不含识别/翻译文本（`SecretText`）。
 
-#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
-
 pub mod aec_ref;
 pub mod audio;
 /// 暴露给 IPC 的命令函数（无 Tauri 类型；注册点归协调者）。
