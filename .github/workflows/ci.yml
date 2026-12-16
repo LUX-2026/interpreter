@@ -181,7 +181,7 @@ jobs:
   rust-lint:
     name: Rust lint and licenses (Ubuntu)
     needs: changes
-    if: needs.changes.outputs.run_rust == 'true'
+    if: needs.changes.outputs.run_rust == 'true' || (needs.changes.outputs.run_rust == '' && needs.changes.outputs.run_mac == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -203,7 +203,7 @@ jobs:
   rust-linux:
     name: Pure Rust clippy and tests (Ubuntu)
     needs: changes
-    if: needs.changes.outputs.run_rust == 'true'
+    if: needs.changes.outputs.run_rust == 'true' || (needs.changes.outputs.run_rust == '' && needs.changes.outputs.run_mac == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:

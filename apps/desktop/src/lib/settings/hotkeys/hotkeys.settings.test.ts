@@ -51,7 +51,7 @@ const nodeFs = (await import(/* @vite-ignore */ 'node:fs'.slice(0))) as unknown 
 const here = import.meta.url; // 不直接写 new URL(x, import.meta.url)：Vite 会把它当静态资源去解析
 const repoFile = (rel: string) => nodeFs.readFileSync(new URL('../../../../../../' + rel, here), 'utf8');
 const hotkeyLogicRs = repoFile('crates/platform/src/hotkey_logic.rs');
-const meetingUxRs = repoFile('apps/desktop/src-tauri/src/meeting_ux.rs');
+const meetingUxRs = repoFile('crates/runtime/src/meeting_ux.rs');
 const schema = JSON.parse(repoFile('spec/config.schema.json')) as {
   properties: { hotkeys: { properties: Record<string, { default: string }> } };
 };
