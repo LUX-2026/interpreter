@@ -32,6 +32,8 @@ export class QuickStateStore {
   sceneName = $state<string | null>(null);
   sceneDirty = $state(false);
   flashScene = $state(false);
+  activeSessionId = $state<number | null>(null);
+  private hasSystemSnapshot = false;
   private flashTimer: ReturnType<typeof setTimeout> | null = null;
   private sceneKnown = false;
 
@@ -52,6 +54,8 @@ export class QuickStateStore {
   roomLeg: RoomLegSnap | null = $derived(this.tray?.room_leg ?? null);
 
   applySystemSnapshot(snap: SystemSnapshotDto): void {
+    this.hasSystemSnapshot = true;
+    this.activeSessionId = snap.subtitle_ctl.active_session_id ?? null;
     this.health = snap.runtime.listen_health as ListenHealth;
     if (this.health === 'ok') this.ignored = null;
     this.translateBroken = snap.runtime.translate_broken;
@@ -174,6 +178,7 @@ export class QuickStateStore {
 
   /** 重新查一次系统声音权限（`perms_check`，只读、不弹系统框）；查不到就回到泛化文案。重新检测按钮也走这里。 */
   async refreshSysPerm(): Promise<void> {
+    if (this.hasSystemSnapshot) return;
     if (this.isMicOnly()) {
       this.sysPerm = null;
       return;

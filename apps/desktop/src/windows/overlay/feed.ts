@@ -96,6 +96,8 @@ export interface FeedOptions {
   baseGen?: () => Promise<number>;
   /** 快照里 speak 链路当前 gen（基线，票 79 起按链分别判断）；失败/缺省按 0。 */
   baseGenSpeak?: () => Promise<number>;
+  /** 控制面当前活跃会话 ID（Item 262）：用于丢弃旧会话延迟到达的字幕包。 */
+  activeSessionId?: () => number | null;
 }
 
 export function createSubtitleFeed(src: FeedSource, opts: FeedOptions = {}): SubtitleFeed {
@@ -104,7 +106,10 @@ export function createSubtitleFeed(src: FeedSource, opts: FeedOptions = {}): Sub
     async subscribe(h: FeedHandlers): Promise<() => void> {
       // 按链分别维护 gen（票 79）：发言链的降级/字幕事件不再被旁听链的代际误丢。
       const gens: Record<Chain, number> = { listen: 0, speak: 0 };
-      const fresh = (e: { gen: number; chain?: string }, chain?: Chain): boolean => {
+      const fresh = (e: { gen: number; chain?: string; data?: object }, chain?: Chain): boolean => {
+        const activeSid = opts.activeSessionId?.() ?? null;
+        const pktSid = (e.data as { session_id?: number | null } | undefined)?.session_id ?? null;
+        if (activeSid !== null && pktSid !== null && pktSid !== activeSid) return false;
         const c = chain ?? asChain(e.chain ?? 'listen');
         if (e.gen < gens[c]) return false;
         gens[c] = e.gen;
