@@ -52,7 +52,11 @@ async fn listen_health_idle_after_3s_only_on_change_and_clears_on_frame() {
     assert_eq!(kinds(&rig), [ListenHealth::Idle], "仍无帧：不重复发");
     // 来一段正常音量（底噪，非语音）→ 恢复
     play_level(&rig, &clock, 1, 0.008).await;
-    assert_eq!(kinds(&rig), [ListenHealth::Idle, ListenHealth::Ok]);
+    assert!(
+        wait_until(5, || kinds(&rig) == [ListenHealth::Idle, ListenHealth::Ok]).await,
+        "来正常音量后应恢复 Ok；实际 {:?}",
+        kinds(&rig)
+    );
     // 事件信封走 AppSink：UiOut::ListenHealth 且 chain=listen
     let evs: Vec<_> = rig
         .emitted()

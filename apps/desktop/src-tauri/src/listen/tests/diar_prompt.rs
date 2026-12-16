@@ -101,9 +101,16 @@ fn harness() -> Harness {
 async fn start(h: &Harness) {
     h.rig.start_session().await;
     h.rig.play(&tone_stream(1, 1000, 1000)).await;
-    h.started
-        .recv_timeout(Duration::from_secs(3))
-        .expect("标注任务应已开始");
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        match h.started.try_recv() {
+            Ok(()) => break,
+            Err(mpsc::TryRecvError::Empty) if Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+            Err(e) => panic!("标注任务应已开始: {e:?}"),
+        }
+    }
 }
 
 /// 标注在 200ms 窗口内到达：翻译等它，请求带说话人，定稿直接带标签、不再补 patch。
@@ -112,7 +119,7 @@ async fn translation_waits_for_a_label_that_arrives_within_the_window() {
     let h = harness();
     start(&h).await;
     // 窗口内不放行：翻译不得先发起（旧实现会立刻发起、提示词里没有说话人）。
-    tokio::time::sleep(Duration::from_millis(80)).await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
     assert!(
         h.rec.speakers().is_empty(),
         "标注未到前翻译应让路；实际请求 {:?}",

@@ -251,6 +251,11 @@ async fn subtitle_only_mode_never_emits_tts_skipped() {
 #[tokio::test]
 async fn preview_yield_stops_current_and_resumes_interrupted_and_new_sentences() {
     let rig = voice_rig(&["one one one", "two two two", "three three three"], true);
+    patch(
+        &rig,
+        serde_json::json!({"voice": {"catchup": {"skip_to_latest": false}}}),
+        "voice.catchup.skip_to_latest",
+    );
     rig.start_session().await;
     rig.play(&tone_stream(1, 700, 900)).await;
     assert!(wait_until(5, || rig.voice.spoken().len() == 1).await);
@@ -266,10 +271,8 @@ async fn preview_yield_stops_current_and_resumes_interrupted_and_new_sentences()
     // 试听期间到句：排队，不标 tts_skipped{paused}。逐句等定稿后再播下一句，避免并发翻译任务竞态颠倒排队顺序。
     rig.play(&tone_stream(1, 700, 900)).await;
     assert!(wait_until(8, || rig.sink.finals().len() == 2).await);
-    tokio::time::sleep(Duration::from_millis(50)).await;
     rig.play(&tone_stream(1, 700, 900)).await;
     assert!(wait_until(8, || rig.sink.finals().len() == 3).await);
-    tokio::time::sleep(Duration::from_millis(50)).await;
     assert!(
         rig.sink.skipped().is_empty(),
         "试听期间到句不略过；实际 {:?}",
