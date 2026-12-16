@@ -76,6 +76,26 @@ export function healthNotice(kind: ListenHealth, sysPerm: SysPerm | null = null)
         ],
       };
     case 'silent_frames':
+      if (sysPerm === 'denied' || sysPerm === 'not_determined' || sysPerm === 'needs_system_settings') {
+        return {
+          kind,
+          sub: 'no_perm',
+          textKey: 'quick.health.no_perm',
+          tone: 'warn',
+          buttons: [OPEN_AUTH, { labelKey: 'quick.health.btn.recheck', action: RECHECK }],
+        };
+      }
+      if (sysPerm === 'granted') {
+        return {
+          kind,
+          textKey: 'quick.health.silent_frames_muted',
+          tone: 'info',
+          buttons: [
+            { labelKey: 'quick.health.btn.check_volume', action: CHECK_VOLUME },
+            { labelKey: 'quick.health.btn.recheck', action: RECHECK },
+          ],
+        };
+      }
       return {
         kind,
         textKey: 'quick.health.silent_frames',
@@ -86,6 +106,15 @@ export function healthNotice(kind: ListenHealth, sysPerm: SysPerm | null = null)
         ],
       };
     case 'capture_failed':
+      if (sysPerm === 'denied' || sysPerm === 'not_determined' || sysPerm === 'needs_system_settings') {
+        return {
+          kind,
+          sub: 'no_perm',
+          textKey: 'quick.health.no_perm',
+          tone: 'warn',
+          buttons: [OPEN_AUTH, { labelKey: 'quick.health.btn.recheck', action: RECHECK }],
+        };
+      }
       return {
         kind,
         textKey: 'quick.health.capture_failed',

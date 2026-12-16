@@ -112,6 +112,40 @@ describe('HelpTip', () => {
     expect(await screen.findByTestId('help-tip-content', {}, { timeout: 2000 })).toHaveTextContent('一句白话说明');
     expect(screen.getByTestId('help-tip-text')).toHaveTextContent('一句白话说明');
   });
+
+  it('点击问号可固定展开与再次点击收起，内容不拦截指针，Esc/点外部收起', async () => {
+    render(HelpTip, { props: { text: '点击可看', label: '帮助' } });
+    const b = screen.getByRole('button', { name: '帮助' });
+    expect(b).toHaveAttribute('aria-expanded', 'false');
+
+    await fireEvent.click(b);
+    const content = await screen.findByTestId('help-tip-content', {}, { timeout: 2000 });
+    expect(content).toHaveTextContent('点击可看');
+    expect(content).toHaveClass('pointer-events-none');
+    expect(b).toHaveAttribute('aria-expanded', 'true');
+
+    // 固定后鼠标移出或失焦也不会误关
+    await fireEvent.pointerLeave(b);
+    await fireEvent.blur(b);
+    expect(b).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('help-tip-content')).not.toHaveAttribute('data-state', 'closed');
+
+    await fireEvent.click(b);
+    expect(b).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('help-tip-content')).toHaveAttribute('data-state', 'closed');
+
+    await fireEvent.click(b);
+    expect(await screen.findByTestId('help-tip-content', {}, { timeout: 2000 })).not.toHaveAttribute('data-state', 'closed');
+    await fireEvent.keyDown(document, { key: 'Escape' });
+    expect(b).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('help-tip-content')).toHaveAttribute('data-state', 'closed');
+
+    await fireEvent.click(b);
+    expect(await screen.findByTestId('help-tip-content', {}, { timeout: 2000 })).not.toHaveAttribute('data-state', 'closed');
+    await fireEvent.pointerDown(document.body);
+    expect(b).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('help-tip-content')).toHaveAttribute('data-state', 'closed');
+  });
 });
 
 describe('PageSection / SettingGroup / SettingRow', () => {

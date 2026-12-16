@@ -579,7 +579,11 @@ describe('Home 重构：就绪摘要卡、待办卡片与事件驱动刷新', ()
     expect(screen.getByTestId('home-ready-retest')).toHaveTextContent('测一下设备');
     expect(screen.getByTestId('home-ready-audio')).toBeInTheDocument();
     expect(screen.getByTestId('home-ready-listen')).toBeInTheDocument();
-    expect(screen.getByTestId('home-ready-speak')).toBeInTheDocument();
+    expect(screen.getByTestId('home-ready-listen')).toHaveTextContent('本地');
+    expect(screen.getByTestId('home-ready-speak')).toHaveTextContent('本地');
+    expect(screen.getByTestId('home-ready-speak')).not.toHaveTextContent('按住说话');
+    expect(screen.getByTestId('home-ready-card')).toHaveTextContent('说译');
+    expect(screen.getByTestId('home-ready-card')).not.toHaveTextContent('不说话');
     expect(screen.queryByTestId('home-todo-list')).toBeNull();
     expect(screen.getByTestId('checks-detail')).not.toBeVisible();
   });
@@ -616,5 +620,59 @@ describe('Home 重构：就绪摘要卡、待办卡片与事件驱动刷新', ()
     const card = screen.getByTestId('home-todo-card-models');
     expect(document.activeElement).toBe(card);
     expect(card.getAttribute('aria-describedby')).toBeTruthy();
+  });
+
+  it('真实时序：模型下载完成（download_progress done）触发重读 modelsStatus，立即从下载中转为就绪摘要卡', async () => {
+    const core = await import('@tauri-apps/api/core');
+    const invokeMock = vi.mocked(core.invoke);
+    let modelReady = false;
+    invokeMock.mockImplementation(async (cmd) => {
+      if (cmd === 'models_status') {
+        return [
+          {
+            id: 'asr',
+            name: 'ASR',
+            size_bytes: 100,
+            status: modelReady ? 'ready' : 'missing',
+            role: 'asr',
+            core: true,
+            note: 'asr',
+            source: 'download',
+            job: modelReady ? null : { state: 'running', done_bytes: 50, total_bytes: 100, mirror: null, failure: null },
+            in_plan: true,
+          },
+        ];
+      }
+      return null;
+    });
+    const items = [
+      ...healthy.filter((i) => i.id !== 'env.models'),
+      checkItem('env.models', { state: 'need_you', reason: 'downloading' }),
+    ];
+    const { h, home } = await mount(items);
+    h.emit.download({ model: 'asr', file: 'model.onnx', done_bytes: 50, total_bytes: 100, mirror: '', state: 'downloading' });
+    await tick();
+    expect(screen.getByTestId('home-todo-card-models')).toHaveTextContent('正在下载所需模型，完成后将自动就绪');
+    expect(screen.getByTestId('home-todo-progress-models')).toHaveAttribute('aria-valuenow', '50');
+
+    modelReady = true;
+    const prevEpoch = home.modelsEpoch;
+    h.emit.download({ model: 'asr', file: 'model.onnx', done_bytes: 100, total_bytes: 100, mirror: '', state: 'done' });
+    await waitFor(() => expect(home.modelsEpoch).toBeGreaterThan(prevEpoch));
+    await waitFor(() => expect(screen.getByTestId('home-ready-card')).toBeInTheDocument());
+    invokeMock.mockImplementation(async () => null);
+  });
+
+  it('真实时序：虚拟麦驱动装好后触发 device_changed，过期 driver_missing 立即转为就绪摘要卡', async () => {
+    const items = [
+      ...healthy.filter((i) => i.id !== 'env.vmic_driver' && i.id !== 'env.vmic_path'),
+      ...vmicMissing,
+    ];
+    const { h } = await mount(items);
+    expect(screen.getByTestId('home-todo-card-vmic')).toBeInTheDocument();
+
+    h.api.virtualMicStatus.mockResolvedValue({ state: 'ready' } as never);
+    h.emit.device({ kind: 'devices_changed' } as never);
+    await waitFor(() => expect(screen.getByTestId('home-ready-card')).toBeInTheDocument());
   });
 });

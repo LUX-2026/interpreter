@@ -2,6 +2,7 @@
   import Settings from '@lucide/svelte/icons/settings';
   import X from '@lucide/svelte/icons/x';
   import IconButton from '$lib/components/hud/IconButton.svelte';
+  import HudTooltip from '$lib/components/hud/Tooltip.svelte';
   import { t } from '$lib/i18n';
   import type { PillTone } from '$lib/pill/pill';
   import { withKey } from './labels';
@@ -48,18 +49,24 @@
 </script>
 
 <div use:region class="bar" data-testid="top-bar" role="toolbar" aria-orientation="horizontal" aria-label={t('overlay.toolbar.label')} style="--bar-fs: {fontSize}px">
-  <span class="dot" role="img" aria-label={statusText} title={statusText} data-tone={tone} style:color={toneInk[tone]}>{glyph[tone]}</span>
-  <button
-    type="button"
-    class="text"
-    data-testid="top-bar-text"
-    aria-label={t('overlay.copy_latest')}
-    title={t('overlay.copy_latest')}
-    disabled={text === ''}
-    onclick={oncopy}
-  >
-    {#if copied}<span data-testid="top-bar-copied" role="status">{t('common.copied')}</span>{:else if text !== ''}{text}{:else}<span class="idle">{t('overlay.empty')}</span>{/if}
-  </button>
+  {#snippet dotEl(tipProps: Record<string, unknown>)}
+    <span {...tipProps} class="dot" role="img" aria-label={statusText} data-tone={tone} style:color={toneInk[tone]}>{glyph[tone]}</span>
+  {/snippet}
+  <HudTooltip content={statusText} trigger={dotEl} />
+  {#snippet copyEl(tipProps: Record<string, unknown>)}
+    <button
+      {...tipProps}
+      type="button"
+      class="text"
+      data-testid="top-bar-text"
+      aria-label={t('overlay.copy_latest')}
+      disabled={text === ''}
+      onclick={oncopy}
+    >
+      {#if copied}<span data-testid="top-bar-copied" role="status">{t('common.copied')}</span>{:else if text !== ''}{text}{:else}<span class="idle">{t('overlay.empty')}</span>{/if}
+    </button>
+  {/snippet}
+  <HudTooltip content={t('overlay.copy_latest')} trigger={copyEl} />
   <IconButton icon={Settings} label={t('hud.bar.settings')} data-testid="top-bar-settings" onclick={onsettings} />
   <IconButton icon={X} label={withKey('hud.hide', hotkeys.toggle_overlay)} data-testid="overlay-hide" onclick={onhide} />
 </div>

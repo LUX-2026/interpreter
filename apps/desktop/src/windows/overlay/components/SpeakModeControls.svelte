@@ -3,6 +3,7 @@
   import Radio from '@lucide/svelte/icons/radio';
   import Send from '@lucide/svelte/icons/send';
   import { rovingIndex } from '$lib/a11y/roving';
+  import HudTooltip from '$lib/components/hud/Tooltip.svelte';
   import { t } from '$lib/i18n';
 
   export type SpeakModeVal = 'off' | 'hold' | 'auto';
@@ -77,24 +78,27 @@
     </button>
   </div>
   {#if speakMode === 'hold'}
-    <label
-      class="auto-send"
-      class:on={autoSend}
-      title={autoSend ? t('overlay.bottom.auto_send_on') : t('overlay.bottom.auto_send')}
-      data-testid="auto-send"
-    >
-      <input
-        type="checkbox"
-        checked={autoSend}
-        onchange={(e) => onSetAutoSend(e.currentTarget.checked)}
-      />
-      {#if compact}
-        <Send size={14} aria-hidden="true" />
-        <span class="sr-only">{autoSend ? t('overlay.bottom.auto_send_on') : t('overlay.bottom.auto_send')}</span>
-      {:else}
-        <span>{autoSend ? t('overlay.bottom.auto_send_on') : t('overlay.bottom.auto_send')}</span>
-      {/if}
-    </label>
+    {#snippet autoSendLabelEl(tipProps: Record<string, unknown>)}
+      <label
+        {...tipProps}
+        class="auto-send"
+        class:on={autoSend}
+        data-testid="auto-send"
+      >
+        <input
+          type="checkbox"
+          checked={autoSend}
+          onchange={(e) => onSetAutoSend(e.currentTarget.checked)}
+        />
+        {#if compact}
+          <Send size={14} aria-hidden="true" />
+          <span class="sr-only">{autoSend ? t('overlay.bottom.auto_send_on') : t('overlay.bottom.auto_send')}</span>
+        {:else}
+          <span>{autoSend ? t('overlay.bottom.auto_send_on') : t('overlay.bottom.auto_send')}</span>
+        {/if}
+      </label>
+    {/snippet}
+    <HudTooltip content={autoSend ? t('overlay.bottom.auto_send_on') : t('overlay.bottom.auto_send')} trigger={autoSendLabelEl} />
   {/if}
 </div>
 

@@ -112,4 +112,40 @@ describe('QuickStateStore', () => {
     expect(s.notice?.kind).toBe('perm_lost');
     expect(s.notice?.sub).toBeUndefined();
   });
+
+  it('silent_frames 与 capture_failed 时也查一次系统声音权限，区分纯静音 info 与未授权 warn', async () => {
+    vi.useRealTimers();
+    const perm = vi.fn(async () => 'granted');
+    const api = { trayState: async () => null, permCheck: perm } as never;
+    const ev = { trayState: async () => () => {}, listenHealth: async () => () => {}, sceneChanged: async () => () => {}, error: async () => () => {} } as never;
+    const s = new QuickStateStore();
+    await s.attach(api, ev);
+
+    s.onListenHealth('silent_frames');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(perm).toHaveBeenCalledWith('system_audio');
+    expect(s.sysPerm).toBe('granted');
+    expect(s.notice?.tone).toBe('info');
+    expect(s.notice?.textKey).toBe('quick.health.silent_frames_muted');
+
+    s.onListenHealth('ok');
+    expect(s.sysPerm).toBeNull();
+
+    perm.mockResolvedValueOnce('denied');
+    s.onListenHealth('capture_failed');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(s.notice?.sub).toBe('no_perm');
+    expect(s.notice?.textKey).toBe('quick.health.no_perm');
+
+    // 仅听房间麦克风（source === 'microphone'）时，不查也不套用 system_audio 缺权限提示
+    perm.mockClear();
+    s.applyTray({ ...tray(meeting), source: 'microphone', health: 'silent_frames' });
+    await Promise.resolve();
+    expect(perm).not.toHaveBeenCalled();
+    expect(s.sysPerm).toBeNull();
+    expect(s.notice?.sub).toBeUndefined();
+    expect(s.notice?.textKey).toBe('quick.health.silent_frames');
+  });
 });

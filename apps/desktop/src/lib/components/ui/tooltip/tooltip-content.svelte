@@ -8,7 +8,7 @@
 	let {
 		ref = $bindable(null),
 		class: className,
-		sideOffset = 0,
+		sideOffset = 6,
 		side = "top",
 		children,
 		arrowClasses,

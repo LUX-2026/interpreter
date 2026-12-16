@@ -28,6 +28,7 @@ import type {
   SubtitleUnreadData,
   TrayState,
   UiState,
+  VirtualMicStatusDto,
 } from '$lib/bindings';
 import { t, tf } from '$lib/i18n';
 import { IpcError, isNotReady, unwrap } from '$lib/ipc';
@@ -67,6 +68,8 @@ export interface HomeApi {
   selftestDone: Listen<unknown>;
   /** 本机可用输入 / 输出设备（含系统默认输出）；读不到按 null。 */
   audioDevicesList(): Promise<AudioDevicesDto | null>;
+  /** 虚拟麦驱动与目标设备实时状态（`virtual_mic_status`）；读不到按 null。 */
+  virtualMicStatus?: () => Promise<VirtualMicStatusDto | null>;
   /** 应用此刻打开的输入设备（只读事实）；读不到按 null。 */
   micRoutingFacts(): Promise<MicRoutingFactsDto | null>;
   /** 本机能力档位与白话原因（`capability_report`，只读）；读不到按 null。 */
@@ -122,6 +125,7 @@ export const tauriHomeApi: HomeApi = {
   speakModeState: on(events.speakModeState),
   selftestDone: on(events.selftestDone),
   audioDevicesList: async () => unwrap(await commands.audioDevicesList()) ?? null,
+  virtualMicStatus: async () => unwrap(await commands.virtualMicStatus()) ?? null,
   micRoutingFacts: async () => unwrap(await commands.micRoutingFacts()) ?? null,
   capabilityReport: async () => unwrap(await commands.capabilityReport()) ?? null,
   cloudStatus: async () => (await commands.cloudStatus()) ?? null,
@@ -184,6 +188,8 @@ export class HomeStore {
   }
   /** 本机可用设备（输入 / 输出 / 系统默认输出），设备行显示「实际在用」。 */
   devices = $state<AudioDevicesDto | null>(null);
+  /** 虚拟麦实时状态（`virtual_mic_status`，随 `device_changed` / 获焦刷新）。 */
+  vmicStatus = $state<VirtualMicStatusDto | null>(null);
   /** 应用此刻打开的输入设备（只读事实，§2.13）；null = 还没读到。 */
   micRoutes = $state<MicRoutingFactsDto | null>(null);
   /** 最近一次 `micRoutingFacts` 刷新是否失败（即使保留了旧值也要提示）。 */
@@ -208,6 +214,8 @@ export class HomeStore {
   permOverrides = $state<Partial<Record<'microphone' | 'system_audio', string>>>({});
   /** 事件驱动的模型下载进度（`download_progress`）。 */
   downloadProgress = $state<{ model: string; file: string; doneBytes: number; totalBytes: number; percent: number } | null>(null);
+  /** 模型下载终态（done / failed / cancelled）递增版本号，驱动 DeviceChecks 立即重读 `modelsStatus()`。 */
+  modelsEpoch = $state(0);
   /** 实时麦克风电平（`audio_levels`）：dBFS 与最近是否检测到说话。 */
   micLevelDb = $state<number | null>(null);
   voicedRecent = $state(false);
@@ -218,6 +226,8 @@ export class HomeStore {
   private token = 0;
   /** `cloud_status` 请求序号：只接受最新一次的结果，先发后到的旧响应不得回退界面。 */
   private cloudStatusReq = 0;
+  /** `refreshDevices` 请求序号：丢弃过期并发响应，避免旧结果覆盖新设备/虚拟麦状态。 */
+  private devicesReq = 0;
   private lastWriteError: unknown = null;
 
   constructor(
@@ -295,8 +305,9 @@ export class HomeStore {
                   const done = Math.max(0, d.done_bytes);
                   const percent = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
                   const dlState = (d as { state?: unknown }).state;
-                  if (dlState === 'failed' || dlState === 'cancelled' || (total > 0 && done >= total)) {
+                  if (dlState === 'done' || dlState === 'failed' || dlState === 'cancelled' || (total > 0 && done >= total)) {
                     this.downloadProgress = null;
+                    this.modelsEpoch++;
                   } else {
                     this.downloadProgress = { model: d.model, file: d.file, doneBytes: done, totalBytes: total, percent };
                   }
@@ -409,11 +420,14 @@ export class HomeStore {
   }
 
   async refreshDevices(): Promise<void> {
-    try {
-      this.devices = await this.api.audioDevicesList();
-    } catch {
-      /* 读不到：设备行退回通用词 */
-    }
+    const req = ++this.devicesReq;
+    const [dev, vmic] = await Promise.all([
+      this.api.audioDevicesList().catch(() => undefined),
+      this.api.virtualMicStatus ? this.api.virtualMicStatus().catch(() => undefined) : Promise.resolve(undefined),
+    ]);
+    if (req !== this.devicesReq) return;
+    if (dev !== undefined) this.devices = dev;
+    if (vmic !== undefined) this.vmicStatus = vmic;
   }
 
   /** 读一次应用麦克风事实（打开设备页 / `device_changed`）；不轮询。 */

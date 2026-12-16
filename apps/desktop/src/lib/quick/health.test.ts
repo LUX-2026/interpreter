@@ -106,4 +106,41 @@ describe('听不到声音的分类提示（UI设计 §22.4）', () => {
     expect(asSysPerm('not_ready:perms_check')).toBeNull();
     expect(asSysPerm('denied')).toBe('denied');
   });
+
+  it('silent_frames 按系统声音权限精确分流：granted 报纯静音 info；未授权报缺权限 warn；null 兜底', () => {
+    const g = healthNotice('silent_frames', 'granted')!;
+    expect(g.tone).toBe('info');
+    expect(g.sub).toBeUndefined();
+    expect(g.textKey).toBe('quick.health.silent_frames_muted');
+    expect(zh[g.textKey!]).not.toContain('或「系统音频录制」授权没生效');
+    expect(g.buttons.map((b) => b.action)).toEqual([
+      { type: 'open', route: 'settings/voice' },
+      { type: 'run', id: 'cmd.listen.recheck' },
+    ]);
+
+    for (const p of ['denied', 'not_determined', 'needs_system_settings'] as const) {
+      const d = healthNotice('silent_frames', p)!;
+      expect(d.tone).toBe('warn');
+      expect(d.sub).toBe('no_perm');
+      expect(d.textKey).toBe('quick.health.no_perm');
+      expect(d.buttons.map((b) => b.action)).toEqual([
+        { type: 'perm', kind: 'system_audio' },
+        { type: 'run', id: 'cmd.listen.recheck' },
+      ]);
+    }
+
+    const fallback = healthNotice('silent_frames', null)!;
+    expect(fallback.tone).toBe('warn');
+    expect(fallback.textKey).toBe('quick.health.silent_frames');
+  });
+
+  it('capture_failed 在明确未授权时直报缺权限，已授权或未知时保持重试提示', () => {
+    const d = healthNotice('capture_failed', 'denied')!;
+    expect(d.tone).toBe('warn');
+    expect(d.sub).toBe('no_perm');
+    expect(d.textKey).toBe('quick.health.no_perm');
+
+    const g = healthNotice('capture_failed', 'granted')!;
+    expect(g.textKey).toBe('quick.health.capture_failed');
+  });
 });

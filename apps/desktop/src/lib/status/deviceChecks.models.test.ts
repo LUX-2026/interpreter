@@ -3,13 +3,14 @@
 import { describe, expect, it } from 'vitest';
 import type { ModelRowDto } from '$lib/bindings';
 import { checkItem } from '$lib/selftest/testkit';
-import { deriveDeviceChecks, modelsFocusTarget } from './deviceChecks';
+import { deriveDeviceChecks, deriveHomeReadiness, modelsFocusTarget } from './deviceChecks';
 
 const m = (
   id: string,
   role: ModelRowDto['role'],
   status: ModelRowDto['status'] = 'ready',
   inPlan = true,
+  job: ModelRowDto['job'] = null,
 ): ModelRowDto => ({
   id,
   name: id,
@@ -20,7 +21,7 @@ const m = (
   note: '测试',
   in_plan: inPlan,
   source: 'installed',
-  job: null,
+  job,
 });
 
 function modelsRow(
@@ -80,18 +81,104 @@ describe('模型行缺项按 models_status.role 归因（V4 / U-20）', () => {
     expect(r.components).toEqual(['识别']);
   });
 
-  it('models_status 未加载或没有计划内缺项时退回原口径「识别」', () => {
+  it('models_status 为空时退回原口径「识别」；计划内模型全 ready 时直接覆盖过期 missing 返回 ok', () => {
     expect(modelsRow([]).components).toEqual(['识别']);
-    expect(modelsRow([m('vad', 'asr'), m('asr', 'asr')]).components).toEqual(['识别']);
+    const readyRow = modelsRow([m('vad', 'asr'), m('asr', 'asr')]);
+    expect(readyRow.state).toBe('ok');
+    expect(readyRow.conclusion).toBe('能用');
+    expect(readyRow.components).toEqual([]);
   });
 
-  it('只有组合外模型缺失时不参与计划内组件归因', () => {
+  it('只有组合外模型缺失且计划内全部 ready 时，直接返回 ok', () => {
     const r = modelsRow([
       m('vad', 'asr'),
       m('asr', 'asr'),
       m('tts_fixed', 'tts', 'missing', false),
     ]);
-    expect(r.components).toEqual(['识别']);
+    expect(r.state).toBe('ok');
+    expect(r.components).toEqual([]);
+  });
+
+  it('过期 selftest 仍写 downloading / missing 但计划内模型已全部 ready 时，直接返回 ok', () => {
+    const r = modelsRow([m('vad', 'asr'), m('asr', 'asr')], 'downloading', 'need_you');
+    expect(r.state).toBe('ok');
+    expect(r.conclusion).toBe('能用');
+  });
+
+  it('speak.mode=off 时忽略 tts 模型的 missing / downloading（TTS 门控）', () => {
+    const items = [checkItem('env.models', { state: 'fail', reason: 'missing' })];
+    const rows = deriveDeviceChecks({
+      items,
+      models: [
+        m('vad', 'asr'),
+        m('asr', 'asr'),
+        m('tts_melo', 'tts', 'missing', true, { state: 'running', done_bytes: 10, total_bytes: 100, mirror: null, failure: null }),
+      ],
+      config: { speak: { mode: 'off' } },
+    });
+    const r = rows.find((x) => x.key === 'models')!;
+    expect(r.state).toBe('ok');
+  });
+
+  it('speak.mode=off 但 listen.voice=true 时仍要求计划内 tts 模型，不能误报 ok', () => {
+    const items = [checkItem('env.models', { state: 'fail', reason: 'missing' })];
+    const rows = deriveDeviceChecks({
+      items,
+      models: [m('vad', 'asr'), m('asr', 'asr'), m('tts_melo', 'tts', 'missing', true)],
+      config: { speak: { mode: 'off' }, listen: { voice: true } },
+    });
+    const r = rows.find((x) => x.key === 'models')!;
+    expect(r.state).toBe('needs');
+    expect(r.components).toEqual(['合成']);
+  });
+
+  it('deriveHomeReadiness：models 处于 progress（正在下载）时，whyMatters 显示下载提示而非「缺少模型」', () => {
+    const items = [checkItem('env.models', { state: 'need_you', reason: 'downloading' })];
+    const rows = deriveDeviceChecks({
+      items,
+      models: [
+        m('vad', 'asr'),
+        m('asr', 'asr', 'missing', true, { state: 'running', done_bytes: 50, total_bytes: 100, mirror: null, failure: null }),
+      ],
+      downloadProgress: { model: 'asr', file: 'model.onnx', doneBytes: 50, totalBytes: 100, percent: 50 },
+    });
+    const readiness = deriveHomeReadiness(
+      { hasResult: true, downloadProgress: { model: 'asr', file: 'model.onnx', doneBytes: 50, totalBytes: 100, percent: 50 } },
+      rows,
+    );
+    expect(readiness.mode).toBe('todos');
+    const modelsTodo = readiness.todos.find((t) => t.key === 'models')!;
+    expect(modelsTodo.whyMatters).toBe('正在下载所需模型，完成后将自动就绪');
+    expect(modelsTodo.progressPercent).toBe(50);
+  });
+
+  it('vmic / mic / system 过期 selftest 可被实时 vmicStatus / devices 覆盖，但不覆盖 driver_restart / need_restart_app', () => {
+    const staleItems = [
+      checkItem('env.vmic_driver', { state: 'fail', reason: 'driver_missing' }),
+      checkItem('env.mic_path', { state: 'fail', reason: 'no_device' }),
+      checkItem('env.capture_path', { state: 'fail', reason: 'no_output' }),
+    ];
+    const recovered = deriveDeviceChecks({
+      items: staleItems,
+      devices: {
+        inputs: [{ id: 'mic1', name: 'Mic', is_default: true }],
+        outputs: [{ id: 'out1', name: 'Speaker', is_default: true }],
+        auto_selected_output: { id: 'out1', name: 'Speaker', is_default: true },
+        rejected: [],
+        self_monitor: { available: true, reason: null },
+      } as never,
+      vmicStatus: { state: 'ready' } as never,
+    });
+    expect(recovered.find((r) => r.key === 'vmic')?.state).toBe('ok');
+    expect(recovered.find((r) => r.key === 'mic')?.state).toBe('ok');
+    expect(recovered.find((r) => r.key === 'system')?.state).toBe('ok');
+
+    const restartItems = [checkItem('env.vmic_driver', { state: 'need_you', reason: 'driver_restart' })];
+    const kept = deriveDeviceChecks({
+      items: restartItems,
+      vmicStatus: { state: 'ready' } as never,
+    });
+    expect(kept.find((r) => r.key === 'vmic')?.state).toBe('needs');
   });
 
   it('「查看模型」深链按计划内缺项落到说话/听懂/辅助组', () => {
