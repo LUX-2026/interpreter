@@ -22,7 +22,7 @@ ptt-store = { path = "../store" }
 ptt-langid = { path = "../langid" }
 ptt-link = { path = "../link" }
 ptt-capability = { path = "../capability" }
-rubato = "=5.0.1"
+rubato = "=5.1.1"
 hound = "3.5"
 sha2 = "0.10"
 tracing = "0.1"
