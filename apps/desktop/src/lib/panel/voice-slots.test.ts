@@ -10,6 +10,7 @@ import {
   EN_VOICES,
   enableableRows,
   expandedVoiceList,
+  filterVoiceItems,
   fullVoiceList,
   inUseRow,
   kokoroState,
@@ -17,6 +18,7 @@ import {
   needsKokoro,
   preferenceArgs,
   previewArgs,
+  resolveVoiceSlot,
   rowReady,
   slotId,
   voiceItemsFor,
@@ -241,5 +243,144 @@ describe('下载态映射', () => {
     expect(kokoroState(row({ status: 'missing', job: { state: 'cancelled', done_bytes: 1, total_bytes: 2 } }))).toEqual({
       kind: 'download',
     });
+  });
+});
+
+describe('Item 264：系统试听、防串槽、搜索筛选与槽位状态解析', () => {
+  it('previewArgs 支持 system 引擎与轻量对象', () => {
+    expect(previewArgs('zh', { engine: 'system' })).toEqual({ lang: 'zh', engine: 'system', voice: null });
+    expect(previewArgs('en', { engine: 'system', voice: undefined })).toEqual({ lang: 'en', engine: 'system', voice: null });
+  });
+
+  it('fixed_voice 保持与后端 EngineHub::kokoro_voice_for 一致；vctk_sid 不串入中文槽', () => {
+    expect(kokoroVoiceId(cfg({ fixed_voice: '25' }), 'en')).toBe('25');
+    expect(kokoroVoiceId(cfg({ fixed_voice: '0' }), 'zh')).toBe('0');
+    expect(currentVoiceId(cfg({ vctk_sid: 330 }), 'zh', 'vctk')).toBeNull();
+  });
+
+  it('resolveVoiceSlot：ready 但 runnable=false 的模型走 not_runnable 而非 desync', () => {
+    const rows = [
+      row({
+        id: 'tts_fixed',
+        name: 'Kokoro',
+        engine: 'kokoro',
+        status: 'ready',
+        runnable: false,
+        voice_slots: [],
+        in_use_slots: [],
+      }),
+    ];
+    const res = resolveVoiceSlot({
+      lang: 'zh',
+      config: cfg({ zh_engine: 'kokoro', zh_kokoro_voice: '82' }),
+      rows,
+      phase: 'ready',
+    });
+    expect(res.kind).toBe('not_runnable');
+    expect(res.previewTarget).toEqual({ lang: 'zh', engine: 'system', voice: null });
+    expect(res.warning).toBeTruthy();
+  });
+
+  it('filterVoiceItems 支持 精选 / 全部 / 女声 / 男声 与关键词搜索且不截断', () => {
+    const kokoroRow = row({ id: 'tts_fixed', engine: 'kokoro', voice_slots: ['tts_zh'] });
+    const meloRow = row({ id: 'tts_melo', engine: 'melo', voice_slots: ['tts_zh'] });
+    const all = [...voiceItemsFor(meloRow, 'zh', true), ...voiceItemsFor(kokoroRow, 'zh', true)];
+    expect(filterVoiceItems(all, '', 'all')).toHaveLength(101);
+    expect(filterVoiceItems(all, '', 'featured').map((i) => i.key)).toContain('tts_fixed:kokoro-82');
+    expect(filterVoiceItems(all, '', 'featured').length).toBeLessThan(20);
+    expect(filterVoiceItems(all, '', 'female').every((i) => i.gender === 'female')).toBe(true);
+    expect(filterVoiceItems(all, '', 'male').every((i) => i.gender === 'male')).toBe(true);
+    expect(filterVoiceItems(all, '低沉', 'all').map((i) => i.voice)).toContain('101');
+    expect(filterVoiceItems(all, '15', 'all').map((i) => i.voice)).toContain('15');
+  });
+
+  it('resolveVoiceSlot：非精选 Kokoro 音色不回落为系统声音', () => {
+    const rows = [
+      row({
+        id: 'tts_fixed',
+        name: 'Kokoro',
+        engine: 'kokoro',
+        status: 'ready',
+        voice_slots: ['tts_zh'],
+        in_use_slots: ['tts_zh'],
+      }),
+    ];
+    const res = resolveVoiceSlot({
+      lang: 'zh',
+      config: cfg({ zh_engine: 'kokoro', zh_kokoro_voice: '15' }),
+      rows,
+      phase: 'ready',
+    });
+    expect(res.kind).toBe('ready');
+    expect(res.key).toBe('tts_fixed:kokoro-15');
+    expect(res.label).toBe('中文女声 13');
+    expect(res.engineLabel).toBe('Kokoro');
+    expect(res.warning).toBeNull();
+  });
+
+  it('resolveVoiceSlot：模型缺失/损坏时显式告警，不静默显示系统声音', () => {
+    const rows = [
+      row({
+        id: 'tts_fixed',
+        name: 'Kokoro',
+        engine: 'kokoro',
+        status: 'corrupt',
+        voice_slots: ['tts_zh'],
+        in_use_slots: [],
+      }),
+    ];
+    const res = resolveVoiceSlot({
+      lang: 'zh',
+      config: cfg({ zh_engine: 'kokoro', zh_kokoro_voice: '82' }),
+      rows,
+      phase: 'ready',
+    });
+    expect(res.kind).toBe('corrupt');
+    expect(res.warning).toBeTruthy();
+    expect(res.key).not.toBe('system');
+  });
+
+  it('resolveVoiceSlot：in_use_slots 与 config.voice 失步时识别就绪引擎并提示待同步', () => {
+    const rows = [
+      row({
+        id: 'tts_melo',
+        name: 'Melo',
+        engine: 'melo',
+        status: 'ready',
+        voice_slots: ['tts_zh'],
+        in_use_slots: [],
+      }),
+      row({
+        id: 'tts_fixed',
+        name: 'Kokoro',
+        engine: 'kokoro',
+        status: 'missing',
+        voice_slots: ['tts_zh'],
+        in_use_slots: [],
+      }),
+    ];
+    const res = resolveVoiceSlot({
+      lang: 'zh',
+      config: cfg({ zh_engine: 'melo' }),
+      rows,
+      phase: 'ready',
+    });
+    expect(res.kind).toBe('desync');
+    expect(res.key).toBe('tts_melo:melo');
+    expect(res.warning).toBeTruthy();
+  });
+
+  it('resolveVoiceSlot：system 引擎可试听且无告警', () => {
+    const res = resolveVoiceSlot({
+      lang: 'en',
+      config: cfg({ en_engine: 'system' }),
+      rows: [],
+      phase: 'ready',
+    });
+    expect(res.kind).toBe('system');
+    expect(res.key).toBe('system');
+    expect(res.canPreview).toBe(true);
+    expect(res.previewTarget).toEqual({ lang: 'en', engine: 'system', voice: null });
+    expect(res.warning).toBeNull();
   });
 });

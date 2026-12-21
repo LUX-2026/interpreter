@@ -225,9 +225,11 @@ describe('设备文案与声音下拉 + 高级折叠区', () => {
     expect(screen.getByTestId('set-more-mic')).toHaveTextContent('把你的译音送进腾讯会议、Zoom 等会议软件里');
   });
 
-  it('朗读小节提供中文声音与英文声音下拉，切换时调用 modelsSetPreference 与 patch', async () => {
+  it('朗读小节提供中文声音与英文声音触发器与试听按钮，弹窗切换时调用 modelsSetPreference 与 patch', async () => {
     const patch = vi.fn(async () => undefined);
     const modelsSetPreference = vi.fn(async () => voiceModels());
+    const voicePreview = vi.fn(async () => ({ status: 'ok' }));
+    const stopPlayback = vi.fn(async () => undefined);
     render(MoreGroup, {
       props: {
         view: cfg({ zh_engine: 'melo', en_engine: 'vctk', vctk_sid: 259 }),
@@ -236,17 +238,126 @@ describe('设备文案与声音下拉 + 高级折叠区', () => {
         virtualMicStatus: async () => vmicDto(),
         modelsStatus: async () => voiceModels(),
         modelsSetPreference,
+        voicePreview,
+        stopPlayback,
       },
     });
     const readaloud = screen.getByTestId('set-more-readaloud');
-    const zhSelect = (await within(readaloud).findByTestId('set-voice-zh-select')) as HTMLSelectElement;
-    const enSelect = (await within(readaloud).findByTestId('set-voice-en-select')) as HTMLSelectElement;
-    await waitFor(() => expect(zhSelect.value).toBe('tts_melo:melo'));
-    expect(enSelect.value).toBe('tts_vctk:vctk-259');
+    const zhTrigger = await within(readaloud).findByTestId('set-voice-zh-trigger');
+    const enTrigger = await within(readaloud).findByTestId('set-voice-en-trigger');
+    await waitFor(() => expect(zhTrigger).toHaveTextContent('女声 · 快'));
+    expect(zhTrigger).toHaveTextContent('Melo');
+    expect(enTrigger).toHaveTextContent('男声 · 中低音');
+    expect(enTrigger).toHaveTextContent('VCTK');
 
-    await fireEvent.change(zhSelect, { target: { value: 'tts_kokoro:kokoro-82' } });
+    // 行内试听支持 Play / Stop
+    const zhPreview = within(readaloud).getByTestId('set-voice-zh-preview');
+    await fireEvent.click(zhPreview);
+    expect(voicePreview).toHaveBeenCalledWith({ lang: 'zh', engine: 'melo', voice: null });
+    await fireEvent.click(zhPreview);
+    expect(stopPlayback).toHaveBeenCalledTimes(1);
+
+    // 打开 VoicePicker 选择 Kokoro 82
+    await fireEvent.click(zhTrigger);
+    const picker = await screen.findByTestId('voice-picker-dialog');
+    await fireEvent.click(within(picker).getByTestId('voice-picker-select-tts_kokoro:kokoro-82'));
     await waitFor(() => expect(modelsSetPreference).toHaveBeenCalledWith('tts_zh', 'tts_kokoro'));
     expect(patch).toHaveBeenCalledWith('voice', { zh_engine: 'kokoro', zh_kokoro_voice: '82' }, 'set-voice-zh');
+  });
+
+  it('行内试听支持系统声音，且模型缺失时显示显式告警而非静默显示系统声音', async () => {
+    const voicePreview = vi.fn(async () => ({ status: 'ok' }));
+    render(MoreGroup, {
+      props: {
+        view: cfg({ zh_engine: 'kokoro', zh_kokoro_voice: '82', en_engine: 'system' }),
+        ready: true,
+        patch: vi.fn(async () => undefined),
+        virtualMicStatus: async () => vmicDto(),
+        modelsStatus: async () => [
+          {
+            id: 'tts_kokoro',
+            name: 'Kokoro',
+            status: 'missing',
+            engine: 'kokoro',
+            languages: ['zh', 'en'],
+            voice_slots: ['tts_zh', 'tts_en'],
+            in_use_slots: [],
+            runnable: true,
+          },
+        ],
+        voicePreview,
+      },
+    });
+    await waitFor(() => expect(screen.getByTestId('set-voice-zh-warning')).toHaveTextContent('还没下载'));
+    expect(screen.getByTestId('set-voice-zh-trigger')).toHaveTextContent('Kokoro');
+
+    await fireEvent.click(screen.getByTestId('set-voice-en-preview'));
+    expect(voicePreview).toHaveBeenCalledWith({ lang: 'en', engine: 'system', voice: null });
+  });
+
+  it('modelsEpoch 变化时重读 modelsStatus，且云端通道与 speak.mode=off 显示清晰提示', async () => {
+    const modelsStatus = vi
+      .fn<() => Promise<VoiceModelRow[]>>()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(voiceModels());
+    const view: ConfigView = {
+      ...cfg({ zh_engine: 'melo' }),
+      speak: { mode: 'off' },
+      link: { listen: { scheme: 'local' }, speak: { scheme: 'local' }, cloud: { provider: 'gemini' } },
+    };
+    const { rerender } = render(MoreGroup, {
+      props: {
+        view,
+        ready: true,
+        patch: vi.fn(async () => undefined),
+        virtualMicStatus: async () => vmicDto(),
+        modelsStatus,
+        modelsEpoch: 0,
+      },
+    });
+    await waitFor(() => expect(modelsStatus).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId('set-more-readaloud-speak-off')).toBeInTheDocument();
+
+    await rerender({
+      view: {
+        ...view,
+        speak: { mode: 'hold' },
+        link: { listen: { scheme: 'local' }, speak: { scheme: 'cloud' }, cloud: { provider: 'gemini' } },
+      },
+      ready: true,
+      patch: vi.fn(async () => undefined),
+      virtualMicStatus: async () => vmicDto(),
+      modelsStatus,
+      modelsEpoch: 1,
+    });
+    await waitFor(() => expect(modelsStatus).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId('set-more-readaloud-cloud-note')).toHaveTextContent('Gemini');
+  });
+
+  it('stopPlayback 失败时保留停止态并显示行内 previewError', async () => {
+    const voicePreview = vi.fn(async () => ({ status: 'ok' }));
+    const stopPlayback = vi.fn(async () => {
+      throw new Error('stop failed');
+    });
+    render(MoreGroup, {
+      props: {
+        view: cfg({ zh_engine: 'melo' }),
+        ready: true,
+        patch: vi.fn(async () => undefined),
+        virtualMicStatus: async () => vmicDto(),
+        modelsStatus: async () => voiceModels(),
+        voicePreview,
+        stopPlayback,
+      },
+    });
+    const zhPreview = await screen.findByTestId('set-voice-zh-preview');
+    await waitFor(() => expect(zhPreview).not.toBeDisabled());
+    await fireEvent.click(zhPreview);
+    expect(zhPreview).toHaveTextContent('停止试听');
+
+    await fireEvent.click(zhPreview);
+    await waitFor(() => expect(screen.getByTestId('set-voice-zh-preview-error')).toHaveTextContent('不能试听'));
+    expect(zhPreview).toHaveTextContent('停止试听');
   });
 
   it('设备区高级折叠块包含 trim_output_mic_channels、aec 与性能两键', () => {

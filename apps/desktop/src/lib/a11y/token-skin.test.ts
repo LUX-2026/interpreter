@@ -76,9 +76,10 @@ describe('控件行与说明文字（§0 / §4）', () => {
     expect(title).toMatch(/font-weight:\s*600/);
   });
 
-  it('说组声音行最小高 28（最小点击区硬线，票 47 说组）', () => {
-    const item = block(src('src/lib/panel/VoiceSlots.svelte'), '.item');
-    expect(item).toMatch(/min-height:\s*28px/);
+  it('声音选择器行与试听按钮最小高 ≥28（最小点击区硬线）', () => {
+    const picker = src('src/lib/settings/page/VoicePicker.svelte');
+    expect(picker).toMatch(/min-h-8/);
+    expect(picker).toMatch(/min-h-7 min-w-7/);
   });
 
   it('占位符属启用态文字，用 ink-2', () => {

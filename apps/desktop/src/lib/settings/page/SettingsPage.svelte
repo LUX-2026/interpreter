@@ -23,6 +23,7 @@
     onRecheckCloud = undefined,
     section = null,
     controller = undefined,
+    modelsEpoch = 0,
   }: {
     view: ConfigView | null;
     ready: boolean;
@@ -42,6 +43,7 @@
     /** 默认页锚点（票 19 PACK 深链）：`lang-pack` = 打开纯本地弹框并定位语言包行。 */
     section?: string | null;
     controller?: QuickController;
+    modelsEpoch?: number;
   } = $props();
 </script>
 
@@ -49,7 +51,7 @@
   {#if sessionRunning}
     <p class="m-0 px-1 text-small" style="color: var(--ink-2)" role="status" data-testid="settings-session-note">{t('settings.lock.hot_switch')}</p>
   {/if}
-  <MoreGroup part="devices" {view} {ready} {patch} {onNavigate} />
+  <MoreGroup part="devices" {view} {ready} {patch} {onNavigate} {modelsEpoch} />
   <LanguageGroup {view} {ready} {patch} {languages} {sessionRunning} {cloudStatus} {onRecheckCloud} {section} />
   <SubtitleGroup {view} {ready} {patch} {controller} {onNavigate} />
   <SpeakGroup {view} {ready} {patch} {onSpeakMode} {speakModeBlocked} />

@@ -7,12 +7,17 @@
 // `女声 · 快`（melo）、`英文女声`（Kokoro 0）。Kokoro 音色名唯一真源仍是
 // spec/audio-pipeline/kokoro-voices.json。
 import voicesSpec from '../../../../../spec/audio-pipeline/kokoro-voices.json';
+import { t } from '$lib/i18n';
 
 /** 试听可指定的出声来源（`voice_preview.engine`）。 */
 export type VoiceEngine = 'melo' | 'vctk' | 'kokoro' | 'system';
 
 /** 声音槽 id（与后端 `models.preferences` 的键一致）。 */
 export type VoiceSlotId = 'tts_zh' | 'tts_en';
+
+export type VoiceGender = 'female' | 'male' | 'neutral';
+
+export type VoiceFilterTab = 'featured' | 'all' | 'female' | 'male';
 
 /** 列表项：一个能说某门语言的声音。 */
 export interface VoiceItem {
@@ -25,6 +30,9 @@ export interface VoiceItem {
   voice?: string;
   /** 该声音来自哪个模型（清单 id，来自后端行）。 */
   model: string;
+  gender?: VoiceGender;
+  featured?: boolean;
+  note?: string;
 }
 
 interface FeaturedVoiceSpec {
@@ -49,37 +57,43 @@ type CatalogVoice = Omit<VoiceItem, 'model'>;
 
 /** 中文声音目录（默认收起）：推荐 + 精选，全部能说中文。 */
 export const ZH_VOICES: readonly CatalogVoice[] = [
-  { key: 'melo', name: '女声 · 快', engine: 'melo' },
-  kokoroItem(82, '中文男声 · 沉稳'),
-  kokoroItem(25, '温柔女声'),
-  kokoroItem(46, '磁性女声'),
+  { key: 'melo', name: '女声 · 快', engine: 'melo', gender: 'female', featured: true },
+  kokoroItem(82, '中文男声 · 沉稳', true),
+  kokoroItem(25, '温柔女声', true),
+  kokoroItem(46, '磁性女声', true),
 ];
 
 /** 英文声音目录（默认收起）：推荐 + 精选，全部能说英文。 */
 export const EN_VOICES: readonly CatalogVoice[] = [
-  vctkItem(259, '男声 · 中低音'),
-  vctkItem(330, '男声 · 低沉'),
-  vctkItem(254, '男声 · 中音'),
-  { key: 'melo', name: '女声 · 快', engine: 'melo' },
-  kokoroItem(0, '英文女声'),
+  vctkItem(259, '男声 · 中低音', true),
+  vctkItem(330, '男声 · 低沉', true),
+  vctkItem(254, '男声 · 中音', true),
+  { key: 'melo', name: '女声 · 快', engine: 'melo', gender: 'female', featured: true },
+  kokoroItem(0, '英文女声', true),
 ];
 
-function kokoroItem(id: number, name?: string): CatalogVoice {
+function kokoroItem(id: number, name?: string, forceFeatured?: boolean): CatalogVoice {
   const idStr = String(id);
+  const feat = featuredById.get(idStr);
   return {
     key: `kokoro-${idStr}`,
-    name: name ?? featuredById.get(idStr)?.name ?? kokoroMechanicalName(id),
+    name: name ?? feat?.name ?? kokoroMechanicalName(id),
     engine: 'kokoro',
     voice: idStr,
+    gender: id <= 57 ? 'female' : 'male',
+    featured: forceFeatured ?? feat !== undefined,
+    note: feat?.note,
   };
 }
 
-function vctkItem(sid: number, name?: string): CatalogVoice {
+function vctkItem(sid: number, name?: string, forceFeatured?: boolean): CatalogVoice {
   return {
     key: `vctk-${sid}`,
     name: name ?? `男声 · p${sid}`,
     engine: 'vctk',
     voice: String(sid),
+    gender: 'male',
+    featured: forceFeatured ?? (sid === 259 || sid === 330 || sid === 254),
   };
 }
 
@@ -249,7 +263,7 @@ function validKokoroId(v: string | undefined): string | null {
   return n >= 0 && n < KOKORO_VOICE_COUNT ? String(n) : null;
 }
 
-/** 某槽实际使用的 Kokoro 音色 id：槽键 → `voice.fixed_voice` → zh 82 / en 0。 */
+/** 某槽实际使用的 Kokoro 音色 id：槽键 → `voice.fixed_voice` → zh 82 / en 0（与后端 EngineHub::kokoro_voice_for 一致）。 */
 export function kokoroVoiceId(cfg: ConfigLike, lang: 'zh' | 'en'): string {
   const slot = validKokoroId(str(cfg, lang === 'zh' ? 'zh_kokoro_voice' : 'en_kokoro_voice'));
   if (slot !== null) return slot;
@@ -263,10 +277,10 @@ export function vctkSid(cfg: ConfigLike): number {
   return n !== undefined && Number.isInteger(n) && n >= 0 && n <= 999 ? n : 259;
 }
 
-/** 某引擎当前配置的音色 id；melo/system 无。 */
+/** 某引擎当前配置的音色 id；melo/system 无；vctk 仅限英文槽。 */
 export function currentVoiceId(cfg: ConfigLike, lang: 'zh' | 'en', engine: string): string | null {
   if (engine === 'kokoro') return kokoroVoiceId(cfg, lang);
-  if (engine === 'vctk') return String(vctkSid(cfg));
+  if (engine === 'vctk') return lang === 'en' ? String(vctkSid(cfg)) : null;
   return null;
 }
 
@@ -288,8 +302,11 @@ export function preferenceArgs(lang: 'zh' | 'en', row: VoiceModelRow): { slot: V
   return { slot: slotId(lang), model: row.id };
 }
 
-/** 试听参数（`voice_preview`）：只带该项的来源与音色。 */
-export function previewArgs(lang: 'zh' | 'en', item: VoiceItem): {
+/** 试听参数（`voice_preview`）：只带该项的来源与音色（含 `'system'`）。 */
+export function previewArgs(
+  lang: 'zh' | 'en',
+  item: Pick<VoiceItem, 'engine' | 'voice'>,
+): {
   lang: 'zh' | 'en';
   engine: VoiceEngine;
   voice: string | null;
@@ -300,4 +317,233 @@ export function previewArgs(lang: 'zh' | 'en', item: VoiceItem): {
 /** 列表项是否指向 Kokoro（行尾要显示下载态）。 */
 export function needsKokoro(item: { engine: VoiceItem['engine'] }): boolean {
   return item.engine === 'kokoro';
+}
+
+/** 引擎的人类可读标签。 */
+export function engineLabel(engine: string): string {
+  if (engine === 'kokoro') return t('voice.engine.kokoro');
+  if (engine === 'vctk') return t('voice.engine.vctk');
+  if (engine === 'melo') return t('voice.engine.melo');
+  return t('voice.engine.system');
+}
+
+/** 按标签页（精选 / 全部 / 女声 / 男声）与关键词筛选声音列表；不截断。 */
+export function filterVoiceItems(
+  items: readonly VoiceItem[],
+  query: string,
+  tab: VoiceFilterTab,
+): VoiceItem[] {
+  const q = query.trim().toLowerCase();
+  return items.filter((item) => {
+    if (tab === 'featured' && !item.featured) return false;
+    if (tab === 'female' && item.gender !== 'female') return false;
+    if (tab === 'male' && item.gender !== 'male') return false;
+    if (!q) return true;
+    const hay = [item.name, item.note ?? '', item.voice ?? '', engineLabel(item.engine), item.engine]
+      .join(' ')
+      .toLowerCase();
+    return hay.includes(q);
+  });
+}
+
+export type VoiceSlotKind =
+  | 'loading'
+  | 'failed'
+  | 'system'
+  | 'ready'
+  | 'missing'
+  | 'corrupt'
+  | 'downloading'
+  | 'not_runnable'
+  | 'desync';
+
+export interface VoiceSlotState {
+  kind: VoiceSlotKind;
+  key: string;
+  label: string;
+  engineLabel: string;
+  warning: string | null;
+  canPreview: boolean;
+  previewTarget: { lang: 'zh' | 'en'; engine: VoiceEngine; voice: string | null } | null;
+  affectedModelId: string | null;
+}
+
+function configuredEngine(cfg: ConfigLike, lang: 'zh' | 'en'): VoiceEngine {
+  const slotKey = lang === 'zh' ? 'zh_engine' : 'en_engine';
+  const raw = (str(cfg, slotKey) ?? 'auto').trim();
+  const base = raw && raw !== 'auto' ? raw : (str(cfg, 'engine') ?? 'auto').trim();
+  const resolved = !base || base === 'auto' ? (lang === 'zh' ? 'melo' : 'vctk') : base;
+  if (resolved === 'system' || resolved === 'melo' || resolved === 'vctk' || resolved === 'kokoro') {
+    return resolved;
+  }
+  return 'system';
+}
+
+function itemLabelForRow(row: VoiceModelRow, lang: 'zh' | 'en', cfg: ConfigLike): { key: string; label: string; voice: string | null } {
+  const engine = (row.engine ?? 'system') as VoiceEngine;
+  const vid = currentVoiceId(cfg, lang, engine);
+  const items = voiceItemsFor(row, lang, true);
+  const match = vid ? items.find((i) => i.voice === vid) : items.find((i) => i.engine === engine);
+  if (match) return { key: match.key, label: match.name, voice: match.voice ?? null };
+  if (engine === 'kokoro' && vid !== null) {
+    const fb = kokoroItem(Number(vid));
+    return { key: `${row.id}:${fb.key}`, label: fb.name, voice: fb.voice ?? null };
+  }
+  if (engine === 'vctk' && vid !== null) {
+    const fb = vctkItem(Number(vid));
+    return { key: `${row.id}:${fb.key}`, label: fb.name, voice: fb.voice ?? null };
+  }
+  return { key: `${row.id}:${engine}`, label: row.name ?? engineLabel(engine), voice: vid };
+}
+
+/** 解析某语言槽的真实状态：区分加载/失败/系统/就绪/缺失/损坏/下载中/不可运行/偏好失步，绝不静默假装系统声音。 */
+export function resolveVoiceSlot(input: {
+  lang: 'zh' | 'en';
+  config: ConfigLike;
+  rows: readonly VoiceModelRow[];
+  phase: 'loading' | 'ready' | 'failed';
+}): VoiceSlotState {
+  const { lang, config, rows, phase } = input;
+  const engine = configuredEngine(config, lang);
+
+  if (engine === 'system') {
+    return {
+      kind: 'system',
+      key: 'system',
+      label: t('voice.slot.system'),
+      engineLabel: engineLabel('system'),
+      warning: null,
+      canPreview: true,
+      previewTarget: previewArgs(lang, { engine: 'system' }),
+      affectedModelId: null,
+    };
+  }
+
+  if (phase === 'loading') {
+    return {
+      kind: 'loading',
+      key: 'loading',
+      label: t('voice.slot.loading'),
+      engineLabel: engineLabel(engine),
+      warning: null,
+      canPreview: false,
+      previewTarget: null,
+      affectedModelId: null,
+    };
+  }
+
+  if (phase === 'failed') {
+    return {
+      kind: 'failed',
+      key: 'failed',
+      label: t('voice.slot.unknown_name'),
+      engineLabel: engineLabel(engine),
+      warning: t('voice.slot.status_unknown'),
+      canPreview: false,
+      previewTarget: null,
+      affectedModelId: null,
+    };
+  }
+
+  if (lang === 'zh' && engine === 'vctk') {
+    return {
+      kind: 'not_runnable',
+      key: `invalid:${engine}`,
+      label: t('voice.slot.system'),
+      engineLabel: engineLabel(engine),
+      warning: t('voice.slot.not_runnable'),
+      canPreview: true,
+      previewTarget: previewArgs(lang, { engine: 'system' }),
+      affectedModelId: null,
+    };
+  }
+
+  const inUse = inUseRow(rows, lang);
+  if (inUse && rowReady(inUse)) {
+    const picked = itemLabelForRow(inUse, lang, config);
+    return {
+      kind: 'ready',
+      key: picked.key,
+      label: picked.label,
+      engineLabel: engineLabel(inUse.engine ?? engine),
+      warning: null,
+      canPreview: true,
+      previewTarget: previewArgs(lang, { engine: (inUse.engine ?? engine) as VoiceEngine, voice: picked.voice ?? undefined }),
+      affectedModelId: inUse.id,
+    };
+  }
+
+  const candidates = candidateRows(rows, lang);
+  const matchingCandidate = candidates.find((r) => r.engine === engine) ?? null;
+  const matchingAny =
+    matchingCandidate ??
+    rows.find((r) => r.engine === engine && r.languages?.includes(lang)) ??
+    null;
+
+  if (matchingAny && rowReady(matchingAny) && matchingAny.runnable !== false) {
+    // 配置指向该就绪引擎，但 `in_use_slots` 未命中（例如 `models.preferences` 指向另一个未就绪或不同引擎的模型）。
+    const picked = itemLabelForRow(matchingAny, lang, config);
+    return {
+      kind: 'desync',
+      key: picked.key,
+      label: picked.label,
+      engineLabel: engineLabel(engine),
+      warning: t('voice.slot.desync'),
+      canPreview: true,
+      previewTarget: previewArgs(lang, { engine, voice: picked.voice ?? undefined }),
+      affectedModelId: matchingAny.id,
+    };
+  }
+
+  const targetRow = matchingAny ?? inUse;
+  if (targetRow?.runnable === false) {
+    return {
+      kind: 'not_runnable',
+      key: `blocked:${targetRow.id}`,
+      label: targetRow.name ?? engineLabel(engine),
+      engineLabel: engineLabel(engine),
+      warning: t('voice.slot.not_runnable'),
+      canPreview: true,
+      previewTarget: previewArgs(lang, { engine: 'system' }),
+      affectedModelId: targetRow.id,
+    };
+  }
+
+  const dl = kokoroState(targetRow);
+  if (dl.kind === 'downloading') {
+    return {
+      kind: 'downloading',
+      key: `downloading:${targetRow?.id ?? engine}`,
+      label: targetRow?.name ?? engineLabel(engine),
+      engineLabel: engineLabel(engine),
+      warning: t('voice.slot.downloading_using_system'),
+      canPreview: true,
+      previewTarget: previewArgs(lang, { engine: 'system' }),
+      affectedModelId: targetRow?.id ?? null,
+    };
+  }
+
+  if (targetRow?.status === 'corrupt') {
+    return {
+      kind: 'corrupt',
+      key: `corrupt:${targetRow.id}`,
+      label: targetRow.name ?? engineLabel(engine),
+      engineLabel: engineLabel(engine),
+      warning: t('voice.slot.corrupt'),
+      canPreview: true,
+      previewTarget: previewArgs(lang, { engine: 'system' }),
+      affectedModelId: targetRow.id,
+    };
+  }
+
+  return {
+    kind: 'missing',
+    key: `missing:${targetRow?.id ?? engine}`,
+    label: targetRow?.name ?? engineLabel(engine),
+    engineLabel: engineLabel(engine),
+    warning: candidates.length === 0 ? t('voice.slot.no_local') : t('voice.slot.not_downloaded'),
+    canPreview: true,
+    previewTarget: previewArgs(lang, { engine: 'system' }),
+    affectedModelId: targetRow?.id ?? null,
+  };
 }

@@ -532,6 +532,7 @@
           cloudStatus={home.cloudStatus}
           onRecheckCloud={() => void home.refreshCloudStatus()}
           onConfig={(c) => (settingsConfig = c)}
+          modelsEpoch={home.modelsEpoch}
         />
       {/if}
     </div>

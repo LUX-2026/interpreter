@@ -2346,7 +2346,7 @@ impl Actor {
                 }
                 self.preview = None;
                 let local_listen = std::mem::take(&mut self.preview_local_listen);
-                if started {
+                if started || (code.is_none() && utt_id == preview::VOICE_PREVIEW_UTT_ID) {
                     self.notify(Notice::Ui(UiEvent::PreviewEnded {
                         utt_id: UtteranceId(utt_id),
                     }));
@@ -2354,12 +2354,20 @@ impl Actor {
                 if let Some(code) = code {
                     // 试听失败只报错，不自动重发、不碰正式发送队列（S15 / N-1121）。
                     // 行内「听」是字幕窗里的动作：发句级失败事件，把提示留在用户眼前；
-                    // 其余试听沿用全局横幅。
+                    // 声音列表试听同时发 sentinel speak_failed 让设置页行内报错，其余试听沿用全局横幅。
                     if local_listen {
                         self.notify(Notice::LocalListenFailed {
                             utt_id: UtteranceId(utt_id),
                         });
                     } else {
+                        if utt_id == preview::VOICE_PREVIEW_UTT_ID {
+                            self.notify(Notice::Ui(UiEvent::SpeakFailed {
+                                utt_id: UtteranceId(utt_id),
+                                code,
+                                retryable: false,
+                                stage: "synth",
+                            }));
+                        }
                         self.notify(Notice::Banner(code));
                     }
                 }
@@ -4911,9 +4919,15 @@ impl Actor {
     }
 
     fn record_retryable(&self, ev: &UiEvent) {
-        let UiEvent::SpeakFailed { utt_id, .. } = ev else {
+        let UiEvent::SpeakFailed {
+            utt_id, retryable, ..
+        } = ev
+        else {
             return;
         };
+        if !retryable || utt_id.0 == preview::VOICE_PREVIEW_UTT_ID {
+            return;
+        }
         // 票 07：一直说句的失败上下文在自己的 `live_sent` 里（单句槽 `pending/tr_src` 不指向它）。
         let live = self.live_sent.get(utt_id);
         let src = live.map(|e| e.src.clone()).unwrap_or_else(|| {

@@ -261,9 +261,10 @@ export function createSubtitleFeed(src: FeedSource, opts: FeedOptions = {}): Sub
               h.onUndoWindow?.(e.data.remaining_ms);
             })]
           : []),
-        // 发言终局失败（`speak_failed`，chain="speak"）：固定区红点 + 整句重发。
+        // 发言终局失败（`speak_failed`，chain="speak"）：固定区红点 + 整句重发（忽略声音试听哨兵 999999999）。
         ...(src.speakFailed
           ? [() => src.speakFailed!(({ payload: e }) => {
+              if (e.data.utt_id === 999999999) return;
               h.onSpeakFailed?.(String(e.data.utt_id), e.data.retryable);
             })]
           : []),
