@@ -378,7 +378,9 @@ export function fromBackend(snapshot: BackendSnapshot): SharedDerivedInput {
   const captureOk = status.captureOk;
   const listenIntent = cfgBool(config, 'listen.enabled', false);
   const listenVoice = cfgBool(config, 'listen.voice', false);
-  const minutes = cfgBool(config, 'llm.tasks.minutes.enabled', false);
+  const recordOn = tray.record_on === true;
+  // 及时总结绑定真实记录：记录关闭时门控为关，不形成无记录半状态。
+  const minutes = recordOn && cfgBool(config, 'llm.tasks.minutes.enabled', false);
   // 翻译字幕真值：手动意愿 ∨ 听译文 ∨ 及时总结（与后端 `Consumers::subtitle_effective` 同口径）。
   const subtitleEffective = listenIntent || listenVoice || minutes;
   const micDenied = tray.pill?.micPerm === 'denied';
@@ -392,7 +394,7 @@ export function fromBackend(snapshot: BackendSnapshot): SharedDerivedInput {
         on: listenVoice,
         available: captureOk,
       },
-      record: { on: tray.record_on === true, available: captureOk },
+      record: { on: recordOn, available: captureOk },
       minutes: { on: minutes, available: captureOk },
     },
     speakMode: speakModeOf(tray.speak_mode),

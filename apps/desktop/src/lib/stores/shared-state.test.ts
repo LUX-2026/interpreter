@@ -217,17 +217,30 @@ describe('fromBackend：真实装配点（tray_state + 配置快照）', () => {
     expect(derived.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译字幕、记录');
   });
 
-  it('听译文从 listen.voice 读取并强制翻译字幕；及时总结从 llm.tasks.minutes.enabled 读取', () => {
-    const derived = deriveSharedState(
+  it('听译文从 listen.voice 读取并强制翻译字幕；及时总结需 record_on 为真才生效', () => {
+    const gated = deriveSharedState(
       fromBackend({
-        tray: trayFixture(),
+        tray: trayFixture({ record_on: false }),
         config: {
           listen: { voice: true },
           llm: { tasks: { minutes: { enabled: true } } },
         },
       }),
     );
-    expect(derived.listen.reasons).toEqual(['subtitle', 'listen_voice', 'minutes']);
+    expect(gated.listen.reasons).toEqual(['subtitle', 'listen_voice']);
+    expect(gated.minutesOn).toBe(false);
+
+    const active = deriveSharedState(
+      fromBackend({
+        tray: trayFixture({ record_on: true }),
+        config: {
+          listen: { voice: true },
+          llm: { tasks: { minutes: { enabled: true } } },
+        },
+      }),
+    );
+    expect(active.listen.reasons).toEqual(['subtitle', 'listen_voice', 'record', 'minutes']);
+    expect(active.minutesOn).toBe(true);
   });
 
   it('toggles 之外的受限来源：采集健康态与麦克风权限', () => {

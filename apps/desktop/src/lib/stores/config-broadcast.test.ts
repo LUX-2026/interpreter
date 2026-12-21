@@ -97,11 +97,11 @@ describe('config://changed 全局订阅', () => {
     await store.init();
     expect(store.derived.listen.text).toBe('旁听已关');
 
-    b.state.config = { ...BASE_CONFIG, llm: { tasks: { minutes: { enabled: true } } } };
-    b.emitConfig(['llm.tasks.minutes.enabled']);
+    b.state.config = { ...BASE_CONFIG, listen: { voice: true } };
+    b.emitConfig(['listen.voice']);
     await tick();
 
-    expect(store.derived.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译字幕、及时总结');
+    expect(store.derived.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译字幕、听译文');
     store.dispose();
   });
 
@@ -171,15 +171,14 @@ describe('两窗口以后端到达值为准', () => {
     await tick();
     shared.config = {
       ...BASE_CONFIG,
-      listen: { enabled: true, voice: false },
-      llm: { tasks: { minutes: { enabled: true } } },
+      listen: { enabled: true, voice: true },
     };
-    wins.forEach((w) => w.emitConfig(['llm.tasks.minutes.enabled']));
+    wins.forEach((w) => w.emitConfig(['listen.voice']));
     await tick();
 
     expect(stores.map((s) => s.derived.listen.text)).toEqual([
-      '正在接收对方声音（系统声音）→ 翻译字幕、及时总结',
-      '正在接收对方声音（系统声音）→ 翻译字幕、及时总结',
+      '正在接收对方声音（系统声音）→ 翻译字幕、听译文',
+      '正在接收对方声音（系统声音）→ 翻译字幕、听译文',
     ]);
     stores.forEach((s) => s.dispose());
   });

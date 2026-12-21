@@ -612,6 +612,18 @@ impl Actor {
                 let will_retry = e.is_retryable()
                     && !ptt_translate::stream::is_final_speak_error(&e)
                     && u.attempts <= cap;
+                if !will_retry
+                    && matches!(
+                        e.kind,
+                        ptt_translate::TrKind::Unconfigured
+                            | ptt_translate::TrKind::Auth
+                            | ptt_translate::TrKind::Quota
+                            | ptt_translate::TrKind::SystemMtPack
+                            | ptt_translate::TrKind::SystemMtUnsupported
+                    )
+                {
+                    u.tr_failed = true;
+                }
                 // 流式失败：这一轮已上屏的半截译文作废（重试从头来，否则会接在半截后面）。
                 if self.cfg.trans_stream {
                     self.d.sink.subtitle_draft(SubtitleDraft {

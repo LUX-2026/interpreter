@@ -987,10 +987,11 @@ impl CloudPersistSink {
         };
         let mut row = NewUtterance::new(sid, chain_kind(shared.direction), &e.raw.0, wall_ms());
         row.translated = e.translated.as_ref().map(|t| t.0.clone());
+        // 云端实时同传没有本地补译队列：未带译文的定稿句直接落为 Failed，避免纪要摄取因 Pending 队头阻塞 30 秒。
         row.tr_status = if row.translated.is_some() {
             Stage::Done
         } else {
-            Stage::Pending
+            Stage::Failed
         };
         row.source = source;
         let mut store = svc.store.lock().unwrap_or_else(PoisonError::into_inner);
@@ -999,8 +1000,17 @@ impl CloudPersistSink {
         } else {
             store.upsert_speaker(sid, &e.speaker).ok()
         };
-        if let Err(err) = store.add_utterance(row) {
-            tracing::warn!(target: "ptt::link", err = %err, "persist cloud utterance failed");
+        match store.add_utterance(row) {
+            Ok(id) => {
+                if shared.direction == Direction::Listen {
+                    if let Some(replay) = svc.listen_replay.get() {
+                        replay.record_store_id(e.utt_id, id);
+                    }
+                }
+            }
+            Err(err) => {
+                tracing::warn!(target: "ptt::link", err = %err, "persist cloud utterance failed");
+            }
         }
     }
 }
@@ -1010,6 +1020,23 @@ impl ListenSink for CloudPersistSink {
         self.inner.subtitle_draft(e);
     }
     fn subtitle_final(&self, e: SubtitleFinal) {
+        if e.ext.scheme == Some(Scheme::Cloud)
+            && (!e.raw.0.trim().is_empty()
+                || e.translated
+                    .as_ref()
+                    .is_some_and(|t| !t.0.trim().is_empty()))
+        {
+            if let Some(out) = self
+                .leg
+                .shared
+                .out
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+            {
+                out.state.note_speech_activity();
+            }
+        }
         self.persist_final(&e);
         self.inner.subtitle_final(e);
     }

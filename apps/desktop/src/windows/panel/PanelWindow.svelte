@@ -491,10 +491,16 @@
 
   async function toggleMinutes(on: boolean): Promise<void> {
     if (on && !minutesAiReady) return;
-    await applyConfig({ llm: { tasks: { minutes: { enabled: on } } } });
     if (on && !shared.derived.recording) {
-      await toggleRecord(true);
+      try {
+        unwrap(await commands.recordSet(true));
+        await shared.refresh();
+      } catch (e) {
+        fail(e);
+        return;
+      }
     }
+    await applyConfig({ llm: { tasks: { minutes: { enabled: on } } } });
   }
 
   async function setLang(which: 'mine' | 'peer', value: string): Promise<void> {
