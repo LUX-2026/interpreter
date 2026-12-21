@@ -4416,10 +4416,7 @@ fn doubao_patch(fallback: bool, voice: bool) -> serde_json::Value {
                     "mode": "s2s"
                 }
             }
-        },
-        "hotwords": {"peer": [
-            {"term": "Zephyr", "target": "微风", "misheard": ["Zefir"], "on": true}
-        ]}
+        }
     })
 }
 
@@ -4440,6 +4437,21 @@ async fn e2e_wiring_doubao_setup_subtitles_voice_and_usage() {
     let r = rig(Opts {
         patch: doubao_patch(true, true),
         cloud_connector: Some(doubao_maker(Arc::clone(&feed), Arc::clone(&probe))),
+        // 云腿在 compose 时读库，播种必须在装配前（经 svc 写接口，不直接造配置）。
+        before_compose: Some(Arc::new(|svc: &ptt_app::composition::Services| {
+            let mut store = svc.store.lock().unwrap();
+            let t = glossary_svc::create(&mut **store, "产品术语", Some("peer")).unwrap();
+            glossary_svc::add_word(&mut **store, &t.id, "Zephyr").unwrap();
+            glossary_svc::set_word(
+                &mut **store,
+                &t.id,
+                "Zephyr",
+                "微风",
+                &["Zefir".to_string()],
+                true,
+            )
+            .unwrap();
+        })),
         ..Opts::default()
     })
     .await;
