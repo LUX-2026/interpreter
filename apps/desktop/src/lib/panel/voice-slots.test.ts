@@ -252,10 +252,33 @@ describe('Item 264：系统试听、防串槽、搜索筛选与槽位状态解�
     expect(previewArgs('en', { engine: 'system', voice: undefined })).toEqual({ lang: 'en', engine: 'system', voice: null });
   });
 
-  it('fixed_voice 不跨语种串槽；vctk_sid 不串入中文槽', () => {
-    expect(kokoroVoiceId(cfg({ fixed_voice: '25' }), 'en')).toBe('0');
-    expect(kokoroVoiceId(cfg({ fixed_voice: '0' }), 'zh')).toBe('82');
+  it('fixed_voice 保持与后端 EngineHub::kokoro_voice_for 一致；vctk_sid 不串入中文槽', () => {
+    expect(kokoroVoiceId(cfg({ fixed_voice: '25' }), 'en')).toBe('25');
+    expect(kokoroVoiceId(cfg({ fixed_voice: '0' }), 'zh')).toBe('0');
     expect(currentVoiceId(cfg({ vctk_sid: 330 }), 'zh', 'vctk')).toBeNull();
+  });
+
+  it('resolveVoiceSlot：ready 但 runnable=false 的模型走 not_runnable 而非 desync', () => {
+    const rows = [
+      row({
+        id: 'tts_fixed',
+        name: 'Kokoro',
+        engine: 'kokoro',
+        status: 'ready',
+        runnable: false,
+        voice_slots: [],
+        in_use_slots: [],
+      }),
+    ];
+    const res = resolveVoiceSlot({
+      lang: 'zh',
+      config: cfg({ zh_engine: 'kokoro', zh_kokoro_voice: '82' }),
+      rows,
+      phase: 'ready',
+    });
+    expect(res.kind).toBe('not_runnable');
+    expect(res.previewTarget).toEqual({ lang: 'zh', engine: 'system', voice: null });
+    expect(res.warning).toBeTruthy();
   });
 
   it('filterVoiceItems 支持 精选 / 全部 / 女声 / 男声 与关键词搜索且不截断', () => {

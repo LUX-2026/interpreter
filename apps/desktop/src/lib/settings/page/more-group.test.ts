@@ -334,6 +334,32 @@ describe('设备文案与声音下拉 + 高级折叠区', () => {
     expect(screen.getByTestId('set-more-readaloud-cloud-note')).toHaveTextContent('Gemini');
   });
 
+  it('stopPlayback 失败时保留停止态并显示行内 previewError', async () => {
+    const voicePreview = vi.fn(async () => ({ status: 'ok' }));
+    const stopPlayback = vi.fn(async () => {
+      throw new Error('stop failed');
+    });
+    render(MoreGroup, {
+      props: {
+        view: cfg({ zh_engine: 'melo' }),
+        ready: true,
+        patch: vi.fn(async () => undefined),
+        virtualMicStatus: async () => vmicDto(),
+        modelsStatus: async () => voiceModels(),
+        voicePreview,
+        stopPlayback,
+      },
+    });
+    const zhPreview = await screen.findByTestId('set-voice-zh-preview');
+    await waitFor(() => expect(zhPreview).not.toBeDisabled());
+    await fireEvent.click(zhPreview);
+    expect(zhPreview).toHaveTextContent('停止试听');
+
+    await fireEvent.click(zhPreview);
+    await waitFor(() => expect(screen.getByTestId('set-voice-zh-preview-error')).toHaveTextContent('不能试听'));
+    expect(zhPreview).toHaveTextContent('停止试听');
+  });
+
   it('设备区高级折叠块包含 trim_output_mic_channels、aec 与性能两键', () => {
     const { patch } = mount({ ...cfg(), link: { listen: { aec: false, trim_output_mic_channels: false } } });
     const adv = screen.getByTestId('set-more-devices-advanced');

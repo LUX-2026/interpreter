@@ -256,21 +256,18 @@ function num(cfg: ConfigLike, key: string): number | undefined {
   return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
 }
 
-function validKokoroId(v: string | undefined, lang?: 'zh' | 'en'): string | null {
+function validKokoroId(v: string | undefined): string | null {
   const raw = (v ?? '').trim();
   if (!/^\d+$/.test(raw)) return null;
   const n = Number(raw);
-  if (n < 0 || n >= KOKORO_VOICE_COUNT) return null;
-  if (lang === 'en' && n > 2) return null;
-  if (lang === 'zh' && n <= 2) return null;
-  return String(n);
+  return n >= 0 && n < KOKORO_VOICE_COUNT ? String(n) : null;
 }
 
-/** 某槽实际使用的 Kokoro 音色 id：槽键 → `voice.fixed_voice`（仅同语种范围）→ zh 82 / en 0。 */
+/** 某槽实际使用的 Kokoro 音色 id：槽键 → `voice.fixed_voice` → zh 82 / en 0（与后端 EngineHub::kokoro_voice_for 一致）。 */
 export function kokoroVoiceId(cfg: ConfigLike, lang: 'zh' | 'en'): string {
   const slot = validKokoroId(str(cfg, lang === 'zh' ? 'zh_kokoro_voice' : 'en_kokoro_voice'));
   if (slot !== null) return slot;
-  const legacy = validKokoroId(str(cfg, 'fixed_voice'), lang);
+  const legacy = validKokoroId(str(cfg, 'fixed_voice'));
   if (legacy !== null) return legacy;
   return lang === 'zh' ? '82' : '0';
 }
@@ -483,7 +480,7 @@ export function resolveVoiceSlot(input: {
     rows.find((r) => r.engine === engine && r.languages?.includes(lang)) ??
     null;
 
-  if (matchingAny && rowReady(matchingAny)) {
+  if (matchingAny && rowReady(matchingAny) && matchingAny.runnable !== false) {
     // 配置指向该就绪引擎，但 `in_use_slots` 未命中（例如 `models.preferences` 指向另一个未就绪或不同引擎的模型）。
     const picked = itemLabelForRow(matchingAny, lang, config);
     return {

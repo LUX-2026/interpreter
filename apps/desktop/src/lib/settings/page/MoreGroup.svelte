@@ -72,7 +72,7 @@
     voicePreview = async (args: { lang: 'zh' | 'en'; engine: string; voice: string | null }) =>
       await commands.voicePreview(args.lang, args.engine, args.voice, null),
     stopPlayback = async () => {
-      await commands.stopPlayback();
+      unwrap(await commands.stopPlayback());
     },
   }: {
     part?: 'all' | 'devices' | 'tools' | 'about';
@@ -240,6 +240,17 @@
   let modelsPhase = $state<'loading' | 'ready' | 'failed'>('loading');
   let modelsSeq = 0;
   let modelsMounted = false;
+  /** 活跃下载进度覆写：防止在途 `loadModels()` 返回陈旧快照把进度条冲回下载前状态。 */
+  let progressOverrides = $state<Record<string, { status: string; job: VoiceModelRow['job'] }>>({});
+
+  function applyProgressOverrides(rows: readonly VoiceModelRow[]): VoiceModelRow[] {
+    const keys = Object.keys(progressOverrides);
+    if (keys.length === 0) return [...rows];
+    return rows.map((r) => {
+      const ov = progressOverrides[r.id];
+      return ov ? { ...r, status: ov.status, job: ov.job } : r;
+    });
+  }
 
   async function loadModels(showLoading = false): Promise<void> {
     const seq = ++modelsSeq;
@@ -247,7 +258,7 @@
     try {
       const rows = await modelsStatus();
       if (seq !== modelsSeq) return;
-      modelRows = rows ?? [];
+      modelRows = applyProgressOverrides(rows ?? []);
       modelsPhase = 'ready';
     } catch {
       if (seq !== modelsSeq) return;
@@ -315,25 +326,23 @@
         events.downloadProgress.listen((e) => {
           const data = e.payload.data;
           if (data.state === 'done' || data.state === 'failed' || data.state === 'cancelled') {
+            const rest = { ...progressOverrides };
+            delete rest[data.model];
+            progressOverrides = rest;
             void loadModels(false);
             return;
           }
-          const idx = modelRows.findIndex((r) => r.id === data.model);
-          if (idx < 0) return;
           const nextState = data.state === 'verifying' ? 'verifying' : 'downloading';
-          modelRows = modelRows.map((r) =>
-            r.id === data.model
-              ? {
-                  ...r,
-                  status: nextState,
-                  job: {
-                    state: data.state,
-                    done_bytes: data.done_bytes,
-                    total_bytes: data.total_bytes,
-                  },
-                }
-              : r,
-          );
+          const nextJob = {
+            state: data.state,
+            done_bytes: data.done_bytes,
+            total_bytes: data.total_bytes,
+          };
+          progressOverrides = {
+            ...progressOverrides,
+            [data.model]: { status: nextState, job: nextJob },
+          };
+          modelRows = applyProgressOverrides(modelRows);
         }),
       );
     }
@@ -353,6 +362,25 @@
           const data = e.payload?.data;
           if (data?.utt_id === 999999999 && (data.state === 'end' || data.state === 'stopped')) {
             playingKey = null;
+          }
+        }),
+      );
+    }
+    if (events.speakFailed?.listen) {
+      bind(
+        events.speakFailed.listen((e) => {
+          const data = e.payload?.data;
+          if (data?.utt_id !== 999999999) return;
+          const activeKey = playingKey;
+          playingKey = null;
+          if (activeKey) {
+            previewError = {
+              key: activeKey,
+              message:
+                data.code === 'E_DEVICE_LOST' || data.code === 'E_DEVICE_SAME'
+                  ? t('settings.voice.preview.failed')
+                  : t('voice.slot.preview_failed'),
+            };
           }
         }),
       );
@@ -499,11 +527,12 @@
   }
 
   async function stopVoicePreview(): Promise<void> {
-    playingKey = null;
+    const key = playingKey;
     try {
       await stopPlayback();
+      playingKey = null;
     } catch {
-      // 忽略停止失败
+      if (key) previewError = { key, message: t('voice.slot.preview_failed') };
     }
   }
 
