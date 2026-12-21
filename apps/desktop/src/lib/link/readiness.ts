@@ -232,8 +232,9 @@ export function minutesRouteConfigured(config: ConfigLike): boolean {
  */
 export function summaryProviderId(config: ConfigLike): string | null {
   if (!configKnown(config)) return null;
+  const minutesEnabled = node(config, 'llm.tasks.minutes.enabled') === true;
   const follow = node(config, 'llm.tasks.minutes.follow') === true;
-  if (!follow && taskRouteConfigured(config, 'llm.tasks.minutes')) {
+  if (minutesEnabled && !follow && taskRouteConfigured(config, 'llm.tasks.minutes')) {
     const p = stringAt(config, 'llm.tasks.minutes.primary').trim();
     if (p !== '' && minutesBackendUsable(config, p)) return p;
   }

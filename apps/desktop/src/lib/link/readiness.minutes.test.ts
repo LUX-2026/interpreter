@@ -94,12 +94,24 @@ describe('minutesRouteConfigured', () => {
         backends: { c1: cloud, o1: ollama },
         tasks: {
           translate: { mode: 'cloud', primary: 'c1', fallback: '' },
-          minutes: { follow: false, mode: 'local', primary: 'o1', fallback: '' },
+          minutes: { enabled: true, follow: false, mode: 'local', primary: 'o1', fallback: '' },
         },
         local: { primary: 'o1' },
       },
     });
     expect(summaryProviderId(dedicated)).toBe('o1');
+
+    const minutesOff = cfg({
+      llm: {
+        backends: { c1: cloud, o1: ollama },
+        tasks: {
+          translate: { mode: 'cloud', primary: 'c1', fallback: '' },
+          minutes: { enabled: false, follow: false, mode: 'local', primary: 'o1', fallback: '' },
+        },
+        local: { primary: 'o1' },
+      },
+    });
+    expect(summaryProviderId(minutesOff)).toBe('c1');
 
     const sysMtFallback = cfg({
       llm: {
