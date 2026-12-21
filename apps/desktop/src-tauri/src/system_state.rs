@@ -1018,7 +1018,7 @@ mod tests {
         let with_hub = |v: serde_json::Value| {
             let s = crate::ipc::AppState::new();
             let cfg = ptt_core::Config::from_value(v).unwrap();
-            let _ = s.services().config.set_patch(cfg.as_value());
+            s.services().config.set_patch(cfg.as_value()).unwrap();
             let hub = crate::composition::llm::LlmHub::new(
                 std::sync::Arc::clone(&s.services().translator),
                 std::sync::Arc::clone(&s.services().store),
@@ -1027,7 +1027,7 @@ mod tests {
                 std::sync::Arc::new(ptt_platform::mock::MockSystemMt::default()),
             );
             hub.rebuild(&s.services().config.get());
-            let _ = s.services().llm.set(hub);
+            assert!(s.services().llm.set(hub).is_ok());
             s.system_snapshot().recording.minutes_route_configured
         };
 
