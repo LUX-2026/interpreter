@@ -106,6 +106,18 @@ pub(crate) fn after_change(app: &AppHandle, state: &AppState, old: &Config, new:
     {
         crate::apply_log_policy(app, new);
     }
+    // 开启及时总结时先联动开启记录（取消 source='summary' 半状态），再派发 config_changed 让 Consumers::minutes 立即拉起采集。
+    if minutes_mode_transition(old, new) == Some(true)
+        && state.snapshot().session_id.is_none()
+        && state.is_live()
+    {
+        match state.record_set(true) {
+            Ok((_, rec_applied)) => emit_applied(app, &rec_applied),
+            Err(err) => {
+                tracing::warn!(target: "ptt::app", code = ?err.code, "failed to auto-start recording for minutes.enabled");
+            }
+        }
+    }
     let lan_captions_changed = keys.iter().any(|k| k.starts_with("lan_captions."));
     let mut applied = if keys.is_empty() {
         state.dispatch_none()
@@ -121,15 +133,6 @@ pub(crate) fn after_change(app: &AppHandle, state: &AppState, old: &Config, new:
         applied.events.push(o);
     }
     emit_applied(app, &applied);
-    // 开启及时总结时联动开启记录（取消 source='summary' 半状态，总结与真实记录强绑定）。
-    if minutes_mode_transition(old, new) == Some(true)
-        && state.snapshot().session_id.is_none()
-        && state.is_live()
-    {
-        if let Ok((_, rec_applied)) = state.record_set(true) {
-            emit_applied(app, &rec_applied);
-        }
-    }
     // V2-11 / M9：启动时才读一次的键（运行态不重建）统一给一行「重开应用后生效」提示，别让用户以为改了就生效。
     if let Some(toast) = restart_hint {
         crate::ipc::emit_outbound(app, &crate::ipc::Outbound::QuickToast(toast));

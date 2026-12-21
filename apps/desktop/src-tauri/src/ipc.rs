@@ -1425,12 +1425,17 @@ impl AppState {
             {
                 let patch =
                     serde_json::json!({ "llm": { "tasks": { "minutes": { "enabled": false } } } });
-                if self.svc.config.set_patch(&patch).is_ok() {
-                    let keys = vec!["llm.tasks.minutes.enabled".to_string()];
-                    let cfg_applied = self.config_changed(keys.clone());
-                    applied.events.extend(cfg_applied.events);
-                    applied.events.push(Outbound::ConfigChanged(keys));
-                    applied.tray = cfg_applied.tray;
+                match self.svc.config.set_patch(&patch) {
+                    Ok(_) => {
+                        let keys = vec!["llm.tasks.minutes.enabled".to_string()];
+                        let cfg_applied = self.config_changed(keys.clone());
+                        applied.events.extend(cfg_applied.events);
+                        applied.events.push(Outbound::ConfigChanged(keys));
+                        applied.tray = cfg_applied.tray;
+                    }
+                    Err(err) => {
+                        tracing::warn!(target: "ptt::app", code = ?err.code, "failed to persist minutes.enabled=false on session end");
+                    }
                 }
             }
         }
@@ -1482,12 +1487,17 @@ impl AppState {
         {
             let patch =
                 serde_json::json!({ "llm": { "tasks": { "minutes": { "enabled": false } } } });
-            if self.svc.config.set_patch(&patch).is_ok() {
-                let keys = vec!["llm.tasks.minutes.enabled".to_string()];
-                let cfg_applied = self.config_changed(keys.clone());
-                applied.events.extend(cfg_applied.events);
-                applied.events.push(Outbound::ConfigChanged(keys));
-                applied.tray = cfg_applied.tray;
+            match self.svc.config.set_patch(&patch) {
+                Ok(_) => {
+                    let keys = vec!["llm.tasks.minutes.enabled".to_string()];
+                    let cfg_applied = self.config_changed(keys.clone());
+                    applied.events.extend(cfg_applied.events);
+                    applied.events.push(Outbound::ConfigChanged(keys));
+                    applied.tray = cfg_applied.tray;
+                }
+                Err(err) => {
+                    tracing::warn!(target: "ptt::app", code = ?err.code, "failed to persist minutes.enabled=false on retry_pending_end");
+                }
             }
         }
         Ok(Some((applied, receipt)))

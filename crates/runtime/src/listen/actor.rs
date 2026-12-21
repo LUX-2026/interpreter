@@ -5500,20 +5500,31 @@ impl Actor {
         }
     }
 
-    fn mark_backfill_failed(&self, store_ids: &[i64]) {
+    fn mark_backfill_failed(&mut self, store_ids: &[i64]) {
         if store_ids.is_empty() {
             return;
         }
-        crate::blocking::run_blocking(|| {
+        let now = self.d.clock.now_ms();
+        if !self.save.should_attempt(now) {
+            return;
+        }
+        let res = crate::blocking::run_blocking(|| {
             let mut store = self
                 .d
                 .store
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             for &sid in store_ids {
-                let _ = store.set_tr_status(sid, Stage::Failed);
+                store.set_tr_status(sid, Stage::Failed)?;
             }
+            Ok(())
         });
+        if let Err(err) = &res {
+            if !self.save.is_paused() {
+                tracing::warn!(target: "ptt::listen", err = %err, "mark backfill failed status failed");
+            }
+        }
+        self.note_save_result(&res, now);
     }
 
     /// 补译失败记账（见 `on_backfill_done`）。
