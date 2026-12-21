@@ -46,6 +46,7 @@
     onConfig = undefined,
     configState = 'ready',
     onRetryConfig = undefined,
+    modelsEpoch = 0,
   }: {
     /** `get_config` 的结果；null 配合 `configState` 按 unknown 处理（不铺缺省值）。 */
     config?: ConfigView | null;
@@ -80,6 +81,8 @@
     configState?: 'loading' | 'ready' | 'failed';
     /** 票 13：读不到配置时的重试入口。 */
     onRetryConfig?: () => void;
+    /** 模型下载终态版本号（来自 HomeStore），驱动声音列表重读 modelsStatus。 */
+    modelsEpoch?: number;
   } = $props();
 
   // 本地视图：优先显示回调返回的新配置，父级换了 config 则以父级为准。
@@ -232,6 +235,7 @@
       {onRecheckCloud}
       {section}
       {controller}
+      {modelsEpoch}
     />
   </div>
 

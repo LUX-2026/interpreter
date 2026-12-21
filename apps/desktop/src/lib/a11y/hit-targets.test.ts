@@ -65,10 +65,9 @@ describe('快捷面板可点行命中区（票 15：票 10 的 ≥28 规则覆�
     expect(body).toMatch(/min-height:\s*28px/);
   };
 
-  it('文字动作六处共用 styles/panel.css 的 .panel-link（命中区 ≥28×28）', () => {
+  it('文字动作五处共用 styles/panel.css 的 .panel-link（命中区 ≥28×28）', () => {
     expect28(src('src/styles/panel.css'), '.panel-link');
     for (const file of [
-      'VoiceSlots.svelte',
       'DeviceGroup.svelte',
       'RunGroup.svelte',
       'ListenGroup.svelte',

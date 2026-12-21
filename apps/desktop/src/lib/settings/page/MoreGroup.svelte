@@ -11,20 +11,25 @@
   import Slider from '$lib/components/Slider.svelte';
   import { VOICE_RANGES } from '../ranges';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import Play from '@lucide/svelte/icons/play';
+  import Square from '@lucide/svelte/icons/square';
+  import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
   import { getPath, getString } from '../logic';
   import { commands, events, type AudioDevicesDto, type TapCapsDto } from '$lib/bindings';
+  import { tauriQuickEvents } from '$lib/quick/api';
   import { unwrap } from '$lib/ipc';
   import { friendlyMessage } from '$lib/privacy/logic';
   import {
-    candidateRows,
-    currentVoiceId,
-    inUseRow,
     preferenceArgs,
-    voiceItemsFor,
+    previewArgs,
+    resolveVoiceSlot,
     voicePatch,
     type VoiceItem,
     type VoiceModelRow,
+    type VoiceSlotState,
   } from '$lib/panel/voice-slots';
+  import VoicePicker from './VoicePicker.svelte';
   import {
     deviceLabel,
     deviceValue,
@@ -63,6 +68,12 @@
     audioDevices = async () => unwrap(await commands.audioDevicesList()) ?? null,
     modelsStatus = async () => unwrap(await commands.modelsStatus()) ?? [],
     modelsSetPreference = async (slot: string, model: string) => unwrap(await commands.modelsSetPreference(slot, model)),
+    modelsEpoch = 0,
+    voicePreview = async (args: { lang: 'zh' | 'en'; engine: string; voice: string | null }) =>
+      await commands.voicePreview(args.lang, args.engine, args.voice, null),
+    stopPlayback = async () => {
+      await commands.stopPlayback();
+    },
   }: {
     part?: 'all' | 'devices' | 'tools' | 'about';
     view: ConfigView | null;
@@ -78,6 +89,9 @@
     audioDevices?: () => Promise<AudioDevicesDto | null>;
     modelsStatus?: () => Promise<VoiceModelRow[]>;
     modelsSetPreference?: (slot: string, model: string) => Promise<VoiceModelRow[]>;
+    modelsEpoch?: number;
+    voicePreview?: (args: { lang: 'zh' | 'en'; engine: string; voice: string | null }) => Promise<{ status: string; error?: { user_message?: string } } | void>;
+    stopPlayback?: () => Promise<void>;
   } = $props();
 
   const disabled = $derived(!ready);
@@ -141,6 +155,8 @@
   const showListenAsrTuning = $derived(listenScheme === 'local' || listenScheme === 'text' || fallbackLocal);
   const listenAsrBadge = $derived(t('settings.scope.listen_only'));
   const bothCloud = $derived(listenScheme === 'cloud' && speakScheme === 'cloud');
+  const hasCloudChannel = $derived(listenScheme === 'cloud' || (speakScheme === 'cloud' && speakActive));
+  const cloudProviderLabel = $derived(linkView.provider === 'doubao' ? t('scheme.provider.doubao') : t('scheme.provider.gemini'));
   let localPipelineOpen = $state(false);
 
   // ---- 说话人区分精度（perf.diarization，主归属第 1 组「设备与声音」） ----
@@ -221,9 +237,42 @@
   }
 
   let modelRows = $state<VoiceModelRow[]>([]);
+  let modelsPhase = $state<'loading' | 'ready' | 'failed'>('loading');
+  let modelsSeq = 0;
+  let modelsMounted = false;
+
+  async function loadModels(showLoading = false): Promise<void> {
+    const seq = ++modelsSeq;
+    if (showLoading) modelsPhase = 'loading';
+    try {
+      const rows = await modelsStatus();
+      if (seq !== modelsSeq) return;
+      modelRows = rows ?? [];
+      modelsPhase = 'ready';
+    } catch {
+      if (seq !== modelsSeq) return;
+      modelsPhase = 'failed';
+    }
+  }
+
+  const voicePrefFingerprint = $derived(
+    JSON.stringify([
+      getPath(view, 'models.preferences'),
+      getString(view, 'voice.zh_engine'),
+      getString(view, 'voice.en_engine'),
+      modelsEpoch,
+    ]),
+  );
+
+  $effect(() => {
+    void voicePrefFingerprint;
+    if (!modelsMounted || (part !== 'devices' && part !== 'all')) return;
+    void loadModels(false);
+  });
 
   onMount(() => {
     if (part !== 'devices' && part !== 'all') return;
+    modelsMounted = true;
     void checkVirtualMic();
     void audioDevices()
       .then((d) => {
@@ -232,13 +281,7 @@
       .catch(() => {
         devices = null;
       });
-    void modelsStatus()
-      .then((rows) => {
-        modelRows = rows ?? [];
-      })
-      .catch(() => {
-        modelRows = [];
-      });
+    void loadModels(true);
     void probeTapCaps();
     void realAutoServices
       .autoTier()
@@ -267,6 +310,53 @@
         tapCaps = e.payload.data;
       }),
     );
+    if (events.downloadProgress?.listen) {
+      bind(
+        events.downloadProgress.listen((e) => {
+          const data = e.payload.data;
+          if (data.state === 'done' || data.state === 'failed' || data.state === 'cancelled') {
+            void loadModels(false);
+            return;
+          }
+          const idx = modelRows.findIndex((r) => r.id === data.model);
+          if (idx < 0) return;
+          const nextState = data.state === 'verifying' ? 'verifying' : 'downloading';
+          modelRows = modelRows.map((r) =>
+            r.id === data.model
+              ? {
+                  ...r,
+                  status: nextState,
+                  job: {
+                    state: data.state,
+                    done_bytes: data.done_bytes,
+                    total_bytes: data.total_bytes,
+                  },
+                }
+              : r,
+          );
+        }),
+      );
+    }
+    if (tauriQuickEvents.configChanged) {
+      bind(
+        tauriQuickEvents.configChanged((p) => {
+          const paths = p?.paths ?? [];
+          if (paths.some((x) => x.startsWith('models.preferences') || x.startsWith('voice.'))) {
+            void loadModels(false);
+          }
+        }),
+      );
+    }
+    if (events.playback?.listen) {
+      bind(
+        events.playback.listen((e) => {
+          const data = e.payload?.data;
+          if (data?.utt_id === 999999999 && (data.state === 'end' || data.state === 'stopped')) {
+            playingKey = null;
+          }
+        }),
+      );
+    }
     return () => {
       disposed = true;
       for (const un of unlisteners) un();
@@ -327,56 +417,98 @@
     }
   }
 
-  // ---- 朗读（票 23）：中文/英文声音 + 语速 / 追赶倍率 / 跳过旧句收拢到同一小节 ----
-  function voiceItemsForLang(lang: 'zh' | 'en'): VoiceItem[] {
-    return candidateRows(modelRows, lang)
-      .filter((r) => r.status === 'ready')
-      .flatMap((r) => voiceItemsFor(r, lang, false));
-  }
-  const zhVoiceItems = $derived(voiceItemsForLang('zh'));
-  const enVoiceItems = $derived(voiceItemsForLang('en'));
+  // ---- 朗读（票 23 / Item 264）：中文/英文声音选择器 + 试听 + 语速 / 追赶倍率 / 跳过旧句 ----
+  const zhSlot = $derived(resolveVoiceSlot({ lang: 'zh', config: view, rows: modelRows, phase: modelsPhase }));
+  const enSlot = $derived(resolveVoiceSlot({ lang: 'en', config: view, rows: modelRows, phase: modelsPhase }));
 
-  function selectedVoiceKey(lang: 'zh' | 'en', items: readonly VoiceItem[]): string {
-    const engine = getString(view, lang === 'zh' ? 'voice.zh_engine' : 'voice.en_engine');
-    if (engine === 'system') return 'system';
-    const inUse = inUseRow(modelRows, lang);
-    if (!inUse || inUse.status !== 'ready') return 'system';
-    const vid = currentVoiceId(view, lang, inUse.engine ?? '');
-    const match = vid
-      ? items.find((i) => i.model === inUse.id && i.voice === vid)
-      : items.find((i) => i.model === inUse.id && i.engine === inUse.engine);
-    return match?.key ?? 'system';
-  }
-  const zhVoiceValue = $derived(selectedVoiceKey('zh', zhVoiceItems));
-  const enVoiceValue = $derived(selectedVoiceKey('en', enVoiceItems));
+  let pickerLang = $state<'zh' | 'en' | null>(null);
+  let pickerBusy = $state(false);
+  let pickerSlotError = $state<string | null>(null);
+  let playingKey = $state<string | null>(null);
+  let previewError = $state<{ key: string; message: string } | null>(null);
 
-  async function pickVoice(lang: 'zh' | 'en', key: string) {
+  function openPicker(lang: 'zh' | 'en'): void {
+    pickerLang = lang;
+    pickerSlotError = null;
+    previewError = null;
+  }
+
+  async function selectVoiceItem(lang: 'zh' | 'en', item: VoiceItem | 'system'): Promise<void> {
     const rowId = lang === 'zh' ? 'set-voice-zh' : 'set-voice-en';
-    if (key === 'system') {
-      const engineKey = lang === 'zh' ? 'zh_engine' : 'en_engine';
-      await patch('voice', { [engineKey]: 'system' }, rowId);
-      return;
-    }
-    const items = lang === 'zh' ? zhVoiceItems : enVoiceItems;
-    const item = items.find((i) => i.key === key);
-    const row = item ? modelRows.find((r) => r.id === item.model) : undefined;
-    if (!item || !row) return;
-    const args = preferenceArgs(lang, row);
-    const runPref = async () => {
-      const updated = await modelsSetPreference(args.slot, args.model);
-      if (Array.isArray(updated)) modelRows = updated;
-    };
+    pickerBusy = true;
+    pickerSlotError = null;
     try {
+      if (item === 'system') {
+        const engineKey = lang === 'zh' ? 'zh_engine' : 'en_engine';
+        const ok = await patch('voice', { [engineKey]: 'system' }, rowId);
+        if (ok === false) {
+          pickerSlotError = t('voice.slot.save_failed');
+          return;
+        }
+        pickerLang = null;
+        return;
+      }
+      const row = modelRows.find((r) => r.id === item.model);
+      if (!row) {
+        pickerSlotError = t('voice.slot.save_failed');
+        return;
+      }
+      const args = preferenceArgs(lang, row);
+      const runPref = async () => {
+        const updated = await modelsSetPreference(args.slot, args.model);
+        if (Array.isArray(updated)) {
+          modelRows = updated;
+          modelsPhase = 'ready';
+        }
+      };
       if (saves) {
         await saves.run(runPref, (e) => friendlyMessage(e), rowId);
       } else {
         await runPref();
       }
-    } catch {
-      return;
+      const vp = voicePatch(lang, item);
+      const ok = await patch('voice', vp.voice as Record<string, unknown>, rowId);
+      if (ok === false) {
+        pickerSlotError = t('voice.slot.save_failed');
+        return;
+      }
+      pickerLang = null;
+    } catch (e) {
+      pickerSlotError = friendlyMessage(e) || t('voice.slot.save_failed');
+    } finally {
+      pickerBusy = false;
     }
-    const vp = voicePatch(lang, item);
-    await patch('voice', vp.voice as Record<string, unknown>, rowId);
+  }
+
+  async function startVoicePreview(
+    key: string,
+    target: { lang: 'zh' | 'en'; engine: string; voice: string | null },
+  ): Promise<void> {
+    previewError = null;
+    playingKey = key;
+    try {
+      const res = await voicePreview(target);
+      if (res && res.status === 'error') {
+        playingKey = null;
+        previewError = { key, message: res.error?.user_message ?? t('voice.slot.preview_failed') };
+      }
+    } catch {
+      playingKey = null;
+      previewError = { key, message: t('voice.slot.preview_failed') };
+    }
+  }
+
+  async function stopVoicePreview(): Promise<void> {
+    playingKey = null;
+    try {
+      await stopPlayback();
+    } catch {
+      // 忽略停止失败
+    }
+  }
+
+  function inlinePreviewKey(lang: 'zh' | 'en'): string {
+    return `inline:${lang}`;
   }
 
   function flag(path: string, fallback = false): boolean {
@@ -505,37 +637,92 @@
         {/if}
       </div>
 
-      <SettingRow title={t('voice.slot.zh')} scopeBadge={ttsScopeBadge} testid="set-voice-zh" path="voice.zh_engine,voice.zh_kokoro_voice">
-        <SelectField
-          class="w-56"
-          aria-label={t('voice.slot.zh')}
-          data-testid="set-voice-zh-select"
-          {disabled}
-          value={zhVoiceValue}
-          onchange={(e) => void pickVoice('zh', e.currentTarget.value)}
-        >
-          <option value="system">{t('voice.slot.system')}</option>
-          {#each zhVoiceItems as item (item.key)}
-            <option value={item.key}>{item.name}</option>
-          {/each}
-        </SelectField>
-      </SettingRow>
+      {#if hasCloudChannel && !bothCloud}
+        <div class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--raised)] px-3 py-2 text-small text-[var(--ink-2)]" role="status" data-testid="set-more-readaloud-cloud-note">
+          <span>{tf('voice.picker.cloud_note', { provider: cloudProviderLabel })}</span>
+          {#if onNavigate}
+            <Button size="sm" variant="ghost" data-testid="set-more-readaloud-cloud-link" onclick={() => onNavigate?.('settings?section=link-cloud')}>
+              {t('voice.picker.cloud_link')}
+            </Button>
+          {/if}
+        </div>
+      {/if}
 
-      <SettingRow title={t('voice.slot.en')} scopeBadge={ttsScopeBadge} testid="set-voice-en" path="voice.en_engine,voice.en_kokoro_voice,voice.vctk_sid">
-        <SelectField
-          class="w-56"
-          aria-label={t('voice.slot.en')}
-          data-testid="set-voice-en-select"
-          {disabled}
-          value={enVoiceValue}
-          onchange={(e) => void pickVoice('en', e.currentTarget.value)}
-        >
-          <option value="system">{t('voice.slot.system')}</option>
-          {#each enVoiceItems as item (item.key)}
-            <option value={item.key}>{item.name}</option>
-          {/each}
-        </SelectField>
-      </SettingRow>
+      {#if !speakActive && (speakScheme === 'local' || speakScheme === 'text')}
+        <p class="m-0 pt-2 text-small text-[var(--ink-2)]" role="status" data-testid="set-more-readaloud-speak-off">
+          {t('voice.picker.speak_off_note')}
+        </p>
+      {/if}
+
+      {#snippet voiceSlotRow(lang: 'zh' | 'en', slot: VoiceSlotState, testid: string, path: string)}
+        {@const rowPreviewKey = inlinePreviewKey(lang)}
+        {@const isPlaying = playingKey === rowPreviewKey}
+        <SettingRow title={lang === 'zh' ? t('voice.slot.zh') : t('voice.slot.en')} scopeBadge={ttsScopeBadge} {testid} {path}>
+          <div class="flex flex-wrap items-center justify-end gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              {disabled}
+              class={slot.warning ? 'border-[var(--warn)]' : ''}
+              data-testid="{testid}-trigger"
+              onclick={() => openPicker(lang)}
+            >
+              {#if slot.warning}
+                <AlertTriangle size={13} class="text-[var(--warn)]" aria-hidden="true" />
+              {/if}
+              <span>{slot.label}</span>
+              <span class="text-[var(--ink-2)]">· {slot.engineLabel}</span>
+              <ChevronDown size={13} class="text-[var(--ink-2)]" aria-hidden="true" />
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              class="min-h-7 min-w-7 px-2"
+              disabled={disabled || !slot.canPreview || !slot.previewTarget}
+              aria-label={isPlaying ? t('voice.picker.stop_preview') : t('voice.slot.preview')}
+              data-testid="{testid}-preview"
+              onclick={() =>
+                void (isPlaying
+                  ? stopVoicePreview()
+                  : slot.previewTarget && startVoicePreview(rowPreviewKey, slot.previewTarget))}
+            >
+              {#if isPlaying}
+                <Square size={13} aria-hidden="true" />
+                <span>{t('voice.picker.stop_preview')}</span>
+              {:else}
+                <Play size={13} aria-hidden="true" />
+                <span>{t('voice.slot.preview')}</span>
+              {/if}
+            </Button>
+          </div>
+          {#snippet below()}
+            {#if slot.warning || previewError?.key === rowPreviewKey}
+              <div class="flex flex-col gap-1 pt-1">
+                {#if slot.warning}
+                  <div class="flex flex-wrap items-center gap-2 text-small text-[var(--warn)]" role="status" data-testid="{testid}-warning">
+                    <span>{slot.warning}</span>
+                    {#if slot.kind === 'failed'}
+                      <Button size="sm" variant="ghost" onclick={() => void loadModels(true)}>{t('voice.slot.retry')}</Button>
+                    {:else if onNavigate && (slot.kind === 'missing' || slot.kind === 'corrupt')}
+                      <Button size="sm" variant="ghost" onclick={() => onNavigate?.('settings?modal=models&focus=models-speak')}>
+                        {t('voice.slot.download')}
+                      </Button>
+                    {/if}
+                  </div>
+                {/if}
+                {#if previewError?.key === rowPreviewKey}
+                  <p class="m-0 text-small text-[var(--bad)]" role="alert" data-testid="{testid}-preview-error">
+                    {previewError.message}
+                  </p>
+                {/if}
+              </div>
+            {/if}
+          {/snippet}
+        </SettingRow>
+      {/snippet}
+
+      {@render voiceSlotRow('zh', zhSlot, 'set-voice-zh', 'voice.zh_engine,voice.zh_kokoro_voice')}
+      {@render voiceSlotRow('en', enSlot, 'set-voice-en', 'voice.en_engine,voice.en_kokoro_voice,voice.vctk_sid')}
 
       <SettingRow title={t('settings.voice.speed.row')} scopeBadge={ttsScopeBadge} help={t('settings.voice.speed.desc')} testid="set-voice-speed" path="voice.speed" applies="next">
         <div class="flex w-full min-w-[200px] max-w-xs items-center gap-3">
@@ -915,6 +1102,30 @@
       </ol>
     </Dialog.Content>
   </Dialog.Root>
+{/if}
+
+{#if pickerLang !== null}
+  {@const activeSlot = pickerLang === 'zh' ? zhSlot : enSlot}
+  <VoicePicker
+    open={true}
+    lang={pickerLang}
+    selectedKey={activeSlot.key}
+    rows={modelRows}
+    phase={modelsPhase}
+    busy={pickerBusy}
+    {playingKey}
+    {previewError}
+    slotError={pickerSlotError}
+    onClose={() => (pickerLang = null)}
+    onSelect={(item) => selectVoiceItem(pickerLang!, item)}
+    onPreview={(item) =>
+      item === 'system'
+        ? startVoicePreview('system', previewArgs(pickerLang!, { engine: 'system' }))
+        : startVoicePreview(item.key, previewArgs(pickerLang!, item))}
+    onStopPreview={() => stopVoicePreview()}
+    onRetryModels={() => void loadModels(true)}
+    onOpenModels={onNavigate}
+  />
 {/if}
 {/if}
 
