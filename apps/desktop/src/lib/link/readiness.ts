@@ -226,6 +226,26 @@ export function minutesRouteConfigured(config: ConfigLike): boolean {
   return textRouteConfigured(config) || localLlmBackendUsable(config, localPrimaryId(config));
 }
 
+/**
+ * 与后端 `LlmHub::summary_provider()` 同口径的会后总结/纪要后端 id：
+ * `minutes` 独立路由 → `translate` 路由 → 本地 LLM（Ollama / LM Studio，不含 `system_mt`）。
+ */
+export function summaryProviderId(config: ConfigLike): string | null {
+  if (!configKnown(config)) return null;
+  const follow = node(config, 'llm.tasks.minutes.follow') === true;
+  if (!follow && taskRouteConfigured(config, 'llm.tasks.minutes')) {
+    const p = stringAt(config, 'llm.tasks.minutes.primary').trim();
+    if (p !== '' && minutesBackendUsable(config, p)) return p;
+  }
+  if (taskRouteConfigured(config, 'llm.tasks.translate')) {
+    const p = stringAt(config, 'llm.tasks.translate.primary').trim();
+    if (p !== '' && minutesBackendUsable(config, p)) return p;
+  }
+  const localId = localPrimaryId(config);
+  if (localLlmBackendUsable(config, localId)) return localId;
+  return null;
+}
+
 export type ReadinessReason =
   | 'ready'
   | 'config_unknown'

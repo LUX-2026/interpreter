@@ -9,14 +9,14 @@ use serde_json::{json, Value};
 
 use crate::background::{Background, BgReject};
 use crate::config::{
-    MinutesConfig, BG_PROMPT_MAX_ITEMS, ITEM_MAX_CHARS, MAX_INPUT_CHARS, OUTPUT_MAX_TOKENS,
-    PARSE_RETRIES, SRC_IDS_MAX, TERMS_MAX,
+    MinutesConfig, ITEM_MAX_CHARS, MAX_INPUT_CHARS, OUTPUT_MAX_TOKENS, PARSE_RETRIES, SRC_IDS_MAX,
+    TERMS_MAX,
 };
 use crate::export::to_markdown;
 use crate::lang::{LangGuard, LangTally};
 use crate::model::{Item, ItemKind, ItemState, Segment, Topic, TopicStatus};
 use crate::ops::{parse_round, Op, RoundParse, TopicOp, TopicTarget};
-use crate::prompt::{background_prompt, minutes_prompt};
+use crate::prompt::minutes_prompt;
 use crate::similarity::jaccard3;
 use crate::trigger::{backoff_ms, decide, throttled, TickCtx, TriggerDecision, TriggerState};
 use crate::{estimate_tokens, LlmErrorKind, LlmRequest, LlmTask, MinutesLlm};

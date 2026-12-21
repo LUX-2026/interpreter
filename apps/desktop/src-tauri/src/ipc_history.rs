@@ -139,10 +139,35 @@ pub fn history_replace(
     })
 }
 
+fn map_summary_llm_error(kind: ptt_minutes::LlmErrorKind, has_provider: bool) -> AppErrorDto {
+    match kind {
+        ptt_minutes::LlmErrorKind::Auth if !has_provider => {
+            AppError::with_detail(ErrorCode::TrUnconfigured, "summary_unconfigured").into()
+        }
+        ptt_minutes::LlmErrorKind::Auth => {
+            AppError::with_detail(ErrorCode::TrAuth, "summary_auth").into()
+        }
+        ptt_minutes::LlmErrorKind::Quota => {
+            AppError::with_detail(ErrorCode::TrQuota, "summary_quota").into()
+        }
+        ptt_minutes::LlmErrorKind::RateLimited => {
+            AppError::with_detail(ErrorCode::TrRate, "summary_rate").into()
+        }
+        ptt_minutes::LlmErrorKind::Timeout => {
+            AppError::with_detail(ErrorCode::TrTimeout, "summary_timeout").into()
+        }
+        ptt_minutes::LlmErrorKind::Unavailable => {
+            AppError::with_detail(ErrorCode::TrNet, "summary_unavailable").into()
+        }
+        ptt_minutes::LlmErrorKind::Other => AppError::internal("summary_failed").into(),
+    }
+}
+
 /// 生成一整篇会后总结（历史右列「生成总结/生成一整篇」，就地展开的面板调用）。
 ///
-/// 运行中的场次拒绝（`invalid:running`），空场次拒绝（`invalid:empty`）；模型失败/输出不可解析统一为
-/// `E_INTERNAL` detail `summary_failed`（不含文本），旧总结保持不动。成功才写库并整篇替换。
+/// 运行中的场次拒绝（`invalid:running`），空场次拒绝（`invalid:empty`）；模型失败按 `LlmErrorKind`
+/// 映射 `E_TR_*`（`Other` 回退 `summary_failed`），输出不可解析为 `E_TR_BAD`（`summary_parse_failed`），
+/// 旧总结保持不动。成功才写库并整篇替换。
 #[tauri::command]
 #[specta::specta]
 pub async fn session_summary_generate(
@@ -152,22 +177,25 @@ pub async fn session_summary_generate(
 ) -> Res<SessionSummaryDto> {
     let svc = state.services();
     let Some(hub) = svc.llm.get().cloned() else {
-        return Err(AppError::internal("summary_failed").into());
+        return Err(
+            AppError::with_detail(ErrorCode::TrUnconfigured, "summary_unconfigured").into(),
+        );
     };
     let prompt = prompt.unwrap_or_default().trim().to_string();
-    let (lines, provider, lang) = {
+    let (lines, provider, lang, has_provider) = {
         let g = svc.store.lock().unwrap_or_else(PoisonError::into_inner);
         let lines = h::summary_input(&**g, session_id).map_err(fail)?;
         let cfg = svc.config.get();
-        let provider = hub
-            .summary_provider()
+        let resolved = hub.summary_provider();
+        let has_provider = resolved.is_some();
+        let provider = resolved
             .or_else(|| {
                 cfg.get_str("llm.tasks.translate.primary")
                     .map(str::to_string)
             })
             .unwrap_or_default();
         let lang = cfg.get_str("lang.mine").unwrap_or("zh").to_string();
-        (lines, provider, lang)
+        (lines, provider, lang, has_provider)
     };
     let valid: Vec<i64> = lines.iter().map(|l| l.id).collect();
     let (system, user, max_tokens) =
@@ -175,9 +203,13 @@ pub async fn session_summary_generate(
     let raw = hub
         .complete_raw(system, user, max_tokens)
         .await
-        .map_err(|_| AppErrorDto::from(AppError::internal("summary_failed")))?;
-    let entries = ptt_minutes::session_summary::parse_output(&raw, &valid)
-        .map_err(|_| AppErrorDto::from(AppError::internal("summary_failed")))?;
+        .map_err(|e| map_summary_llm_error(e.kind, has_provider))?;
+    let entries = ptt_minutes::session_summary::parse_output(&raw, &valid).map_err(|_| {
+        AppErrorDto::from(AppError::with_detail(
+            ErrorCode::TrBad,
+            "summary_parse_failed",
+        ))
+    })?;
     with_store(&state, |s| {
         h::save_summary(
             s,
@@ -557,6 +589,39 @@ mod asr_retry_tests {
         assert_eq!(
             asr_retry_of(&svc, 8).unwrap_err().detail.as_deref(),
             Some("rejected:audio_gone")
+        );
+    }
+
+    #[test]
+    fn summary_llm_errors_map_to_specific_codes_and_details() {
+        use ptt_minutes::LlmErrorKind as K;
+        assert_eq!(
+            map_summary_llm_error(K::Auth, false).detail.as_deref(),
+            Some("summary_unconfigured")
+        );
+        assert_eq!(
+            map_summary_llm_error(K::Auth, true).detail.as_deref(),
+            Some("summary_auth")
+        );
+        assert_eq!(
+            map_summary_llm_error(K::Quota, true).detail.as_deref(),
+            Some("summary_quota")
+        );
+        assert_eq!(
+            map_summary_llm_error(K::RateLimited, true).detail.as_deref(),
+            Some("summary_rate")
+        );
+        assert_eq!(
+            map_summary_llm_error(K::Timeout, true).detail.as_deref(),
+            Some("summary_timeout")
+        );
+        assert_eq!(
+            map_summary_llm_error(K::Unavailable, true).detail.as_deref(),
+            Some("summary_unavailable")
+        );
+        assert_eq!(
+            map_summary_llm_error(K::Other, true).detail.as_deref(),
+            Some("summary_failed")
         );
     }
 }

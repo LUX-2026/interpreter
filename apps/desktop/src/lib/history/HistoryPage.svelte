@@ -12,6 +12,7 @@
   import { friendlyMessage } from '$lib/privacy/logic';
   import { getReadOnlyInfo } from '$lib/read-only';
   import { DEFAULT_PROVIDER_ID, providerById } from '$lib/settings/ai/providers';
+  import { summaryProviderId } from '$lib/link/readiness';
   import { createHistoryServices, isSessionRunning, type HistoryApi } from '$lib/settings/history/services';
   import type { SessionSummary } from '$lib/settings/history/types';
   import { createSpeakerOps, type SpeakersApi, type SpeakersData } from '$lib/speakers/ops';
@@ -251,7 +252,7 @@
       diarOn = cfg?.perf?.diarization !== 'off';
       const style = cfg?.subtitle?.speaker_style;
       if (style === 'color' || style === 'letter' || style === 'color+letter') spkStyle = style;
-      const primary = cfg?.llm?.tasks?.translate?.primary;
+      const primary = summaryProviderId(cfg) ?? cfg?.llm?.tasks?.translate?.primary;
       if (typeof primary === 'string' && primary !== '') provider = providerById(primary)?.display ?? primary;
     } catch {
       speakerColors = 'auto';
