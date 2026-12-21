@@ -680,8 +680,7 @@ pub async fn rig(o: Opts) -> Rig {
                     }},
                     "tasks": {
                         "translate": {"primary": "mock", "mode": "cloud"},
-                        "minutes": {"enabled": false},
-                        "background": {"enabled": false}
+                        "minutes": {"enabled": false}
                     }
                 },
                 // 票 14：文字翻译按 `link.<dir>.scheme` 分派，schema 默认 `local`（纯本地，不碰 mock 云端接口）。

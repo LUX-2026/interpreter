@@ -170,16 +170,6 @@
     },
     "never_cloud_fallback": false,
     "tasks": {
-      "background": {
-        "enabled": true,
-        "fallback": null,
-        "follow": false,
-        "max_chars": 300,
-        "mode": "cloud",
-        "pinned": false,
-        "primary": "deepseek",
-        "timeout_s": 30
-      },
       "minutes": {
         "enabled": false,
         "fallback": null,

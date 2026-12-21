@@ -180,6 +180,7 @@ pub fn config_import(current: &Config, text: &str) -> ImportOutcome {
     }
     migrate::strip_legacy_key_refs(&mut value);
     migrate::apply_click_through_removal(&mut value);
+    migrate::apply_background_task_removal(&mut value);
     let secrets_ignored = drop_secrets(&mut value);
 
     let ver = match value.get("schema_version").and_then(Value::as_u64) {

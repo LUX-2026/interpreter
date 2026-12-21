@@ -188,6 +188,7 @@ impl Config {
         migrate::apply_click_through_removal(&mut value);
         // 2026-12-08：`hotkeys.discard` 已从 schema 删除（全仓无读取），旧配置读到即删。
         migrate::apply_hotkeys_discard_removal(&mut value);
+        migrate::apply_background_task_removal(&mut value);
         // 别名键 → llm.* 权威键（llm 已有则不覆盖），须先于补齐默认值。
         migrate::apply_key_aliases(&mut value);
         fill_defaults(&mut value, schema());
@@ -282,6 +283,7 @@ impl Config {
         migrate::apply_click_through_removal(&mut value);
         // `hotkeys.discard` 已从 schema 删除（2026-12-08）：旧配置读到即删，不算损坏。
         migrate::apply_hotkeys_discard_removal(&mut value);
+        migrate::apply_background_task_removal(&mut value);
         // `subtitle.enabled` 缺键按 schema 默认（2026-11-25「说话并入字幕」起为 true：字幕窗默认显示；
         // 它只表示窗口可见性，不再参与采集判定），由下面的补齐逻辑统一写入。
         let Some(ver) = value.get("schema_version").and_then(Value::as_u64) else {

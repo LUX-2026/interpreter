@@ -85,11 +85,6 @@ pub fn minutes_timeout(cfg: &Config) -> Duration {
     long_task_timeout(cfg, "llm.tasks.minutes.timeout_s")
 }
 
-/// `llm.tasks.background.timeout_s`（夹到 5..=180）；与翻译超时分开。
-pub fn background_timeout(cfg: &Config) -> Duration {
-    long_task_timeout(cfg, "llm.tasks.background.timeout_s")
-}
-
 fn long_task_timeout(cfg: &Config, key: &str) -> Duration {
     let s = cfg
         .get_i64(key)
@@ -173,15 +168,14 @@ fn parse_mode(s: &str) -> Option<Mode> {
 /// `llm.tasks.*` → 路由表。翻译恒有；纪要/背景仅在 `enabled=true` 时有路由（未启用的任务调用会得到“未配置”）。
 pub fn task_routes(cfg: &Config) -> Vec<(Task, TaskRoute)> {
     let mut out: Vec<(Task, TaskRoute)> = Vec::new();
-    for task in [Task::Translate, Task::Minutes, Task::Background] {
+    for task in [Task::Translate, Task::Minutes] {
         let p = format!("llm.tasks.{}", task.as_str());
         if task != Task::Translate && cfg.get_bool(&format!("{p}.enabled")) != Some(true) {
             continue;
         }
         let follow = match task {
             Task::Minutes => cfg.get_bool("llm.tasks.minutes.follow") == Some(true),
-            Task::Background => cfg.get_bool("llm.tasks.background.follow") == Some(true),
-            Task::Translate | Task::Summary => false,
+            Task::Translate | Task::Background | Task::Summary => false,
         };
         if follow {
             if let Some((_, route)) = out.iter().find(|(t, _)| *t == Task::Translate) {
@@ -299,27 +293,22 @@ mod tests {
     }
 
     #[test]
-    fn minutes_and_background_timeouts_are_separate_and_clamped() {
+    fn minutes_timeout_is_separate_and_clamped() {
         let d = Config::default();
         assert_eq!(minutes_timeout(&d), Duration::from_secs(30));
-        assert_eq!(background_timeout(&d), Duration::from_secs(30));
         let c = Config::from_value(json!({"llm": {"tasks": {
             "translate": {"timeout_s": 8},
-            "minutes": {"timeout_s": 90},
-            "background": {"timeout_s": 45}
+            "minutes": {"timeout_s": 90}
         }}}))
         .unwrap_or_else(|e| panic!("cfg rejected: {e:?}"));
         assert_eq!(translate_timeout(&c), Duration::from_secs(8));
         assert_eq!(minutes_timeout(&c), Duration::from_secs(90));
-        assert_eq!(background_timeout(&c), Duration::from_secs(45));
         // 边界值（schema 5..=180）照常通过。
         let c = Config::from_value(json!({"llm": {"tasks": {
-            "minutes": {"timeout_s": 5},
-            "background": {"timeout_s": 180}
+            "minutes": {"timeout_s": 5}
         }}}))
         .unwrap_or_else(|e| panic!("cfg rejected: {e:?}"));
         assert_eq!(minutes_timeout(&c), Duration::from_secs(5));
-        assert_eq!(background_timeout(&c), Duration::from_secs(180));
     }
 
     #[test]
@@ -355,8 +344,7 @@ mod tests {
             },
             "tasks": {
                 "translate": {"mode": "primary_fallback", "primary": "ollama", "fallback": "deepseek"},
-                "minutes": {"enabled": true, "mode": "cloud", "primary": "deepseek"},
-                "background": {"enabled": false}
+                "minutes": {"enabled": true, "mode": "cloud", "primary": "deepseek"}
             },
             "budget": {"daily_cap": 2.5, "on_cap": "stop", "warn_ratio": 0.9}
         }, "translate": {"max_retries": 3}}));
@@ -388,8 +376,7 @@ mod tests {
     fn follow_main_service_copies_translate_route() {
         let c = cfg(json!({"llm": {"tasks": {
             "translate": {"mode": "primary_fallback", "primary": "ollama", "fallback": "deepseek"},
-            "minutes": {"enabled": true, "follow": true, "mode": "cloud", "primary": "deepseek"},
-            "background": {"enabled": true, "follow": false, "mode": "local", "primary": "ollama"}
+            "minutes": {"enabled": true, "follow": true, "mode": "cloud", "primary": "deepseek"}
         }}}));
         let routes = task_routes(&c);
         let minutes = routes
@@ -400,14 +387,6 @@ mod tests {
         assert_eq!(minutes.mode, Mode::PrimaryFallback);
         assert_eq!(minutes.primary, "ollama");
         assert_eq!(minutes.fallback.as_deref(), Some("deepseek"));
-        let background = routes
-            .iter()
-            .find(|(t, _)| *t == Task::Background)
-            .map(|(_, r)| r)
-            .expect("background route");
-        assert_eq!(background.mode, Mode::Local);
-        assert_eq!(background.primary, "ollama");
-        assert_eq!(background.fallback, None);
     }
 
     #[test]

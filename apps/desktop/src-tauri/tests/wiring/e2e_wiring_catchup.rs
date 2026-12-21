@@ -126,8 +126,7 @@ async fn rig(catchup: serde_json::Value) -> Rig {
                 }},
                 "tasks": {
                     "translate": {"primary": "mock", "mode": "cloud"},
-                    "minutes": {"enabled": false},
-                    "background": {"enabled": false}
+                    "minutes": {"enabled": false}
                 }
             },
             "listen": {"voice": true, "enabled": true, "vad": {"min_silence_s": 0.4, "end_grace_ms": 400}},

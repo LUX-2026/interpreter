@@ -469,22 +469,6 @@ impl MinutesEngine {
         self.run_round(llm, now_ms).await
     }
 
-    /// 一个周期：纪要增量，若有变化再按需更新背景自动段。
-    pub async fn run_cycle(
-        &mut self,
-        llm: &dyn MinutesLlm,
-        now_ms: u64,
-    ) -> (RoundOutcome, Option<BgOutcome>) {
-        let r = self.run_round(llm, now_ms).await;
-        let bg = match &r {
-            RoundOutcome::Applied { stats, .. } if stats.changed() => {
-                Some(self.update_background(llm).await)
-            }
-            _ => None,
-        };
-        (r, bg)
-    }
-
     /// 取一批待处理转写（总字数 ≤ MAX_INPUT_CHARS；超长单句已在入队时拆段，故每段都能整段放入）。
     fn take_batch(&self) -> Vec<Segment> {
         let mut batch = Vec::new();
@@ -748,52 +732,6 @@ impl MinutesEngine {
             stats,
             cursor: new_cursor,
             newly_throttled: !was_throttled && self.is_throttled(),
-        }
-    }
-
-    /// 更新背景自动段：失败/校验不过保留旧版，不影响纪要状态。
-    pub async fn update_background(&mut self, llm: &dyn MinutesLlm) -> BgOutcome {
-        if !self.cfg.bg_enabled || self.background.pinned() {
-            return BgOutcome::Skipped;
-        }
-        if self.is_throttled() {
-            return BgOutcome::Throttled;
-        }
-        let req = {
-            let live: Vec<&Item> = self
-                .items
-                .iter()
-                .filter(|i| i.state != ItemState::Frozen)
-                .collect();
-            if live.is_empty() {
-                return BgOutcome::Skipped;
-            }
-            let skip = live.len().saturating_sub(BG_PROMPT_MAX_ITEMS);
-            let recent = &live[skip..];
-            let (system, user) = background_prompt(
-                self.background.fixed(),
-                self.background.auto(),
-                recent,
-                self.cfg.bg_auto_max,
-            );
-            LlmRequest {
-                task: LlmTask::Background,
-                system,
-                user,
-                max_tokens: OUTPUT_MAX_TOKENS,
-            }
-        };
-        let in_tokens = estimate_tokens(&req.system) + estimate_tokens(&req.user);
-        match llm.complete(&req).await {
-            Err(_) => BgOutcome::LlmFailed,
-            Ok(text) => {
-                self.tokens_used += in_tokens + estimate_tokens(&text);
-                let t = text.trim().trim_matches('`').trim();
-                match self.background.apply_model_auto(t) {
-                    Ok(()) => BgOutcome::Updated,
-                    Err(r) => BgOutcome::Rejected(r),
-                }
-            }
         }
     }
 
@@ -1473,94 +1411,6 @@ mod tests {
     }
 
     #[test]
-    fn background_updates_with_minutes_and_keeps_old_on_failure() {
-        let mut e = eng();
-        e.background.set_fixed("Q3 路线图评审");
-        let m = Mock::with(vec![Ok(ADD_A), Ok("讨论接口联调与发布排期")]);
-        e.push_segment(seg(1, "内容"));
-        let (r, bg) = block_on(e.run_cycle(&m, 1));
-        assert!(matches!(r, RoundOutcome::Applied { .. }));
-        assert_eq!(bg, Some(BgOutcome::Updated));
-        assert_eq!(e.background.auto(), "讨论接口联调与发布排期");
-        assert_eq!(e.background.fixed(), "Q3 路线图评审");
-        assert_eq!(
-            e.background.render().as_deref(),
-            Some("Q3 路线图评审\n讨论接口联调与发布排期")
-        );
-        let req = m.seen.lock().unwrap().last().unwrap().clone();
-        assert_eq!(req.task, LlmTask::Background);
-        // 过长 → 保留旧版；模型失败 → 保留旧版；固定后不再调用。
-        let long = "长".repeat(300);
-        let m2 = Mock::with(vec![Ok(&long), Err(LlmErrorKind::Timeout)]);
-        assert_eq!(
-            block_on(e.update_background(&m2)),
-            BgOutcome::Rejected(BgReject::TooLong)
-        );
-        assert_eq!(block_on(e.update_background(&m2)), BgOutcome::LlmFailed);
-        assert_eq!(e.background.auto(), "讨论接口联调与发布排期");
-        e.background.set_pinned(true);
-        assert_eq!(block_on(e.update_background(&m2)), BgOutcome::Skipped);
-        assert_eq!(m2.calls(), 2);
-        e.background.set_pinned(false);
-        e.on_context_cleared();
-        assert_eq!(e.background.auto(), "");
-        assert_eq!(
-            e.background.fixed(),
-            "Q3 路线图评审",
-            "清空上下文只清自动段"
-        );
-        assert_eq!(e.items().len(), 1, "纪要状态与翻译上下文独立");
-    }
-
-    #[test]
-    fn background_pinned_comes_from_config_and_switches_immediately() {
-        let pinned_cfg = MinutesConfig {
-            bg_pinned: true,
-            ..Default::default()
-        };
-        let mut e = MinutesEngine::new(pinned_cfg, 0);
-        assert!(e.background.pinned(), "会话开始即按配置注入固定状态");
-        assert_eq!(
-            e.background.apply_model_auto("讨论预算与发布时间"),
-            Err(BgReject::Pinned),
-            "固定后自动段不被模型改写"
-        );
-        // 设置切换（热加载）→ 立刻可改写；再切回 → 立刻拦住。
-        e.reload_thresholds(&MinutesConfig {
-            bg_pinned: false,
-            ..Default::default()
-        });
-        assert!(!e.background.pinned());
-        assert!(e.background.apply_model_auto("讨论预算与发布时间").is_ok());
-        e.reload_thresholds(&MinutesConfig {
-            bg_pinned: true,
-            ..Default::default()
-        });
-        assert_eq!(
-            e.background
-                .apply_model_auto("讨论预算与发布时间，新增人员"),
-            Err(BgReject::Pinned)
-        );
-        // 纪要线程每 200ms 走的即时通道。
-        e.set_background_pinned(false);
-        assert!(!e.background.pinned());
-    }
-
-    #[test]
-    fn background_off_skips_auto_update() {
-        let mut e = MinutesEngine::new(
-            MinutesConfig {
-                bg_enabled: false,
-                ..Default::default()
-            },
-            0,
-        );
-        let m = Mock::with(vec![Ok("讨论接口联调")]);
-        assert_eq!(block_on(e.update_background(&m)), BgOutcome::Skipped);
-        assert_eq!(m.calls(), 0, "关着自动背景时不调模型");
-    }
-
-    #[test]
     fn tick_respects_enabled_and_conditions() {
         let mut cfg = MinutesConfig::default();
         assert!(!cfg.enabled, "默认关");
@@ -1740,21 +1590,7 @@ mod tests {
         block_on(e.run_round(&m, 1));
         e.tokens_used = 20_000;
         assert!(e.is_throttled());
-        let calls = m.calls();
-        let m2 = Mock::with(vec![Ok("讨论接口联调")]);
-        assert_eq!(block_on(e.update_background(&m2)), BgOutcome::Throttled);
-        assert_eq!(m2.calls(), 0, "超限后不得再调用模型");
-        assert_eq!(m.calls(), calls);
-        assert_eq!(e.background.auto(), "");
         assert_eq!(e.tokens_used(), 20_000, "不产生额外用量");
-        // run_cycle 同样遵守。
-        e.push_segment(seg(2, "更多内容"));
-        let m3 = Mock::with(vec![Ok(
-            r#"[{"op":"add","kind":"point","text":"全新要点XYZ"}]"#,
-        )]);
-        let (_, bg) = block_on(e.run_cycle(&m3, 2));
-        assert_eq!(bg, Some(BgOutcome::Throttled));
-        assert_eq!(m3.calls(), 1, "只有纪要轮调用了模型");
     }
 
     #[test]

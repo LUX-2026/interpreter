@@ -96,12 +96,8 @@ pub fn engine_config(cfg: &Config, my_lang: &str) -> MinutesConfig {
         sim_threshold: cfg
             .get_f64("minutes.sim_threshold")
             .unwrap_or(d.sim_threshold),
-        bg_enabled: cfg
-            .get_bool("llm.tasks.background.enabled")
-            .unwrap_or(d.bg_enabled),
-        bg_pinned: cfg
-            .get_bool("llm.tasks.background.pinned")
-            .unwrap_or(d.bg_pinned),
+        bg_enabled: false,
+        bg_pinned: false,
         lang,
         lang_auto,
         ..d
@@ -712,13 +708,9 @@ impl MinutesHub {
             .unwrap_or(false)
     }
 
-    /// 固定自动段（`llm.tasks.background.pinned`）的当前真值；纪要线程每 200ms 读同一份配置并注入引擎。
+    /// 固定自动段开关已移除，恒为 false。
     pub fn background_pinned(&self) -> bool {
-        self.cfg
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get_bool("llm.tasks.background.pinned")
-            .unwrap_or(false)
+        false
     }
 
     /// 正在生成纪要的会话（会议进行中且纪要线程在跑）。
@@ -860,15 +852,6 @@ impl MinutesHub {
             let mut d = memory.driver.lock().unwrap_or_else(PoisonError::into_inner);
             // 命令层在驱动被上一轮模型调用占用时攒下的用户操作（库里已生效），这里补进引擎内存。
             flush_pending(&mut d, memory);
-            // `llm.tasks.background.pinned` 每次循环对一次真值：设置页一拨就生效（≤200ms），不等 10s 评估周期。
-            // 值没变时 `set_background_pinned` 只是赋同一个布尔，代价可忽略。
-            let pinned = self
-                .cfg
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .get_bool("llm.tasks.background.pinned")
-                .unwrap_or(false);
-            d.set_background_pinned(pinned);
             if !(stopping || manual || since_tick >= TICK_EVERY) {
                 continue;
             }
@@ -1688,46 +1671,5 @@ mod tests {
             "显式语言代码优先，不做自动判定"
         );
         assert!(!engine_config(&Config::default(), "zh").enabled, "默认关");
-    }
-
-    #[test]
-    fn engine_config_reads_background_enabled_and_pinned() {
-        let cfg_v = Config::from_value(serde_json::json!({
-            "llm": {"tasks": {"background": {"enabled": false, "pinned": true}}}
-        }))
-        .unwrap();
-        let c = engine_config(&cfg_v, "zh");
-        assert!(
-            !c.bg_enabled,
-            "自动背景总开关来自 llm.tasks.background.enabled"
-        );
-        assert!(c.bg_pinned, "固定自动段来自 llm.tasks.background.pinned");
-        let d = engine_config(&Config::default(), "zh");
-        assert!(d.bg_enabled, "默认开");
-        assert!(!d.bg_pinned, "默认不固定");
-    }
-
-    #[test]
-    fn configure_injects_background_pinned_into_the_running_engine_path() {
-        let hub = hub_with(MemoryStore::new());
-        let life = MinutesLifecycle(Arc::clone(&hub));
-        let pinned = Config::from_value(serde_json::json!({
-            "llm": {"tasks": {"background": {"pinned": true}}}
-        }))
-        .unwrap();
-        // 设置页写盘 → `config://changed` → `PipelineHandle::configure`：纪要线程每 200ms 读同一份配置。
-        PipelineHandle::configure(&life, &pinned);
-        assert!(hub.background_pinned());
-        let empty = MemoryStore::new();
-        let mut d = MinutesDriver::new(&empty, 1, engine_config(&pinned, "zh"), 0);
-        assert!(d.background_pinned(), "新会话按配置注入");
-        d.set_background_pinned(false);
-        assert!(!d.background_pinned(), "切换即时生效");
-        let unpinned = Config::from_value(serde_json::json!({
-            "llm": {"tasks": {"background": {"pinned": false}}}
-        }))
-        .unwrap();
-        PipelineHandle::configure(&life, &unpinned);
-        assert!(!hub.background_pinned());
     }
 }

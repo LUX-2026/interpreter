@@ -53,7 +53,7 @@ export function deriveMixStrategy(config: ConfigView | null | undefined): MixStr
   const isLocal = (id: unknown) => typeof id === 'string' && list.some((b) => b.id === id && b.local);
   const isCloud = (id: unknown) => typeof id === 'string' && list.some((b) => b.id === id && !b.local);
   if (isLocal(primary) && isCloud(fallback)) return 'steady';
-  if (isCloud(primary) && (isLocal(fallback) || getPath(config, 'llm.tasks.minutes.mode') === 'local' || getPath(config, 'llm.tasks.background.mode') === 'local')) {
+  if (isCloud(primary) && (isLocal(fallback) || getPath(config, 'llm.tasks.minutes.mode') === 'local')) {
     return 'frugal';
   }
   return null;

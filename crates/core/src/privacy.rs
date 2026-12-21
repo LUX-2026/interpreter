@@ -292,6 +292,16 @@ fn data_flow_value(root: &Value) -> DataFlowReport {
 
     let mut tasks = Vec::new();
     for t in LlmTask::ALL {
+        if t == LlmTask::Background {
+            tasks.push(TaskFlow {
+                task: t,
+                content: t.content_kind(),
+                destinations: Vec::new(),
+                text_leaves_device: false,
+                unresolved: false,
+            });
+            continue;
+        }
         let base = format!("llm.tasks.{}", t.key());
         let mode = get_str(&format!("{base}.mode")).unwrap_or("cloud");
         let primary = get_str(&format!("{base}.primary"));
@@ -802,7 +812,11 @@ mod tests {
         }
         let r = data_flow_value(&v);
         assert_eq!(r.summary, FlowSummary::Unknown);
-        assert!(r.tasks.iter().all(|t| t.unresolved && t.text_leaves_device));
+        assert!(r
+            .tasks
+            .iter()
+            .filter(|t| t.task != LlmTask::Background)
+            .all(|t| t.unresolved && t.text_leaves_device));
         // 整个 llm 缺失
         let r = data_flow_value(&json!({}));
         assert_eq!(r.summary, FlowSummary::Unknown);

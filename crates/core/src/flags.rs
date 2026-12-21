@@ -51,14 +51,10 @@ pub enum Disclosure {
 pub struct FeatureFlags {
     /// `llm.tasks.minutes.enabled`（默认关：纪要）。
     pub minutes_enabled: bool,
-    /// `llm.tasks.background.enabled`（背景摘要）。
-    pub background_enabled: bool,
     /// `llm.tasks.translate.mode`。
     pub translate_mode: TaskMode,
     /// `llm.tasks.minutes.mode`。
     pub minutes_mode: TaskMode,
-    /// `llm.tasks.background.mode`。
-    pub background_mode: TaskMode,
     /// `listen.voice` 是否朗读（听译文）；状态机侧由 `StepCfg.listen_output` 承载。
     pub listen_speaks: bool,
     /// `perf.diarization`。
@@ -78,10 +74,8 @@ impl Default for FeatureFlags {
     fn default() -> Self {
         Self {
             minutes_enabled: false,
-            background_enabled: true,
             translate_mode: TaskMode::Cloud,
             minutes_mode: TaskMode::Cloud,
-            background_mode: TaskMode::Cloud,
             listen_speaks: false,
             diarization: Diarization::High,
             adaptive: true,
@@ -98,16 +92,11 @@ impl FeatureFlags {
         let b = |p: &str, dv: bool| cfg.get_bool(p).unwrap_or(dv);
         Self {
             minutes_enabled: b("llm.tasks.minutes.enabled", d.minutes_enabled),
-            background_enabled: b("llm.tasks.background.enabled", d.background_enabled),
             translate_mode: TaskMode::parse(
                 cfg.get_str("llm.tasks.translate.mode"),
                 d.translate_mode,
             ),
             minutes_mode: TaskMode::parse(cfg.get_str("llm.tasks.minutes.mode"), d.minutes_mode),
-            background_mode: TaskMode::parse(
-                cfg.get_str("llm.tasks.background.mode"),
-                d.background_mode,
-            ),
             listen_speaks: b("listen.voice", d.listen_speaks),
             diarization: match cfg.get_str("perf.diarization") {
                 Some("high") => Diarization::High,
@@ -201,7 +190,6 @@ mod tests {
         let c = cfg_with(json!({
             "llm": {"tasks": {
                 "minutes": {"enabled": true, "mode": "local"},
-                "background": {"enabled": false, "mode": "primary_fallback"},
                 "translate": {"mode": "local"}
             }},
             "listen": {"voice": true},
@@ -210,9 +198,8 @@ mod tests {
             "speak": {"disclosure": "off"}
         }));
         let f = c.feature_flags();
-        assert!(f.minutes_enabled && !f.background_enabled);
+        assert!(f.minutes_enabled);
         assert_eq!(f.minutes_mode, TaskMode::Local);
-        assert_eq!(f.background_mode, TaskMode::PrimaryFallback);
         assert_eq!(f.translate_mode, TaskMode::Local);
         assert!(f.listen_speaks);
         assert_eq!(f.diarization, Diarization::Off);
@@ -229,7 +216,6 @@ mod tests {
         // 纪要/背景/说话人区分/防休眠/披露 均不进入状态机配置：任意取值 step 决策与基线一致。
         for patch in [
             json!({"llm": {"tasks": {"minutes": {"enabled": true}}}}),
-            json!({"llm": {"tasks": {"background": {"enabled": false}}}}),
             json!({"perf": {"diarization": "off"}}),
             json!({"power": {"prevent_idle_sleep": false}}),
             json!({"speak": {"disclosure": "off"}}),

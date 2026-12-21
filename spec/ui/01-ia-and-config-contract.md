@@ -55,7 +55,7 @@
 | `lang.*`（`mine`、`peer`、`per_sentence`、`uncertain`） | **Settings**（`LanguageGroup`） | Panel（只读语种展示 + 深链）、Home、Overlay、History | 归属 Settings `LanguageGroup` |
 | `voice.*`（`engine`、`fixed_voice`、`zh_engine`、`zh_kokoro_voice`、`en_engine`、`en_kokoro_voice`、`vctk_sid`、`speed`、`catchup.*`） | **Settings**（`MoreGroup` / `ModelsPage`） | Panel、Home | 归属 Settings 音色与模型设置 |
 | `llm.tasks.minutes.enabled` | **Panel**（会中开关） | Overlay（`SummaryBand` / `SubtitleTopBar`）、History | 实时会议纪要开关 |
-| `llm.*`（其余全部键：`budget.*`、`fallback.*`、`local.*`、`never_cloud_fallback`、`tasks.background.*`、`tasks.translate.*`、`tasks.minutes.*` 除 `enabled` 外） | **Settings** | Home（`DeviceChecks` 翻译状态）、Wizard（仅首启） | 后端路由、密钥、预算与提示词 |
+| `llm.*`（其余全部键：`budget.*`、`fallback.*`、`local.*`、`never_cloud_fallback`、`tasks.translate.*`、`tasks.minutes.*` 除 `enabled` 外） | **Settings** | Home（`DeviceChecks` 翻译状态）、Wizard（仅首启） | 后端路由、密钥、预算与提示词 |
 | `audio.*`、`background.*`、`cost.*`、`downloads.*`、`duplex.*`、`general.*`、`hotkeys.*`、`hotwords.*`、`lan_captions.*`、`minutes.*`、`models.*`、`pipeline.*`、`power.*`、`preset`、`privacy.*`、`record.*`、`scene_on_start`、`translate.*` | **Settings** | Home、Panel、History、Overlay | 持久化应用配置 |
 | `onboarding.*`（`done`、`guided`、`step`） | **Wizard** | Home（`home-onboarding` 横幅）、Settings | 仅由新手引导流程写入 |
 | `ui.*`、`device.detected_tier`、`last_scene` | **系统 / 运行期**（自动写入） | 所有界面 | 由应用生命周期、窗口状态与场景切换器管理 |

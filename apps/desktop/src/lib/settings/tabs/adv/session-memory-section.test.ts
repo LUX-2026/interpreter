@@ -144,20 +144,12 @@ describe('会议背景与上下文', () => {
     );
   });
 
-  it('参考会议背景 / 自动整理 / 固定自动段：各写既有键', async () => {
+  it('参考会议背景：写既有键', async () => {
     const { patch, calls } = patchSpy();
     renderSection({ patch });
     await fireEvent.click(screen.getByTestId('set-adv-memory-bg-use-switch'));
     await waitFor(() =>
       expect(calls[0]).toEqual(['llm.tasks.translate.use_background', false, 'set-adv-memory-bg-use']),
-    );
-    await fireEvent.click(screen.getByTestId('set-adv-memory-bg-auto-switch'));
-    await waitFor(() =>
-      expect(calls[1]).toEqual(['llm.tasks.background.enabled', false, 'set-adv-memory-bg-auto']),
-    );
-    await fireEvent.click(screen.getByTestId('set-adv-memory-bg-pin-switch'));
-    await waitFor(() =>
-      expect(calls[2]).toEqual(['llm.tasks.background.pinned', true, 'set-adv-memory-bg-pin']),
     );
   });
 
@@ -294,46 +286,6 @@ describe('会议背景与上下文', () => {
     expect(screen.getByTestId('set-adv-memory-ctx-budget')).toHaveTextContent('—');
     expect(screen.getByTestId('set-adv-memory-ctx-input')).toBeDisabled();
     expect(screen.getByTestId('set-adv-memory-ctx-budget-input')).toBeDisabled();
-  });
-
-  it('背景任务路由：跟随时显示实际跟随的主服务；不跟随可指方式与后端', async () => {
-    const follow = cfg({
-      llm: {
-        backends: { openai: { kind: 'openai_compat', base_url: 'https://api.deepseek.com/v1/', model: 'deepseek-chat', api_key: '' } },
-        tasks: {
-          translate: { mode: 'cloud', primary: 'openai' },
-          minutes: { enabled: true, mode: 'cloud', primary: 'openai', follow: false },
-          background: { enabled: true, mode: 'cloud', primary: 'openai', follow: true },
-        },
-      },
-    });
-    renderSection({ view: follow });
-    expect(screen.getByTestId('set-adv-memory-bg-task-following')).toHaveTextContent('OpenAI 兼容');
-    cleanup();
-
-    const { patch, calls } = patchSpy();
-    const both = cfg({
-      llm: {
-        backends: {
-          ollama: { kind: 'ollama', base_url: 'http://127.0.0.1:11434/', model: 'qwen3:4b', api_key: '' },
-          openai: { kind: 'openai_compat', base_url: 'https://api.deepseek.com/v1/', model: 'deepseek-chat', api_key: '' },
-        },
-        tasks: {
-          translate: { mode: 'cloud', primary: 'openai' },
-          minutes: { enabled: true, mode: 'cloud', primary: 'openai', follow: false },
-          background: { enabled: true, mode: 'primary_fallback', primary: 'openai', fallback: 'ollama', follow: false },
-        },
-      },
-    });
-    renderSection({ view: both, patch });
-    await fireEvent.change(screen.getByTestId('set-adv-memory-bg-task-mode-select'), {
-      target: { value: 'local' },
-    });
-    await waitFor(() => expect(calls[0]).toEqual(['llm.tasks.background.mode', 'local', 'set-adv-memory-bg-task']));
-    await fireEvent.change(screen.getByTestId('set-adv-memory-bg-task-fallback-select'), {
-      target: { value: 'none' },
-    });
-    await waitFor(() => expect(calls[1]).toEqual(['llm.tasks.background.fallback', null, 'set-adv-memory-bg-task']));
   });
 
   it('未就绪：控件灰显', () => {
