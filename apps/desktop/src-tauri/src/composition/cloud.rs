@@ -3355,7 +3355,14 @@ mod tests {
         super::super::glossary_svc::add_word(&mut store, &peer.id, "Zephyr").unwrap();
 
         let fp_on = cloud_fingerprint(&cfg, Direction::Listen);
-        assert_eq!(live_config(&cfg, Direction::Listen, &store).unwrap().glossary.entries.len(), 1);
+        assert_eq!(
+            live_config(&cfg, Direction::Listen, &store)
+                .unwrap()
+                .glossary
+                .entries
+                .len(),
+            1
+        );
 
         let mut v = cfg.as_value().clone();
         v["hotwords"]["enabled"] = serde_json::json!(false);
@@ -3365,9 +3372,14 @@ mod tests {
 
         assert_ne!(cloud_fingerprint(&cfg, Direction::Listen), fp_on);
         let off = live_config(&cfg, Direction::Listen, &store).unwrap();
-        assert!(off.glossary.entries.is_empty(), "hotwords.enabled=false 应清空词表");
+        assert!(
+            off.glossary.entries.is_empty(),
+            "hotwords.enabled=false 应清空词表"
+        );
         assert_eq!(off.glossary.background.as_deref(), Some("Q4 预算评审"));
-        assert!(glossary_from_config(&cfg, Direction::Listen).entries.is_empty());
+        assert!(glossary_from_config(&cfg, Direction::Listen)
+            .entries
+            .is_empty());
     }
 
     /// 逐词关掉的词不交给 provider（整表开、行内关）。

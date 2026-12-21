@@ -1423,7 +1423,8 @@ impl AppState {
                     .get_bool("llm.tasks.minutes.enabled")
                     .unwrap_or(false)
             {
-                let patch = serde_json::json!({ "llm": { "tasks": { "minutes": { "enabled": false } } } });
+                let patch =
+                    serde_json::json!({ "llm": { "tasks": { "minutes": { "enabled": false } } } });
                 if self.svc.config.set_patch(&patch).is_ok() {
                     let keys = vec!["llm.tasks.minutes.enabled".to_string()];
                     let cfg_applied = self.config_changed(keys.clone());
@@ -1479,7 +1480,8 @@ impl AppState {
             .get_bool("llm.tasks.minutes.enabled")
             .unwrap_or(false)
         {
-            let patch = serde_json::json!({ "llm": { "tasks": { "minutes": { "enabled": false } } } });
+            let patch =
+                serde_json::json!({ "llm": { "tasks": { "minutes": { "enabled": false } } } });
             if self.svc.config.set_patch(&patch).is_ok() {
                 let keys = vec!["llm.tasks.minutes.enabled".to_string()];
                 let cfg_applied = self.config_changed(keys.clone());
@@ -4276,6 +4278,7 @@ mod tests {
         let p = Arc::new(RecordingPipeline::default());
         let s = state_with(Arc::clone(&p));
         enable_minutes(&s);
+        // 允许丢弃：测试只验证无真实记录时不建 summary 会话，返回值不参与断言
         let _ = s.listen_boot();
         assert!(!s.record_state().on, "记录开关必须保持关着");
         assert_eq!(s.snapshot().session_id, None);
@@ -4721,6 +4724,7 @@ mod tests {
     fn record_set_false_disables_minutes_and_emits_config_changed() {
         let p = Arc::new(RecordingPipeline::default());
         let s = state_with(Arc::clone(&p));
+        // 允许丢弃：测试只验证 record_set 联动关闭 minutes，启动返回值不参与断言
         let _ = s.listen_boot();
         let (_, _) = s.record_set(true).expect("record_set(true)");
         enable_minutes(&s);

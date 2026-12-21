@@ -825,12 +825,8 @@ mod tests {
             ("talk desk".to_string(), "Talkdesk".to_string()),
             ("科伯".to_string(), "kubectl".to_string()),
         ];
-        let c = HotwordCorrector::with_aliases(
-            CratePinyin,
-            &terms,
-            &aliases,
-            HotwordConfig::default(),
-        );
+        let c =
+            HotwordCorrector::with_aliases(CratePinyin, &terms, &aliases, HotwordConfig::default());
         let res = c.correct("We use talk desk and 科伯 daily, not talk desktop.");
         assert_eq!(
             res.text,

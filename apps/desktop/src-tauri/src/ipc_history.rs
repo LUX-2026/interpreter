@@ -608,7 +608,9 @@ mod asr_retry_tests {
             Some("summary_quota")
         );
         assert_eq!(
-            map_summary_llm_error(K::RateLimited, true).detail.as_deref(),
+            map_summary_llm_error(K::RateLimited, true)
+                .detail
+                .as_deref(),
             Some("summary_rate")
         );
         assert_eq!(
@@ -616,7 +618,9 @@ mod asr_retry_tests {
             Some("summary_timeout")
         );
         assert_eq!(
-            map_summary_llm_error(K::Unavailable, true).detail.as_deref(),
+            map_summary_llm_error(K::Unavailable, true)
+                .detail
+                .as_deref(),
             Some("summary_unavailable")
         );
         assert_eq!(
