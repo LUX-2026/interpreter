@@ -2385,6 +2385,7 @@ pub fn cloud_fingerprint(cfg: &Config, direction: Direction) -> u64 {
         "link.cloud.keepalive_ms",
         "lang.peer",
         "lang.mine",
+        "hotwords.enabled",
         "background.fixed",
         "llm.tasks.translate.use_background",
     ];
@@ -2504,7 +2505,7 @@ fn cloud_config(
     store: &dyn Store,
 ) -> Result<CloudConfig, BuildFailure> {
     match cfg.get_str("link.cloud.provider").unwrap_or("gemini") {
-        "doubao" => doubao_config(cfg, direction)
+        "doubao" => doubao_config_with_store(cfg, direction, Some(store))
             .map(CloudConfig::Doubao)
             .map_err(|e| BuildFailure {
                 code: match e {
@@ -2531,6 +2532,14 @@ fn cloud_config(
 pub fn doubao_config(
     cfg: &Config,
     direction: Direction,
+) -> Result<DoubaoConfig, ptt_link::doubao::DoubaoConfigError> {
+    doubao_config_with_store(cfg, direction, None)
+}
+
+fn doubao_config_with_store(
+    cfg: &Config,
+    direction: Direction,
+    store: Option<&dyn Store>,
 ) -> Result<DoubaoConfig, ptt_link::doubao::DoubaoConfigError> {
     let (source, target) = match direction {
         Direction::Listen => (
@@ -2563,7 +2572,10 @@ pub fn doubao_config(
         "s2t" => DoubaoMode::S2t,
         _ => DoubaoMode::S2s,
     };
-    doubao.glossary = glossary_from_config(cfg, direction);
+    doubao.glossary = match store {
+        Some(s) => glossary_from_store(cfg, s, direction),
+        None => glossary_from_config(cfg, direction),
+    };
     doubao.validate()?;
     Ok(doubao)
 }
@@ -2571,6 +2583,9 @@ pub fn doubao_config(
 /// 从 `hotwords.{peer,mine}` 读同一份词表（与卡 12 的投影共源），投给豆包。
 pub fn glossary_from_config(cfg: &Config, direction: Direction) -> Glossary {
     use serde_json::Value;
+    if !cfg.get_bool("hotwords.enabled").unwrap_or(true) {
+        return Glossary::default();
+    }
     let key = match direction {
         Direction::Listen => "hotwords.peer",
         Direction::Speak => "hotwords.mine",
@@ -2621,7 +2636,10 @@ pub fn glossary_from_config(cfg: &Config, direction: Direction) -> Glossary {
 
 /// 从会话库取某方向的术语表真值（票 23）：旁听=对方说（peer），发言=我说（mine）。
 /// 只取启用表 + 逐词启用的条目；缺译名/空词仍如实搬运，由 `LiveConfig::projected()` 统一判无效并统计忽略。
-fn glossary_from_store(store: &dyn Store, direction: Direction) -> Glossary {
+fn glossary_from_store(cfg: &Config, store: &dyn Store, direction: Direction) -> Glossary {
+    if !cfg.get_bool("hotwords.enabled").unwrap_or(true) {
+        return Glossary::default();
+    }
     let dir = match direction {
         Direction::Listen => GlossaryDirection::Peer,
         Direction::Speak => GlossaryDirection::Mine,
@@ -2693,7 +2711,8 @@ pub fn live_config(
         .map(str::to_owned);
     // 票 23：槽位在这里接上，否则 provider 门口恒收到空词表。translate 模式也照常带上，
     // 由 `projected()` 按能力投影为空（界面已声明），此处不做模式特判。
-    live.glossary = glossary_from_store(store, direction);
+    live.glossary = glossary_from_store(cfg, store, direction);
+    live.glossary.background = ptt_translate::prompt::background_of(cfg);
     Ok(live)
 }
 
@@ -3325,6 +3344,30 @@ mod tests {
             !speak.glossary.entries.iter().any(|e| e.written == "Zephyr"),
             "发言不得取对方术语"
         );
+    }
+
+    #[test]
+    fn hotwords_enabled_false_disables_cloud_live_glossary_and_changes_fingerprint() {
+        let mut cfg = live_cfg();
+        let mut store = MemoryStore::new();
+        let peer =
+            super::super::glossary_svc::create(&mut store, "对方术语", Some("peer")).unwrap();
+        super::super::glossary_svc::add_word(&mut store, &peer.id, "Zephyr").unwrap();
+
+        let fp_on = cloud_fingerprint(&cfg, Direction::Listen);
+        assert_eq!(live_config(&cfg, Direction::Listen, &store).unwrap().glossary.entries.len(), 1);
+
+        let mut v = cfg.as_value().clone();
+        v["hotwords"]["enabled"] = serde_json::json!(false);
+        v["background"]["fixed"] = serde_json::json!("Q4 预算评审");
+        v["llm"]["tasks"]["translate"]["use_background"] = serde_json::json!(true);
+        cfg = Config::from_value(v).unwrap();
+
+        assert_ne!(cloud_fingerprint(&cfg, Direction::Listen), fp_on);
+        let off = live_config(&cfg, Direction::Listen, &store).unwrap();
+        assert!(off.glossary.entries.is_empty(), "hotwords.enabled=false 应清空词表");
+        assert_eq!(off.glossary.background.as_deref(), Some("Q4 预算评审"));
+        assert!(glossary_from_config(&cfg, Direction::Listen).entries.is_empty());
     }
 
     /// 逐词关掉的词不交给 provider（整表开、行内关）。

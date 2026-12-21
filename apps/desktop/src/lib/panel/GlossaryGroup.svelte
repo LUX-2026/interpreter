@@ -14,6 +14,7 @@
     loading = false,
     error = false,
     errorMessage = null,
+    unsupported = false,
     onRetry,
     onToggleTable,
     onOpenSettings,
@@ -22,6 +23,7 @@
     loading?: boolean;
     error?: boolean;
     errorMessage?: string | null;
+    unsupported?: boolean;
     onRetry?: () => void;
     onToggleTable: (id: string, on: boolean) => void;
     /** 空态「去设置」：设置 · 更多 · 术语表。 */
@@ -65,6 +67,9 @@
       {t('panel.glossary.manage')}
     </button>
   </div>
+  {#if unsupported}
+    <p class="cap-note" data-testid="panel-glossary-unsupported">{t('settings.cap.cloud_unsupported')}</p>
+  {/if}
 
   {#if expanded}
     <div class="expanded" bind:this={contentEl}>
@@ -202,6 +207,12 @@
   .count {
     flex: none;
     color: var(--ink-2);
+  }
+
+  .cap-note {
+    margin: 2px 0 0;
+    color: var(--ink-2);
+    font-size: var(--fs-small);
   }
 
 </style>

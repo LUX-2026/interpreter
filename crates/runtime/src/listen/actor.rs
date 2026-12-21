@@ -771,6 +771,7 @@ impl ListenScheme {
 struct HotwordEntry {
     term: String,
     target: String,
+    misheard: Vec<String>,
 }
 
 /// `link.listen.apps`：去空白、去空项、保序去重（bundle id 大小写敏感）。
@@ -805,6 +806,17 @@ fn parse_hotwords(c: &Config) -> Vec<HotwordEntry> {
         })
         .filter_map(|h| {
             let term = h.get("term")?.as_str()?.trim().to_string();
+            let misheard = h
+                .get("misheard")
+                .and_then(|m| m.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str())
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default();
             (!term.is_empty()).then(|| HotwordEntry {
                 term,
                 target: h
@@ -813,6 +825,7 @@ fn parse_hotwords(c: &Config) -> Vec<HotwordEntry> {
                     .unwrap_or_default()
                     .trim()
                     .to_string(),
+                misheard,
             })
         })
         .collect()
@@ -1887,10 +1900,21 @@ impl Actor {
     /// 热词变了（含开关/拼音开关）：重建识别后校正器与翻译提示词热词（B93、V2-10）。
     fn rebuild_hotwords(&mut self, c: &Cfg) {
         let terms: Vec<String> = c.hotwords.iter().map(|h| h.term.clone()).collect();
-        self.corrector = (!terms.is_empty()).then(|| {
-            Arc::new(HotwordCorrector::new(
+        let aliases: Vec<(String, String)> = c
+            .hotwords
+            .iter()
+            .flat_map(|h| {
+                h.misheard
+                    .iter()
+                    .map(|m| (m.clone(), h.term.clone()))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        self.corrector = (!terms.is_empty() || !aliases.is_empty()).then(|| {
+            Arc::new(HotwordCorrector::with_aliases(
                 CratePinyin,
                 &terms,
+                &aliases,
                 HotwordConfig {
                     pinyin: c.hotwords_pinyin,
                     ..HotwordConfig::default()

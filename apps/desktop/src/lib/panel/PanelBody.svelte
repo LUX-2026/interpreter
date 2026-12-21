@@ -8,6 +8,8 @@
   import type { SharedDerivedState } from '$lib/stores/shared-derived';
   import type { CloudStatusDto, DefaultInputSnap, DeviceWarningDto } from '$lib/bindings';
   import type { LinkConfigView, MethodScheme, Provider, Scheme } from '$lib/link/scheme';
+  import { modeOf } from '$lib/link/scheme';
+  import { capabilitiesFor } from '$lib/link/capabilities';
   import { speakBlockedByListenSource, type ListenSource, type ListenSourceView } from '$lib/listen/source';
   import DeviceGroup from './DeviceGroup.svelte';
   import ExitGroup from './ExitGroup.svelte';
@@ -220,6 +222,11 @@
   // 会话进行中（票 22）：复用共享派生的既有真值（记录 / 在听 / 一直说），不新起本地布尔。
   // 与主窗 `sessionActive(recording | listen 链 | speak 链)` 同义：本场已按旧链路参数建连，改了下次才生效。
   const sessionActiveNow = (d: SharedDerivedState): boolean => d.recording || d.listen.active || d.onAir;
+  function isGlossaryUnsupported(l: LinkConfigView | null | undefined): boolean {
+    if (!l) return false;
+    if (l.listenScheme !== 'cloud' && l.speakScheme !== 'cloud') return false;
+    return capabilitiesFor(l.provider, modeOf(l)).caps.glossary.state === 'no';
+  }
 
   /** 滚动区底部淡出：还有内容在下方时显示（与字幕窗总结带同款渐变，票 21）。 */
   function updateFade(): void {
@@ -463,6 +470,7 @@
         loading={glossaryLoading}
         error={glossaryError}
         errorMessage={glossaryErrorMessage}
+        unsupported={isGlossaryUnsupported(link)}
         onRetry={onRetryGlossary}
         onToggleTable={onToggleGlossary}
         onOpenSettings={onOpenGlossarySettings}
