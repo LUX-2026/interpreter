@@ -1,12 +1,12 @@
 name: release
 
-# Tag v* (e.g. v1.0.0, v1.1.0-rc.1) -> reuse verified main CI (or run verify) -> single macOS runner
+# Tag vX.Y.Z (e.g. v1.0.0, v1.1.0-rc.1) -> reuse verified main CI (or run verify) -> single macOS runner
 # builds & probes DMG(s) -> Ubuntu attest & GitHub release.
-# Manual run (workflow_dispatch) and weekly schedule default to aarch64 dry runs (nothing published
+# Manual run (workflow_dispatch) defaults to an aarch64 dry run (nothing attested or published
 # unless auto_publish is explicitly enabled on workflow_dispatch).
 on:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
   workflow_dispatch:
     inputs:
       version:
@@ -27,9 +27,10 @@ on:
         description: "Create GitHub release from this manual run (off by default = dry run)"
         type: boolean
         default: false
-  schedule:
-    # Weekly dry run: Sunday 18:23 UTC (Monday 02:23 in Beijing).
-    - cron: "23 18 * * 0"
+      draft:
+        description: "Create the GitHub release as a draft (when auto_publish is enabled)"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -88,7 +89,6 @@ jobs:
 
           if [[ "$GITHUB_EVENT_NAME" == push && "$version" != *-* ]] \
             || [[ "$INPUT_FULL" == true ]] \
-            || [[ "$GITHUB_EVENT_NAME" == schedule ]] \
             || [[ "$version_source" == "tauri.conf.json" ]]; then
             echo 'packs=["minimal","recommended"]' >> "$GITHUB_OUTPUT"
             echo "has_recommended=true" >> "$GITHUB_OUTPUT"
@@ -278,6 +278,13 @@ jobs:
       - name: Fetch bundled models
         if: needs.prepare.outputs.has_recommended == 'true' && steps.models.outputs.cache-hit != 'true'
         run: bash scripts/fetch-models.sh
+      - name: Save speech models (~1.3GB)
+        if: needs.prepare.outputs.has_recommended == 'true' && steps.models.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/models
+          key: ${{ steps.models.outputs.cache-primary-key }}
 
       - name: Install cargo-about
         uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
@@ -287,16 +294,83 @@ jobs:
       - name: Fetch cargo dependencies
         run: cargo fetch --locked
 
+      - name: Import Apple Developer ID certificate (optional)
+        id: signing
+        env:
+          CERT_P12: ${{ secrets.APPLE_SIGNING_CERT_P12 }}
+          CERT_PASS: ${{ secrets.APPLE_SIGNING_CERT_PASSWORD }}
+        run: |
+          if [ -z "$CERT_P12" ]; then
+            echo "apple_signed=false" >> "$GITHUB_OUTPUT"
+            echo "APPLE_SIGNING_CERT_P12 is unset; falling back to --adhoc signing."
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/release-signing.keychain-db"
+          keychain_pw="$(head -c 24 /dev/urandom | base64)"
+          p12_file="$RUNNER_TEMP/cert.p12"
+          printf '%s' "$CERT_P12" | base64 --decode > "$p12_file"
+          security create-keychain -p "$keychain_pw" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_pw" "$keychain"
+          security import "$p12_file" -k "$keychain" -P "$CERT_PASS" -T /usr/bin/codesign
+          rm -f "$p12_file"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_pw" "$keychain"
+          existing_keychains=()
+          while IFS= read -r kc; do
+            kc="${kc//\"/}"
+            kc="${kc#"${kc%%[![:space:]]*}"}"
+            [ -n "$kc" ] && existing_keychains+=("$kc")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$keychain" "${existing_keychains[@]}"
+          sha1="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/{print $2; exit}')"
+          if [ -z "$sha1" ]; then
+            echo "::error::Imported APPLE_SIGNING_CERT_P12 but no Developer ID Application identity was found." >&2
+            exit 1
+          fi
+          echo "PTT_SIGN_SHA1=$sha1" >> "$GITHUB_ENV"
+          echo "APPLE_KEYCHAIN_PATH=$keychain" >> "$GITHUB_ENV"
+          echo "apple_signed=true" >> "$GITHUB_OUTPUT"
+
       - name: Build DMG(s)
         env:
           HAS_REC: ${{ needs.prepare.outputs.has_recommended }}
           ARCH: ${{ needs.prepare.outputs.arch }}
+          APPLE_SIGNED: ${{ steps.signing.outputs.apple_signed }}
         run: |
+          sign_flag=(--adhoc)
+          if [ "$APPLE_SIGNED" = "true" ]; then
+            sign_flag=()
+          fi
           if [ "$HAS_REC" = "true" ]; then
-            bash scripts/build-dmg.sh --pack both --adhoc --arch "$ARCH" \
+            bash scripts/build-dmg.sh --pack both "${sign_flag[@]}" --arch "$ARCH" \
               --e2e-ci-evidence evidence --allow-real-device-missing --allow-yellow
           else
-            bash scripts/build-dmg.sh --pack minimal --adhoc --arch "$ARCH"
+            bash scripts/build-dmg.sh --pack minimal "${sign_flag[@]}" --arch "$ARCH"
+          fi
+
+      - name: Notarize & staple DMG(s) (optional)
+        if: steps.signing.outputs.apple_signed == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_NOTARY_APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
+          TEAM_ID: ${{ secrets.APPLE_NOTARY_TEAM_ID }}
+        run: |
+          if [ -z "$APPLE_ID" ] || [ -z "$APPLE_PASSWORD" ] || [ -z "$TEAM_ID" ]; then
+            echo "Notarization secrets (APPLE_NOTARY_APPLE_ID / APPLE_NOTARY_PASSWORD / APPLE_NOTARY_TEAM_ID) unset; skipping notarytool."
+            exit 0
+          fi
+          for dmg in dist/*/TongChuanXiang-*.dmg; do
+            [ -f "$dmg" ] || continue
+            xcrun notarytool submit "$dmg" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$TEAM_ID" --wait
+            xcrun stapler staple "$dmg"
+            ( cd "$(dirname "$dmg")" && shasum -a 256 "$(basename "$dmg")" > "$(basename "$dmg").sha256" )
+          done
+
+      - name: Cleanup ephemeral signing keychain
+        if: always() && steps.signing.outputs.apple_signed == 'true'
+        run: |
+          if [ -n "${APPLE_KEYCHAIN_PATH:-}" ] && [ -f "$APPLE_KEYCHAIN_PATH" ]; then
+            security delete-keychain "$APPLE_KEYCHAIN_PATH" || true
           fi
 
       - name: Probe selftest (fixture DMG)
@@ -360,6 +434,7 @@ jobs:
   attest:
     name: Attest release artifacts
     needs: [prepare, package]
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.auto_publish == true)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -436,10 +511,12 @@ jobs:
           TAG: ${{ github.ref_name }}
           VER: ${{ needs.prepare.outputs.version }}
           PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+          DRAFT: ${{ inputs.draft }}
           SHA: ${{ github.sha }}
         run: |
           if [ "$EVENT" = "push" ]; then
             flags=(--verify-tag --title "同传箱 $TAG" --notes-file notes.md)
+            is_draft=true
           else
             TAG="v${VER}"
             existing_sha="$(git ls-remote --tags origin "refs/tags/$TAG^{}" "refs/tags/$TAG" \
@@ -453,10 +530,14 @@ jobs:
             else
               flags=(--target "$SHA" --title "同传箱 $TAG" --notes-file notes.md)
             fi
+            is_draft="${DRAFT:-true}"
+          fi
+          if [ "$is_draft" = true ]; then
+            flags+=(--draft)
           fi
           if [ "$PRERELEASE" = true ]; then
             flags+=(--prerelease)
-          else
+          elif [ "$is_draft" != true ]; then
             flags+=(--latest)
           fi
           gh release create "$TAG" dist/TongChuanXiang-*.dmg dist/TongChuanXiang-*.dmg.sha256 \
