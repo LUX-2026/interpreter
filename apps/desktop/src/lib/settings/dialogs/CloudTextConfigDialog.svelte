@@ -61,7 +61,6 @@
     failure: 'single',
     sysmtFallback: true,
   });
-  let seeded = $state('');
   let localError = $state<MessageKey | null>(null);
   let editingKey = $state(false);
   let response = $state<TranslateResponseInfo | null>(null);
@@ -81,7 +80,6 @@
   $effect(() => {
     if (!open) {
       wasOpen = false;
-      seeded = '';
       lastInitialKey = '';
       return;
     }
@@ -93,13 +91,11 @@
         return;
       }
       lastInitialKey = key;
-      seeded = key;
       draft = clone(initial);
       return;
     }
     wasOpen = true;
     lastInitialKey = key;
-    seeded = key;
     draft = clone(initial);
     localError = null;
     editingKey = false;
@@ -263,7 +259,7 @@
     if (ok) {
       draft = { ...draft, hasKey: hasSavedKey || draft.apiKey.trim() !== '', apiKey: '' };
       editingKey = false;
-      seeded = JSON.stringify(draft);
+      lastInitialKey = JSON.stringify(draft);
     }
     return ok;
   }

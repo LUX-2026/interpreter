@@ -48,7 +48,6 @@
   const clone = (v: LocalConfigDraft): LocalConfigDraft => ({ ...v });
   // 初值只作占位；打开时由 `$effect` 从 `initial` 播种，避免把父级快照固定成组件初值。
   let draft = $state<LocalConfigDraft>({ providerId: 'ollama', baseUrl: '', model: '', sysmtFallback: true });
-  let seeded = $state('');
   let localError = $state<MessageKey | null>(null);
   let response = $state<TranslateResponseInfo | null>(null);
   let testState = $state<'idle' | 'running' | 'ok' | 'fail'>('idle');
@@ -62,7 +61,6 @@
   $effect(() => {
     if (!open) {
       wasOpen = false;
-      seeded = '';
       lastInitialKey = '';
       return;
     }
@@ -74,13 +72,11 @@
         return;
       }
       lastInitialKey = key;
-      seeded = key;
       draft = clone(initial);
       return;
     }
     wasOpen = true;
     lastInitialKey = key;
-    seeded = key;
     draft = clone(initial);
     localError = null;
     testState = 'idle';

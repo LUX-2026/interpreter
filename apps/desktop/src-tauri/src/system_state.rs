@@ -760,7 +760,11 @@ impl AppState {
             .get()
             .is_some_and(|h| h.summary_provider().is_some());
 
-        let models_pending = svc.config.onboarding_pending().iter().any(|s| s == "models");
+        let models_pending = svc
+            .config
+            .onboarding_pending()
+            .iter()
+            .any(|s| s == "models");
         static MANIFEST_BROKEN: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
             crate::composition::models_svc::manifest_broken_of(crate::ipc_models::MANIFEST_JSON)
         });

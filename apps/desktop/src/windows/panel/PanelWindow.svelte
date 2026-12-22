@@ -9,7 +9,7 @@
   import { isReadOnlyWriteError, readOnlyWriteMessage } from '$lib/read-only';
   import PanelBody from '$lib/panel/PanelBody.svelte';
   import { clampPanelHeight, panelMaxHeight, visibilityPatch, type GlossaryLike } from '$lib/panel/panel-model';
-  import { tauriQuickApi, tauriQuickEvents } from '$lib/quick/api';
+  import { tauriQuickEvents } from '$lib/quick/api';
   import { asSysPerm, type SysPerm } from '$lib/quick/health';
   import { createSharedState } from '$lib/stores/shared-state.svelte';
   import { displayHotkey } from '$lib/settings/hotkeys/rules';
@@ -145,7 +145,6 @@
           link.listenScheme,
           link.speakScheme,
           link.provider,
-          link.mode,
           linkConsent.gemini,
           linkConsent.doubao,
           (cfg as { link?: { cloud?: unknown } }).link?.cloud,

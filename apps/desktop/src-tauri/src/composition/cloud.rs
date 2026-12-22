@@ -486,8 +486,10 @@ struct CloudShared {
     /// 译音静音解除/销毁唤醒器（消除静音期 50Hz 空转轮询）。
     voice_wake: Arc<(Mutex<()>, std::sync::Condvar)>,
     /// 云端发言出声后写入重播缓存的回调（`Direction::Speak` 注入）。
-    replay_hook: Arc<RwLock<Option<Arc<dyn Fn(u64, Vec<f32>) + Send + Sync>>>>,
+    replay_hook: ReplayHook,
 }
+
+type ReplayHook = Arc<RwLock<Option<Arc<dyn Fn(u64, Vec<f32>) + Send + Sync>>>>;
 
 /// 云端腿的事件出口（晚绑定）：字幕走既有 `ListenSink`，状态走既有 IPC 通道。
 struct CloudOut {
@@ -1207,7 +1209,7 @@ struct CloudLegDeps {
     /// 心跳周期（`link.cloud.keepalive_ms`；`None` = 15s 默认）。仅 Gemini 生效。
     keepalive_ms: Option<u64>,
     audio_cfg: CloudAudioCfg,
-    replay_hook: Arc<RwLock<Option<Arc<dyn Fn(u64, Vec<f32>) + Send + Sync>>>>,
+    replay_hook: ReplayHook,
 }
 
 impl CloudLeg {
@@ -2044,7 +2046,7 @@ pub struct CloudLegSlot {
     /// 槽级订阅者：跨腿持续存在的事件通道（发言定稿桥等）。
     subscribers: Arc<Mutex<Vec<Sender<InterpreterEvent>>>>,
     binder: RwLock<Option<Arc<dyn CloudSlotBinder>>>,
-    replay_hook: Arc<RwLock<Option<Arc<dyn Fn(u64, Vec<f32>) + Send + Sync>>>>,
+    replay_hook: ReplayHook,
 }
 
 impl CloudLegSlot {
@@ -2381,7 +2383,7 @@ impl CloudBuildCtx {
         cfg: &Config,
         direction: Direction,
         speak_gate: Option<Arc<SpeakGate>>,
-        replay_hook: Arc<RwLock<Option<Arc<dyn Fn(u64, Vec<f32>) + Send + Sync>>>>,
+        replay_hook: ReplayHook,
     ) -> Result<Arc<CloudLeg>, BuildFailure> {
         let store = self.store.lock().unwrap_or_else(PoisonError::into_inner);
         build_leg(
@@ -2651,7 +2653,6 @@ pub(crate) fn keepalive_ms(cfg: &Config) -> Option<u64> {
 }
 
 #[allow(clippy::too_many_arguments)]
-#[allow(clippy::too_many_arguments)]
 fn build_leg(
     direction: Direction,
     cfg: &Config,
@@ -2661,7 +2662,7 @@ fn build_leg(
     gate: Arc<EchoGate>,
     clock: Arc<dyn Clock>,
     speak_gate: Option<Arc<SpeakGate>>,
-    replay_hook: Arc<RwLock<Option<Arc<dyn Fn(u64, Vec<f32>) + Send + Sync>>>>,
+    replay_hook: ReplayHook,
     rt: &tokio::runtime::Handle,
 ) -> Result<Arc<CloudLeg>, BuildFailure> {
     let config = cloud_config(cfg, direction, store)?;
@@ -3225,8 +3226,7 @@ impl super::pipeline::PipelineHandle for CloudLifecycle {
                     leg.shared.voice_wake.1.notify_all();
                 }
             }
-            *leg
-                .shared
+            *leg.shared
                 .audio_cfg
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner) =
@@ -3736,7 +3736,10 @@ mod tests {
             usage_row: Mutex::new(None),
             rebuild_error: Mutex::new(None),
             superseded: AtomicBool::new(false),
-            audio_cfg: Mutex::new(CloudAudioCfg::from_config(&Config::default(), Direction::Listen)),
+            audio_cfg: Mutex::new(CloudAudioCfg::from_config(
+                &Config::default(),
+                Direction::Listen,
+            )),
             voice_wake: Arc::new((Mutex::new(()), std::sync::Condvar::new())),
             replay_hook: Arc::new(RwLock::new(None)),
         })

@@ -978,7 +978,7 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
                         &room_mic,
                     ))
                     .with_self_monitor(
-                        Arc::clone(&self_mon) as Arc<dyn crate::speak::outputs::SelfMonitorState>,
+                        Arc::clone(&self_mon) as Arc<dyn crate::speak::outputs::SelfMonitorState>
                     ),
                 ) as Arc<dyn VirtualMicSink>
             }
@@ -1153,7 +1153,10 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
             Arc::clone(&services.session_marker),
             Arc::new(now_unix_ms),
         );
-        rec.set_vad_rebuilder(vcfg, Box::new(move |vc| Box::new(LazyCutter::new(Arc::clone(&vad2), vc))));
+        rec.set_vad_rebuilder(
+            vcfg,
+            Box::new(move |vc| Box::new(LazyCutter::new(Arc::clone(&vad2), vc))),
+        );
         rec
     };
     self_rec.configure(&cfg);
@@ -1201,9 +1204,11 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
     // 用独立线程阻塞收事件；连接关闭即退出，不加锁、不进异步运行时。
     if let Some(rt) = speak.as_ref() {
         let replay_handle = Arc::clone(&rt.handle);
-        cloud.speak.set_replay_hook(Arc::new(move |utt_id, samples| {
-            replay_handle.record_replay(utt_id, samples);
-        }));
+        cloud
+            .speak
+            .set_replay_hook(Arc::new(move |utt_id, samples| {
+                replay_handle.record_replay(utt_id, samples);
+            }));
         let handle = Arc::clone(&rt.handle);
         let slot = Arc::clone(&cloud.speak);
         let rx = ptt_core::interpreter::Interpreter::subscribe(slot.as_ref());
@@ -1335,7 +1340,8 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
     );
     handles.push(pass_life);
     handles.push(Arc::clone(&self_rec) as Arc<dyn PipelineHandle>);
-    handles.push(Arc::new(PrepAsrVadHandle(Arc::clone(&speak_asr_prep))) as Arc<dyn PipelineHandle>);
+    handles
+        .push(Arc::new(PrepAsrVadHandle(Arc::clone(&speak_asr_prep))) as Arc<dyn PipelineHandle>);
     let mode_life = super::mode_wiring::SpeakModeLifecycle::new(&cfg);
     handles.push(Arc::clone(&mode_life) as Arc<dyn PipelineHandle>);
     handles.push(Arc::clone(&mic_pump) as Arc<dyn PipelineHandle>);

@@ -395,8 +395,12 @@ fn llm_fingerprint(cfg: &Config) -> serde_json::Value {
         backends: val_str("llm.backends"),
         local: val_str("llm.local"),
         tr_mode: cfg.get_str("llm.tasks.translate.mode").map(str::to_owned),
-        tr_primary: cfg.get_str("llm.tasks.translate.primary").map(str::to_owned),
-        tr_fallback: cfg.get_str("llm.tasks.translate.fallback").map(str::to_owned),
+        tr_primary: cfg
+            .get_str("llm.tasks.translate.primary")
+            .map(str::to_owned),
+        tr_fallback: cfg
+            .get_str("llm.tasks.translate.fallback")
+            .map(str::to_owned),
         tr_timeout: cfg.get_i64("llm.tasks.translate.timeout_s"),
         min_mode: cfg.get_str("llm.tasks.minutes.mode").map(str::to_owned),
         min_primary: cfg.get_str("llm.tasks.minutes.primary").map(str::to_owned),
@@ -406,7 +410,9 @@ fn llm_fingerprint(cfg: &Config) -> serde_json::Value {
         never_cloud_fallback: cfg.get_bool("llm.never_cloud_fallback"),
         fallback: val_str("llm.fallback"),
         max_retries: cfg.get_i64("translate.max_retries"),
-        fast_model: cfg.get_str("translate.backlog.fast_model").map(str::to_owned),
+        fast_model: cfg
+            .get_str("translate.backlog.fast_model")
+            .map(str::to_owned),
     };
     let mut h = std::collections::hash_map::DefaultHasher::new();
     fp.hash(&mut h);

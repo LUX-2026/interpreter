@@ -41,9 +41,6 @@ fn log_unload(state: &'static str) {
     );
 }
 
-/// 监视任务每 2s 一拍；每 `IDLE_TICK_EVERY` 拍（约 30s）做一次空闲维护。
-
-
 /// 资源/数据位置。
 #[derive(Debug, Clone)]
 pub struct TtsLayout {

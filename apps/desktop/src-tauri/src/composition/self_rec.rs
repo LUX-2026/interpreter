@@ -36,7 +36,8 @@ const SILENCE_PEAK: f32 = 1e-4;
 /// 切句器工厂（生产 = `LazyCutter`，测试 = 能量切句）。
 pub type CutterFactory = Box<dyn FnOnce() -> Box<dyn SentenceCutter> + Send>;
 
-pub type CutterRebuilder = Box<dyn Fn(ptt_audio::VadConfig) -> Box<dyn SentenceCutter> + Send + Sync>;
+pub type CutterRebuilder =
+    Box<dyn Fn(ptt_audio::VadConfig) -> Box<dyn SentenceCutter> + Send + Sync>;
 
 enum FrameJob {
     Frame {

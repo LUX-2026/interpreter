@@ -73,7 +73,7 @@
     return { ok: true, n: integer ? Math.round(n) : n };
   }
 
-  let lastCommitted = $state<number | null>(null);
+  let lastCommitted: number | null = null;
   $effect(() => {
     lastCommitted = value;
   });

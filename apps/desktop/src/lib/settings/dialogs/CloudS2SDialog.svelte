@@ -102,7 +102,6 @@
     },
     consented: { gemini: false, doubao: false },
   });
-  let seeded = $state('');
   let localError = $state<MessageKey | null>(null);
   let editing = $state<Record<string, boolean>>({});
   let fallbackLocal = $state(true);
@@ -136,7 +135,6 @@
   $effect(() => {
     if (!open) {
       wasOpen = false;
-      seeded = '';
       lastInitialKey = '';
       resetTest();
       return;
@@ -147,13 +145,11 @@
       const isDirty = untrack(() => JSON.stringify(draft) !== lastInitialKey);
       lastInitialKey = key;
       if (isDirty) return;
-      seeded = key;
       draft = clone(initial);
       return;
     }
     wasOpen = true;
     lastInitialKey = key;
-    seeded = key;
     draft = clone(initial);
     fallbackLocal = getPath(view, 'link.cloud.fallback_local') !== false;
     keepaliveMs = numOrNull('link.cloud.keepalive_ms');
