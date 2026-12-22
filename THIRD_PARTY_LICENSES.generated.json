@@ -10,7 +10,7 @@
     "x86_64-apple-darwin"
   ],
   "scope": "production dependencies (normal+build); unique by name+version; workspace members excluded",
-  "package_count": 507,
+  "package_count": 506,
   "packages": [
     {
       "name": "Inflector",
@@ -714,7 +714,7 @@
     },
     {
       "name": "fs4",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "license": "MIT OR Apache-2.0"
     },
     {
@@ -774,7 +774,7 @@
     },
     {
       "name": "genai",
-      "version": "0.7.1",
+      "version": "0.7.7",
       "license": "MIT OR Apache-2.0"
     },
     {
@@ -804,7 +804,7 @@
     },
     {
       "name": "global-hotkey",
-      "version": "0.9.0",
+      "version": "0.11.0",
       "license": "Apache-2.0 OR MIT"
     },
     {
@@ -1144,7 +1144,7 @@
     },
     {
       "name": "lzma-rust2",
-      "version": "0.23.0",
+      "version": "0.25.0",
       "license": "Apache-2.0"
     },
     {
@@ -1156,16 +1156,6 @@
       "name": "macos-accessibility-client",
       "version": "0.0.1",
       "license": "MIT OR Apache-2.0"
-    },
-    {
-      "name": "macro_rules_attribute",
-      "version": "0.2.3",
-      "license": "Apache-2.0 OR MIT OR Zlib"
-    },
-    {
-      "name": "macro_rules_attribute-proc_macro",
-      "version": "0.2.3",
-      "license": "Apache-2.0 OR MIT OR Zlib"
     },
     {
       "name": "maplit",
@@ -1214,7 +1204,7 @@
     },
     {
       "name": "mio",
-      "version": "1.2.4",
+      "version": "1.2.6",
       "license": "MIT"
     },
     {
@@ -1624,17 +1614,17 @@
     },
     {
       "name": "regex",
-      "version": "1.13.1",
+      "version": "1.13.2",
       "license": "MIT OR Apache-2.0"
     },
     {
       "name": "regex-automata",
-      "version": "0.4.18",
+      "version": "0.4.19",
       "license": "MIT OR Apache-2.0"
     },
     {
       "name": "regex-syntax",
-      "version": "0.8.11",
+      "version": "0.8.12",
       "license": "MIT OR Apache-2.0"
     },
     {
@@ -1664,7 +1654,7 @@
     },
     {
       "name": "rubato",
-      "version": "5.0.1",
+      "version": "5.1.1",
       "license": "MIT OR Apache-2.0"
     },
     {
@@ -1704,7 +1694,7 @@
     },
     {
       "name": "rustls",
-      "version": "0.23.46",
+      "version": "0.23.49",
       "license": "Apache-2.0 OR ISC OR MIT"
     },
     {
@@ -1779,7 +1769,7 @@
     },
     {
       "name": "serde",
-      "version": "1.0.229",
+      "version": "1.0.230",
       "license": "MIT OR Apache-2.0"
     },
     {
@@ -1789,12 +1779,12 @@
     },
     {
       "name": "serde_core",
-      "version": "1.0.229",
+      "version": "1.0.230",
       "license": "MIT OR Apache-2.0"
     },
     {
       "name": "serde_derive",
-      "version": "1.0.229",
+      "version": "1.0.230",
       "license": "MIT OR Apache-2.0"
     },
     {
@@ -2034,7 +2024,7 @@
     },
     {
       "name": "sysinfo",
-      "version": "0.37.2",
+      "version": "0.40.5",
       "license": "MIT"
     },
     {
@@ -2054,7 +2044,7 @@
     },
     {
       "name": "tar",
-      "version": "0.4.46",
+      "version": "0.4.47",
       "license": "MIT OR Apache-2.0"
     },
     {
@@ -2189,7 +2179,7 @@
     },
     {
       "name": "tokio",
-      "version": "1.54.1",
+      "version": "1.55.0",
       "license": "MIT"
     },
     {
@@ -2201,11 +2191,6 @@
       "name": "tokio-rustls",
       "version": "0.26.6",
       "license": "MIT OR Apache-2.0"
-    },
-    {
-      "name": "tokio-stream",
-      "version": "0.1.19",
-      "license": "MIT"
     },
     {
       "name": "tokio-tungstenite",
@@ -2259,12 +2244,12 @@
     },
     {
       "name": "tracing",
-      "version": "0.1.44",
+      "version": "0.1.45",
       "license": "MIT"
     },
     {
       "name": "tracing-attributes",
-      "version": "0.1.31",
+      "version": "0.1.32",
       "license": "MIT"
     },
     {
@@ -2284,7 +2269,7 @@
     },
     {
       "name": "tracing-subscriber",
-      "version": "0.3.23",
+      "version": "0.3.24",
       "license": "MIT"
     },
     {
@@ -2339,7 +2324,7 @@
     },
     {
       "name": "unicode-segmentation",
-      "version": "1.13.3",
+      "version": "1.14.0",
       "license": "MIT OR Apache-2.0"
     },
     {
@@ -2409,7 +2394,12 @@
     },
     {
       "name": "walkdir",
-      "version": "2.5.0",
+      "version": "2.5.1",
+      "license": "Unlicense OR MIT"
+    },
+    {
+      "name": "walkdir",
+      "version": "3.1.1",
       "license": "Unlicense OR MIT"
     },
     {
@@ -2498,6 +2488,11 @@
       "license": "Apache-2.0 OR MIT"
     },
     {
+      "name": "zeroize_derive",
+      "version": "1.5.0",
+      "license": "Apache-2.0 OR MIT"
+    },
+    {
       "name": "zerotrie",
       "version": "0.2.5",
       "license": "Unicode-3.0"
@@ -2514,7 +2509,7 @@
     },
     {
       "name": "zip",
-      "version": "9.1.2",
+      "version": "9.7.3",
       "license": "MIT"
     },
     {
