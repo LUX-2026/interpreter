@@ -1,6 +1,6 @@
 # CI container image for Ubuntu jobs (ui-smoke, e2e-l1, static, rust-lint).
 # Base matches @playwright/test in apps/desktop/package.json so Chromium + OS .so deps are preinstalled.
-FROM mcr.microsoft.com/playwright:v1.65.2-noble
+FROM mcr.microsoft.com/playwright:v1.66.1-noble
 
 ARG NODE_MAJOR=24
 ARG PNPM_VERSION=11.15.1

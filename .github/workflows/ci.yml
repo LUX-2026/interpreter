@@ -268,9 +268,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.run_frontend == 'true'
     runs-on: ubuntu-latest
-    # Official Playwright v1.65.2 container preinstalls Chromium + OS .so deps, eliminating ~8m40s apt install.
+    # Official Playwright v1.66.1 container preinstalls Chromium + OS .so deps, eliminating ~8m40s apt install.
     container:
-      image: mcr.microsoft.com/playwright:v1.65.2-noble
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -286,8 +286,8 @@ jobs:
       - name: Guard Playwright container version drift
         run: |
           pkg_ver="$(node -p 'require("./apps/desktop/package.json").devDependencies["@playwright/test"]')"
-          if [ "$pkg_ver" != "1.65.2" ]; then
-            echo "::error::@playwright/test in apps/desktop/package.json is '$pkg_ver', but ui-smoke container is pinned to 1.65.2. Update both together." >&2
+          if [ "$pkg_ver" != "1.66.1" ]; then
+            echo "::error::@playwright/test in apps/desktop/package.json is '$pkg_ver', but ui-smoke container is pinned to 1.66.1. Update both together." >&2
             exit 1
           fi
       - run: pnpm -C apps/desktop install --frozen-lockfile
