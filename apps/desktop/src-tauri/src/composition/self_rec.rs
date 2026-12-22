@@ -36,12 +36,15 @@ const SILENCE_PEAK: f32 = 1e-4;
 /// 切句器工厂（生产 = `LazyCutter`，测试 = 能量切句）。
 pub type CutterFactory = Box<dyn FnOnce() -> Box<dyn SentenceCutter> + Send>;
 
+pub type CutterRebuilder = Box<dyn Fn(ptt_audio::VadConfig) -> Box<dyn SentenceCutter> + Send + Sync>;
+
 enum FrameJob {
     Frame {
         samples: Arc<[f32]>,
         rate: u32,
         channels: u16,
     },
+    SetCutter(Box<dyn SentenceCutter>),
     Shutdown,
 }
 
@@ -59,6 +62,7 @@ pub struct SelfRecognizer {
     perf_on: AtomicBool,
     /// 发言正在进行（非 Idle）：「我」识别让位于发言，不抢识别引擎锁。
     speak_busy: Arc<AtomicBool>,
+    vad_rebuilder: Mutex<Option<(ptt_audio::VadConfig, CutterRebuilder)>>,
 }
 
 impl SelfRecognizer {
@@ -113,7 +117,16 @@ impl SelfRecognizer {
             saved,
             perf_on: AtomicBool::new(true),
             speak_busy,
+            vad_rebuilder: Mutex::new(None),
         })
+    }
+
+    /// Register a `VadConfig`-driven cutter rebuilder so `listen.vad.*` hot-reloads take effect.
+    pub fn set_vad_rebuilder(&self, initial: ptt_audio::VadConfig, f: CutterRebuilder) {
+        *self
+            .vad_rebuilder
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some((initial, f));
     }
 
     fn recompute(&self) {
@@ -194,6 +207,23 @@ impl PipelineHandle for SelfRecognizer {
         self.perf_on
             .store(cfg.feature_flags().self_recognition, Ordering::Release);
         self.recompute();
+        let new_vad = crate::speak::vad_config_of(cfg);
+        if let Some(next_cutter) = self
+            .vad_rebuilder
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+            .and_then(|(cur, f)| {
+                if *cur != new_vad {
+                    *cur = new_vad.clone();
+                    Some(f(new_vad))
+                } else {
+                    None
+                }
+            })
+        {
+            let _ = self.tx.try_send(FrameJob::SetCutter(next_cutter));
+        }
     }
 }
 
@@ -213,6 +243,10 @@ fn cut_loop(
             channels,
         } = job
         else {
+            if let FrameJob::SetCutter(next) = job {
+                cutter = next;
+                continue;
+            }
             break;
         };
         let on = enabled.load(Ordering::Acquire);

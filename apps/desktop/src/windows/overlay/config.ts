@@ -3,11 +3,13 @@
 import type { SpeakerColors } from '$lib/speakers/palette';
 
 export type SubtitleShow = 'both' | 'orig' | 'trans';
+export type SubtitleMode = 'overlay' | 'bar';
 export type BgMode = 'dark_translucent' | 'solid' | 'none';
 /** 字幕出字节奏（票 19）：`word` = 逐词流式草稿；`sentence` = 草稿不上屏，定稿整行出现。 */
 export type DraftRhythm = 'word' | 'sentence';
 
 export interface OverlayCfg {
+  mode: SubtitleMode;
   show: SubtitleShow;
   /** 对方（旁听）字幕出字节奏（`subtitle.rhythm.listen`，默认 word＝既有行为）。 */
   rhythmListen: DraftRhythm;
@@ -54,7 +56,9 @@ export const FONT_SIZE_RANGE = [12, 48] as const;
 /** 原文行字号范围（px，与 `subtitle.font_size_raw` 一致）。 */
 export const FONT_SIZE_RAW_RANGE = [10, 40] as const;
 
-export const DEFAULT_OVERLAY_CFG: OverlayCfg = {  show: 'both',
+export const DEFAULT_OVERLAY_CFG: OverlayCfg = {
+  mode: 'overlay',
+  show: 'both',
   rhythmListen: 'word',
   rhythmSpeak: 'word',
   fontSize: 20,
@@ -102,6 +106,7 @@ export function parseOverlayCfg(raw: unknown): OverlayCfg {
   const autoJump = num(o.auto_jump_s, 5, 120, d.autoJumpS, true);
   const lagHint = Math.min(num(o.lag_hint_s, 2, 30, d.lagHintS, true), Math.max(2, autoJump - 1));
   return {
+    mode: oneOf(o.mode, ['overlay', 'bar'], d.mode),
     show: oneOf(o.show, ['both', 'orig', 'trans'], d.show),
     rhythmListen: oneOf(rhythm.listen, ['word', 'sentence'], d.rhythmListen),
     rhythmSpeak: oneOf(rhythm.speak, ['word', 'sentence'], d.rhythmSpeak),

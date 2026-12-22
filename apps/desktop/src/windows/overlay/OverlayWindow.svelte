@@ -229,8 +229,9 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
     await (kind === 'size' ? frame.resetSize() : frame.resetPosition());
   }
 
-  let barMode = $state(false);
-  function onModeChanged(p: OverlayModeChangedData) { barMode = p.mode === 'bar'; }
+  let degradedBarMode = $state(false);
+  const barMode = $derived(cfg.mode === 'bar' || degradedBarMode);
+  function onModeChanged(p: OverlayModeChangedData) { degradedBarMode = p.mode === 'bar'; }
   $effect(() => { const on = barMode; untrack(() => void (async () => { await fit?.release(); await frame?.topBar(on); })()); });
   let barCopied = $state(false);
   async function copyBar() {

@@ -925,6 +925,9 @@ impl LlmHub {
 
     /// 配置快照到达：路由器相关片段变了才重建（返回是否重建）。
     pub fn configure(&self, cfg: &Config) -> bool {
+        self.translator
+            .outbound()
+            .set_enabled(cfg.get_bool("privacy.log_outbound").unwrap_or(true));
         match self.claim_if_changed(cfg) {
             Some(gen) => {
                 self.build(cfg, gen);
@@ -937,6 +940,9 @@ impl LlmHub {
     /// 同 [`Self::configure`]，但重建放到后台线程做（重建含会话库全表扫描，不得拖慢调用方：
     /// 调用方是状态机分发线程，全停路径也要经过它）。返回是否已触发重建。
     pub fn configure_in_background(self: &Arc<Self>, cfg: &Config) -> bool {
+        self.translator
+            .outbound()
+            .set_enabled(cfg.get_bool("privacy.log_outbound").unwrap_or(true));
         let Some(gen) = self.claim_if_changed(cfg) else {
             return false;
         };
