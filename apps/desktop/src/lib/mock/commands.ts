@@ -521,14 +521,22 @@ export function handlers(sc: Scenario, config: Record<string, unknown>, emit: Em
 
   const applySetConfig = (a: Record<string, unknown>) => {
     const p = (a.patch ?? {}) as Record<string, unknown>;
-    const FORBIDDEN = new Set(['__proto__', 'constructor', 'prototype']);
     const merge = (t: Record<string, unknown>, s: Record<string, unknown>) => {
       for (const [k, v] of Object.entries(s)) {
-        if (FORBIDDEN.has(k) || !Object.prototype.hasOwnProperty.call(s, k)) continue;
-        if (v && typeof v === 'object' && !Array.isArray(v) && t[k] && typeof t[k] === 'object' && !Array.isArray(t[k])) {
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+        if (!Object.prototype.hasOwnProperty.call(s, k)) continue;
+        if (
+          v &&
+          typeof v === 'object' &&
+          !Array.isArray(v) &&
+          Object.prototype.hasOwnProperty.call(t, k) &&
+          t[k] &&
+          typeof t[k] === 'object' &&
+          !Array.isArray(t[k])
+        ) {
           merge(t[k] as Record<string, unknown>, v as Record<string, unknown>);
         } else {
-          t[k] = v;
+          Object.defineProperty(t, k, { value: v, writable: true, enumerable: true, configurable: true });
         }
       }
     };
