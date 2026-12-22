@@ -9,7 +9,7 @@ description = "同传箱端到端测试：度量库、虚拟设备音频 IO、ap
 requires-python = ">=3.11,<3.14"
 dependencies = [
   "numpy>=2.0,<3",          # BSD-3，音频数组
-  "soundfile>=0.13,<0.14",  # BSD-3，wav 读写（libsndfile，macOS wheel 自带）
+  "soundfile>=0.13,<0.15",  # BSD-3，wav 读写（libsndfile，macOS wheel 自带）
   "rapidfuzz>=3.9,<4",      # MIT，归一化编辑距离（CER/WER 相似度）
   "pytest>=9.0.3,<10",      # MIT, test framework (9.0.3 fixes GHSA-6w46-j5rx-g56g tmpdir)
   "tomli-w>=1.0,<2",        # MIT，写 toml（阈值标定回写）
@@ -19,13 +19,13 @@ dependencies = [
 # L3 真实设备：sounddevice 需要系统 PortAudio（wheel 自带）；pyobjc-Quartz 只在 --real-input（CGEvent）时用。
 device = [
   "sounddevice>=0.5,<0.6",                 # MIT，向指定设备播放/录制
-  "pyobjc-framework-Quartz>=10,<13; sys_platform == 'darwin'",  # MIT，CGEvent / 窗口/空闲时间查询
-  "pyobjc-framework-AVFoundation>=10,<13; sys_platform == 'darwin'",  # MIT，读麦克风授权状态（doctor 只读）
+  "pyobjc-framework-Quartz>=10,<14; sys_platform == 'darwin'",  # MIT，CGEvent / 窗口/空闲时间查询
+  "pyobjc-framework-AVFoundation>=10,<14; sys_platform == 'darwin'",  # MIT，读麦克风授权状态（doctor 只读）
 ]
 # 本地离线转写（与 scripts/py/transcribe_ref.py 同模型）；L1 不需要。
 asr = [
-  "sherpa-onnx>=1.13,<2",                  # Apache-2.0，项目已采纳（语音模型运行时）
-  "sherpa-onnx-core>=1.13,<2",             # Apache-2.0，提供 libonnxruntime（wheel 不自带，缺它 import 会失败）
+  "sherpa-onnx>=1.13,<3",                  # Apache-2.0，项目已采纳（语音模型运行时）
+  "sherpa-onnx-core>=1.13,<3",             # Apache-2.0，提供 libonnxruntime（wheel 不自带，缺它 import 会失败）
 ]
 
 [tool.uv]

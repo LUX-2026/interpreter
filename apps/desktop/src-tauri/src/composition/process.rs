@@ -11,18 +11,26 @@ use ptt_core::session::instance::{ProcError, ProcInfo, ProcessControl};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, Signal, System};
 
 /// sysinfo 实现。每次 probe 只刷新目标 pid，开销很小。
-#[derive(Default)]
 pub struct SysProcessControl {
-    sys: Mutex<System>,
+    sys: Mutex<Option<System>>,
+}
+
+impl Default for SysProcessControl {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl SysProcessControl {
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            sys: Mutex::new(System::new().ok()),
+        }
     }
 
     fn with_process<T>(&self, pid: u32, f: impl FnOnce(&sysinfo::Process) -> T) -> Option<T> {
-        let mut sys = self.sys.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = self.sys.lock().unwrap_or_else(|e| e.into_inner());
+        let sys = guard.as_mut()?;
         let p = Pid::from_u32(pid);
         sys.refresh_processes_specifics(
             ProcessesToUpdate::Some(&[p]),
@@ -78,9 +86,8 @@ pub struct SysDiskProbe {
 impl ptt_capability::wizard_steps::DiskProbe for SysDiskProbe {
     fn free_bytes(&self) -> Option<u64> {
         let dir = std::fs::canonicalize(&self.dir).unwrap_or_else(|_| self.dir.clone());
-        let disks = sysinfo::Disks::new_with_refreshed_list();
+        let disks = sysinfo::Disks::new_with_refreshed_list().ok()?;
         disks
-            .list()
             .iter()
             .filter(|d| dir.starts_with(d.mount_point()))
             .max_by_key(|d| d.mount_point().as_os_str().len())

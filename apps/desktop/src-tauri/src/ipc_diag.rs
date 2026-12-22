@@ -603,10 +603,12 @@ fn selftest_findings(state: &AppState, now: i64) -> (Vec<Finding>, Section) {
 fn env_section(state: &AppState, tier: Option<&str>) -> (Section, Vec<Finding>) {
     let mut sec = Section::new("系统与应用");
     let mut findings = Vec::new();
-    let mut sys = sysinfo::System::new();
-    sys.refresh_memory();
-    sys.refresh_cpu_all();
-    let mem_gb = sys.total_memory() / (1 << 30);
+    let mut sys = sysinfo::System::new().ok();
+    if let Some(sys) = sys.as_mut() {
+        sys.refresh_memory();
+        sys.refresh_cpu_all();
+    }
+    let mem_gb = sys.as_ref().map_or(0, |s| s.total_memory() / (1 << 30));
     sec.row("同传箱版本", env!("CARGO_PKG_VERSION"));
     sec.row(
         "构建类型",
@@ -618,13 +620,13 @@ fn env_section(state: &AppState, tier: Option<&str>) -> (Section, Vec<Finding>) 
     );
     sec.row(
         "操作系统",
-        sysinfo::System::long_os_version().unwrap_or_else(|| "未知".into()),
+        sysinfo::System::long_os_version().unwrap_or_else(|_| "未知".into()),
     );
     sec.row("架构", std::env::consts::ARCH);
     sec.row(
         "处理器",
-        sys.cpus()
-            .first()
+        sys.as_ref()
+            .and_then(|s| s.cpus().first())
             .map_or("未知".to_string(), |c| c.brand().to_string()),
     );
     sec.row(
@@ -634,23 +636,23 @@ fn env_section(state: &AppState, tier: Option<&str>) -> (Section, Vec<Finding>) 
     sec.row("内存", format!("{mem_gb} GB"));
     sec.row("机器档位", tier.unwrap_or("未判定"));
     if let Some(dir) = state.services().data_dir.as_deref() {
-        let disks = sysinfo::Disks::new_with_refreshed_list();
-        let best = disks
-            .list()
-            .iter()
-            .filter(|d| dir.starts_with(d.mount_point()))
-            .max_by_key(|d| d.mount_point().as_os_str().len());
-        if let Some(d) = best {
-            let free_gb = d.available_space() / (1 << 30);
-            sec.row("数据目录所在磁盘剩余", format!("{free_gb} GB"));
-            if free_gb < 5 {
-                findings.push(Finding::new(
-                    "disk",
-                    Level::Warn,
-                    "磁盘空间",
-                    &format!("数据目录所在磁盘只剩 {free_gb} GB。"),
-                    Some("清理磁盘；录音/模型下载/会话库都可能因空间不足失败。"),
-                ));
+        if let Ok(disks) = sysinfo::Disks::new_with_refreshed_list() {
+            let best = disks
+                .iter()
+                .filter(|d| dir.starts_with(d.mount_point()))
+                .max_by_key(|d| d.mount_point().as_os_str().len());
+            if let Some(d) = best {
+                let free_gb = d.available_space() / (1 << 30);
+                sec.row("数据目录所在磁盘剩余", format!("{free_gb} GB"));
+                if free_gb < 5 {
+                    findings.push(Finding::new(
+                        "disk",
+                        Level::Warn,
+                        "磁盘空间",
+                        &format!("数据目录所在磁盘只剩 {free_gb} GB。"),
+                        Some("清理磁盘；录音/模型下载/会话库都可能因空间不足失败。"),
+                    ));
+                }
             }
         }
     }
@@ -832,11 +834,10 @@ pub fn collect_blocking<R: tauri::Runtime>(
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
-    let mem_gb = {
-        let mut sys = sysinfo::System::new();
+    let mem_gb = sysinfo::System::new().ok().map_or(0, |mut sys| {
         sys.refresh_memory();
         u32::try_from(sys.total_memory() / (1 << 30)).unwrap_or(u32::MAX)
-    };
+    });
     let devices = p.output.list_devices().unwrap_or_default();
     let vmic_present = p.vmic.guide_state().is_ready();
     let tier = crate::ipc_auto::effective_tier(&cfg, svc.bench.cached().as_ref());
