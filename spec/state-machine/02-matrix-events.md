@@ -26,7 +26,7 @@
 ## 并发与模型共享规则
 1. listen 与 speak **共享同一个 SenseVoice 实例**，识别请求经单一 `AsrScheduler` 串行：speak 请求优先级高于 listen（listen 在途段可被推迟≤1 段；推迟超过 `pipeline.asr_queue_max` 时按 audio-pipeline §4：音频落盘、后台补识别，不丢）。
 2. TTS 同一时刻仅一个合成任务；speak 合成优先于 listen 朗读合成（listen 朗读合成排队，不取消）。**speak 后台槽（仅常用语现翻）**：`PhraseLive/QuickPhraseSend` 在识别/翻译/合成中开始时，前一句转后台槽按 `utt_id` 继续；后台句的合成与播放由 app 层按 `utt_id` 串行排队（同一时刻仍只有一个合成任务、一个播放任务），全局 `phase` 只代表当前句。**发言键在识别/翻译/合成/发送中一律忽略**（发 `hotkey_busy{processing}`），不转后台槽。
-3. 同时最多 2 个活跃会话链路（listen+speak 各 1）；第二个 `session_start` 在已有会话时返回 `E_INTERNAL`("session_already_active")。**V2：会话 = 记录区间**——`Phase`/旁听/发言/字幕与 `session_id` 解耦：应用启动即起旁听（`listen_boot`，无 `session_id`），`session_start/end`（= `record_set`）只开/关落库区间，旁听链路不重置、不停采集；未 boot 的旧路径下 `session_start/end` 仍连带起停旁听。即时总结自动建的 `source="summary"` 记录走同一条链路通知（`PipelineHandle::session_started/ended(id)`，让旁听落库与纪要线程工作），但**不进入** `SessionCore` 的会话相位、不设置快照 `session_id`、不发 `record_changed`；它和真实记录互斥（开真实记录前先结束自动记录），因此不改变上面的“最多 1 条记录”不变式。
+3. 同时最多 2 个活跃会话链路（listen+speak 各 1）；第二个 `session_start` 在已有会话时返回 `E_INTERNAL`("session_already_active")。**V2：会话 = 记录区间**——`Phase`/旁听/发言/字幕与 `session_id` 解耦：应用启动即起旁听（`listen_boot`，无 `session_id`），`session_start/end`（= `record_set`）只开/关落库区间，旁听链路不重置、不停采集；未 boot 的旧路径下 `session_start/end` 仍连带起停旁听。及时总结（`llm.tasks.minutes.enabled`）依赖真实记录会话：开启及时总结时联动开启记录（`record_set(true)`），关闭记录时联动关闭 `llm.tasks.minutes.enabled`。
 4. 会话音频缓冲（供手动重识别）上限：内存环形 60s + 磁盘缓存 `<AppData>/cache/session_audio/` 上限 `privacy.audio_cache_mb`（默认 500MB，超限删最旧；会话结束且保存关闭时立即清除）。
 
 ## 核心事件与动作（Rust 草案；`core` crate，纯函数式状态迁移，便于单测）

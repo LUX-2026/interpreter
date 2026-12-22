@@ -713,6 +713,22 @@ describe('语言与术语表', () => {
     await fireEvent.click(screen.getByTestId('panel-glossary-settings'));
     expect(onOpenGlossarySettings).toHaveBeenCalledTimes(1);
   });
+
+  it('当前云端模式不支持术语表（如 Gemini translate）时就地提示不支持', () => {
+    render(
+      PanelBody,
+      props({
+        link: {
+          listenScheme: 'cloud',
+          speakScheme: 'local',
+          provider: 'gemini',
+          geminiMode: 'translate',
+          doubaoMode: 's2s',
+        },
+      }),
+    );
+    expect(screen.getByTestId('panel-glossary-unsupported')).toHaveTextContent('当前云端模式不生效');
+  });
 });
 
 describe('出口', () => {

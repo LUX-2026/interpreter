@@ -15,6 +15,8 @@
   import { sessionTitle } from '$lib/settings/history/logic';
   import { displayTitle } from '$lib/history/logic';
   import { getReadOnlyInfo } from '$lib/read-only';
+  import { commands } from '$lib/bindings';
+  import { unwrap } from '$lib/ipc';
   import type { SessionSummary } from '$lib/settings/history/types';
   import MinutesPanel from './MinutesPanel.svelte';
   import { createMinutesServices, type MinutesApi, type MinutesSnapshot } from './services';
@@ -78,6 +80,10 @@
   async function toggle(next: boolean) {
     toggleFailed = null;
     try {
+      if (next && recording === false) {
+        unwrap(await commands.recordSet(true));
+        onStartRecord?.();
+      }
       await realSettingsServices.patch('llm.tasks.minutes.enabled', next);
       on = next;
     } catch (e) {

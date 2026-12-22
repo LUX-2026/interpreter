@@ -143,7 +143,8 @@ impl SessionCore {
             // 记录**不是**启动采集的消费者（G07：开始记录本身不拉起采集）。
             // 记录开着时收起字幕要保持采集见 `record_keeps_capture`。
             record: false,
-            minutes: cfg.get_bool("llm.tasks.minutes.enabled").unwrap_or(false),
+            minutes: self.session_id.is_some()
+                && cfg.get_bool("llm.tasks.minutes.enabled").unwrap_or(false),
         }
     }
 

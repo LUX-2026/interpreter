@@ -450,6 +450,8 @@ pub(super) struct Utt {
     pub(super) prompt_wait_deadline: Option<Instant>,
     /// 是否已记过「首译上屏」（第一段译文草稿真的出现在屏幕；不是定稿到达）。
     pub(super) tr_first_shown: bool,
+    /// 本句实时翻译已因不可重试/未配置/鉴权/额度/系统翻译不支持而终局失败：落库直接记 `Stage::Failed`，不阻塞纪要摄取。
+    pub(super) tr_failed: bool,
     /// 逐句判方向（`lang.per_sentence`）判定这句已是我的语言：不调翻译，原文直接作译文。
     pub(super) same_lang: bool,
     /// 该句实际使用的翻译引擎（`Some("system_mt")` = 系统翻译兜底）；一旦标出不被后续补译改写。
@@ -769,6 +771,7 @@ impl ListenScheme {
 struct HotwordEntry {
     term: String,
     target: String,
+    misheard: Vec<String>,
 }
 
 /// `link.listen.apps`：去空白、去空项、保序去重（bundle id 大小写敏感）。
@@ -803,6 +806,17 @@ fn parse_hotwords(c: &Config) -> Vec<HotwordEntry> {
         })
         .filter_map(|h| {
             let term = h.get("term")?.as_str()?.trim().to_string();
+            let misheard = h
+                .get("misheard")
+                .and_then(|m| m.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str())
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default();
             (!term.is_empty()).then(|| HotwordEntry {
                 term,
                 target: h
@@ -811,6 +825,7 @@ fn parse_hotwords(c: &Config) -> Vec<HotwordEntry> {
                     .unwrap_or_default()
                     .trim()
                     .to_string(),
+                misheard,
             })
         })
         .collect()
@@ -1885,10 +1900,21 @@ impl Actor {
     /// 热词变了（含开关/拼音开关）：重建识别后校正器与翻译提示词热词（B93、V2-10）。
     fn rebuild_hotwords(&mut self, c: &Cfg) {
         let terms: Vec<String> = c.hotwords.iter().map(|h| h.term.clone()).collect();
-        self.corrector = (!terms.is_empty()).then(|| {
-            Arc::new(HotwordCorrector::new(
+        let aliases: Vec<(String, String)> = c
+            .hotwords
+            .iter()
+            .flat_map(|h| {
+                h.misheard
+                    .iter()
+                    .map(|m| (m.clone(), h.term.clone()))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        self.corrector = (!terms.is_empty() || !aliases.is_empty()).then(|| {
+            Arc::new(HotwordCorrector::with_aliases(
                 CratePinyin,
                 &terms,
+                &aliases,
                 HotwordConfig {
                     pinyin: c.hotwords_pinyin,
                     ..HotwordConfig::default()
@@ -3527,6 +3553,7 @@ impl Actor {
                 translatable_at: Instant::now(),
                 prompt_wait_deadline: None,
                 tr_first_shown: false,
+                tr_failed: false,
                 same_lang: false,
                 engine: None,
                 seg_start_sample: s.start_sample,
@@ -4187,6 +4214,7 @@ impl Actor {
                     translatable_at: Instant::now(),
                     prompt_wait_deadline: None,
                     tr_first_shown: false,
+                    tr_failed: false,
                     same_lang: false,
                     engine: None,
                     seg_start_sample: 0,
@@ -5258,6 +5286,8 @@ impl Actor {
                 row.translated.clone_from(&u.dst);
                 row.tr_status = if u.dst.is_some() {
                     Stage::Done
+                } else if u.tr_failed {
+                    Stage::Failed
                 } else {
                     Stage::Pending
                 };
@@ -5424,7 +5454,11 @@ impl Actor {
                     // （实时失败时已发 TranslationPending + 落库），立即继续后面的句子，不占队头。
                     TrKind::SystemMtPack | TrKind::SystemMtUnsupported => {
                         if let Some(i) = self.backfill.iter().position(|b| b.utt == utt) {
-                            self.backfill.remove(i);
+                            if let Some(item) = self.backfill.remove(i) {
+                                if let Some(sid) = item.store_id {
+                                    self.mark_backfill_failed(&[sid]);
+                                }
+                            }
                         }
                         tracing::warn!(
                             target: "ptt::listen",
@@ -5435,7 +5469,13 @@ impl Actor {
                     }
                     // 整体状态类：换时间也不会好，停下自动补译（`bf_retry_at = None`），等联网边沿、
                     // 配置变化或用户手动重试再恢复；不按定时器每 15s 反复打。
+                    // 同时把队列里已入库的句标记为 `Stage::Failed`，避免纪要摄取因 `Pending` 队头阻塞 30 秒。
                     TrKind::Auth | TrKind::Quota | TrKind::Unconfigured | TrKind::BreakerOpen => {
+                        let sids: Vec<i64> =
+                            self.backfill.iter().filter_map(|b| b.store_id).collect();
+                        if !sids.is_empty() {
+                            self.mark_backfill_failed(&sids);
+                        }
                         tracing::info!(
                             target: "ptt::listen",
                             kind = ?e.kind,
@@ -5460,6 +5500,33 @@ impl Actor {
         }
     }
 
+    fn mark_backfill_failed(&mut self, store_ids: &[i64]) {
+        if store_ids.is_empty() {
+            return;
+        }
+        let now = self.d.clock.now_ms();
+        if !self.save.should_attempt(now) {
+            return;
+        }
+        let res = crate::blocking::run_blocking(|| {
+            let mut store = self
+                .d
+                .store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for &sid in store_ids {
+                store.set_tr_status(sid, Stage::Failed)?;
+            }
+            Ok(())
+        });
+        if let Err(err) = &res {
+            if !self.save.is_paused() {
+                tracing::warn!(target: "ptt::listen", err = %err, "mark backfill failed status failed");
+            }
+        }
+        self.note_save_result(&res, now);
+    }
+
     /// 补译失败记账（见 `on_backfill_done`）。
     fn note_backfill_failure(&mut self, utt: u64, kind: ptt_translate::TrKind) {
         let Some(i) = self.backfill.iter().position(|b| b.utt == utt) else {
@@ -5468,7 +5535,11 @@ impl Actor {
         self.backfill[i].fails += 1;
         let fails = self.backfill[i].fails;
         if kind == ptt_translate::TrKind::Bad && fails >= BACKFILL_BAD_MAX {
-            self.backfill.remove(i);
+            if let Some(item) = self.backfill.remove(i) {
+                if let Some(sid) = item.store_id {
+                    self.mark_backfill_failed(&[sid]);
+                }
+            }
             tracing::warn!(target: "ptt::listen", "backfill gave up on an unparsable/rejected sentence");
         } else if fails >= BACKFILL_ROTATE_AFTER && i + 1 < self.backfill.len() {
             if let Some(mut it) = self.backfill.remove(i) {
@@ -5867,6 +5938,7 @@ mod helper_tests {
             translatable_at: Instant::now(),
             prompt_wait_deadline: None,
             tr_first_shown: false,
+            tr_failed: false,
             same_lang: false,
             engine: None,
             seg_start_sample: 0,

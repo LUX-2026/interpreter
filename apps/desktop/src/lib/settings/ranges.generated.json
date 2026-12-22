@@ -135,16 +135,6 @@
       }
     },
     "tasks": {
-      "background": {
-        "max_chars": {
-          "maximum": 1000,
-          "minimum": 80
-        },
-        "timeout_s": {
-          "maximum": 180,
-          "minimum": 5
-        }
-      },
       "minutes": {
         "interval_min": {
           "maximum": 15,

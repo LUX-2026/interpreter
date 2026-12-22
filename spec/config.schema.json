@@ -1965,62 +1965,6 @@
                   "description": "纪要输出语言。follow_subtitle=跟随字幕目标语言，并按本次送入纪要的文本自动判主导语种（zh/en）：加权样本≥20 且主导占比≥0.6 才采用，样本不足或中英各半回退字幕目标语言；显式语言代码优先，永不自动改写"
                 }
               }
-            },
-            "background": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "mode": {
-                  "enum": [
-                    "cloud",
-                    "local",
-                    "primary_fallback"
-                  ],
-                  "default": "cloud",
-                  "description": "cloud=仅云 | local=仅本地 | primary_fallback=主备"
-                },
-                "primary": {
-                  "type": "string",
-                  "default": "deepseek",
-                  "description": "llm.backends 的键名"
-                },
-                "fallback": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "default": null,
-                  "description": "备用后端键名；null=无"
-                },
-                "follow": {
-                  "type": "boolean",
-                  "default": false,
-                  "description": "跟随主服务：为真时本任务沿用 llm.tasks.translate 的方式与主/备后端，忽略本任务的 mode/primary/fallback"
-                },
-                "timeout_s": {
-                  "type": "integer",
-                  "default": 30,
-                  "minimum": 5,
-                  "maximum": 180,
-                  "description": "自动会议背景单次请求超时；与翻译分开（`llm.tasks.translate.timeout_s`）；对应 `GenaiTranslator` 的请求超时"
-                },
-                "enabled": {
-                  "type": "boolean",
-                  "default": true
-                },
-                "max_chars": {
-                  "type": "integer",
-                  "default": 300,
-                  "minimum": 80,
-                  "maximum": 1000,
-                  "description": "自动段+固定段合计上限（字）；统一口径：固定 ≤80 + 自动 ≤220 = 300"
-                },
-                "pinned": {
-                  "type": "boolean",
-                  "default": false,
-                  "description": "固定后自动段不再被模型更新"
-                }
-              }
             }
           }
         },

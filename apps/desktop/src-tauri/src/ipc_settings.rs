@@ -106,6 +106,18 @@ pub(crate) fn after_change(app: &AppHandle, state: &AppState, old: &Config, new:
     {
         crate::apply_log_policy(app, new);
     }
+    // 开启及时总结时先联动开启记录（取消 source='summary' 半状态），再派发 config_changed 让 Consumers::minutes 立即拉起采集。
+    if minutes_mode_transition(old, new) == Some(true)
+        && state.snapshot().session_id.is_none()
+        && state.is_live()
+    {
+        match state.record_set(true) {
+            Ok((_, rec_applied)) => emit_applied(app, &rec_applied),
+            Err(err) => {
+                tracing::warn!(target: "ptt::app", code = ?err.code, "failed to auto-start recording for minutes.enabled");
+            }
+        }
+    }
     let lan_captions_changed = keys.iter().any(|k| k.starts_with("lan_captions."));
     let mut applied = if keys.is_empty() {
         state.dispatch_none()
@@ -121,10 +133,6 @@ pub(crate) fn after_change(app: &AppHandle, state: &AppState, old: &Config, new:
         applied.events.push(o);
     }
     emit_applied(app, &applied);
-    // WB-2（票 28）：及时总结开关变化时同步“无记录也落库”的总结记录；记录开关本身不变。
-    if minutes_mode_transition(old, new).is_some() {
-        state.minutes_capture_sync();
-    }
     // V2-11 / M9：启动时才读一次的键（运行态不重建）统一给一行「重开应用后生效」提示，别让用户以为改了就生效。
     if let Some(toast) = restart_hint {
         crate::ipc::emit_outbound(app, &crate::ipc::Outbound::QuickToast(toast));
@@ -2218,6 +2226,15 @@ pub fn list_sessions(
     ))
 }
 
+fn map_history_store_err(e: ptt_store::StoreError) -> AppErrorDto {
+    match e {
+        ptt_store::StoreError::ReadOnly => {
+            AppError::with_detail(ErrorCode::Db, "store_read_only".to_string()).into()
+        }
+        other => AppError::with_detail(ErrorCode::Db, format!("{other}")).into(),
+    }
+}
+
 /// 改一场的名称；空白恢复默认名（行内仍显示时间）。名称最多 100 字。
 #[tauri::command]
 #[specta::specta]
@@ -2233,29 +2250,27 @@ pub fn rename_session(
         .unwrap_or_else(PoisonError::into_inner);
     store
         .rename_session(id, title.as_deref())
-        .map_err(|e| AppError::with_detail(ErrorCode::Db, format!("{e}")))?;
+        .map_err(map_history_store_err)?;
     // 用户亲手改名（含清空）后，进行中的纪要驱动不再让模型草稿写回标题（SPEC-MT-02）。
     if let Some(hub) = state.services().minutes.get() {
         hub.note_title_user_edited(id);
     }
-    let session = store
-        .get_session(id)
-        .map_err(|e| AppError::with_detail(ErrorCode::Db, format!("{e}")))?;
+    let session = store.get_session(id).map_err(map_history_store_err)?;
     Ok(crate::composition::history_svc::session_summary(
         &**store, &session,
     ))
 }
 
-/// 记录进行中（显式记录或自动建的总结记录）时，删除/清空必须被拒绝，前端据此提示「这场还在记录」。
-fn history_is_running(session_id: Option<u64>, summary_record_id: Option<u64>) -> bool {
-    session_id.is_some() || summary_record_id.is_some()
+/// 记录进行中时，删除/清空必须被拒绝，前端据此提示「这场还在记录」。
+fn history_is_running(session_id: Option<u64>) -> bool {
+    session_id.is_some()
 }
 
 /// 清空全部历史（运行中的记录不可清空；清空不可恢复）。
 #[tauri::command]
 #[specta::specta]
 pub fn clear_history(state: State<'_, AppState>) -> Res<()> {
-    if history_is_running(state.snapshot().session_id, state.summary_record_id()) {
+    if history_is_running(state.snapshot().session_id) {
         return Err(AppError::internal("session_running").into());
     }
     let mut store = state
@@ -2263,13 +2278,10 @@ pub fn clear_history(state: State<'_, AppState>) -> Res<()> {
         .store
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    store
-        .clear_all()
-        .map_err(|e| AppError::with_detail(ErrorCode::Db, format!("{e}")))?;
-    store
-        .scrub_deleted()
-        .map_err(|e| AppError::with_detail(ErrorCode::Db, format!("{e}")))?;
+    let audio_paths = store.clear_all().map_err(map_history_store_err)?;
+    store.scrub_deleted().map_err(map_history_store_err)?;
     drop(store);
+    let _ = privacy_svc::delete_audio_files(state.services().data_dir.as_deref(), &audio_paths);
     // 回填日志已随 `clear_all` 的会话删除在库里级联清掉（v14）；这里只剩内存里的编辑撤销栈要清。
     state.services().history_edits.clear();
     Ok(())
@@ -2284,10 +2296,6 @@ pub fn delete_session(state: State<'_, AppState>, id: i64) -> Res<()> {
         .session_id
         .and_then(|s| i64::try_from(s).ok())
         == Some(id)
-        || state
-            .summary_record_id()
-            .and_then(|s| i64::try_from(s).ok())
-            == Some(id)
     {
         return Err(AppError::internal("session_running").into());
     }
@@ -2297,7 +2305,7 @@ pub fn delete_session(state: State<'_, AppState>, id: i64) -> Res<()> {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .delete_session(id)
-        .map_err(|e| AppError::with_detail(ErrorCode::Db, format!("{e}")).into());
+        .map_err(map_history_store_err);
     if r.is_ok() {
         // 回填日志（v14）随会话删除在库里级联清掉；编辑撤销栈仍在内存，需显式清。
         state.services().history_edits.forget_session(id);
@@ -2347,11 +2355,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn history_clear_is_blocked_while_recording_or_summary_record_is_live() {
-        assert!(!history_is_running(None, None));
-        assert!(history_is_running(Some(7), None));
-        assert!(history_is_running(None, Some(9)));
-        assert!(history_is_running(Some(7), Some(9)));
+    fn history_clear_is_blocked_while_recording_is_live() {
+        assert!(!history_is_running(None));
+        assert!(history_is_running(Some(7)));
+    }
+
+    #[test]
+    fn map_history_store_err_maps_readonly_to_store_read_only() {
+        let dto = map_history_store_err(ptt_store::StoreError::ReadOnly);
+        assert_eq!(dto.detail.as_deref(), Some("store_read_only"));
     }
 
     #[test]

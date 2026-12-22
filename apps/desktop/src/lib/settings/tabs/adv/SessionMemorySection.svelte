@@ -28,7 +28,7 @@
   } = $props();
 
   type Route = 'cloud' | 'local' | 'primary_fallback';
-  type Task = 'minutes' | 'background';
+  type Task = 'minutes';
   const disabled = $derived(!ready);
   const linkView = $derived(readLinkConfig(view as Record<string, unknown> | null));
   const bgCapPill = $derived.by(() => {
@@ -229,6 +229,7 @@
     <SettingRow
       title={t('settings.tr.bg.fixed.row')}
       description={t('settings.tr.bg.fixed.desc')}
+      capPill={bgCapPill}
       testid="set-adv-memory-bg-fixed"
       path="background.fixed"
     >
@@ -263,37 +264,6 @@
         onchange={(v) => void patch('llm.tasks.translate.use_background', v, 'set-adv-memory-bg-use')}
       />
       <span class="text-small" style="color: var(--ink-2)" data-testid="set-adv-memory-bg-use-note">{t('settings.tr.bg.use.note')}</span>
-    </SettingRow>
-    <SettingRow
-      title={t('settings.tr.bg.auto.row')}
-      description={t('settings.tr.bg.auto.desc')}
-      capPill={bgCapPill}
-      testid="set-adv-memory-bg-auto"
-      path="llm.tasks.background.enabled"
-    >
-      <Switch
-        label={t('settings.tr.bg.auto.row')}
-        checked={flag('llm.tasks.background.enabled', true)}
-        controlled
-        disabled={disabled}
-        data-testid="set-adv-memory-bg-auto-switch"
-        onchange={(v) => void patch('llm.tasks.background.enabled', v, 'set-adv-memory-bg-auto')}
-      />
-    </SettingRow>
-    <SettingRow
-      title={t('settings.tr.bg.pin.row')}
-      description={t('settings.tr.bg.pin.desc')}
-      testid="set-adv-memory-bg-pin"
-      path="llm.tasks.background.pinned"
-    >
-      <Switch
-        label={t('settings.tr.bg.pin.row')}
-        checked={flag('llm.tasks.background.pinned')}
-        controlled
-        disabled={disabled}
-        data-testid="set-adv-memory-bg-pin-switch"
-        onchange={(v) => void patch('llm.tasks.background.pinned', v, 'set-adv-memory-bg-pin')}
-      />
     </SettingRow>
     <SettingRow
       title={t('settings.tr.ctx.row')}
@@ -348,62 +318,6 @@
           </div>
         </div>
       {/snippet}
-    </SettingRow>
-
-    <SettingRow
-      title={t('settings.tr.tasks.background')}
-      description={t('settings.tr.tasks.background_desc')}
-      testid="set-adv-memory-bg-task"
-      path="llm.tasks.background.mode,llm.tasks.background.primary,llm.tasks.background.fallback"
-    >
-      <div class="flex w-full flex-col items-end gap-2">
-        <div class="flex items-center gap-2">
-          <span class="text-small" style="color: var(--ink-2)">{t('settings.tr.tasks.follow')}</span>
-          <Switch
-            label={t('settings.tr.tasks.follow')}
-            checked={taskFollow('background')}
-            controlled
-            disabled={disabled}
-            data-testid="set-adv-memory-bg-task-follow"
-            onchange={(v) => void patch('llm.tasks.background.follow', v, 'set-adv-memory-bg-task')}
-          />
-        </div>
-        {#if taskFollow('background')}
-          <p class="m-0 text-small" style="color: var(--ink-2)" data-testid="set-adv-memory-bg-task-following">{followingLine}</p>
-        {:else}
-          <div class="flex flex-wrap items-center justify-end gap-2">
-            <SelectField
-              class="w-36"
-              aria-label={t('settings.tr.tasks.background')}
-              data-testid="set-adv-memory-bg-task-mode-select"
-              disabled={disabled}
-              value={taskMode('background')}
-              options={modeOptions}
-              onchange={(e) => void patch('llm.tasks.background.mode', e.currentTarget.value, 'set-adv-memory-bg-task')}
-            />
-            <SelectField
-              class="w-36"
-              aria-label={t('settings.tr.tasks.primary')}
-              data-testid="set-adv-memory-bg-task-primary-select"
-              disabled={disabled}
-              value={taskPrimary('background') ?? ''}
-              options={backendChoices(taskPrimary('background'))}
-              onchange={(e) => void patch('llm.tasks.background.primary', e.currentTarget.value, 'set-adv-memory-bg-task')}
-            />
-            {#if taskMode('background') === 'primary_fallback'}
-              <SelectField
-                class="w-36"
-                aria-label={t('settings.tr.tasks.fallback')}
-                data-testid="set-adv-memory-bg-task-fallback-select"
-                disabled={disabled}
-                value={taskFallback('background') ?? 'none'}
-                options={backendChoices(taskFallback('background'), true)}
-                onchange={(e) => void patch('llm.tasks.background.fallback', e.currentTarget.value === 'none' ? null : e.currentTarget.value, 'set-adv-memory-bg-task')}
-              />
-            {/if}
-          </div>
-        {/if}
-      </div>
     </SettingRow>
   </div>
 </div>

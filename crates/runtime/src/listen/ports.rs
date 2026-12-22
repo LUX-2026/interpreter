@@ -706,6 +706,8 @@ pub trait ListenReplay: Send + Sync {
     fn store_id_of(&self, _utt_id: u64) -> Option<i64> {
         None
     }
+    /// 记录外部分支（如云端同传）入库句的 `utt_id -> store_id` 映射（有界环形队列，淘汰最老）。默认忽略。
+    fn record_store_id(&self, _utt_id: u64, _store_id: i64) {}
     /// 最近定稿句的原文（无记录时行内改译文的定位依据）；已淘汰 → `None`。默认没有。
     fn raw_of(&self, _utt_id: u64) -> Option<String> {
         None

@@ -19,7 +19,6 @@ const LINK_PATHS: readonly string[] = [
   'llm.tasks.minutes.primary',
   'llm.tasks.minutes.fallback',
   'llm.tasks.minutes.follow',
-  'llm.tasks.background.mode',
   'llm.never_cloud_fallback',
   'llm.fallback.system_mt',
   // 音频输出设备不在此列：后端 `PipelineHandle::configure` 即时应用，正在说的那句按原设备收尾、

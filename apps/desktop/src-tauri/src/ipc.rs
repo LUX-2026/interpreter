@@ -470,9 +470,7 @@ struct Inner {
     speak_confirm_depth: u32,
     /// 一直说送出失败（票 15 WD-2）：菜单栏图标留痕的事实源；重开一直说 / 降级 / 会话结束清除。
     speak_mic_failed: bool,
-    /// 及时总结自动建的「总结」记录 id（WB-2，票 28）：记录开关关着，只做落库；没有它会随总结条目一起消失。
-    summary_id: Option<u64>,
-    /// 最近一次识别结果（非空 `AsrOk`）的墙钟毫秒；15 分钟无识别自动停记录（WB-14）。
+    /// 最近一次识别结果（非空 `AsrOk` / 云端非空 `SubtitleFinal`）的墙钟毫秒；15 分钟无识别自动停记录（WB-14）。
     last_asr_ms: Option<i64>,
     /// 人不在场自动停记录留下的菜单栏事实痕迹（GE-2，仅 GD-2「都没有」落点）。
     record_stop_trace: Option<AwayReason>,
@@ -559,6 +557,8 @@ pub enum Outbound {
         key: &'static str,
         text: String,
     },
+    /// 及时总结随记录结束而同步关闭：向前端广播 `config://changed`（只带路径，不带值）。
+    ConfigChanged(Vec<String>),
 }
 
 /// 一次操作的对外结果：要发的事件 + 托盘状态源。
@@ -782,7 +782,6 @@ impl AppState {
                 speak_confirm_utt: None,
                 speak_confirm_depth: 0,
                 speak_mic_failed: false,
-                summary_id: None,
                 last_asr_ms: None,
                 record_stop_trace: None,
                 pending_resume: None,
@@ -1209,6 +1208,16 @@ impl AppState {
         applied
     }
 
+    /// 刷新“最近一次识别到说话”的时间戳（WB-14）：云端同传不走本地 `AsrOk` 事件，
+    /// 由 `CloudPersistSink::subtitle_final` 在非空定稿句到达时调用，避免误触发 15 分钟无声停录。
+    pub fn note_speech_activity(&self) {
+        self.lock().last_asr_ms = Some(now_ms());
+    }
+
+    pub(crate) fn is_live(&self) -> bool {
+        self.lock().session.live()
+    }
+
     fn new_session_row(cfg: &Config) -> ptt_store::NewSession {
         ptt_store::NewSession {
             started_at: now_ms(),
@@ -1245,74 +1254,6 @@ impl AppState {
             self.apply_scene_on_start()
         };
         let cfg = self.svc.config.get();
-        // 若已有自动建的「总结」会话（WB-2 / setMinutesWithRecord）：就地升级为真实记录，
-        // 保留已落库转写与在跑的纪要线程，不再先停后建导致竞态与纪要中断。
-        let existing_summary = self.lock().summary_id;
-        if let Some(sum_id) = existing_summary {
-            let row_id = i64::try_from(sum_id).unwrap_or(0);
-            let promoted = {
-                let mut store = self
-                    .svc
-                    .store
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
-                store.promote_summary_session(row_id)
-            };
-            match promoted {
-                Ok(()) => {
-                    let upgraded = {
-                        let mut g = self.lock();
-                        if g.session.session_id().is_some() {
-                            return Err(AppError::internal("session_already_active"));
-                        }
-                        if g.summary_id == Some(sum_id) {
-                            g.summary_id = None;
-                            let d = g.session.session_start(&cfg, sum_id)?;
-                            self.svc.session_marker.store(sum_id, Ordering::Relaxed);
-                            g.subtitle_seen = false;
-                            let mut events = self.publish(&mut g, &d);
-                            let since = now_ms();
-                            g.record_since = Some(since);
-                            g.last_asr_ms = Some(since);
-                            g.record_stop_trace = None;
-                            g.pending_resume = None;
-                            events.push(Self::record_event(
-                                &mut g,
-                                true,
-                                Some(sum_id),
-                                Some(since),
-                                Some(0),
-                                None,
-                            ));
-                            let turn = self.schedule_pipeline(&d, PipelineExtra::None);
-                            Some((self.applied(&g, events), turn))
-                        } else {
-                            None
-                        }
-                    };
-                    if let Some((mut applied, turn)) = upgraded {
-                        self.finish_pipeline(turn);
-                        self.refresh_activity();
-                        self.invalidate_tray_cache();
-                        if !pre.events.is_empty() {
-                            let mut events = pre.events;
-                            events.append(&mut applied.events);
-                            applied.events = events;
-                        }
-                        return Ok((sum_id, applied, note));
-                    }
-                }
-                Err(ptt_store::StoreError::NotFound(_)) => {
-                    let mut g = self.lock();
-                    if g.summary_id == Some(sum_id) {
-                        g.summary_id = None;
-                    }
-                }
-                Err(e) => {
-                    return Err(AppError::with_detail(ErrorCode::Db, format!("{e}")));
-                }
-            }
-        }
         // 建库行（可能含保留策略清理，磁盘 I/O）放在状态锁之外（评审 P2 #10）；
         // 进锁后若被并发抢先开了会话，状态机拒绝并回滚这一行。
         let row_id = {
@@ -1390,12 +1331,9 @@ impl AppState {
     }
 
     /// 结束会话（幂等；无会话返回空结果）。同时用于“会议中确认退出”。
-    /// 退出时也会收掉自动建的「总结」记录（WB-2），让它正常结束并留在历史里。
     pub fn session_end(&self) -> Applied {
-        let (mut applied, _) = self.session_end_receipt();
-        let stopped = self.summary_record_stop();
-        applied.events.extend(stopped.events);
-        // 收尾与「总结」记录结束都会改「上一场已保存会话」。
+        let (applied, _) = self.session_end_receipt();
+        // 收尾会改「上一场已保存会话」。
         self.invalidate_tray_cache();
         applied
     }
@@ -1477,6 +1415,29 @@ impl AppState {
             if let Some((c, s)) = receipt {
                 self.svc.ui_state.write_record_receipt(c, s, now_ms());
             }
+            if ended.is_some()
+                && self
+                    .svc
+                    .config
+                    .get()
+                    .get_bool("llm.tasks.minutes.enabled")
+                    .unwrap_or(false)
+            {
+                let patch =
+                    serde_json::json!({ "llm": { "tasks": { "minutes": { "enabled": false } } } });
+                match self.svc.config.set_patch(&patch) {
+                    Ok(_) => {
+                        let keys = vec!["llm.tasks.minutes.enabled".to_string()];
+                        let cfg_applied = self.config_changed(keys.clone());
+                        applied.events.extend(cfg_applied.events);
+                        applied.events.push(Outbound::ConfigChanged(keys));
+                        applied.tray = cfg_applied.tray;
+                    }
+                    Err(err) => {
+                        tracing::warn!(target: "ptt::app", code = ?err.code, "failed to persist minutes.enabled=false on session end");
+                    }
+                }
+            }
         }
         self.refresh_activity();
         (applied, receipt, end_err, ended)
@@ -1501,7 +1462,7 @@ impl AppState {
             .write_record_receipt(receipt.0, receipt.1, now_ms());
         // 重试收尾成功：这一场成为新的「上一场已保存会话」。
         self.invalidate_tray_cache();
-        let applied = {
+        let mut applied = {
             let mut g = self.lock();
             g.record_since = None;
             g.pending_end = None;
@@ -1517,7 +1478,28 @@ impl AppState {
             );
             self.applied(&g, vec![ev])
         };
-        self.minutes_capture_sync();
+        if self
+            .svc
+            .config
+            .get()
+            .get_bool("llm.tasks.minutes.enabled")
+            .unwrap_or(false)
+        {
+            let patch =
+                serde_json::json!({ "llm": { "tasks": { "minutes": { "enabled": false } } } });
+            match self.svc.config.set_patch(&patch) {
+                Ok(_) => {
+                    let keys = vec!["llm.tasks.minutes.enabled".to_string()];
+                    let cfg_applied = self.config_changed(keys.clone());
+                    applied.events.extend(cfg_applied.events);
+                    applied.events.push(Outbound::ConfigChanged(keys));
+                    applied.tray = cfg_applied.tray;
+                }
+                Err(err) => {
+                    tracing::warn!(target: "ptt::app", code = ?err.code, "failed to persist minutes.enabled=false on retry_pending_end");
+                }
+            }
+        }
         Ok(Some((applied, receipt)))
     }
 
@@ -1551,7 +1533,6 @@ impl AppState {
     /// 应用启动：起旁听常开（内存态，不建库行）并套用 `scene_on_start`（D57）。幂等；返回需要广播的事件。
     pub fn listen_boot(&self) -> Applied {
         if self.lock().session.live() {
-            self.minutes_capture_sync();
             return self.dispatch_none();
         }
         let (_, pre) = self.apply_scene_on_start();
@@ -1570,12 +1551,10 @@ impl AppState {
             applied.events = events;
         }
         self.refresh_activity();
-        // WB-2（票 28）：旁听已常开且及时总结开着、又没有记录 → 自动建「总结」记录。
-        self.minutes_capture_sync();
         applied
     }
 
-    /// “记录”开关（G07 唯一入口）：开 → 建库行并开始落库；关 → 回执。已开再开 / 已关再关幂等。
+    /// “记录”开关（G07 唯一入口）：开 → 建库行并开始落库；关 → 回执（并联动关闭及时总结）。已开再开 / 已关再关幂等。
     pub fn record_set(&self, on: bool) -> Result<(RecordSetResultDto, Applied), AppError> {
         if on {
             let existing = self.lock().session.session_id();
@@ -1589,7 +1568,6 @@ impl AppState {
                     self.dispatch_none(),
                 ));
             }
-            // 若已有自动建的「总结」会话，session_start 会就地升级为真实记录，保留在跑的纪要线程。
             let (id, a) = self.session_start()?;
             Ok((
                 RecordSetResultDto {
@@ -1615,8 +1593,6 @@ impl AppState {
                 ));
             }
             let (a, r, end_err, _) = self.session_end_outcome();
-            // 记录停止后，若及时总结仍开着，后半场继续由「总结」记录承接（WB-2）。
-            self.minutes_capture_sync();
             // D8：写库收尾失败 → 透传错误，不返回假回执、不把记录标成已结束。
             if let Some(e) = end_err {
                 return Err(crate::quit::map_store_error(&e));
@@ -1632,124 +1608,23 @@ impl AppState {
         }
     }
 
-    /// 及时总结开启且**没有记录**时，建一条来源为「总结」的会话（WB-2，票 28）。
-    ///
-    /// 记录开关保持关着：不写 `record_since`、不发 `record_changed`，`record_state.on` 仍为 `false`；
-    /// 只把会话 id 交给链路（旁听继续落库、纪要线程开始跑），历史列表在该场产生第一条总结条目后才显示它。
-    /// 已存在/已记录/纪要关着/旁听未启动时返回 `None`。
-    pub fn summary_record_start(&self) -> Option<u64> {
-        let cfg = self.svc.config.get();
-        if !cfg.get_bool("llm.tasks.minutes.enabled").unwrap_or(false) {
-            return None;
-        }
-        if !self.lock().session.live() {
-            return None;
-        }
-        {
-            let g = self.lock();
-            if g.session.session_id().is_some() {
-                return None;
-            }
-            if let Some(id) = g.summary_id {
-                return Some(id);
-            }
-        }
-        let row_id = {
-            let mut store = self
-                .svc
-                .store
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            let policy = ptt_store::retention::RetentionPolicy::from_config(&cfg);
-            ptt_store::retention::create_summary_session_with_policy(
-                &mut **store,
-                &policy,
-                Self::new_session_row(&cfg),
-            )
-            .ok()?
-        };
-        let id = u64::try_from(row_id).unwrap_or(0);
-        let turn = {
-            let mut g = self.lock();
-            if g.session.session_id().is_some() || g.summary_id.is_some() {
-                drop(g);
-                let _ = self
-                    .svc
-                    .store
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .delete_session(row_id);
-                return None;
-            }
-            g.summary_id = Some(id);
-            g.last_asr_ms = Some(now_ms());
-            g.record_stop_trace = None;
-            g.pending_resume = None;
-            drop(g);
-            self.schedule_pipeline(&Dispatch::default(), PipelineExtra::Started(id))
-        };
-        self.finish_pipeline(turn);
-        self.refresh_activity();
-        Some(id)
-    }
-
-    /// 当前自动建的「总结」记录 id（WB-2）：历史页据此禁止删除正在写入的总结记录。
-    pub fn summary_record_id(&self) -> Option<u64> {
-        self.lock().summary_id
-    }
-
-    /// 结束自动建的「总结」记录（切到真记录、关及时总结、退出、15 分钟无识别都走这里）。
-    /// 不发 `record_changed`：记录开关从未打开，用户那边不该看到一次“停止记录”。
-    pub fn summary_record_stop(&self) -> Applied {
-        let id = self.lock().summary_id.take();
-        let Some(id) = id else {
-            return self.dispatch_none();
-        };
-        let turn = self.schedule_pipeline(&Dispatch::default(), PipelineExtra::Ended(id));
-        self.finish_pipeline(turn);
-        self.refresh_activity();
-        Applied::default()
-    }
-
-    /// 配置/启动变化后同步“及时总结自动落库”的开关（幂等）：
-    /// 开 → 没有记录时自动建「总结」记录；关 → 结束它。记录本身不因此改变。
-    pub fn minutes_capture_sync(&self) {
-        if self
-            .svc
-            .config
-            .get()
-            .get_bool("llm.tasks.minutes.enabled")
-            .unwrap_or(false)
-        {
-            let _ = self.summary_record_start();
-        } else {
-            let _ = self.summary_record_stop();
-        }
-    }
-
     /// 15 分钟无识别自动停（WB-14，票 28）：由心跳定时器每 5 秒调用。
     ///
-    /// 计时以**识别结果**（非空 `AsrOk`）为准，不是音频帧；暂停/恢复/会话起止都会重置（`last_asr_ms`）。
-    /// 到点时停记录（或自动建的总结记录）、保留已记内容，并给一行可见回执「长时间没有声音，记录已停止」。
+    /// 计时以**识别结果**（非空 `AsrOk` / 云端非空 `SubtitleFinal`）为准，不是音频帧；暂停/恢复/会话起止都会重置（`last_asr_ms`）。
+    /// 到点时停记录、保留已记内容，并给一行可见回执「长时间没有声音，记录已停止」。
     pub fn tick_no_speech_stop(&self, now: i64) -> Option<Applied> {
         /// 连续多久没有识别结果就自动停（15 分钟，墙钟；GA-5 睡眠期间照常累计）。
         const NO_SPEECH_LIMIT_MS: i64 = 15 * 60_000;
-        let (record, summary, last) = {
+        let (record, last) = {
             let g = self.lock();
-            (g.session.session_id(), g.summary_id, g.last_asr_ms)
+            (g.session.session_id(), g.last_asr_ms)
         };
-        if record.is_none() && summary.is_none() {
-            return None;
-        }
+        record?;
         let last = last?;
         if now.saturating_sub(last) < NO_SPEECH_LIMIT_MS {
             return None;
         }
-        let mut applied = if record.is_some() {
-            self.session_end_receipt().0
-        } else {
-            self.summary_record_stop()
-        };
+        let mut applied = self.session_end_receipt().0;
         applied
             .events
             .push(Outbound::QuickToast(crate::quick::QuickToast {
@@ -1799,12 +1674,9 @@ impl AppState {
     /// 醒来/解锁：重查设备由 `SystemWake` / 平台层负责；这里只补一次回执，记录保持关闭（不自动续录）。
     pub fn presence_wake(&self, lane: ReceiptLane) -> Option<Applied> {
         let reason = self.lock().pending_resume.take()?;
-        let (record, summary) = {
-            let g = self.lock();
-            (g.session.session_id(), g.summary_id)
-        };
+        let record = self.lock().session.session_id();
         // 用户已手动重新开始：不再说“记录仍停止”。
-        if record.is_some() || summary.is_some() {
+        if record.is_some() {
             return None;
         }
         let mut applied = Applied::default();
@@ -1834,30 +1706,19 @@ impl AppState {
         reason: AwayReason,
         lane: ReceiptLane,
     ) -> Option<Applied> {
-        let (record, summary) = {
-            let g = self.lock();
-            (g.session.session_id(), g.summary_id)
-        };
-        if record.is_none() && summary.is_none() {
-            return None;
-        }
+        let record = self.lock().session.session_id();
+        let id = record?;
         // 票 72：休眠自动停记录是“确实发生过”的中断，先把原因落库再收尾（历史页据此标「休眠中断」）。
         // 不推断其它原因：锁屏 / 久无操作 / 用户停止仍按既有回执呈现，`end_reason` 保持 NULL。
         if reason == AwayReason::Sleep {
-            if let Some(id) = record.or(summary) {
-                let _ = self
-                    .svc
-                    .store
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .set_end_reason(i64::try_from(id).unwrap_or(0), ptt_store::EndReason::Sleep);
-            }
+            let _ = self
+                .svc
+                .store
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .set_end_reason(i64::try_from(id).unwrap_or(0), ptt_store::EndReason::Sleep);
         }
-        let mut applied = if record.is_some() {
-            self.session_end_receipt().0
-        } else {
-            self.summary_record_stop()
-        };
+        let mut applied = self.session_end_receipt().0;
         let text = crate::tray::text(reason.receipt_key());
         match lane {
             ReceiptLane::Subtitle => {
@@ -1962,7 +1823,6 @@ impl AppState {
             }
         }
         let (applied, _receipt, end_err, _) = self.session_end_outcome();
-        self.minutes_capture_sync();
         match end_err {
             None => {
                 self.lock().quit_save = Some((op_id, true));
@@ -2596,6 +2456,10 @@ pub fn emit_outbound(app: &AppHandle, ev: &Outbound) {
         Outbound::QuickToast(t) => tauri::Emitter::emit(app, crate::quick::QUICK_TOAST_EVENT, t),
         Outbound::PresenceNotice { key, text } => {
             crate::notify_user::deliver_presence(app, key, text);
+            Ok(())
+        }
+        Outbound::ConfigChanged(keys) => {
+            crate::ipc_settings::emit_config_changed(app, keys);
             Ok(())
         }
     };
@@ -4417,58 +4281,38 @@ mod tests {
             .unwrap();
     }
 
-    /// WB-2：记录开关关着、及时总结开着 → 产生内容的那一场自动有一条 `source=summary` 记录，
-    /// 链路收到 `Started(id)`（旁听落库 + 纪要线程起跑），但 `record_state.on` 仍为 false。
+    /// 取消 `source='summary'` 半状态后：仅开启 `minutes.enabled` 而未开记录时，不自动建隐藏的 `summary` 会话，
+    /// 也不占用 `session_marker`。
     #[test]
-    fn summary_record_is_created_without_recording_when_minutes_on() {
+    fn minutes_enabled_without_record_does_not_create_summary_session() {
         let p = Arc::new(RecordingPipeline::default());
         let s = state_with(Arc::clone(&p));
         enable_minutes(&s);
-        // 允许丢弃：测试只验证启动后的自动建记录，返回值不参与断言
+        // 允许丢弃：测试只验证无真实记录时不建 summary 会话，返回值不参与断言
         let _ = s.listen_boot();
-        let id = s.lock().summary_id.expect("无记录也应自动建总结记录");
         assert!(!s.record_state().on, "记录开关必须保持关着");
-        assert_eq!(s.snapshot().session_id, None, "总结记录不占用显式记录 id");
+        assert_eq!(s.snapshot().session_id, None);
+        assert_eq!(s.services().session_marker.load(Ordering::Relaxed), 0);
         assert!(
-            p.calls().contains(&Call::Started(id)),
-            "链路必须收到总结会话"
+            !p.calls().iter().any(|c| matches!(c, Call::Started(_))),
+            "无真实记录时不得触发 Started"
         );
-
-        let store = s.services().store.lock().unwrap();
-        let row = store.get_session(i64::try_from(id).unwrap()).unwrap();
-        assert_eq!(row.source, ptt_store::SessionSource::Summary);
-        drop(store);
-
-        // 产生第一条内容后，历史里按普通场次出现（来源 summary 供前端标记）。
-        add_listen_line(&s, id);
-        let store = s.services().store.lock().unwrap();
-        let list = crate::composition::history_svc::session_summaries(&**store, None, None);
-        let hit = list.iter().find(|x| x.id == i64::try_from(id).unwrap());
-        assert_eq!(hit.map(|x| x.source.as_str()), Some("summary"));
     }
 
-    /// 空总结记录（还没产生任何内容）不进历史，避免无记录时出现空行。
+    /// 历史 SQLite 遗留的 `source='summary'` 行仍可向下兼容读取。
     #[test]
-    fn empty_summary_record_is_hidden_from_history() {
+    fn legacy_summary_source_rows_remain_readable_in_history() {
         let s = AppState::new();
-        enable_minutes(&s);
-        // 允许丢弃：测试只验证历史过滤，启动返回值不参与断言
-        let _ = s.listen_boot();
-        let id = i64::try_from(s.lock().summary_id.expect("总结记录")).unwrap();
-        let store = s.services().store.lock().unwrap();
-        assert!(
-            crate::composition::history_svc::session_summaries(&**store, None, None)
-                .iter()
-                .all(|x| x.id != id)
-        );
-        drop(store);
+        let id = {
+            let row = AppState::new_session_row(&s.services().config.get());
+            let mut store = s.services().store.lock().unwrap();
+            store.create_summary_session(row).unwrap()
+        };
         add_listen_line(&s, u64::try_from(id).unwrap());
         let store = s.services().store.lock().unwrap();
-        assert!(
-            crate::composition::history_svc::session_summaries(&**store, None, None)
-                .iter()
-                .any(|x| x.id == id)
-        );
+        let list = crate::composition::history_svc::session_summaries(&**store, None, None);
+        let hit = list.iter().find(|x| x.id == id);
+        assert_eq!(hit.map(|x| x.source.as_str()), Some("summary"));
     }
 
     /// WB-14：连续 15 分钟没有识别结果 → 自动停记录、保留已记内容、给一行「长时间没有声音，记录已停止」。
@@ -4885,55 +4729,33 @@ mod tests {
         assert!(s.record_stopped().is_none());
     }
 
+    /// 关闭记录时同步关闭 `llm.tasks.minutes.enabled` 并广播 `ConfigChanged`。
     #[test]
-    fn idle_stop_record_summary_record_stops_with_one_receipt() {
-        let s = AppState::new();
-        enable_minutes(&s);
-        // 允许丢弃：测试只验证自动建记录后的自动停，启动返回值不参与断言
-        let _ = s.listen_boot();
-        assert!(s.lock().summary_id.is_some(), "总结记录");
-        assert!(!s.record_state().on, "记录开关从未打开");
-        let applied = s
-            .tick_presence_stop(now_ms(), None, true, ReceiptLane::Subtitle)
-            .expect("总结记录也必须停");
-        assert!(s.lock().summary_id.is_none(), "总结记录已收尾");
-        assert!(applied.events.iter().any(|o| matches!(
-            o,
-            Outbound::QuickToast(t) if t.text == "屏幕已锁定，记录已停止"
-        )));
-        assert!(
-            !applied.events.iter().any(|o| matches!(
-                o,
-                Outbound::Ui(crate::ipc_events::UiOut::RecordChanged(e)) if e.data.on
-            )),
-            "总结记录静默收尾，不假装用户开了记录"
-        );
-    }
-
-    /// setMinutesWithRecord(true)：先 `summary_record_start` 再 `record_set(true)` 时，
-    /// 应就地把 `Summary` 会话升级为 `Record` 会话，不发 `Ended(id)` 也不撕掉在跑的纪要线程。
-    #[test]
-    fn record_set_true_promotes_active_summary_session_without_stopping_pipeline() {
+    fn record_set_false_disables_minutes_and_emits_config_changed() {
         let p = Arc::new(RecordingPipeline::default());
         let s = state_with(Arc::clone(&p));
-        enable_minutes(&s);
-        // 允许丢弃：测试只验证升级路径，启动返回值不参与断言
+        // 允许丢弃：测试只验证 record_set 联动关闭 minutes，启动返回值不参与断言
         let _ = s.listen_boot();
-        let sum_id = s.lock().summary_id.expect("应先建好总结会话");
-        assert!(p.calls().contains(&Call::Started(sum_id)));
+        let (_, _) = s.record_set(true).expect("record_set(true)");
+        enable_minutes(&s);
+        assert!(s
+            .services()
+            .config
+            .get()
+            .get_bool("llm.tasks.minutes.enabled")
+            .unwrap_or(false));
 
-        let (dto, _) = s.record_set(true).expect("record_set(true) 应成功");
-        assert_eq!(dto.record_id, Some(sum_id), "应沿用原总结会话 id");
-        assert!(s.lock().summary_id.is_none(), "summary_id 应已被升级接管");
-        assert_eq!(s.snapshot().session_id, Some(sum_id));
-        assert!(s.record_state().on);
-        assert!(
-            !p.calls().contains(&Call::Ended(sum_id)),
-            "就地升级不得发 Ended 撕掉在跑的纪要线程"
-        );
-        let store = s.services().store.lock().unwrap();
-        let row = store.get_session(i64::try_from(sum_id).unwrap()).unwrap();
-        assert_eq!(row.source, ptt_store::SessionSource::Record);
+        let (_, applied) = s.record_set(false).expect("record_set(false)");
+        assert!(!s
+            .services()
+            .config
+            .get()
+            .get_bool("llm.tasks.minutes.enabled")
+            .unwrap_or(false));
+        assert!(applied.events.iter().any(|o| matches!(
+            o,
+            Outbound::ConfigChanged(keys) if keys.iter().any(|k| k == "llm.tasks.minutes.enabled")
+        )));
     }
 
     #[test]

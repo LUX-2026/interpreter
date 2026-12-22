@@ -504,8 +504,21 @@ impl ports::ListenReplay for ListenPipeline {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .iter()
+            .rev()
             .find(|(u, _)| *u == utt_id)
             .map(|(_, id)| *id)
+    }
+
+    fn record_store_id(&self, utt_id: u64, store_id: i64) {
+        let mut q = self
+            .shared
+            .store_ids
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if q.len() >= STORE_IDS_KEEP {
+            q.pop_front();
+        }
+        q.push_back((utt_id, store_id));
     }
 
     fn raw_of(&self, utt_id: u64) -> Option<String> {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { minutesRouteConfigured } from './readiness';
+import { minutesRouteConfigured, summaryProviderId } from './readiness';
 
 // `minutesRouteConfigured` 的四种来源：minutes 自身路由、translate 路由兜底、本机 LLM、null 配置。
 // 契约夹具里的 `minutes_router_ok` 是路由器层事实（Rust 侧断言），不是本函数的镜像，故在此单测。
@@ -86,5 +86,55 @@ describe('minutesRouteConfigured', () => {
       },
     });
     expect(minutesRouteConfigured(config)).toBe(false);
+  });
+
+  it('summaryProviderId 按 minutes -> translate -> local 顺序解析并排除 system_mt', () => {
+    const dedicated = cfg({
+      llm: {
+        backends: { c1: cloud, o1: ollama },
+        tasks: {
+          translate: { mode: 'cloud', primary: 'c1', fallback: '' },
+          minutes: { enabled: true, follow: false, mode: 'local', primary: 'o1', fallback: '' },
+        },
+        local: { primary: 'o1' },
+      },
+    });
+    expect(summaryProviderId(dedicated)).toBe('o1');
+
+    const minutesOff = cfg({
+      llm: {
+        backends: { c1: cloud, o1: ollama },
+        tasks: {
+          translate: { mode: 'cloud', primary: 'c1', fallback: '' },
+          minutes: { enabled: false, follow: false, mode: 'local', primary: 'o1', fallback: '' },
+        },
+        local: { primary: 'o1' },
+      },
+    });
+    expect(summaryProviderId(minutesOff)).toBe('c1');
+
+    const sysMtFallback = cfg({
+      llm: {
+        backends: { o1: ollama, sys: { kind: 'system_mt', model: '' } },
+        tasks: {
+          translate: { mode: 'local', primary: 'sys', fallback: '' },
+          minutes: { follow: true, mode: 'cloud', primary: 'c1', fallback: '' },
+        },
+        local: { primary: 'o1' },
+      },
+    });
+    expect(summaryProviderId(sysMtFallback)).toBe('o1');
+
+    const onlySysMt = cfg({
+      llm: {
+        backends: { sys: { kind: 'system_mt', model: '' } },
+        tasks: {
+          translate: { mode: 'local', primary: 'sys', fallback: '' },
+          minutes: { follow: true, mode: 'cloud', primary: 'c1', fallback: '' },
+        },
+        local: { primary: 'sys' },
+      },
+    });
+    expect(summaryProviderId(onlySysMt)).toBeNull();
   });
 });

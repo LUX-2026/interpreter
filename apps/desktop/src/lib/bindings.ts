@@ -515,8 +515,9 @@ export const commands = {
 	/**
 	 *  生成一整篇会后总结（历史右列「生成总结/生成一整篇」，就地展开的面板调用）。
 	 * 
-	 *  运行中的场次拒绝（`invalid:running`），空场次拒绝（`invalid:empty`）；模型失败/输出不可解析统一为
-	 *  `E_INTERNAL` detail `summary_failed`（不含文本），旧总结保持不动。成功才写库并整篇替换。
+	 *  运行中的场次拒绝（`invalid:running`），空场次拒绝（`invalid:empty`）；模型失败按 `LlmErrorKind`
+	 *  映射 `E_TR_*`（`Other` 回退 `summary_failed`），输出不可解析为 `E_TR_BAD`（`summary_parse_failed`），
+	 *  旧总结保持不动。成功才写库并整篇替换。
 	 */
 	sessionSummaryGenerate: (sessionId: number, prompt: string | null) => typedError<SessionSummaryDto, AppErrorDto>(__TAURI_INVOKE("session_summary_generate", { sessionId, prompt })),
 	/**  跨会话全文检索（原文+译文）。查询词与命中文本都不进日志。 */

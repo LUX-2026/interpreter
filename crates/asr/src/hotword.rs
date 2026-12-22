@@ -148,6 +148,8 @@ impl Default for HotwordConfig {
 pub enum MatchKind {
     /// 大小写不同，统一成热词写法。
     Case,
+    /// 显式登记的“常被听成”别名替换。
+    Alias,
     /// 同音（声调可不同）。
     Homophone,
     /// 近音（zh/z、n/l 等）。
@@ -177,11 +179,18 @@ struct Entry {
     readings: Option<Vec<Vec<String>>>,
 }
 
+struct Alias {
+    chars: Vec<char>,
+    term: String,
+}
+
 pub struct HotwordCorrector<S: PinyinSource> {
     source: S,
     cfg: HotwordConfig,
     /// 已按字数降序排好。
     entries: Vec<Entry>,
+    /// 显式“常被听成”别名，已按字数降序排好。
+    aliases: Vec<Alias>,
     dropped: usize,
     total_chars: usize,
 }
@@ -193,8 +202,20 @@ fn is_ascii_word(c: char) -> bool {
 impl<S: PinyinSource> HotwordCorrector<S> {
     /// `terms` 应只含已启用的热词。去空白、去重（大小写不敏感）；超出条数上限或总字符预算的丢弃。
     pub fn new(source: S, terms: &[String], cfg: HotwordConfig) -> Self {
+        Self::with_aliases(source, terms, &[], cfg)
+    }
+
+    /// 同 [`Self::new`]，另接收 `(misheard, term)` 显式“常被听成”别名（支持跨长度/含空格替换）。
+    pub fn with_aliases(
+        source: S,
+        terms: &[String],
+        alias_pairs: &[(String, String)],
+        cfg: HotwordConfig,
+    ) -> Self {
         let mut seen: Vec<String> = Vec::new();
         let mut entries: Vec<Entry> = Vec::new();
+        let mut aliases: Vec<Alias> = Vec::new();
+        let mut seen_aliases: Vec<String> = Vec::new();
         let mut dropped = 0usize;
         let mut total_chars = 0usize;
         for raw in terms {
@@ -231,6 +252,28 @@ impl<S: PinyinSource> HotwordCorrector<S> {
                 readings,
             });
         }
+        for (raw_alias, raw_term) in alias_pairs {
+            let alias = raw_alias.trim();
+            let term = raw_term.trim();
+            if alias.is_empty() || term.is_empty() || alias.eq_ignore_ascii_case(term) {
+                continue;
+            }
+            let key = alias.to_lowercase();
+            if seen_aliases.contains(&key) {
+                continue;
+            }
+            seen_aliases.push(key);
+            let chars: Vec<char> = alias.chars().collect();
+            if total_chars.saturating_add(chars.len()) > cfg.max_total_chars {
+                dropped += 1;
+                continue;
+            }
+            total_chars += chars.len();
+            aliases.push(Alias {
+                chars,
+                term: term.to_string(),
+            });
+        }
         if dropped > 0 {
             // 结构化日志只带计数与预算，不含任何词条文本（红线：日志不写识别/热词内容）。
             tracing::warn!(
@@ -243,22 +286,24 @@ impl<S: PinyinSource> HotwordCorrector<S> {
             );
         }
         entries.sort_by_key(|e| std::cmp::Reverse(e.chars.len()));
+        aliases.sort_by_key(|a| std::cmp::Reverse(a.chars.len()));
         Self {
             source,
             cfg,
             entries,
+            aliases,
             dropped,
             total_chars,
         }
     }
 
-    /// 实际参与校正的热词数。
+    /// 实际参与校正的热词数（含别名）。
     pub fn len(&self) -> usize {
-        self.entries.len()
+        self.entries.len() + self.aliases.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.entries.is_empty() && self.aliases.is_empty()
     }
 
     /// 因超过条数上限或总字符预算被丢弃的热词数（调用方可据此上报；UI 告知面归后续票）。
@@ -275,7 +320,7 @@ impl<S: PinyinSource> HotwordCorrector<S> {
         let chars: Vec<char> = text.chars().collect();
         let mut occupied = vec![false; chars.len()];
         let mut reps: Vec<Replacement> = Vec::new();
-        if self.entries.is_empty() || chars.is_empty() {
+        if (self.entries.is_empty() && self.aliases.is_empty()) || chars.is_empty() {
             return Correction {
                 text: text.to_string(),
                 replacements: reps,
@@ -290,7 +335,7 @@ impl<S: PinyinSource> HotwordCorrector<S> {
             }
             let mut i = 0;
             while i + n <= chars.len() {
-                if !range_free(&occupied, i, n) || !self.exact_at(e, &chars, i) {
+                if !range_free(&occupied, i, n) || !Self::exact_chars_at(&e.chars, &chars, i) {
                     i += 1;
                     continue;
                 }
@@ -304,6 +349,30 @@ impl<S: PinyinSource> HotwordCorrector<S> {
                         kind: MatchKind::Case,
                     });
                 }
+                i += n;
+            }
+        }
+
+        // ①b 显式“常被听成”别名遍（优先于拼音滑窗，支持跨长度/含空格别名）。
+        for a in &self.aliases {
+            let n = a.chars.len();
+            if n > chars.len() {
+                continue;
+            }
+            let mut i = 0;
+            while i + n <= chars.len() {
+                if !range_free(&occupied, i, n) || !Self::exact_chars_at(&a.chars, &chars, i) {
+                    i += 1;
+                    continue;
+                }
+                mark(&mut occupied, i, n);
+                reps.push(Replacement {
+                    start: i,
+                    end: i + n,
+                    from: chars[i..i + n].iter().collect(),
+                    to: a.term.clone(),
+                    kind: MatchKind::Alias,
+                });
                 i += n;
             }
         }
@@ -373,18 +442,18 @@ impl<S: PinyinSource> HotwordCorrector<S> {
         }
     }
 
-    fn exact_at(&self, e: &Entry, chars: &[char], i: usize) -> bool {
-        let n = e.chars.len();
+    fn exact_chars_at(pattern: &[char], chars: &[char], i: usize) -> bool {
+        let n = pattern.len();
         let same = chars[i..i + n]
             .iter()
-            .zip(&e.chars)
+            .zip(pattern)
             .all(|(a, b)| a == b || a.eq_ignore_ascii_case(b));
         if !same {
             return false;
         }
         // 英文/数字词要求整词：两侧不能紧挨着 ASCII 字母数字。
-        let first_word = e.chars.first().is_some_and(|c| is_ascii_word(*c));
-        let last_word = e.chars.last().is_some_and(|c| is_ascii_word(*c));
+        let first_word = pattern.first().is_some_and(|c| is_ascii_word(*c));
+        let last_word = pattern.last().is_some_and(|c| is_ascii_word(*c));
         let left_ok = !(first_word && i > 0 && is_ascii_word(chars[i - 1]));
         let right_ok = !(last_word && i + n < chars.len() && is_ascii_word(chars[i + n]));
         left_ok && right_ok
@@ -747,5 +816,22 @@ mod tests {
         // 全字表：原 900 字表外的字也有拼音；ü 写作 v。
         assert_eq!(CratePinyin.readings('鑫'), vec!["xin", "xun"]);
         assert!(CratePinyin.readings('绿').contains(&"lv".to_string()));
+    }
+
+    #[test]
+    fn hotword_misheard_aliases_replace_cross_length_and_respect_word_boundaries() {
+        let terms = vec!["Talkdesk".to_string(), "kubectl".to_string()];
+        let aliases = vec![
+            ("talk desk".to_string(), "Talkdesk".to_string()),
+            ("科伯".to_string(), "kubectl".to_string()),
+        ];
+        let c =
+            HotwordCorrector::with_aliases(CratePinyin, &terms, &aliases, HotwordConfig::default());
+        let res = c.correct("We use talk desk and 科伯 daily, not talk desktop.");
+        assert_eq!(
+            res.text,
+            "We use Talkdesk and kubectl daily, not talk desktop."
+        );
+        assert!(res.replacements.iter().all(|r| r.kind == MatchKind::Alias));
     }
 }

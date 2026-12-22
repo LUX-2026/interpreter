@@ -755,7 +755,10 @@ impl AppState {
         };
 
         let minutes_enabled = cfg.get_bool("llm.tasks.minutes.enabled").unwrap_or(false);
-        let minutes_route_configured = text_route != "unconfigured";
+        let minutes_route_configured = svc
+            .llm
+            .get()
+            .is_some_and(|h| h.summary_provider().is_some());
 
         let models_pending = svc.config.onboarding_pending().iter().any(|s| s == "model");
         let models_status = if tray.prepare_progress.is_some() {
@@ -1008,5 +1011,49 @@ mod tests {
             let dto_from_core = SystemSnapshotDto::from(core_snap);
             assert_eq!(dto_from_json, dto_from_core);
         }
+    }
+
+    #[test]
+    fn minutes_route_configured_follows_llm_hub_summary_provider_truth() {
+        let with_hub = |v: serde_json::Value| {
+            let s = crate::ipc::AppState::new();
+            let cfg = ptt_core::Config::from_value(v).unwrap();
+            s.services().config.set_patch(cfg.as_value()).unwrap();
+            let hub = crate::composition::llm::LlmHub::new(
+                std::sync::Arc::clone(&s.services().translator),
+                std::sync::Arc::clone(&s.services().store),
+                std::sync::Arc::clone(&s.services().session_marker),
+                std::sync::Arc::new(crate::speak::MonotonicClock::new()),
+                std::sync::Arc::new(ptt_platform::mock::MockSystemMt::default()),
+            );
+            hub.rebuild(&s.services().config.get());
+            assert!(s.services().llm.set(hub).is_ok());
+            s.system_snapshot().recording.minutes_route_configured
+        };
+
+        // Pure Cloud Live without any text LLM -> false
+        assert!(!with_hub(serde_json::json!({
+            "link": {"listen": {"scheme": "cloud"}, "speak": {"scheme": "cloud"}},
+            "llm": {"tasks": {"translate": {"mode": "cloud", "primary": "deepseek"}, "minutes": {"follow": true}}, "local": {"primary": "system_mt"}}
+        })));
+
+        // system_mt only -> false
+        assert!(!with_hub(serde_json::json!({
+            "llm": {"tasks": {"translate": {"mode": "local", "primary": "system_mt"}, "minutes": {"follow": true}}, "local": {"primary": "system_mt"}}
+        })));
+
+        // Dedicated llm.tasks.minutes.primary (follow=false) -> true even when translate is unconfigured
+        assert!(with_hub(serde_json::json!({
+            "llm": {
+                "backends": {
+                    "ollama": {"kind": "ollama", "base_url": "http://127.0.0.1:11434/", "model": "qwen3:4b", "api_key": ""}
+                },
+                "tasks": {
+                    "translate": {"mode": "cloud", "primary": "deepseek"},
+                    "minutes": {"enabled": true, "follow": false, "mode": "local", "primary": "ollama"}
+                },
+                "local": {"primary": "system_mt"}
+            }
+        })));
     }
 }

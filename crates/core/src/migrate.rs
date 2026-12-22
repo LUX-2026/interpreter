@@ -175,6 +175,14 @@ pub fn apply_hotkeys_discard_removal(v: &mut Value) -> bool {
         .is_some()
 }
 
+/// 清理已移除的滚动自动会议背景配置子树 `llm.tasks.background`（保留用户手写的 `background.fixed`）。
+pub fn apply_background_task_removal(v: &mut Value) -> bool {
+    v.pointer_mut("/llm/tasks")
+        .and_then(Value::as_object_mut)
+        .and_then(|t| t.remove("background"))
+        .is_some()
+}
+
 /// 旧/重复键别名（权威为 `llm.*`，冲突时 llm 优先）：仅当用户配置里**没有**目标键时，才把别名键的值拷过去。
 /// 必须在 `fill_defaults` 之前调用（补齐后目标键恒存在）。多个别名指向同一目标时按表序取第一个存在者。
 /// 返回是否有改动。见 spec/config.schema.json 的 translate.timeout_s / listen|speak.context_turns 描述与 ADR-0012。

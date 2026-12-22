@@ -333,15 +333,11 @@ struct Current {
     router: Option<Arc<LlmRouter>>,
     /// 纪要专用路由器：同一批后端但用 `llm.tasks.minutes.timeout_s`（纪要输出较长）。
     minutes: Option<Arc<LlmRouter>>,
-    /// 自动会议背景专用路由器：同一批后端但用 `llm.tasks.background.timeout_s`。
-    background: Option<Arc<LlmRouter>>,
     /// 会后总结专用路由器：同一批后端但用更长的单次超时（整场文字 + 一整篇输出远超翻译一句）。
     summary: Option<Arc<LlmRouter>>,
     translate_configured: bool,
     minutes_enabled: bool,
     minutes_configured: bool,
-    background_enabled: bool,
-    background_configured: bool,
     summary_provider: Option<String>,
     guard: Arc<BudgetGuard>,
 }
@@ -690,7 +686,6 @@ impl LlmHub {
         // 三档超时分开：翻译（短）、纪要、自动背景；会后总结再用更长的固定值（整场一篇输出）。
         let translate_backends = self.backends_with(cfg, &specs, tuning::translate_timeout(cfg));
         let minutes_backends = self.backends_with(cfg, &specs, tuning::minutes_timeout(cfg));
-        let background_backends = self.backends_with(cfg, &specs, tuning::background_timeout(cfg));
         let summary_backends = self.backends_with(cfg, &specs, SUMMARY_TIMEOUT);
         let now = i64::try_from(
             std::time::SystemTime::now()
@@ -726,18 +721,13 @@ impl LlmHub {
         let system_mt = Arc::clone(&self.system_mt);
         let translate_rc = tuning::router_config_for(cfg, &[Task::Translate]);
         let minutes_rc = tuning::router_config_for(cfg, &[Task::Minutes]);
-        let background_rc = tuning::router_config_for(cfg, &[Task::Background]);
         let translate_route = translate_rc.tasks.first().map(|(_, r)| r);
         let minutes_route = minutes_rc.tasks.first().map(|(_, r)| r);
-        let background_route = background_rc.tasks.first().map(|(_, r)| r);
         let translate_configured =
             translate_route.is_some_and(|r| is_route_configured(cfg, &specs, r));
         let minutes_enabled = cfg.get_bool("llm.tasks.minutes.enabled").unwrap_or(false);
         let minutes_configured =
             minutes_enabled && minutes_route.is_some_and(|r| is_route_configured(cfg, &specs, r));
-        let background_enabled = cfg.get_bool("llm.tasks.background.enabled").unwrap_or(true);
-        let background_configured = background_enabled
-            && background_route.is_some_and(|r| is_route_configured(cfg, &specs, r));
         let local_route = cfg
             .get_str("llm.local.primary")
             .map(str::trim)
@@ -776,7 +766,6 @@ impl LlmHub {
 
         let router_res = self.make_router(&translate_rc, &specs, translate_backends);
         let minutes_res = self.make_router(&minutes_rc, &specs, minutes_backends);
-        let background_res = self.make_router(&background_rc, &specs, background_backends);
         let summary_res = self.make_router(&summary_rc, &specs, summary_backends);
         // 提交：旧代号（更早登记的意图）晚完成时不得覆盖已提交的新配置结果。
         let mut committed = self
@@ -806,7 +795,6 @@ impl LlmHub {
             r
         };
         let minutes = minutes_res.ok().map(wrap);
-        let background = background_res.ok().map(wrap);
         let summary = summary_res.ok().map(wrap);
         match router_res {
             Ok(r) => {
@@ -837,13 +825,10 @@ impl LlmHub {
                 *self.current.write().unwrap_or_else(PoisonError::into_inner) = Some(Current {
                     router: Some(r),
                     minutes,
-                    background,
                     summary,
                     translate_configured,
                     minutes_enabled,
                     minutes_configured,
-                    background_enabled,
-                    background_configured,
                     summary_provider,
                     guard,
                 });
@@ -886,13 +871,10 @@ impl LlmHub {
                 *self.current.write().unwrap_or_else(PoisonError::into_inner) = Some(Current {
                     router: None,
                     minutes,
-                    background,
                     summary,
                     translate_configured: false,
                     minutes_enabled,
                     minutes_configured,
-                    background_enabled,
-                    background_configured,
                     summary_provider,
                     guard,
                 });
@@ -914,9 +896,6 @@ impl LlmHub {
                 r.on_network_path(p);
             }
             if let Some(r) = &c.minutes {
-                r.on_network_path(p);
-            }
-            if let Some(r) = &c.background {
                 r.on_network_path(p);
             }
             if let Some(r) = &c.summary {
@@ -1176,23 +1155,7 @@ impl MinutesLlm for MinutesAdapter {
                             c.minutes.as_ref().map(|r| (Arc::clone(r), Task::Minutes))
                         }
                     }
-                    LlmTask::Background => {
-                        if !c.background_enabled {
-                            None
-                        } else if c.background_configured {
-                            c.background
-                                .as_ref()
-                                .map(|r| (Arc::clone(r), Task::Background))
-                        } else if c.summary.is_some() && c.summary_provider.is_some() {
-                            c.summary.as_ref().map(|r| (Arc::clone(r), Task::Summary))
-                        } else if c.translate_configured {
-                            c.router.as_ref().map(|r| (Arc::clone(r), Task::Translate))
-                        } else {
-                            c.background
-                                .as_ref()
-                                .map(|r| (Arc::clone(r), Task::Background))
-                        }
-                    }
+                    LlmTask::Background => None,
                 }
             };
             let Some((router, task)) = target else {
@@ -1313,7 +1276,6 @@ mod tests {
         v["llm"]["fallback"]["system_mt"] = json!(false);
         // 默认配置里纪要/背景任务指向 deepseek；本测试只留 mock 后端，关掉它们（未启用的任务没有路由）。
         v["llm"]["tasks"]["minutes"]["enabled"] = json!(false);
-        v["llm"]["tasks"]["background"]["enabled"] = json!(false);
         // 这些用例针对云端文字路由（llm.tasks.translate）本身；scheme 固定为 text，
         // 避免默认 local 把请求分派到纯本地分支（票 14）。
         v["link"]["listen"]["scheme"] = json!("text");
@@ -1781,22 +1743,18 @@ mod tests {
         assert_eq!(s.context[0].src, "s3");
     }
 
-    /// bl-05：纪要/背景各有自己的路由器（各自超时），与翻译路由器分开。
+    /// bl-05：纪要有自己的路由器（独立超时），与翻译路由器分开。
     #[tokio::test]
-    async fn minutes_and_background_have_separate_timeout_routers() {
+    async fn minutes_has_separate_timeout_router() {
         let (h, _) = hub();
         let mut v = cfg_for("http://127.0.0.1:9/v1/", "k").as_value().clone();
         v["llm"]["tasks"]["minutes"]["timeout_s"] = json!(60);
-        v["llm"]["tasks"]["background"]["timeout_s"] = json!(45);
         assert_eq!(h.rebuild(&Config::from_value(v).unwrap()), Built::Ready);
         let cur = h.current.read().unwrap();
         let c = cur.as_ref().expect("router built");
         let r = c.router.as_ref().expect("translate router");
         let m = c.minutes.as_ref().expect("minutes router");
-        let b = c.background.as_ref().expect("background router");
         assert!(!Arc::ptr_eq(r, m), "纪要不能复用翻译路由器（超时不同）");
-        assert!(!Arc::ptr_eq(r, b), "背景不能复用翻译路由器（超时不同）");
-        assert!(!Arc::ptr_eq(m, b));
     }
 
     #[tokio::test]
@@ -1924,7 +1882,6 @@ mod tests {
         v["llm"]["local"] = json!({"primary": local_primary, "system_mt_fallback": local_fallback});
         v["llm"]["fallback"]["system_mt"] = json!(false);
         v["llm"]["tasks"]["minutes"]["enabled"] = json!(false);
-        v["llm"]["tasks"]["background"]["enabled"] = json!(false);
         v["link"]["listen"]["scheme"] = json!(listen);
         v["link"]["speak"]["scheme"] = json!(speak);
         Config::from_value(v).unwrap()

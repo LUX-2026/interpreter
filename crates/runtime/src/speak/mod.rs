@@ -1026,6 +1026,8 @@ pub struct SpeakCfg {
     pub replay_n: usize,
     /// 我方热词（`hotwords.mine`，N-026）：`(词, 期望译法)`；`hotwords.enabled` 关则为空。
     pub hotwords: Vec<(String, String)>,
+    /// 我方热词的“常被听成”别名列表：`(misheard, term)`。
+    pub hotword_aliases: Vec<(String, String)>,
     /// `hotwords.pinyin`：识别后校正是否启用拼音近音匹配。
     pub hotwords_pinyin: bool,
     /// 发言工作模式（有效模式，U7b）：`Auto` 时会话中自动连续监听（audio-pipeline §15）。
@@ -1129,6 +1131,48 @@ pub fn parse_hotwords(c: &Config, side: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// 读一侧热词的“常被听成”别名 `(misheard, term)`；`hotwords.enabled` 关闭或条目 `on=false` 略过。
+pub fn parse_hotword_aliases(c: &Config, side: &str) -> Vec<(String, String)> {
+    if !c.get_bool("hotwords.enabled").unwrap_or(true) {
+        return Vec::new();
+    }
+    let Some(arr) = c
+        .get(&format!("hotwords.{side}"))
+        .and_then(|v| v.as_array())
+    else {
+        return Vec::new();
+    };
+    arr.iter()
+        .filter(|h| {
+            h.get("on")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(true)
+        })
+        .flat_map(|h| {
+            let term = h
+                .get("term")
+                .and_then(|t| t.as_str())
+                .map(str::trim)
+                .unwrap_or_default()
+                .to_string();
+            let list = h
+                .get("misheard")
+                .and_then(|m| m.as_array())
+                .cloned()
+                .unwrap_or_default();
+            if term.is_empty() {
+                Vec::new()
+            } else {
+                list.into_iter()
+                    .filter_map(|x| x.as_str().map(str::trim).map(str::to_string))
+                    .filter(|s| !s.is_empty())
+                    .map(|m| (m, term.clone()))
+                    .collect()
+            }
+        })
+        .collect()
+}
+
 impl SpeakCfg {
     /// 用默认配置与指定语言（测试/占位用）。发言模式固定为按键翻译（`hold`）：全新安装默认是 `off`（V2 G01），
     /// 但本构造器服务的是“按键翻译链路”的测试夹具，不随安装默认变化。
@@ -1177,6 +1221,7 @@ impl SpeakCfg {
                 .unwrap_or(5)
                 .max(1),
             hotwords: parse_hotwords(cfg, "mine"),
+            hotword_aliases: parse_hotword_aliases(cfg, "mine"),
             hotwords_pinyin: cfg.get_bool("hotwords.pinyin").unwrap_or(true),
             background: ptt_translate::prompt::background_of(cfg),
             mode: cfg.speak_mode(),
@@ -1205,10 +1250,11 @@ impl SpeakCfg {
 /// 由配置里的我方热词构建识别后校正器与翻译提示词热词。
 fn build_hotwords(c: &SpeakCfg) -> (Option<Arc<HotwordCorrector<CratePinyin>>>, Vec<Hotword>) {
     let terms: Vec<String> = c.hotwords.iter().map(|(t, _)| t.clone()).collect();
-    let corrector = (!terms.is_empty()).then(|| {
-        Arc::new(HotwordCorrector::new(
+    let corrector = (!terms.is_empty() || !c.hotword_aliases.is_empty()).then(|| {
+        Arc::new(HotwordCorrector::with_aliases(
             CratePinyin,
             &terms,
+            &c.hotword_aliases,
             HotwordConfig {
                 pinyin: c.hotwords_pinyin,
                 ..HotwordConfig::default()
@@ -3252,7 +3298,10 @@ impl Actor {
         }
         let ptt = self.cfg.ptt;
         let vad_changed = c.vad != self.cfg.vad;
-        if c.hotwords != self.cfg.hotwords || c.hotwords_pinyin != self.cfg.hotwords_pinyin {
+        if c.hotwords != self.cfg.hotwords
+            || c.hotword_aliases != self.cfg.hotword_aliases
+            || c.hotwords_pinyin != self.cfg.hotwords_pinyin
+        {
             (self.corrector, self.prompt_hotwords) = build_hotwords(&c);
         }
         self.cfg = SpeakCfg { ptt, ..c };
