@@ -389,12 +389,10 @@ SCREENSHOT_HOSTS = (
     "https://private-user-images.githubusercontent.com/",
 )
 
-# Release assets are the only GitHub-hosted screenshot a command line can produce:
-# `gh release upload` needs no browser session, so the evidence still lives on GitHub.
-# Restricted to this repository and to image suffixes, so a link cannot point at another
-# repo's asset or at a non-image payload. `?` and `#` are excluded from the tag and file
-# names: with either, the URL's path ends at the delimiter and `…/download/#evidence/ui.png`
-# is a fragment, not an asset.
+# CLI/agent contributors without a browser session upload PR screenshots to the orphan
+# `pr-evidence` branch via `scripts/upload-pr-evidence.sh` (`gh api` PUT, no tags/releases).
+# Restricted to this repository, the `pr-evidence` branch, and image suffixes, so a link
+# cannot point at another repo's asset or at a non-image payload.
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".webp")
 
 # Set by --selftest so the slug does not depend on the checkout the tests run in.
@@ -421,21 +419,26 @@ def github_repo_slug() -> str | None:
     return match.group(1).lower() if match else None
 
 
-RELEASE_ASSET = re.compile(
-    r"^https://github\.com/([^/\s?#]+)/([^/\s?#]+)/releases/download/([^/\s?#]+)/([^/\s?#]+)$"
+PR_EVIDENCE_BLOB = re.compile(
+    r"^https://github\.com/([^/\s?#]+)/([^/\s?#]+)/blob/pr-evidence/([^\s?#]+)\?raw=true$"
+)
+PR_EVIDENCE_RAW = re.compile(
+    r"^https://raw\.githubusercontent\.com/([^/\s?#]+)/([^/\s?#]+)/pr-evidence/([^\s?#]+)$"
 )
 
 
-def release_asset_ok(url: str) -> bool:
-    """A release asset in *this* repository whose file name carries an image suffix."""
-    match = RELEASE_ASSET.match(url)
+def pr_evidence_asset_ok(url: str) -> bool:
+    """An image hosted on the `pr-evidence` orphan branch in *this* repository."""
+    match = PR_EVIDENCE_BLOB.match(url) or PR_EVIDENCE_RAW.match(url)
     if not match:
         return False
-    owner, repo, _tag, name = match.groups()
+    owner, repo, rel_path = match.groups()
     slug = github_repo_slug()
     if slug is None or f"{owner}/{repo}".lower() != slug:
         return False
-    return name.lower().endswith(IMAGE_EXTENSIONS)
+    if rel_path.startswith("/") or rel_path.endswith("/") or ".." in rel_path.split("/"):
+        return False
+    return rel_path.lower().endswith(IMAGE_EXTENSIONS)
 
 IMAGE_MD = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 IMAGE_HTML = re.compile(r"<img\b[^>]*\bsrc=\"([^\"]+)\"[^>]*>", re.I)
@@ -647,13 +650,13 @@ def screenshot_findings(sections: dict[str, str]) -> tuple[list[str], list[str]]
     hosted = [
         s
         for s in shots
-        if any(s[1].startswith(h) for h in SCREENSHOT_HOSTS) or release_asset_ok(s[1])
+        if any(s[1].startswith(h) for h in SCREENSHOT_HOSTS) or pr_evidence_asset_ok(s[1])
     ]
     if not hosted:
         errors.append(
             "前端视觉面有改动，但 `## UI` 里没有 GitHub 附件截图"
             "（需 `https://github.com/user-attachments/assets/…`"
-            " 或本仓 `…/releases/download/<tag>/<image>` 这类链接）"
+            " 或本仓 `pr-evidence` 分支的 `…/blob/pr-evidence/<path>?raw=true` / `raw.githubusercontent.com/.../pr-evidence/...` 链接）"
         )
     uncaptioned = [alt for alt, _ in hosted if len(alt.strip()) < 2]
     if uncaptioned:
@@ -1595,38 +1598,43 @@ def selftest() -> int:
                                  "https://example.com/a.png")
     case("screenshot not on GitHub", not_github, visual, 1)
 
-    release_asset = UI_BODY.replace(
+    pr_evidence_blob = UI_BODY.replace(
+        "https://github.com/user-attachments/assets/abc-123",
+        "https://github.com/LUX-2026/ptt-interpreter/blob/pr-evidence/pr-123/ui.png?raw=true",
+    )
+    case("screenshot on pr-evidence blob?raw=true", pr_evidence_blob, visual, 0)
+    pr_evidence_raw = UI_BODY.replace(
+        "https://github.com/user-attachments/assets/abc-123",
+        "https://raw.githubusercontent.com/LUX-2026/ptt-interpreter/pr-evidence/pr-123/ui.png",
+    )
+    case("screenshot on pr-evidence raw.githubusercontent.com", pr_evidence_raw, visual, 0)
+    pr_evidence_uncaptioned = pr_evidence_blob.replace("![设置页]", "![]")
+    case("pr-evidence without caption", pr_evidence_uncaptioned, visual, 1)
+    pr_evidence_no_raw = UI_BODY.replace(
+        "https://github.com/user-attachments/assets/abc-123",
+        "https://github.com/LUX-2026/ptt-interpreter/blob/pr-evidence/pr-123/ui.png",
+    )
+    case("pr-evidence blob without ?raw=true", pr_evidence_no_raw, visual, 1)
+    other_branch = UI_BODY.replace(
+        "https://github.com/user-attachments/assets/abc-123",
+        "https://github.com/LUX-2026/ptt-interpreter/blob/main/pr-123/ui.png?raw=true",
+    )
+    case("blob from non-pr-evidence branch", other_branch, visual, 1)
+    other_repo = UI_BODY.replace(
+        "https://github.com/user-attachments/assets/abc-123",
+        "https://github.com/someone-else/anything/blob/pr-evidence/pr-123/ui.png?raw=true",
+    )
+    case("pr-evidence from another repo", other_repo, visual, 1)
+    non_image = UI_BODY.replace(
+        "https://github.com/user-attachments/assets/abc-123",
+        "https://github.com/LUX-2026/ptt-interpreter/blob/pr-evidence/pr-123/payload.zip?raw=true",
+    )
+    case("pr-evidence is not an image", non_image, visual, 1)
+    legacy_release_asset = UI_BODY.replace(
         "https://github.com/user-attachments/assets/abc-123",
         "https://github.com/LUX-2026/ptt-interpreter/releases/download/evidence/ui.png",
     )
-    case("screenshot as release asset", release_asset, visual, 0)
-    release_asset_uncaptioned = release_asset.replace("![设置页]", "![]")
-    case("release asset without caption", release_asset_uncaptioned, visual, 1)
-    release_page = UI_BODY.replace(
-        "https://github.com/user-attachments/assets/abc-123",
-        "https://github.com/LUX-2026/ptt-interpreter/releases/tag/evidence",
-    )
-    case("release page is not an asset link", release_page, visual, 1)
-    release_fragment = UI_BODY.replace(
-        "https://github.com/user-attachments/assets/abc-123",
-        "https://github.com/LUX-2026/ptt-interpreter/releases/download/#evidence/ui.png",
-    )
-    case("fragment is not a tag and file", release_fragment, visual, 1)
-    release_query = UI_BODY.replace(
-        "https://github.com/user-attachments/assets/abc-123",
-        "https://github.com/LUX-2026/ptt-interpreter/releases/download/?evidence/ui.png",
-    )
-    case("query is not a tag and file", release_query, visual, 1)
-    other_repo = UI_BODY.replace(
-        "https://github.com/user-attachments/assets/abc-123",
-        "https://github.com/someone-else/anything/releases/download/evidence/ui.png",
-    )
-    case("release asset from another repo", other_repo, visual, 1)
-    non_image = UI_BODY.replace(
-        "https://github.com/user-attachments/assets/abc-123",
-        "https://github.com/LUX-2026/ptt-interpreter/releases/download/evidence/payload.zip",
-    )
-    case("release asset is not an image", non_image, visual, 1)
+    case("legacy release asset rejected", legacy_release_asset, visual, 1)
 
     spec = Changes(status={"spec/ipc.md": "M"})
     case("spec without path", GOOD_BODY, spec, 1)

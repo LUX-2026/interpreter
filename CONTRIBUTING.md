@@ -198,7 +198,7 @@ PR titles and bodies, PR comments and review replies, commit messages (`git comm
 |---|---|
 | A section left with only the template hint | The hint is an HTML comment and does not count; write real content in every section |
 | "No issue" without a reason | `No issue: <reason>` |
-| Screenshots from a local path or an external host | Drop the image into the PR and paste `https://github.com/user-attachments/assets/…` as `![page name](…)`; without a browser session, `gh release upload <tag> <image>` and the repo's own `…/releases/download/<tag>/<image>` works too (same repo only, image extensions only). While the PR is open, never delete or overwrite that asset or tag — deleting it breaks the evidence link, and the check script cannot tell |
+| Screenshots from a local path or an external host | Drop the image into the PR and paste `https://github.com/user-attachments/assets/…` as `![page name](…)`; without a browser session, run `bash scripts/upload-pr-evidence.sh <pr-number> <image>...` to upload to the orphan `pr-evidence` branch and paste the printed `…/blob/pr-evidence/pr-<N>/<file>?raw=true` link (same repo only, image extensions only). Never use `gh release upload` or create tags/Releases for PR screenshots |
 | `.svelte` / `.css` under `apps/desktop/src` or `apps/desktop/src/windows/*/index.html` changed without screenshots | One entry per page under `## UI`, titled with the page name |
 | `spec/` changed but `Contract Changes` does not name it | List the affected `spec/` paths under `Contract Changes` |
 | Docs changed (`spec/`, `docs/`, `README.md`, `CONTRIBUTING.md`) but `Docs touched:` is incomplete | Complete the list; a missing entry is only a warning against the merge-base three-dot diff, it does not block |
