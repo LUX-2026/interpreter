@@ -866,6 +866,17 @@ export function handlers(sc: Scenario, config: Record<string, unknown>, emit: Em
       merge(config, p);
       return config;
     },
+    set_config_with_seq: (a) => {
+      const p = (a.patch ?? {}) as Record<string, unknown>;
+      const merge = (t: Record<string, unknown>, s: Record<string, unknown>) => {
+        for (const [k, v] of Object.entries(s)) {
+          if (v && typeof v === 'object' && !Array.isArray(v) && t[k] && typeof t[k] === 'object') merge(t[k] as Record<string, unknown>, v as Record<string, unknown>);
+          else t[k] = v;
+        }
+      };
+      merge(config, p);
+      return config;
+    },
     ui_state_get: () => ui,
     ui_state_set: (a) => ((ui = { ...ui, ...((a.patch ?? {}) as object) }), ui),
     // 系统翻译语言包截图：?sysmt=installed|supported|unsupported|downloading|cancelled|failed（缺省已装）。
