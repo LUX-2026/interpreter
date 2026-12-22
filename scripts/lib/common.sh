@@ -110,7 +110,7 @@ safe_rm_rf() {
 PTT_CLEANUP_LIST=""
 register_cleanup() { PTT_CLEANUP_LIST="${PTT_CLEANUP_LIST}$1"$'\t'"${2:-}"$'\n'; }
 _ptt_exit() {
-  local rc=$? p pre
+  local rc="${1:-$?}" p pre
   if [ -n "$PTT_CLEANUP_LIST" ]; then
     # 不用管道，保持在当前 shell 里执行
     while IFS=$'\t' read -r p pre; do

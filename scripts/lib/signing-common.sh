@@ -99,11 +99,15 @@ verify_bundle_identity() {
 # 每个文件独立 `codesign --force`，互不依赖，顺序无关；只签 file 判定为 Mach-O 的文件（脚本/资源跳过）；主可执行文件另行最后签。
 # 任何文件失败都记入失败清单，全部跑完后汇总（前 20 个）并返回 1；不做“未变化跳过”（宁可全签不漏签）。
 _sign_batch() {
-  local f
+  local f ts_flag="--timestamp=none" extra_flags=()
+  if [ "${PTT_SIGN_DEVELOPER_ID:-0}" = "1" ]; then
+    ts_flag="--timestamp"
+    extra_flags=(--options runtime)
+  fi
   for f in "$@"; do
     [ "$f" = "$SN_MAIN_EXEC" ] && continue
     file -b "$f" | grep -q 'Mach-O' || continue
-    if codesign --force --timestamp=none --entitlements "$SN_ENT" -s "$SN_ID" "$f" >/dev/null 2>&1; then
+    if codesign --force "$ts_flag" "${extra_flags[@]}" --entitlements "$SN_ENT" -s "$SN_ID" "$f" >/dev/null 2>&1; then
       printf '.' >> "$SN_COUNT_LIST"
     else
       printf '%s\n' "$f" >> "$SN_FAIL_LIST"
@@ -119,7 +123,7 @@ sign_nested_parallel() {
   case "$jobs" in ''|*[!0-9]*|0) jobs=4 ;; esac
   make_tmp_file SN_FAIL_LIST
   make_tmp_file SN_COUNT_LIST
-  export SN_MAIN_EXEC SN_ENT SN_ID SN_FAIL_LIST SN_COUNT_LIST
+  export SN_MAIN_EXEC SN_ENT SN_ID SN_FAIL_LIST SN_COUNT_LIST PTT_SIGN_DEVELOPER_ID
   say "  并行签嵌套 Mach-O（${jobs} 路）…"
   find "$app/Contents/Frameworks" "$app/Contents/Resources" "$app/Contents/MacOS" -type f \( -name '*.dylib' -o -name '*.so' -o -perm -u+x \) -print0 2>/dev/null \
     | xargs -0 -n 24 -P "$jobs" bash -c '_sign_batch "$@"' _ || true

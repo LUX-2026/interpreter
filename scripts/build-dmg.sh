@@ -396,6 +396,77 @@ pack_tmp_dmg_path() { # <最终 dmg 路径> <pid>
   printf '%s/.%s.tmp.%s.dmg\n' "$(dirname "$1")" "$(basename "$1" .dmg)" "$2"
 }
 
+# 退出清理：先强制卸载残留的 DMG 挂载点，再交给 common.sh 的 _ptt_exit 清理登记路径。
+PTT_ACTIVE_DMG_MNT=""
+# shellcheck disable=SC2329  # EXIT trap 间接调用
+_build_dmg_exit() {
+  local rc=$?
+  if [ -n "${PTT_ACTIVE_DMG_MNT:-}" ]; then
+    hdiutil detach "$PTT_ACTIVE_DMG_MNT" >/dev/null 2>&1 \
+      || hdiutil detach -force "$PTT_ACTIVE_DMG_MNT" >/dev/null 2>&1 || true
+    PTT_ACTIVE_DMG_MNT=""
+  fi
+  _ptt_exit "$rc"
+}
+trap '_build_dmg_exit' EXIT
+
+# 计算 RW DMG 容量（MiB）：staging 大小（KiB）+ 30% 冗余 + 64 MiB，最低 128 MiB。
+dmg_size_mb() { # <stage_dir>
+  local kb
+  kb="$(du -sk "$1" | awk '{print $1}')"
+  awk -v kb="${kb:-0}" 'BEGIN{ v = int((kb * 1.30) / 1024 + 64 + 0.999); if (v < 128) v = 128; print v }'
+}
+
+# 两步法打 DMG（避免 hdiutil create -srcfolder 在 macOS 26+ 自动估算偏小导致 No space left on device）：
+# 1) 按确定性容量建 RW UDIF → attach 到专用挂载点 → ditto 复制 → detach
+# 2) hdiutil convert -format UDZO 压缩为最终临时 DMG
+create_dmg_from_stage() { # <stage_dir> <volname> <out_dmg> <cleanup_prefix>
+  local stage_dir="$1" volname="$2" out_dmg="$3" prefix="$4"
+  local rw_dmg mnt dmg_mb out_dir hdiutil_rc=0 hdiutil_out=""
+  out_dir="$(dirname "$out_dmg")"
+  case "$(basename "$out_dmg")" in
+    .*) rw_dmg="${out_dir}/$(basename "$out_dmg" .dmg).rw.dmg" ;;
+    *) rw_dmg="$(pack_tmp_dmg_path "$out_dmg" "rw.$$")" ;;
+  esac
+  register_cleanup "$rw_dmg" "$prefix"
+  make_tmp_dir mnt
+  PTT_ACTIVE_DMG_MNT="$mnt"
+  dmg_mb="$(dmg_size_mb "$stage_dir")"
+  say "DMG staging：$(du -sh "$stage_dir" | cut -f1)，分配 RW 镜像 ${dmg_mb} MiB"
+  df -h "$out_dir" || warn "读不到 ${out_dir} 的可用空间（df 失败）。"
+
+  hdiutil_out="$(hdiutil create -size "${dmg_mb}m" -fs HFS+ -volname "$volname" -type UDIF -ov "$rw_dmg" 2>&1)" \
+    || hdiutil_rc=$?
+  if [ "$hdiutil_rc" -ne 0 ] || [ ! -s "$rw_dmg" ]; then
+    printf 'hdiutil create (RW) 退出码：%s\nhdiutil 输出：\n%s\n' "$hdiutil_rc" "${hdiutil_out:-（无输出）}" >&2
+    return 1
+  fi
+
+  hdiutil_out="$(hdiutil attach -nobrowse -noverify -noautoopen -mountpoint "$mnt" "$rw_dmg" 2>&1)" \
+    || hdiutil_rc=$?
+  if [ "$hdiutil_rc" -ne 0 ]; then
+    printf 'hdiutil attach 退出码：%s\nhdiutil 输出：\n%s\n' "$hdiutil_rc" "${hdiutil_out:-（无输出）}" >&2
+    return 1
+  fi
+
+  ditto "$stage_dir" "$mnt" || return 1
+
+  if ! hdiutil detach "$mnt" >/dev/null 2>&1; then
+    hdiutil detach -force "$mnt" >/dev/null 2>&1 || return 1
+  fi
+  PTT_ACTIVE_DMG_MNT=""
+
+  hdiutil_out="$(hdiutil convert "$rw_dmg" -format UDZO -imagekey zlib-level=9 -ov -o "$out_dmg" 2>&1)" \
+    || hdiutil_rc=$?
+  rm -f "$rw_dmg"
+  if [ "$hdiutil_rc" -ne 0 ] || [ ! -s "$out_dmg" ]; then
+    printf 'hdiutil convert 退出码：%s\nhdiutil 输出：\n%s\n' "$hdiutil_rc" "${hdiutil_out:-（无输出）}" >&2
+    ls -l "$out_dmg" "${out_dmg}.dmg" >&2 || true
+    return 1
+  fi
+  say "hdiutil convert：${hdiutil_out:-（无输出）}"
+}
+
 # 每包独立的输出目录、暂存目录与文件路径（构建前调用；构建前清空由 build_one_pack 负责）。
 setup_pack_paths() { # <minimal|recommended>
   PACK="$1"
@@ -548,6 +619,37 @@ stage_recommended_payload() { # <stage_plan 输出>
   say "推荐包暂存：${MODELS_FILES} 个模型文件 + ${PACK_MARKER_NAME} + ${BUNDLE_MANIFEST_NAME}（${PACK_CACHE}）"
 }
 
+# 校验指定需求（DR）：
+#   - ad-hoc（SIGN_ID == "-"）：跳过
+#   - Developer ID（PTT_SIGN_DEVELOPER_ID == "1"）：校验 bundle id、anchor apple generic 与（若给出）subject.OU
+#   - 本机固定自签证书：校验 bundle id 与证书 SHA-1（H"<sha1>"）
+verify_designated_requirement() { # <dr_text> <bundle_id> <sign_id> [team_id]
+  local dr="$1" bundle_id="$2" sign_id="$3" team_id="${4:-}" low
+  [ "$sign_id" = "-" ] && return 0
+  case "$dr" in
+    *"identifier \"$bundle_id\""*) ;;
+    *) return 1 ;;
+  esac
+  if [ "${PTT_SIGN_DEVELOPER_ID:-0}" = "1" ]; then
+    case "$dr" in
+      *"anchor apple generic"*) ;;
+      *) return 1 ;;
+    esac
+    if [ -n "$team_id" ]; then
+      case "$dr" in
+        *"subject.OU]"*"= \"$team_id\""*|*"subject.OU]"*"= $team_id"*) ;;
+        *) return 1 ;;
+      esac
+    fi
+    return 0
+  fi
+  low="$(printf '%s' "$sign_id" | tr 'A-F' 'a-f')"
+  case "$dr" in
+    *"H\"$low\""*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # 离线自检：用临时 fixture 覆盖命名、暂存解压、标记、清单双向校验、最小包否定、pkg 否定、资源叠加。
 pack_selftest() {
   local T failures=0 plan orig tmp_name dmg_tmp
@@ -573,18 +675,38 @@ pack_selftest() {
     st_fail "临时 DMG 命名（得到 ${tmp_name}）"
   fi
 
-  # 1c. 真实 hdiutil 往返：用上面的临时名生成镜像，文件必须非空（#54 的机器判据）。
+  # 1c. 确定性容量计算 + 真实两步法 hdiutil 往返：用上面的临时名生成镜像，文件必须非空（#54 的机器判据）。
   if command -v hdiutil >/dev/null 2>&1; then
     mkdir -p "$T/dmg-stage" "$T/dmg-out"
     printf 'dmg fixture\n' > "$T/dmg-stage/fixture.txt"
-    dmg_tmp="$(pack_tmp_dmg_path "$T/dmg-out/fixture.dmg" 4321)"
-    if hdiutil create -volname Fixture -srcfolder "$T/dmg-stage" -ov -format UDZO "$dmg_tmp" >/dev/null 2>&1 \
-      && [ -s "$dmg_tmp" ]; then
-      st_ok "hdiutil 临时名往返（镜像非空）"
+    ln -s /Applications "$T/dmg-stage/Applications"
+    if [ "$(dmg_size_mb "$T/dmg-stage")" -ge 128 ]; then
+      st_ok "dmg_size_mb 最低容量 128 MiB"
     else
-      st_fail "hdiutil 临时名往返（镜像缺失或为空：${dmg_tmp}）"
+      st_fail "dmg_size_mb 最低容量应 >= 128 MiB"
+    fi
+    dmg_tmp="$(pack_tmp_dmg_path "$T/dmg-out/fixture.dmg" 4321)"
+    if create_dmg_from_stage "$T/dmg-stage" Fixture "$dmg_tmp" "$T/dmg-out" >/dev/null 2>&1 \
+      && [ -s "$dmg_tmp" ]; then
+      st_ok "hdiutil 两步法往返（镜像非空）"
+    else
+      st_fail "hdiutil 两步法往返（镜像缺失或为空：${dmg_tmp}）"
     fi
   fi
+
+  # 1d. 指定需求（DR）校验：区分本机固定自签证书与 Developer ID 证书
+  local saved_dev_id="${PTT_SIGN_DEVELOPER_ID:-0}"
+  PTT_SIGN_DEVELOPER_ID=0
+  expect_ok "DR 校验（本机自签证书 SHA-1）" \
+    verify_designated_requirement 'designated => identifier "com.local.tongchuanxiang" and certificate leaf = H"0123456789abcdef0123456789abcdef01234567"' "com.local.tongchuanxiang" "0123456789ABCDEF0123456789ABCDEF01234567"
+  expect_fail "DR 校验（本机自签证书缺 SHA-1 被拒绝）" \
+    verify_designated_requirement 'designated => identifier "com.local.tongchuanxiang" and anchor apple generic' "com.local.tongchuanxiang" "0123456789ABCDEF0123456789ABCDEF01234567"
+  PTT_SIGN_DEVELOPER_ID=1
+  expect_ok "DR 校验（Developer ID 含 anchor apple generic 与 team ID）" \
+    verify_designated_requirement 'designated => identifier "com.local.tongchuanxiang" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[subject.OU] = TEAM12345' "com.local.tongchuanxiang" "0123456789ABCDEF0123456789ABCDEF01234567" "TEAM12345"
+  expect_fail "DR 校验（Developer ID team ID 不符被拒绝）" \
+    verify_designated_requirement 'designated => identifier "com.local.tongchuanxiang" and anchor apple generic and certificate leaf[subject.OU] = OTHER999' "com.local.tongchuanxiang" "0123456789ABCDEF0123456789ABCDEF01234567" "TEAM12345"
+  PTT_SIGN_DEVELOPER_ID="$saved_dev_id"
 
   # 2. fixture：vad 文件 + asr 归档（只留归档，强制走解压）
   mkdir -p "$T/fx/models/asr-dir"
@@ -786,7 +908,13 @@ build_one_pack() { # <minimal|recommended>
   [ "$(plist_get LSUIElement)" = "true" ] || warn "产物 LSUIElement 不是 true（菜单栏常驻应用应为 true）。"
 
   # ---- 签名：由内到外逐个，不用 --deep
-  sign_one() { codesign --force --timestamp=none --entitlements "$ENTITLEMENTS" -s "$SIGN_ID" "$1"; }
+  sign_one() {
+    if [ "${PTT_SIGN_DEVELOPER_ID:-0}" = "1" ]; then
+      codesign --force --timestamp --options runtime --entitlements "$ENTITLEMENTS" -s "$SIGN_ID" "$1"
+    else
+      codesign --force --timestamp=none --entitlements "$ENTITLEMENTS" -s "$SIGN_ID" "$1"
+    fi
+  }
   MAIN_EXEC="$APP/Contents/MacOS/$(plist_get CFBundleExecutable)"
   say "-- 签名（由内到外）"
   # 嵌套 Mach-O 并行签（lib/signing-common.sh；PTT_SIGN_JOBS 可调并发），失败汇总后整体退出非 0
@@ -802,11 +930,15 @@ build_one_pack() { # <minimal|recommended>
   DR="$(extract_dr "$DR_RAW")"
   say "DR：$DR"
   if [ "$SIGN_ID" != "-" ]; then
-    low="$(printf '%s' "$SIGN_ID" | tr 'A-F' 'a-f')"
-    case "$DR" in
-      *"identifier \"$BUNDLE_ID\""*"H\"$low\""*) say "DR 校验通过：含固定 bundle id 与固定证书 SHA-1。" ;;
-      *) die "DR 不含预期的 identifier/证书 SHA-1，授权不会稳定。检查签名身份。" ;;
-    esac
+    if verify_designated_requirement "$DR" "$BUNDLE_ID" "$SIGN_ID" "${PTT_APPLE_TEAM_ID:-}"; then
+      if [ "${PTT_SIGN_DEVELOPER_ID:-0}" = "1" ]; then
+        say "DR 校验通过：Developer ID（含 bundle id 与 anchor apple generic）。"
+      else
+        say "DR 校验通过：含固定 bundle id 与固定证书 SHA-1。"
+      fi
+    else
+      die "DR 校验失败（bundle id / 证书身份不匹配），授权或公证不会通过。检查签名身份。"
+    fi
   fi
 
   # ---- dmg（包目录内先写隐藏 .dmg 临时文件，成功后才原子改名）
@@ -821,27 +953,11 @@ build_one_pack() { # <minimal|recommended>
   cp "$FIRST_OPEN_SRC" "$STAGE/首次打开.txt" || die "复制《首次打开.txt》进 DMG staging 失败：${FIRST_OPEN_SRC}"
   [ -s "$STAGE/首次打开.txt" ] || die "DMG staging 里的《首次打开.txt》为空：${FIRST_OPEN_SRC}"
   verify_no_installers "$STAGE" || die "DMG staging 出现第三方安装包（*.pkg）；BlackHole 官方 pkg 不得再分发。"
-  # hdiutil 的 stdout 只在失败时回显：它成功时会打印 created: <路径>，日常构建不需要这行噪声；
-  # 失败时原始输出（含它实际写入的路径）是排查磁盘/权限/扩展名问题的唯一线索。
-  # 诊断命令自身失败时打印警告后继续，最终仍走下面的 die：不吞错，也不改变原来的失败路径。
-  hdiutil_rc=0
-  hdiutil_out="$(hdiutil create -volname "$APP_DISPLAY_NAME" -srcfolder "$STAGE" -ov -format UDZO "$TMP_DMG" 2>&1)" \
-    || hdiutil_rc=$?
-  if [ "$hdiutil_rc" -ne 0 ] || [ ! -s "$TMP_DMG" ]; then
-    {
-      printf 'hdiutil create 退出码：%s\n' "$hdiutil_rc"
-      printf 'hdiutil 输出：\n%s\n' "${hdiutil_out:-（无输出）}"
-      ls -l "$TMP_DMG" "${TMP_DMG}.dmg" \
-        || warn "列不出临时 DMG 路径（ls 失败）；诊断信息可能不全，继续报原来的失败。"
-      if [ -s "${TMP_DMG}.dmg" ]; then
-        printf '提示：镜像出现在 %s.dmg——hdiutil 给缺 .dmg 后缀的输出自动追加了扩展名。\n' "${TMP_DMG}"
-      fi
-      df -h "$PACK_DIST" \
-        || warn "读不到 ${PACK_DIST} 的可用空间（df 失败）；诊断信息可能不全，继续报原来的失败。"
-    } >&2
-    die "hdiutil 打 dmg 失败（退出码 ${hdiutil_rc}）或生成的 dmg 为空。上一次的 ${PACK_DMG} 未被改动。"
+  if ! create_dmg_from_stage "$STAGE" "$APP_DISPLAY_NAME" "$TMP_DMG" "$PACK_DIST"; then
+    df -h "$PACK_DIST" \
+      || warn "读不到 ${PACK_DIST} 的可用空间（df 失败）；诊断信息可能不全，继续报原来的失败。"
+    die "hdiutil 打 dmg 失败或生成的 dmg 为空。上一次的 ${PACK_DMG} 未被改动。"
   fi
-  say "hdiutil create：${hdiutil_out:-（无输出）}"
   mv -f "$TMP_DMG" "$PACK_DMG"
   ( cd "$PACK_DIST" && shasum -a 256 "$(basename "$PACK_DMG")" > "$(basename "$PACK_DMG").sha256" )
   say "DMG：${PACK_DMG}（$(du -h "$PACK_DMG" | cut -f1)）"
@@ -1164,7 +1280,7 @@ EOF
   say "  3) 由内到外逐个签名（不用 --deep）：Frameworks/Resources 内的 .dylib/.so/可执行文件 → Contents/MacOS 内可执行文件 → .app"
   say "     codesign --force --timestamp=none --entitlements $ENTITLEMENTS -s ${SIGN_ID:-<固定证书 SHA-1>} <路径>"
   say "  4) codesign --verify --deep --strict；打印并核对 DR（须含 identifier \"$BUNDLE_ID\" 与 certificate leaf = H\"<SHA-1>\"）"
-  say "  5) hdiutil create -volname $APP_DISPLAY_NAME -srcfolder <dist/<pack>/stage> -ov -format UDZO <dist/<pack>/TongChuanXiang-<ver>-<pack>-<arch>.dmg>；shasum -a 256 > 同名 .sha256"
+  say "  5) 两步法打 dmg（du -sk + 30% + 64 MiB 建 RW UDIF → ditto → detach → hdiutil convert UDZO）；shasum -a 256 > 同名 .sha256"
   [ "$INSTALL" = "1" ] && say "  6) ditto <app> \"/Applications/$APP_DISPLAY_NAME.app\"（app 运行中则拒绝）"
   [ "$PRE_FAIL" = "1" ] && say "" && say "空跑发现上面的预检问题；解决后再真实执行。" || say "空跑结束，预检全部通过。"
   exit 0
