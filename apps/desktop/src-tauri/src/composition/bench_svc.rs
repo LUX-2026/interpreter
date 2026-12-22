@@ -376,13 +376,14 @@ impl BenchProbes for AppProbes {
                     }
                 });
             }
-            let mut sys = sysinfo::System::new();
-            sys.refresh_cpu_usage();
-            let start = Instant::now();
-            while start.elapsed() < PRESSURE && !cancel.load(Ordering::SeqCst) {
-                std::thread::sleep(Duration::from_millis(250));
+            if let Ok(mut sys) = sysinfo::System::new() {
                 sys.refresh_cpu_usage();
-                peak = peak.max(f64::from(sys.global_cpu_usage()) / 100.0);
+                let start = Instant::now();
+                while start.elapsed() < PRESSURE && !cancel.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(250));
+                    sys.refresh_cpu_usage();
+                    peak = peak.max(f64::from(sys.global_cpu_usage()) / 100.0);
+                }
             }
             stop.store(true, Ordering::SeqCst);
         });
@@ -395,7 +396,9 @@ impl BenchProbes for AppProbes {
     }
 
     fn headroom_gb(&mut self) -> Option<f64> {
-        let mut sys = sysinfo::System::new();
+        let Ok(mut sys) = sysinfo::System::new() else {
+            return None;
+        };
         sys.refresh_memory();
         let gb = sys.available_memory() as f64 / (1u64 << 30) as f64;
         (gb.is_finite() && gb >= 0.0).then_some((gb * 10.0).round() / 10.0)

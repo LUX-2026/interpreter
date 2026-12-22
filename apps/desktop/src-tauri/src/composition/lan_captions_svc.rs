@@ -566,10 +566,12 @@ const PAGE_CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-sr
 
 /// 探测本机局域网 IPv4：排除回环/链路本地/公网与常见虚拟网卡，优先私有网段，`en0` 优先；结果确定。
 pub fn detect_lan_ipv4() -> Option<Ipv4Addr> {
-    let networks = sysinfo::Networks::new_with_refreshed_list();
+    let Ok(networks) = sysinfo::Networks::new_with_refreshed_list() else {
+        return None;
+    };
     let candidates = networks.iter().map(|(name, data)| {
         let addrs: Vec<IpAddr> = data.ip_networks().iter().map(|n| n.addr).collect();
-        (name.clone(), addrs)
+        (name.to_string_lossy().into_owned(), addrs)
     });
     pick_lan_ipv4(candidates)
 }

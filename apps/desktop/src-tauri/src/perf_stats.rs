@@ -24,36 +24,40 @@ pub fn stats_wanted() -> bool {
 
 /// 进程采样器。持有 sysinfo 的进程表，相邻两次 [`Self::sample`] 之间算 CPU 时间差。
 pub struct SysStatsSampler {
-    sys: System,
+    sys: Option<System>,
     me: Pid,
 }
 
 impl SysStatsSampler {
     pub fn new() -> Self {
-        let mut sys = System::new();
+        let mut sys = System::new().ok();
         let me = Pid::from_u32(std::process::id());
         // 先刷新一次建立 CPU 基线；下一次刷新（≥ `TICK_INTERVAL` 后）才有可用的差值。
-        sys.refresh_processes_specifics(
-            ProcessesToUpdate::Some(&[me]),
-            true,
-            ProcessRefreshKind::nothing().with_cpu().with_memory(),
-        );
+        if let Some(sys) = sys.as_mut() {
+            sys.refresh_processes_specifics(
+                ProcessesToUpdate::Some(&[me]),
+                true,
+                ProcessRefreshKind::nothing().with_cpu().with_memory(),
+            );
+        }
         Self { sys, me }
     }
 
     /// 采一条。进程表刷新失败时 CPU 沿用上次值（sysinfo 语义），内存取不到按 0 处理不会发生
     /// （自身进程一直在表里）。
     pub fn sample(&mut self) -> SysStatsData {
-        self.sys.refresh_processes_specifics(
-            ProcessesToUpdate::Some(&[self.me]),
-            true,
-            ProcessRefreshKind::nothing().with_cpu().with_memory(),
-        );
-        let (cpu_pct, mem_mb) = self
-            .sys
-            .process(self.me)
-            .map(|p| (f64::from(p.cpu_usage()), p.memory() as f64 / BYTES_PER_MB))
-            .unwrap_or((0.0, 0.0));
+        let (cpu_pct, mem_mb) = if let Some(sys) = self.sys.as_mut() {
+            sys.refresh_processes_specifics(
+                ProcessesToUpdate::Some(&[self.me]),
+                true,
+                ProcessRefreshKind::nothing().with_cpu().with_memory(),
+            );
+            sys.process(self.me)
+                .map(|p| (f64::from(p.cpu_usage()), p.memory() as f64 / BYTES_PER_MB))
+                .unwrap_or((0.0, 0.0))
+        } else {
+            (0.0, 0.0)
+        };
         SysStatsData {
             cpu_pct: round2(cpu_pct),
             mem_mb: round1(mem_mb),
