@@ -1078,7 +1078,7 @@ describe('说话人配色受配置约束（subtitle.speaker_colors）', () => {
     expect(badges.length).toBeGreaterThan(0);
     await waitFor(() => {
       for (const b of badges) {
-        expect((b as HTMLElement).style.backgroundColor).toBe('');
+        expect((b as HTMLElement).style.backgroundColor).toBe('transparent');
         expect((b as HTMLElement).style.border).toContain('1px solid');
       }
     });
