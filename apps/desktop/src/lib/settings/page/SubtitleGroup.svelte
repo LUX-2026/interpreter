@@ -111,7 +111,7 @@
   <SettingRow title={t('settings.sub.enabled.row')} description={t('settings.sub.enabled.short')} help={t('settings.sub.enabled.desc')} testid="set-subtitle-enabled" path="subtitle.enabled">
     <Switch
       label={t('settings.sub.enabled.row')}
-      checked={flag('subtitle.enabled', false)}
+      checked={flag('subtitle.enabled', true)}
       controlled
       {disabled}
       data-testid="subtitle-enabled"
@@ -200,7 +200,7 @@
   <SettingRow title={t('settings.sub.share.row')} help={t('settings.sub.share.desc')} testid="set-subtitle-share" path="subtitle.hide_when_sharing">
     <Switch
       label={t('settings.sub.share.row')}
-      checked={flag('subtitle.hide_when_sharing')}
+      checked={flag('subtitle.hide_when_sharing', true)}
       controlled
       {disabled}
       data-testid="share-hide"
@@ -338,7 +338,7 @@
       </SettingRow>
 
       <SettingRow title={t('settings.sub.fade.row')} help={t('settings.sub.fade.desc')} testid="set-subtitle-fade" path="subtitle.auto_fade">
-        <Switch label={t('settings.sub.fade.row')} checked={flag('subtitle.auto_fade', true)} controlled {disabled} onchange={(v) => void patch('subtitle.auto_fade', v, 'set-subtitle-fade')} />
+        <Switch label={t('settings.sub.fade.row')} checked={flag('subtitle.auto_fade', false)} controlled {disabled} onchange={(v) => void patch('subtitle.auto_fade', v, 'set-subtitle-fade')} />
       </SettingRow>
 
       <SettingRow title={t('settings.sub.color.row')} help={t('settings.sub.color.desc')} testid="set-subtitle-speaker-colors" path="subtitle.speaker_colors">

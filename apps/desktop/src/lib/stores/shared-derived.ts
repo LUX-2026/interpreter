@@ -200,6 +200,7 @@ export const DERIVED_CONFIG_PATHS = [
   'run.enabled',
   'listen.enabled',
   'listen.voice',
+  'subtitle.enabled',
   'llm.tasks.minutes.enabled',
   // 票 A4：听源控件在首页与面板各渲染一份、共读同一快照；别处改了要触发重读（红线 12）。
   'link.listen.source',

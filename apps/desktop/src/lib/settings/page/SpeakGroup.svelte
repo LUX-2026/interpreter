@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { t, tf } from '$lib/i18n';
+  import type { AudioDevicesDto } from '$lib/bindings';
   import { commands } from '$lib/bindings';
   import Switch from '$lib/components/Switch.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
@@ -25,6 +26,7 @@
     onSpeakMode,
     speakModeBlocked = false,
     devicesService = realAutoServices,
+    sharedDevices = undefined,
   }: {
     view: ConfigView | null;
     ready: boolean;
@@ -33,6 +35,7 @@
     speakModeBlocked?: boolean;
     /** 设备候选与自听守卫（测试可注入）。 */
     devicesService?: Pick<typeof realAutoServices, 'devices'>;
+    sharedDevices?: AudioDevicesDto | null;
   } = $props();
 
   const disabled = $derived(!ready);
@@ -52,21 +55,40 @@
 
   // 自我监听（票 23，N-1166 沿用）：后端按「实际播放目标是否耳机类」给守卫结果；
   // 外放/没有可用输出时置灰并写一行原因，开关按落地值显示（置灰时不冒充「已开」）。
-  let devices = $state<AutoDevices | null>(null);
+  let fetchedDevices = $state<AutoDevices | null>(null);
   let devicesLoaded = $state(false);
   onMount(() => {
+    if (sharedDevices !== undefined) return;
     void (async () => {
       try {
-        devices = (await devicesService.devices?.()) ?? null;
+        fetchedDevices = (await devicesService.devices?.()) ?? null;
       } catch {
-        devices = null;
+        fetchedDevices = null;
       }
       devicesLoaded = true;
     })();
   });
+  const devices = $derived.by<AutoDevices | null>(() => {
+    if (sharedDevices !== undefined) {
+      if (!sharedDevices) return null;
+      const reason = sharedDevices.self_monitor.reason;
+      return {
+        outputs: sharedDevices.outputs,
+        inputs: sharedDevices.inputs,
+        autoSelected: sharedDevices.auto_selected_output,
+        rejected: sharedDevices.rejected,
+        selfMonitor: {
+          allowed: sharedDevices.self_monitor.allowed,
+          reason: reason === 'output_speaker' || reason === 'output_unavailable' ? reason : null,
+        },
+      };
+    }
+    return fetchedDevices;
+  });
+  const effectiveDevicesLoaded = $derived(sharedDevices !== undefined ? sharedDevices !== null : devicesLoaded);
   const monitorAllowed = $derived(devices?.selfMonitor?.allowed ?? false);
   const monitorNote = $derived(
-    !devicesLoaded
+    !effectiveDevicesLoaded
       ? null
       : !devices
         ? t('settings.voice.monitor.devices_failed')

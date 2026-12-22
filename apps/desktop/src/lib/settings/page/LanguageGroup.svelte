@@ -269,9 +269,12 @@
   let textError = $state<string | null>(null);
   let cloudError = $state<string | null>(null);
 
-  const localInit = $derived(localDraft(view));
-  const textInit = $derived(textDraft(view));
-  const cloudInit = $derived(cloudDraft(view));
+  const emptyLocalInit = localDraft(null);
+  const emptyTextInit = textDraft(null);
+  const emptyCloudInit = cloudDraft(null);
+  const localInit = $derived(localOpen ? localDraft(view) : emptyLocalInit);
+  const textInit = $derived(textOpen ? textDraft(view) : emptyTextInit);
+  const cloudInit = $derived(cloudOpen ? cloudDraft(view) : emptyCloudInit);
 
   function openConfig(which: TranslateMethod): void {
     if (disabled) return;

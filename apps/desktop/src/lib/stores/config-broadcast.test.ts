@@ -78,7 +78,8 @@ describe('affectsDerived：只认相关配置路径', () => {
     expect(affectsDerived(['listen.voice'])).toBe(true);
     expect(affectsDerived(['llm.tasks.minutes.enabled'])).toBe(true);
     expect(affectsDerived(['llm'])).toBe(true);
-    expect(affectsDerived(['subtitle.enabled'])).toBe(false);
+    expect(affectsDerived(['subtitle.enabled'])).toBe(true);
+    expect(affectsDerived(['subtitle.font_size'])).toBe(false);
     expect(affectsDerived(['hotkeys.pause_listen'])).toBe(false);
     expect(affectsDerived(['hotkeys.pause_listen', 'run.enabled'])).toBe(true);
     expect(affectsDerived(['devices.mic'])).toBe(true);

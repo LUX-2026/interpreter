@@ -48,9 +48,8 @@
   let unsubMic: (() => void) | undefined;
   let unsubSpeakMic: (() => void) | undefined;
   let unsubDevices: (() => void) | undefined;
-  let unsubTray: (() => void) | undefined;
 
-  let tray = $state<TrayState | null>(null);
+  const tray = $derived((shared.tray as TrayState | null) ?? null);
   let sysPerm = $state<SysPerm | null>(null);
   let devices = $state<{ inputs: DeviceRow[]; outputs: DeviceRow[] }>({ inputs: [], outputs: [] });
   let warnings = $state<DeviceWarningDto[]>([]);
@@ -85,10 +84,14 @@
   $effect(() => {
     const seq = shared.displaySeq;
     if (seq > 0) {
-      void refreshTray();
       void refreshVmicStatus();
       void refreshAvailableHeight();
     }
+  });
+
+  $effect(() => {
+    if (tray?.health === 'perm_lost') void refreshSysPerm();
+    else sysPerm = null;
   });
 
   const defaultInput = $derived<DefaultInputSnap | null>(tray?.default_input ?? null);
@@ -100,21 +103,6 @@
       if (r.status === 'ok') sysPerm = asSysPerm(r.data.state);
     } catch {
       sysPerm = null;
-    }
-  }
-
-  function applyTraySnap(next: TrayState): void {
-    tray = next;
-    if (next.health === 'perm_lost') void refreshSysPerm();
-    else sysPerm = null;
-  }
-
-  async function refreshTray(): Promise<void> {
-    try {
-      const next = await tauriQuickApi.trayState();
-      if (next) applyTraySnap(next);
-    } catch {
-      /* 读不到：保留上一次托盘快照 */
     }
   }
 
@@ -150,9 +138,22 @@
   const holdKeys = $derived(hotkeyOf('hold'));
   const toggleKeys = $derived(hotkeyOf('toggle'));
 
-  // 配置（含其它窗口写入）变化后重取云端可用性；只读本地文件，不联网。
+  // 配置（含其它窗口写入）中只有 link.cloud / link.*.scheme 变化后才重取云端可用性；只读本地文件，不联网。
+  const cloudStatusKey = $derived(
+    cfg
+      ? JSON.stringify([
+          link.listenScheme,
+          link.speakScheme,
+          link.provider,
+          link.mode,
+          linkConsent.gemini,
+          linkConsent.doubao,
+          (cfg as { link?: { cloud?: unknown } }).link?.cloud,
+        ])
+      : null,
+  );
   $effect(() => {
-    if (cfg) void refreshCloudStatus();
+    if (cloudStatusKey !== null) void refreshCloudStatus();
   });
 
   async function refreshCloudStatus(): Promise<void> {
@@ -178,16 +179,9 @@
 
   onMount(() => {
     void shared.init();
-    void refreshTray();
     void refreshAvailableHeight();
     void loadDevices();
     void refreshVmicStatus();
-    void tauriQuickEvents
-      .trayState((t) => applyTraySnap(t))
-      .then((off) => {
-        unsubTray = off;
-      })
-      .catch(() => {});
     void events.deviceChanged
       .listen(() => void loadDevices())
       .then((off) => {
@@ -235,7 +229,6 @@
     unsubMic?.();
     unsubSpeakMic?.();
     unsubDevices?.();
-    unsubTray?.();
     phaseLine.dispose();
     if (toastTimer !== undefined) clearTimeout(toastTimer);
   });

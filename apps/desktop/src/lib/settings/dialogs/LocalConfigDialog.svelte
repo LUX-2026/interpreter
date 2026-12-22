@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { t, tf, type MessageKey } from '$lib/i18n';
   import { Input } from '$lib/components/ui/input';
   import Button from '$lib/components/Button.svelte';
@@ -55,13 +56,30 @@
   let probing = $state(false);
   let probe = $state<LocalLlmProbe | null>(null);
 
+  let wasOpen = false;
+  let lastInitialKey = '';
+
   $effect(() => {
     if (!open) {
+      wasOpen = false;
       seeded = '';
+      lastInitialKey = '';
       return;
     }
     const key = JSON.stringify(initial);
-    if (seeded === key) return;
+    if (wasOpen) {
+      if (key === lastInitialKey) return;
+      if (untrack(() => dirty)) {
+        lastInitialKey = key;
+        return;
+      }
+      lastInitialKey = key;
+      seeded = key;
+      draft = clone(initial);
+      return;
+    }
+    wasOpen = true;
+    lastInitialKey = key;
     seeded = key;
     draft = clone(initial);
     localError = null;

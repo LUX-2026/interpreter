@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { t, tf, type MessageKey } from '$lib/i18n';
   import type { CloudStatusDto } from '$lib/bindings';
@@ -129,14 +130,29 @@
     resetTest();
   }
 
+  let wasOpen = false;
+  let lastInitialKey = '';
+
   $effect(() => {
     if (!open) {
+      wasOpen = false;
       seeded = '';
+      lastInitialKey = '';
       resetTest();
       return;
     }
     const key = JSON.stringify(initial);
-    if (seeded === key) return;
+    if (wasOpen) {
+      if (key === lastInitialKey) return;
+      const isDirty = untrack(() => JSON.stringify(draft) !== lastInitialKey);
+      lastInitialKey = key;
+      if (isDirty) return;
+      seeded = key;
+      draft = clone(initial);
+      return;
+    }
+    wasOpen = true;
+    lastInitialKey = key;
     seeded = key;
     draft = clone(initial);
     fallbackLocal = getPath(view, 'link.cloud.fallback_local') !== false;

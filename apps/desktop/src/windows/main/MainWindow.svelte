@@ -11,6 +11,7 @@
   import { readConfigOnce } from '$lib/link/readiness';
   import { linkRebuild, staleRebuildText } from '$lib/link/rebuild.svelte';
   import { chains } from '$lib/stores/chains.svelte';
+  import { getSharedConfigStore } from '$lib/stores/config.svelte';
   import { platform } from '$lib/stores/platform.svelte';
   import { events } from '$lib/bindings';
   import { announceMinutesSeen } from '$lib/window/minutesSeen';
@@ -191,10 +192,13 @@
   /** 分组标题复用「旁听 / 发言」既有文案（i18n 归 D2 车道，本批不新增 key）。 */
   const directionName = (d: 'listen' | 'speak') =>
     t(d === 'speak' ? 'privacy.realtime.speak' : 'privacy.realtime.listen');
-  // 离开 Modal（回 null）或进入设置页（含直接深链进 Modal 且尚未加载配置）时重读配置。
+  // 离开 Modal（回 null）或进入设置页（含直接深链进 Modal 且尚未加载配置）时按需加载配置。
+  let prevModal: string | null = untrack(() => route.modal);
   $effect(() => {
     const modal = route.modal;
-    if (onSettingsPage && (modal === null || untrack(() => settingsConfig === null))) untrack(() => void loadSettings());
+    const closedModal = prevModal !== null && modal === null;
+    prevModal = modal;
+    if (onSettingsPage && (closedModal || untrack(() => settingsConfig === null))) untrack(() => void loadSettings());
   });
   // 票 22：设置页订阅 `config://changed`（与面板/字幕窗同一通道），并用获焦兜底重读——
   // 别处改了服务商 / 认证后回来，不能出现「认证状态新、服务商旧」的半新半旧。
@@ -203,7 +207,14 @@
     let off: (() => void) | undefined;
     let gone = false;
     void listen<{ paths: string[] }>('config://changed', () => {
-      if (!gone) void loadSettings();
+      if (gone) return;
+      const sharedCfg = getSharedConfigStore();
+      if (sharedCfg.consumeLocalChanged() && sharedCfg.config) {
+        settingsConfig = sharedCfg.config as ConfigView;
+        settingsLoad = 'ready';
+        return;
+      }
+      void loadSettings();
     })
       .then((u) => (gone ? u() : (off = u)))
       .catch(() => {});
