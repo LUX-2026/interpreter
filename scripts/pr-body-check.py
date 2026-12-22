@@ -36,6 +36,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from urllib.parse import unquote
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -436,9 +437,14 @@ def pr_evidence_asset_ok(url: str) -> bool:
     slug = github_repo_slug()
     if slug is None or f"{owner}/{repo}".lower() != slug:
         return False
-    if rel_path.startswith("/") or rel_path.endswith("/") or ".." in rel_path.split("/"):
-        return False
-    return rel_path.lower().endswith(IMAGE_EXTENSIONS)
+    decoded_once = unquote(rel_path)
+    decoded_twice = unquote(decoded_once)
+    for candidate in (rel_path, decoded_once, decoded_twice):
+        if candidate.startswith("/") or candidate.endswith("/") or "\\" in candidate:
+            return False
+        if any(seg in ("", ".", "..") for seg in candidate.split("/")):
+            return False
+    return rel_path.lower().endswith(IMAGE_EXTENSIONS) and decoded_once.lower().endswith(IMAGE_EXTENSIONS)
 
 IMAGE_MD = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 IMAGE_HTML = re.compile(r"<img\b[^>]*\bsrc=\"([^\"]+)\"[^>]*>", re.I)
@@ -1620,6 +1626,21 @@ def selftest() -> int:
         "https://github.com/LUX-2026/ptt-interpreter/blob/main/pr-123/ui.png?raw=true",
     )
     case("blob from non-pr-evidence branch", other_branch, visual, 1)
+    encoded_traversal_blob = UI_BODY.replace(
+        "https://github.com/user-attachments/assets/abc-123",
+        "https://github.com/LUX-2026/ptt-interpreter/blob/pr-evidence/%2e%2e/main/ui.png?raw=true",
+    )
+    case("encoded traversal on blob rejected", encoded_traversal_blob, visual, 1)
+    double_encoded_traversal = UI_BODY.replace(
+        "https://github.com/user-attachments/assets/abc-123",
+        "https://github.com/LUX-2026/ptt-interpreter/blob/pr-evidence/%252e%252e/main/ui.png?raw=true",
+    )
+    case("double-encoded traversal on blob rejected", double_encoded_traversal, visual, 1)
+    encoded_traversal_raw = UI_BODY.replace(
+        "https://github.com/user-attachments/assets/abc-123",
+        "https://raw.githubusercontent.com/LUX-2026/ptt-interpreter/pr-evidence/%2e%2e/main/ui.png",
+    )
+    case("encoded traversal on raw rejected", encoded_traversal_raw, visual, 1)
     other_repo = UI_BODY.replace(
         "https://github.com/user-attachments/assets/abc-123",
         "https://github.com/someone-else/anything/blob/pr-evidence/pr-123/ui.png?raw=true",

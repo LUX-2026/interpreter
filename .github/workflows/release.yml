@@ -299,6 +299,7 @@ jobs:
         env:
           CERT_P12: ${{ secrets.APPLE_SIGNING_CERT_P12 }}
           CERT_PASS: ${{ secrets.APPLE_SIGNING_CERT_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_NOTARY_TEAM_ID }}
         run: |
           if [ -z "$CERT_P12" ]; then
             echo "apple_signed=false" >> "$GITHUB_OUTPUT"
@@ -328,6 +329,10 @@ jobs:
             exit 1
           fi
           echo "PTT_SIGN_SHA1=$sha1" >> "$GITHUB_ENV"
+          echo "PTT_SIGN_DEVELOPER_ID=1" >> "$GITHUB_ENV"
+          if [ -n "${APPLE_TEAM_ID:-}" ]; then
+            echo "PTT_APPLE_TEAM_ID=$APPLE_TEAM_ID" >> "$GITHUB_ENV"
+          fi
           echo "APPLE_KEYCHAIN_PATH=$keychain" >> "$GITHUB_ENV"
           echo "apple_signed=true" >> "$GITHUB_OUTPUT"
 

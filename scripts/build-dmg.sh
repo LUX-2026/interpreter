@@ -400,12 +400,13 @@ pack_tmp_dmg_path() { # <最终 dmg 路径> <pid>
 PTT_ACTIVE_DMG_MNT=""
 # shellcheck disable=SC2329  # EXIT trap 间接调用
 _build_dmg_exit() {
+  local rc=$?
   if [ -n "${PTT_ACTIVE_DMG_MNT:-}" ]; then
     hdiutil detach "$PTT_ACTIVE_DMG_MNT" >/dev/null 2>&1 \
       || hdiutil detach -force "$PTT_ACTIVE_DMG_MNT" >/dev/null 2>&1 || true
     PTT_ACTIVE_DMG_MNT=""
   fi
-  _ptt_exit
+  _ptt_exit "$rc"
 }
 trap '_build_dmg_exit' EXIT
 
@@ -618,6 +619,37 @@ stage_recommended_payload() { # <stage_plan 输出>
   say "推荐包暂存：${MODELS_FILES} 个模型文件 + ${PACK_MARKER_NAME} + ${BUNDLE_MANIFEST_NAME}（${PACK_CACHE}）"
 }
 
+# 校验指定需求（DR）：
+#   - ad-hoc（SIGN_ID == "-"）：跳过
+#   - Developer ID（PTT_SIGN_DEVELOPER_ID == "1"）：校验 bundle id、anchor apple generic 与（若给出）subject.OU
+#   - 本机固定自签证书：校验 bundle id 与证书 SHA-1（H"<sha1>"）
+verify_designated_requirement() { # <dr_text> <bundle_id> <sign_id> [team_id]
+  local dr="$1" bundle_id="$2" sign_id="$3" team_id="${4:-}" low
+  [ "$sign_id" = "-" ] && return 0
+  case "$dr" in
+    *"identifier \"$bundle_id\""*) ;;
+    *) return 1 ;;
+  esac
+  if [ "${PTT_SIGN_DEVELOPER_ID:-0}" = "1" ]; then
+    case "$dr" in
+      *"anchor apple generic"*) ;;
+      *) return 1 ;;
+    esac
+    if [ -n "$team_id" ]; then
+      case "$dr" in
+        *"subject.OU]"*"= \"$team_id\""*|*"subject.OU]"*"= $team_id"*) ;;
+        *) return 1 ;;
+      esac
+    fi
+    return 0
+  fi
+  low="$(printf '%s' "$sign_id" | tr 'A-F' 'a-f')"
+  case "$dr" in
+    *"H\"$low\""*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # 离线自检：用临时 fixture 覆盖命名、暂存解压、标记、清单双向校验、最小包否定、pkg 否定、资源叠加。
 pack_selftest() {
   local T failures=0 plan orig tmp_name dmg_tmp
@@ -661,6 +693,20 @@ pack_selftest() {
       st_fail "hdiutil 两步法往返（镜像缺失或为空：${dmg_tmp}）"
     fi
   fi
+
+  # 1d. 指定需求（DR）校验：区分本机固定自签证书与 Developer ID 证书
+  local saved_dev_id="${PTT_SIGN_DEVELOPER_ID:-0}"
+  PTT_SIGN_DEVELOPER_ID=0
+  expect_ok "DR 校验（本机自签证书 SHA-1）" \
+    verify_designated_requirement 'designated => identifier "com.local.tongchuanxiang" and certificate leaf = H"0123456789abcdef0123456789abcdef01234567"' "com.local.tongchuanxiang" "0123456789ABCDEF0123456789ABCDEF01234567"
+  expect_fail "DR 校验（本机自签证书缺 SHA-1 被拒绝）" \
+    verify_designated_requirement 'designated => identifier "com.local.tongchuanxiang" and anchor apple generic' "com.local.tongchuanxiang" "0123456789ABCDEF0123456789ABCDEF01234567"
+  PTT_SIGN_DEVELOPER_ID=1
+  expect_ok "DR 校验（Developer ID 含 anchor apple generic 与 team ID）" \
+    verify_designated_requirement 'designated => identifier "com.local.tongchuanxiang" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[subject.OU] = TEAM12345' "com.local.tongchuanxiang" "0123456789ABCDEF0123456789ABCDEF01234567" "TEAM12345"
+  expect_fail "DR 校验（Developer ID team ID 不符被拒绝）" \
+    verify_designated_requirement 'designated => identifier "com.local.tongchuanxiang" and anchor apple generic and certificate leaf[subject.OU] = OTHER999' "com.local.tongchuanxiang" "0123456789ABCDEF0123456789ABCDEF01234567" "TEAM12345"
+  PTT_SIGN_DEVELOPER_ID="$saved_dev_id"
 
   # 2. fixture：vad 文件 + asr 归档（只留归档，强制走解压）
   mkdir -p "$T/fx/models/asr-dir"
@@ -862,7 +908,13 @@ build_one_pack() { # <minimal|recommended>
   [ "$(plist_get LSUIElement)" = "true" ] || warn "产物 LSUIElement 不是 true（菜单栏常驻应用应为 true）。"
 
   # ---- 签名：由内到外逐个，不用 --deep
-  sign_one() { codesign --force --timestamp=none --entitlements "$ENTITLEMENTS" -s "$SIGN_ID" "$1"; }
+  sign_one() {
+    if [ "${PTT_SIGN_DEVELOPER_ID:-0}" = "1" ]; then
+      codesign --force --timestamp --options runtime --entitlements "$ENTITLEMENTS" -s "$SIGN_ID" "$1"
+    else
+      codesign --force --timestamp=none --entitlements "$ENTITLEMENTS" -s "$SIGN_ID" "$1"
+    fi
+  }
   MAIN_EXEC="$APP/Contents/MacOS/$(plist_get CFBundleExecutable)"
   say "-- 签名（由内到外）"
   # 嵌套 Mach-O 并行签（lib/signing-common.sh；PTT_SIGN_JOBS 可调并发），失败汇总后整体退出非 0
@@ -878,11 +930,15 @@ build_one_pack() { # <minimal|recommended>
   DR="$(extract_dr "$DR_RAW")"
   say "DR：$DR"
   if [ "$SIGN_ID" != "-" ]; then
-    low="$(printf '%s' "$SIGN_ID" | tr 'A-F' 'a-f')"
-    case "$DR" in
-      *"identifier \"$BUNDLE_ID\""*"H\"$low\""*) say "DR 校验通过：含固定 bundle id 与固定证书 SHA-1。" ;;
-      *) die "DR 不含预期的 identifier/证书 SHA-1，授权不会稳定。检查签名身份。" ;;
-    esac
+    if verify_designated_requirement "$DR" "$BUNDLE_ID" "$SIGN_ID" "${PTT_APPLE_TEAM_ID:-}"; then
+      if [ "${PTT_SIGN_DEVELOPER_ID:-0}" = "1" ]; then
+        say "DR 校验通过：Developer ID（含 bundle id 与 anchor apple generic）。"
+      else
+        say "DR 校验通过：含固定 bundle id 与固定证书 SHA-1。"
+      fi
+    else
+      die "DR 校验失败（bundle id / 证书身份不匹配），授权或公证不会通过。检查签名身份。"
+    fi
   fi
 
   # ---- dmg（包目录内先写隐藏 .dmg 临时文件，成功后才原子改名）
