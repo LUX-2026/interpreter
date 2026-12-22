@@ -654,10 +654,6 @@
           "default": false,
           "description": "用户是否已确认当前虚拟麦目标。换设备时置回 false；设备消失但未换设备则保持原值（spec §6.10）"
         },
-        "allow_same_device_with_cooldown": {
-          "type": "boolean",
-          "default": false
-        },
         "auto_default_input": {
           "type": "boolean",
           "default": false,
@@ -948,13 +944,6 @@
               "minimum": 3,
               "maximum": 60,
               "description": "排队超过该秒数的朗读作废（字幕与翻译不受影响）"
-            },
-            "pause_after_s": {
-              "type": "integer",
-              "default": 30,
-              "minimum": 10,
-              "maximum": 300,
-              "description": "历史键位：L5 不再自动暂停朗读；自动暂停统一按「未念 >20 句暂停 / ≤1 句恢复」，本键不再生效，保留仅作兼容"
             }
           }
         }
@@ -982,11 +971,6 @@
             "off"
           ],
           "default": "high"
-        },
-        "denoise": {
-          "type": "boolean",
-          "default": false,
-          "description": "仅作用于\"我说\"麦克风链路；旁听(系统声音)永不降噪。默认关：降噪可能引入失真伤害识别，需实测有益才在对应档默认开"
         },
         "forced": {
           "type": "array",
@@ -1016,14 +1000,6 @@
           "default": "auto",
           "description": "省内存模式（spec/audio-pipeline/01 §2d）：旁听与发言共用同一个识别器实例（互斥串行）+ 空闲卸载 + 按下发言键时后台预加载。auto=C 档开、其余关；on/off 直接取。读者：composition/root.rs tune_snapshot → composition/asr_hub.rs"
         },
-        "accelerator": {
-          "enum": [
-            "cpu",
-            "coreml"
-          ],
-          "default": "cpu",
-          "description": "coreml 为实验性"
-        },
         "threads": {
           "type": [
             "string",
@@ -1031,14 +1007,6 @@
           ],
           "default": "auto",
           "description": "识别推理线程：auto=按档位与核数取上限，并在物理核≥8 时受推理总预算收缩（spec/audio-pipeline/01b §2b）；整数=用户显式设定，两个 ASR 角色都取该值（截到 1–4），不参与总预算"
-        },
-        "subtitle_refresh": {
-          "enum": [
-            "low",
-            "medium",
-            "high"
-          ],
-          "default": "medium"
         },
         "adaptive": {
           "type": "boolean",
@@ -1120,17 +1088,14 @@
       "default": {
         "A": {
           "diarization": "high",
-          "denoise": false,
           "draft_asr": true
         },
         "B": {
           "diarization": "mid",
-          "denoise": false,
           "draft_asr": true
         },
         "C": {
           "diarization": "low",
-          "denoise": false,
           "draft_asr": false
         }
       }
@@ -1226,17 +1191,9 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "height": {
-              "type": "integer",
-              "default": 44
-            },
             "font": {
               "type": "integer",
               "default": 18
-            },
-            "show_raw": {
-              "type": "boolean",
-              "default": false
             }
           }
         },
@@ -1351,13 +1308,6 @@
           "minimum": 5,
           "maximum": 120,
           "description": "滞后超过该秒数自动跳到最新"
-        },
-        "anchor": {
-          "enum": [
-            "bottom",
-            "top"
-          ],
-          "default": "bottom"
         },
         "show_raw_lines": {
           "type": "integer",
@@ -1661,12 +1611,6 @@
           "type": "number",
           "default": -1
         },
-        "crossfade_ms": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 50,
-          "default": 10
-        },
         "jitter_buffer_ms": {
           "type": "integer",
           "minimum": 40,
@@ -1679,13 +1623,6 @@
           "maximum": 2000,
           "default": 400,
           "description": "播放结束后继续静音采集的时长(防回灌)"
-        },
-        "mic_segment_max_s": {
-          "type": "integer",
-          "minimum": 10,
-          "maximum": 30,
-          "default": 25,
-          "description": "说话链路单段送识别上限，超出在最近静音处切"
         },
         "lead_in_ms": {
           "type": "integer",
@@ -1707,30 +1644,6 @@
           "minimum": 0,
           "maximum": 20,
           "description": "保留最近 N 句译音 PCM 供重播"
-        },
-        "pause_ms": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "comma": {
-              "type": "integer",
-              "default": 150,
-              "minimum": 0,
-              "maximum": 1000
-            },
-            "period": {
-              "type": "integer",
-              "default": 300,
-              "minimum": 0,
-              "maximum": 2000
-            },
-            "para": {
-              "type": "integer",
-              "default": 600,
-              "minimum": 0,
-              "maximum": 3000
-            }
-          }
         },
         "normalize_numbers": {
           "type": "boolean",
@@ -2111,22 +2024,6 @@
         }
       },
       "description": "会议背景：固定段（用户写）+自动段（模型维护）"
-    },
-    "cost": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "show_usage": {
-          "type": "boolean",
-          "default": true,
-          "description": "状态栏显示本场用量"
-        },
-        "pricing_file": {
-          "type": "string",
-          "default": "pricing.json"
-        }
-      },
-      "description": "用量显示；预算上限见 llm.budget"
     },
     "power": {
       "type": "object",

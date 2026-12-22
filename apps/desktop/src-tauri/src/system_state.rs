@@ -735,7 +735,7 @@ impl AppState {
         .to_string();
 
         let cloud_consent = cfg
-            .get_bool(&format!("link.cloud.consent.{cloud_provider}"))
+            .get_bool(&ptt_core::config::keys::cloud_consent_key(&cloud_provider))
             .unwrap_or(false);
         let text_route: String = if !crate::quick_run::ai_configured(&cfg)
             || svc.llm.get().and_then(|h| h.config_problem()).is_some()
@@ -976,9 +976,14 @@ impl AppState {
                     .collect(),
             },
             subtitle: core::SubtitleRawInputs {
-                enabled: cfg.get_bool("subtitle.enabled").unwrap_or(true),
+                enabled: cfg
+                    .get_bool(ptt_core::config::keys::SUBTITLE_ENABLED)
+                    .unwrap_or(true),
                 collapsed: cfg.get_bool("subtitle.collapsed").unwrap_or(false),
-                mode: cfg.get_str("subtitle.mode").unwrap_or("overlay").into(),
+                mode: cfg
+                    .get_str(ptt_core::config::keys::SUBTITLE_MODE)
+                    .unwrap_or("overlay")
+                    .into(),
                 show: cfg.get_str("subtitle.show").unwrap_or("both").into(),
                 overlay_visible: tray.toggles.overlay_visible,
                 font_size: u32::try_from(cfg.get_i64("subtitle.font_size").unwrap_or(16))

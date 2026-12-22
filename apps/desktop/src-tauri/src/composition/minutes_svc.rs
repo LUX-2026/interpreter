@@ -98,6 +98,16 @@ pub fn engine_config(cfg: &Config, my_lang: &str) -> MinutesConfig {
             .unwrap_or(d.sim_threshold),
         bg_enabled: false,
         bg_pinned: false,
+        bg_auto_max: usize::try_from(geti(
+            "background.auto_max_chars",
+            i64::try_from(d.bg_auto_max).unwrap_or(800),
+        ))
+        .unwrap_or(d.bg_auto_max),
+        bg_versions_keep: usize::try_from(geti(
+            "background.versions_keep",
+            i64::try_from(d.bg_versions_keep).unwrap_or(10),
+        ))
+        .unwrap_or(d.bg_versions_keep),
         lang,
         lang_auto,
         ..d

@@ -2576,6 +2576,14 @@ pub fn cloud_fingerprint(cfg: &Config, direction: Direction) -> u64 {
     use std::hash::{Hash, Hasher};
     const SHARED_KEYS: &[&str] = &[
         "link.cloud.provider",
+        "link.cloud.keepalive_ms",
+        "lang.peer",
+        "lang.mine",
+        "hotwords.enabled",
+        "background.fixed",
+        "llm.tasks.translate.use_background",
+    ];
+    const GEMINI_KEYS: &[&str] = &[
         "link.cloud.gemini.mode",
         "link.cloud.gemini.auth",
         "link.cloud.gemini.project",
@@ -2586,24 +2594,29 @@ pub fn cloud_fingerprint(cfg: &Config, direction: Direction) -> u64 {
         "link.cloud.gemini.session_resumption",
         "link.cloud.gemini.voice",
         "link.cloud.gemini.api_key",
+    ];
+    const DOUBAO_KEYS: &[&str] = &[
         "link.cloud.doubao.api_key",
         "link.cloud.doubao.app_key",
         "link.cloud.doubao.access_key",
         "link.cloud.doubao.voice",
         "link.cloud.doubao.mode",
-        "link.cloud.keepalive_ms",
-        "lang.peer",
-        "lang.mine",
-        "hotwords.enabled",
-        "background.fixed",
-        "llm.tasks.translate.use_background",
     ];
+    let provider_keys: &[&str] = match provider_of(cfg) {
+        Provider::Gemini => GEMINI_KEYS,
+        Provider::Doubao => DOUBAO_KEYS,
+    };
     let (scheme_key, hotword_key) = match direction {
         Direction::Listen => ("link.listen.scheme", "hotwords.peer"),
         Direction::Speak => ("link.speak.scheme", "hotwords.mine"),
     };
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    for key in SHARED_KEYS.iter().copied().chain([scheme_key, hotword_key]) {
+    for key in SHARED_KEYS
+        .iter()
+        .copied()
+        .chain(provider_keys.iter().copied())
+        .chain([scheme_key, hotword_key])
+    {
         key.hash(&mut h);
         cfg.get(key).map(|v| v.to_string()).hash(&mut h);
     }

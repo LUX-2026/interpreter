@@ -4,10 +4,6 @@
       "maximum": 2000,
       "minimum": 0
     },
-    "crossfade_ms": {
-      "maximum": 50,
-      "minimum": 0
-    },
     "gate_floor_dbfs": {
       "maximum": -60,
       "minimum": -120
@@ -19,24 +15,6 @@
     "lead_in_ms": {
       "maximum": 1000,
       "minimum": 0
-    },
-    "mic_segment_max_s": {
-      "maximum": 30,
-      "minimum": 10
-    },
-    "pause_ms": {
-      "comma": {
-        "maximum": 1000,
-        "minimum": 0
-      },
-      "para": {
-        "maximum": 3000,
-        "minimum": 0
-      },
-      "period": {
-        "maximum": 2000,
-        "minimum": 0
-      }
     },
     "replay_cache_n": {
       "maximum": 20,
@@ -386,10 +364,6 @@
       "max_rate": {
         "maximum": 1.5,
         "minimum": 1.0
-      },
-      "pause_after_s": {
-        "maximum": 300,
-        "minimum": 10
       },
       "tts_expire_s": {
         "maximum": 60,

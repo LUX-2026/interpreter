@@ -13,6 +13,20 @@ use std::sync::OnceLock;
 /// 当前配置 schema 版本（migrations.md）。
 pub const SCHEMA_VERSION: u32 = 8;
 
+/// Centralized typed config key constants & helpers to prevent key-string typos.
+pub mod keys {
+    pub const ONBOARDING_PENDING: &str = "onboarding.pending";
+    pub const ONBOARDING_DONE: &str = "onboarding.done";
+    pub const ONBOARDING_STEP: &str = "onboarding.step";
+    pub const SUBTITLE_ENABLED: &str = "subtitle.enabled";
+    pub const SUBTITLE_MODE: &str = "subtitle.mode";
+    pub const PRIVACY_LOG_OUTBOUND: &str = "privacy.log_outbound";
+
+    pub fn cloud_consent_key(provider: &str) -> String {
+        format!("link.cloud.consent.{provider}")
+    }
+}
+
 /// 翻译上下文轮数的 schema 默认值（`llm.tasks.translate.ctx_turns`）。
 /// 迁移（`migrate`）、档位探测（app）与提示词共用同一份，避免多处各抄一个数字。
 pub const CONTEXT_TURNS_DEFAULT: usize = 8;
@@ -521,7 +535,7 @@ mod tests {
         assert_eq!(c.get_str("llm.tasks.translate.primary"), Some("deepseek"));
         assert_eq!(c.get("speak.confirm_timeout_s"), Some(&Value::Null));
         assert_eq!(c.get_i64("voice.catchup.tts_expire_s"), Some(12));
-        assert_eq!(c.get_i64("voice.catchup.pause_after_s"), Some(30));
+        assert_eq!(c.get_i64("voice.catchup.tts_expire_s"), Some(12));
         assert_eq!(c.get_f64("translate.backlog.lag_hint_s"), Some(6.0));
         assert_eq!(c.get_i64("subtitle.auto_jump_s"), Some(15));
         assert_eq!(c.get_i64("privacy.audio_cache_mb"), Some(500));

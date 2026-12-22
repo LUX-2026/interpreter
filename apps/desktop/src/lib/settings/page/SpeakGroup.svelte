@@ -42,7 +42,6 @@
   const mode = $derived(getString(view, 'speak.mode', 'off'));
   const speakActive = $derived(mode !== 'off');
   const speakMicBadge = $derived(t('settings.scope.speak_mic_only'));
-  const denoiseOn = $derived(getPath(view, 'perf.denoise') === true);
   const confirmOn = $derived(getPath(view, 'speak.confirm') !== false);
   // 总开关（speak.auto_send_guard）是一键全关；五条规则各自有键（speak.guard.*，N-1109）。
   const guardMaster = $derived(getPath(view, 'speak.auto_send_guard') !== false);
@@ -249,23 +248,6 @@
   </SettingRow>
 
   {#if speakActive}
-    <SettingRow
-      title={t('settings.speak.denoise.row')}
-      description={t('settings.speak.denoise.desc')}
-      scopeBadge={speakMicBadge}
-      testid="set-speak-denoise"
-      path="perf.denoise"
-    >
-      <Switch
-        label={t('settings.speak.denoise.row')}
-        controlled
-        checked={denoiseOn}
-        disabled={true}
-        data-testid="set-speak-denoise-switch"
-        onchange={(v) => void patch('perf.denoise', v, 'set-speak-denoise')}
-      />
-    </SettingRow>
-
     <details class="adv-fold border-t border-[var(--line)]" data-testid="set-speak-advanced">
       <summary class="adv-summary flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 py-2 text-title-sm font-medium text-[var(--ink-2)]">
         <span>{t('settings.cloud.advanced')}</span>

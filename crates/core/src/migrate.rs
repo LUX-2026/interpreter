@@ -62,6 +62,11 @@ pub fn strip_legacy_key_refs(v: &mut Value) -> bool {
     }
     if let Some(sub) = v.get_mut("subtitle").and_then(Value::as_object_mut) {
         changed |= sub.remove("ball").is_some();
+        changed |= sub.remove("anchor").is_some();
+        if let Some(bar) = sub.get_mut("bar").and_then(Value::as_object_mut) {
+            changed |= bar.remove("height").is_some();
+            changed |= bar.remove("show_raw").is_some();
+        }
     }
     if let Some(hk) = v.get_mut("hotkeys").and_then(Value::as_object_mut) {
         changed |= hk.remove("toggle_ball").is_some();
@@ -71,16 +76,34 @@ pub fn strip_legacy_key_refs(v: &mut Value) -> bool {
     }
     if let Some(voice) = v.get_mut("voice").and_then(Value::as_object_mut) {
         changed |= voice.remove("listen_speed").is_some();
+        if let Some(cu) = voice.get_mut("catchup").and_then(Value::as_object_mut) {
+            changed |= cu.remove("pause_after_s").is_some();
+        }
     }
     if let Some(perf) = v.get_mut("perf").and_then(Value::as_object_mut) {
         changed |= perf.remove("asr_tier").is_some();
+        changed |= perf.remove("denoise").is_some();
+        changed |= perf.remove("accelerator").is_some();
+        changed |= perf.remove("subtitle_refresh").is_some();
     }
     if let Some(tiers) = v.get_mut("tier_defaults").and_then(Value::as_object_mut) {
         for t in ["A", "B", "C"] {
             if let Some(o) = tiers.get_mut(t).and_then(Value::as_object_mut) {
                 changed |= o.remove("asr_tier").is_some();
+                changed |= o.remove("denoise").is_some();
             }
         }
+    }
+    if let Some(dev) = v.get_mut("devices").and_then(Value::as_object_mut) {
+        changed |= dev.remove("allow_same_device_with_cooldown").is_some();
+    }
+    if let Some(audio) = v.get_mut("audio").and_then(Value::as_object_mut) {
+        changed |= audio.remove("crossfade_ms").is_some();
+        changed |= audio.remove("mic_segment_max_s").is_some();
+        changed |= audio.remove("pause_ms").is_some();
+    }
+    if let Some(root) = v.as_object_mut() {
+        changed |= root.remove("cost").is_some();
     }
     // 2026-11-28（票 v2-dual-fix/05）：云端死配置从 schema 撤回，已落盘配置读时剔除，
     // 否则 `additionalProperties:false` 会判整份配置损坏。keepalive_ms 保留并已接上心跳周期。
@@ -1092,6 +1115,23 @@ mod tests {
         .expect("removed keys must not fail validation");
         assert!(ok.get("link.cloud.idle_ms").is_none());
         assert!(ok.get("link.cloud.max_reconnects").is_none());
+    }
+
+    #[test]
+    fn strip_legacy_key_refs_cleans_pruned_dead_keys() {
+        let mut v = json!({
+            "schema_version": 8,
+            "perf": { "denoise": true, "accelerator": "coreml", "subtitle_refresh": "high" },
+            "tier_defaults": { "A": { "denoise": true } },
+            "devices": { "allow_same_device_with_cooldown": true },
+            "audio": { "crossfade_ms": 10, "mic_segment_max_s": 25, "pause_ms": { "comma": 150 } },
+            "voice": { "catchup": { "pause_after_s": 30 } },
+            "subtitle": { "anchor": "bottom", "bar": { "height": 44, "show_raw": true } },
+            "cost": { "show_usage": true, "pricing_file": "pricing.json" }
+        });
+        assert!(strip_legacy_key_refs(&mut v));
+        assert!(!strip_legacy_key_refs(&mut v), "清理必须幂等");
+        assert!(Config::from_value(v).is_ok());
     }
 
     #[test]

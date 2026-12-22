@@ -1285,11 +1285,19 @@ impl PlatformPump {
 }
 
 /// `PipelineHandle` 视图：会话起止驱动防空闲睡眠断言与唤醒恢复计时；配置快照更新 `devices.*`。
-pub struct PlatformLifecycle(pub Arc<PlatformPump>, std::sync::atomic::AtomicBool);
+pub struct PlatformLifecycle(
+    pub Arc<PlatformPump>,
+    std::sync::atomic::AtomicBool,
+    Mutex<Option<u64>>,
+);
 
 impl PlatformLifecycle {
     pub fn new(p: Arc<PlatformPump>) -> Self {
-        Self(p, std::sync::atomic::AtomicBool::new(false))
+        Self(
+            p,
+            std::sync::atomic::AtomicBool::new(false),
+            Mutex::new(None),
+        )
     }
     fn live(&self) -> bool {
         self.1.load(std::sync::atomic::Ordering::Acquire)
@@ -1317,6 +1325,37 @@ impl PipelineHandle for PlatformLifecycle {
         }
     }
     fn configure(&self, cfg: &Config) {
+        let fp = {
+            use std::hash::{Hash, Hasher};
+            #[derive(Hash)]
+            struct PlatformCfgFp {
+                devices: Option<String>,
+                listen_source: Option<String>,
+                speak_mode: Option<String>,
+                speak_self_monitor: Option<bool>,
+                prevent_idle: Option<bool>,
+                adaptive: Option<bool>,
+            }
+            let val_str = |k: &str| cfg.get(k).map(ToString::to_string);
+            let fp = PlatformCfgFp {
+                devices: val_str("devices"),
+                listen_source: cfg.get_str("link.listen.source").map(str::to_owned),
+                speak_mode: cfg.get_str("speak.mode").map(str::to_owned),
+                speak_self_monitor: cfg.get_bool("speak.self_monitor"),
+                prevent_idle: cfg.get_bool("power.prevent_idle_sleep"),
+                adaptive: cfg.get_bool("perf.adaptive"),
+            };
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            fp.hash(&mut h);
+            h.finish()
+        };
+        {
+            let mut last = self.2.lock().unwrap_or_else(PoisonError::into_inner);
+            if *last == Some(fp) {
+                return;
+            }
+            *last = Some(fp);
+        }
         let dcfg = device_config_of(cfg);
         let prevent = cfg.get_bool("power.prevent_idle_sleep").unwrap_or(true);
         // 虚拟麦目标（uid 优先、名称兜底）：探测与写入端跟随配置，不再写死 BlackHole。
