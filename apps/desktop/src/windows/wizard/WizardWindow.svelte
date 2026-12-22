@@ -347,6 +347,7 @@
 
   function goStep(n: WizardStepNo) {
     if (step === 3 && n !== 3) { savedVerifySeq++; translateStepRef?.cancelPendingKey(); }
+    onCompletion = false;
     step = n;
     if (n > maxReached) maxReached = n;
     notice = null;
@@ -438,11 +439,16 @@
   let unCloseRequested: (() => void) | undefined;
   let permRefreshTimer: ReturnType<typeof setTimeout> | undefined;
   let vmicPollTimer: ReturnType<typeof setTimeout> | undefined;
+  let returnTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const onReturn = () => {
+  const runOnReturn = () => {
     void refreshPerms(); void refreshVmic(); void refreshConfig(false); void refreshPack();
     if (tr.choice === 'realtime' && rt.loaded) void loadRealtime(false);
     if ((tr.choice === 'system_mt' || translatePrimary(config) === 'system_mt') && !tr.sysmtBusy) void loadSystemMt();
+  };
+  const onReturn = () => {
+    clearTimeout(returnTimer);
+    returnTimer = setTimeout(runOnReturn, 250);
   };
   const onVisible = () => { if (document.visibilityState === 'visible') onReturn(); };
   const onKeydown = (e: KeyboardEvent) => { if (e.key === 'Escape') void requestClose({ save: !onCompletion }); };
@@ -498,7 +504,6 @@
       if (tr.choice === 'local') void probeLocalNow();
       try { closeHintSeen = (await services.closeHintSeen?.()) ?? true; } catch { closeHintSeen = true; }
       loaded = true;
-      try { await services.runCheck(); } catch (e) { notice = friendlyMessage(e); }
       await refreshPerms(); await refreshVmic(); await refreshPack();
       void mctl.start();
     })();
@@ -515,6 +520,7 @@
     window.removeEventListener('focus', onReturn);
     document.removeEventListener('visibilitychange', onVisible);
     clearTimeout(permRefreshTimer);
+    clearTimeout(returnTimer);
     clearVmicPoll();
     savedVerifySeq++;
     mctl.stop();

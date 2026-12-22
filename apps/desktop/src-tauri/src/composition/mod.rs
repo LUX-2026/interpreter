@@ -165,6 +165,8 @@ pub struct Services {
     /// 平台虚拟麦克风探测（组合根装配后 `set` 一次）：发言前置门（票 16）在切换“一直说”前判它一次；
     /// 未装配（测试/降级）时视为已安装，不误拦。
     pub vmic: OnceLock<Arc<dyn ptt_platform::VirtualMicProvider>>,
+    /// Cached result of `vmic.detect()` (`None` = not yet probed, `Some(Some(true))` = Present, `Some(Some(false))` = Missing, `Some(None)` = Unknown/Installing).
+    vmic_cached: Mutex<Option<Option<bool>>>,
     /// 系统翻译平台入口（组合根装配后 `set` 一次）：`system_mt_status` / `system_mt_prepare` 与翻译兜底读它；
     /// 未装配（极少数测试）时命令退回 `platform::services()`。
     pub system_mt: OnceLock<Arc<dyn ptt_platform::SystemMt>>,
@@ -273,6 +275,7 @@ impl Services {
             hotkey_gate: OnceLock::new(),
             perms: OnceLock::new(),
             vmic: OnceLock::new(),
+            vmic_cached: Mutex::new(None),
             system_mt: OnceLock::new(),
             quick,
             backfill: history_svc::BackfillLog,
@@ -294,6 +297,46 @@ impl Services {
     pub fn with_pipeline(mut self, p: Arc<dyn PipelineHandle>) -> Self {
         self.pipeline = p;
         self
+    }
+
+    /// Refresh the cached virtual mic detection state from `self.vmic`.
+    pub fn refresh_vmic_cache(&self) {
+        let probed = self.vmic.get().map(|v| match v.detect() {
+            Ok(ptt_platform::VmicState::Present { .. }) => Some(true),
+            Ok(ptt_platform::VmicState::Missing) => Some(false),
+            _ => None,
+        });
+        if let Some(val) = probed {
+            *self
+                .vmic_cached
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(val);
+        }
+    }
+
+    /// Read the cached virtual mic presence (`Some(true)` = Present, `Some(false)` = Missing, `None` = Unknown).
+    /// Lazily probes once if not yet cached and `self.vmic` is set.
+    pub fn cached_vmic_present(&self) -> Option<bool> {
+        {
+            let guard = self
+                .vmic_cached
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(cached) = *guard {
+                return cached;
+            }
+        }
+        let v = self.vmic.get()?;
+        let val = match v.detect() {
+            Ok(ptt_platform::VmicState::Present { .. }) => Some(true),
+            Ok(ptt_platform::VmicState::Missing) => Some(false),
+            _ => None,
+        };
+        *self
+            .vmic_cached
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(val);
+        val
     }
 
     /// 本次查询唯一使用的模型目录（`dev_override` 优先；见 [`ModelRoots::resolve`]）。

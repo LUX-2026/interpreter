@@ -46,8 +46,8 @@ fn onboarding_snapshot(
     } else if guided && !pending.is_empty() {
         Some(u32::try_from(pending.len()).unwrap_or(u32::MAX))
     } else {
-        let step = step.clamp(1, 6);
-        Some(u32::try_from(7 - step).unwrap_or(1))
+        let step = step.clamp(1, 4);
+        Some(u32::try_from(5 - step).unwrap_or(1))
     };
     OnboardingSnap { done, remaining }
 }

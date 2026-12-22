@@ -40,15 +40,24 @@ export interface SharedStateApi {
 async function tauriOnFocus(cb: () => void): Promise<() => void> {
   const mod = await import('@tauri-apps/api/window');
   const win = mod.getCurrentWindow();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const trigger = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = undefined;
+      cb();
+    }, 200);
+  };
   const offFocus = await win.onFocusChanged((e) => {
-    if (e.payload) cb();
+    if (e.payload) trigger();
   });
-  // Tauri 的 hide/show 不一定改焦点：再用 visibilitychange 兜一层，重复触发由调用方幂等处理。
+  // Tauri 的 hide/show 不一定改焦点：再用 visibilitychange 兜一层，200ms 去抖合并连续触发。
   const onVisibility = () => {
-    if (document.visibilityState === 'visible') cb();
+    if (document.visibilityState === 'visible') trigger();
   };
   document.addEventListener('visibilitychange', onVisibility);
   return () => {
+    if (timer !== undefined) clearTimeout(timer);
     offFocus();
     document.removeEventListener('visibilitychange', onVisibility);
   };
@@ -91,11 +100,13 @@ export class SharedStateStore {
   /** 窗口获焦 / 从隐藏恢复的次数（票 29）；面板据此在每次重新显示时重新定位记录组。 */
   displaySeq = $state(0);
 
+  /** 最近一次 `tray_state` 快照（供面板复用，避免重复订阅）。 */
+  tray = $state<BackendTray | null>(null);
+
   readonly configStore: ConfigStore;
   readonly systemStore: SystemStore;
 
   #api: SharedStateApi;
-  #tray: BackendTray | null = null;
   #offs: Array<() => void> = [];
 
   constructor(api: SharedStateApi = tauriSharedStateApi, configStore?: ConfigStore) {
@@ -125,7 +136,7 @@ export class SharedStateStore {
 
   /** 应用一条 `tray_state`，按当前配置重算。 */
   applyTray(tray: BackendTray): void {
-    this.#tray = tray;
+    this.tray = tray;
     this.#recompute();
   }
 
@@ -170,18 +181,24 @@ export class SharedStateStore {
     return config !== null;
   }
 
-  /** 获焦 / 从隐藏恢复的兜底：重拉配置与 tray 快照，覆盖失焦期间漏掉的广播。 */
+  /** 获焦 / 从隐藏恢复的兜底：重拉配置与快照，覆盖失焦期间漏掉的广播。 */
   async refresh(): Promise<void> {
+    let gotSystemSnapshot = false;
     if (this.#api.getSystemSnapshot) {
       try {
         const sysSnap = await this.#api.getSystemSnapshot();
-        if (sysSnap) this.applySystemSnapshot(sysSnap);
+        if (sysSnap) {
+          this.applySystemSnapshot(sysSnap);
+          gotSystemSnapshot = true;
+        }
       } catch {
         /* ignore */
       }
     }
-    const tray = await this.#pullTray();
-    if (tray) this.applyTray(tray);
+    if (!gotSystemSnapshot) {
+      const tray = await this.#pullTray();
+      if (tray) this.applyTray(tray);
+    }
     await this.configStore.load();
   }
 
@@ -193,7 +210,7 @@ export class SharedStateStore {
 
   reset(): void {
     this.dispose();
-    this.#tray = null;
+    this.tray = null;
     this.systemStore.reset();
     this.configStore.reset();
     this.derived = deriveSharedState(EMPTY_SHARED_INPUT);
@@ -216,10 +233,10 @@ export class SharedStateStore {
       this.permissionDenied = vm.permissionDenied;
       return;
     }
-    if (this.#tray === null) return;
-    this.derived = deriveSharedState(fromBackend({ tray: this.#tray, config: this.configStore.config }));
-    this.micDenied = this.#tray.pill?.micPerm === 'denied';
-    this.permissionDenied = this.micDenied || this.#tray.health === 'perm_lost';
+    if (this.tray === null) return;
+    this.derived = deriveSharedState(fromBackend({ tray: this.tray, config: this.configStore.config }));
+    this.micDenied = this.tray.pill?.micPerm === 'denied';
+    this.permissionDenied = this.micDenied || this.tray.health === 'perm_lost';
   }
 }
 

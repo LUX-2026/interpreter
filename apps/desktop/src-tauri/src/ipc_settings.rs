@@ -721,7 +721,10 @@ pub(crate) fn onboarding_set_impl<R: tauri::Runtime>(
     // 开窗前先按最新权限/模型实况重算入口（`guided` 刚由 false→true，此前横幅槽被向导期抑制），
     // 否则主窗口打开时缺项横幅还是旧快照，要等下一次平台事件才补上。
     if fx.open_main {
-        crate::finish_onboarding_entry(app);
+        let refreshed = crate::finish_onboarding_entry(app);
+        if applied.is_none() {
+            return Ok(refreshed);
+        }
     } else if flow_finished {
         // 重看引导走完（guided 早已 true）也要按最新权限/模型实况重算入口与横幅，但不重开主窗口。
         // 重算可能补起旁听（done 由 false→true）：把事件带回命令包装一起发，不能丢。
