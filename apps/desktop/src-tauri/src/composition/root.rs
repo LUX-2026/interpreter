@@ -46,7 +46,7 @@ use crate::listen::voice::EngineListenVoice;
 use crate::listen::{ListenDeps, ListenPipeline};
 use crate::quick_hotkeys::{SceneHotkeys, SceneHotkeysPipeline, SceneKey, SceneKeyHost};
 use crate::speak::gate::EchoGate;
-use crate::speak::outputs::{GatedOutput, OutputStats};
+use crate::speak::outputs::{GatedOutput, NoMeter, OutputStats, SpeakOutSink};
 use crate::speak::passthrough::{
     IdleFloor, LevelMeter, LevelsPump, MeteredSink, PassController, PassEngine, PassState,
 };
@@ -968,19 +968,17 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
             let room_mic = Arc::clone(&platform.room_mic);
             let self_mon = Arc::clone(&services.self_monitor);
             move || {
-                Arc::new(
-                    GatedOutput::new(
-                        Arc::clone(&vmic) as Arc<dyn VirtualMicSink>,
-                        Arc::clone(&reh),
-                    )
-                    .with_monitor(crate::speak::aec_ref::tap(
+                Arc::new(GatedOutput::new(SpeakOutSink {
+                    vmic: Arc::clone(&vmic) as Arc<dyn VirtualMicSink>,
+                    monitor: Some(crate::speak::aec_ref::tap(
                         Arc::new(PcmSink::new(Arc::clone(&hp)).with_label("cloud-speak")),
                         &room_mic,
-                    ))
-                    .with_self_monitor(
-                        Arc::clone(&self_mon) as Arc<dyn crate::speak::outputs::SelfMonitorState>
-                    ),
-                ) as Arc<dyn VirtualMicSink>
+                    )),
+                    rehearsal: Arc::clone(&reh),
+                    self_monitor: Arc::clone(&self_mon)
+                        as Arc<dyn crate::speak::outputs::SelfMonitorState>,
+                    meter: Arc::new(NoMeter),
+                })) as Arc<dyn VirtualMicSink>
             }
         },
         Arc::clone(&services.echo_gate),
@@ -1113,20 +1111,18 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
     pass_ctrl.bind_cloud_busy(Arc::clone(&cloud.speak_busy));
     let pass_engine = PassEngine::new(Arc::clone(&pass_ctrl), Arc::clone(&vmic_sink));
     pass_engine.set_levels(Arc::clone(&level_meter));
-    let output = Arc::new(
-        GatedOutput::new(
-            Arc::clone(&vmic_sink) as Arc<dyn VirtualMicSink>,
-            Arc::clone(&rehearsal),
-        )
-        .with_monitor(crate::speak::aec_ref::tap(
+    let output = Arc::new(GatedOutput::new(SpeakOutSink {
+        vmic: Arc::clone(&vmic_sink) as Arc<dyn VirtualMicSink>,
+        monitor: Some(crate::speak::aec_ref::tap(
             Arc::new(PcmSink::new(Arc::clone(&engines.headphone)).with_label("monitor")),
             &platform.room_mic,
-        ))
+        )),
+        rehearsal: Arc::clone(&rehearsal),
         // 自听（`speak.self_monitor`，N-1166）：只在设备守卫放行（实际输出是耳机类）时写监听口。
-        .with_self_monitor(
-            Arc::clone(&services.self_monitor) as Arc<dyn crate::speak::outputs::SelfMonitorState>
-        ),
-    );
+        self_monitor: Arc::clone(&services.self_monitor)
+            as Arc<dyn crate::speak::outputs::SelfMonitorState>,
+        meter: Arc::new(NoMeter),
+    }));
     let output_stats = output.stats();
     // `rehearsal_set(true)` 要清虚拟麦缓冲：把出声点登记到 Services（只设一次）。
     let _ = services.output.set(output.clone());

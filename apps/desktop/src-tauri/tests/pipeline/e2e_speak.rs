@@ -205,7 +205,7 @@ mod rehearsal_gate {
 
     use ptt_app::speak::fakes::{FakeAsr, FakeVmicOpener, TokioSleeper, WavSink};
     use ptt_app::speak::gate::{EchoGate, GateCfg};
-    use ptt_app::speak::outputs::{GatedOutput, LevelMeter};
+    use ptt_app::speak::outputs::{GatedOutput, LevelMeter, NeverSelfMonitor, SpeakOutSink};
     use ptt_app::speak::synth::{EngineSynth, MonoClock};
     use ptt_app::speak::vmic::PcmSink;
     use ptt_app::speak::{spawn, Input, MonotonicClock, Notice, SpeakCfg, SpeakDeps, SpeakHandle};
@@ -265,12 +265,13 @@ mod rehearsal_gate {
         }));
         let meter = Arc::new(Meter(Mutex::new(Vec::new())));
         let flag = Arc::new(AtomicBool::new(true)); // 演练开启
-        let out = GatedOutput::new(
-            Arc::new(PcmSink::new(opener.clone())),
-            Arc::new(flag.clone()),
-        )
-        .with_monitor(monitor.clone())
-        .with_meter(meter.clone());
+        let out = GatedOutput::new(SpeakOutSink {
+            vmic: Arc::new(PcmSink::new(opener.clone())),
+            monitor: Some(monitor.clone()),
+            rehearsal: Arc::new(flag.clone()),
+            self_monitor: Arc::new(NeverSelfMonitor),
+            meter: meter.clone(),
+        });
         let clock = Arc::new(MonotonicClock::new());
         let tr = Arc::new(
             FakeTranslator::new(vec![Step::ok("Hello everyone"), Step::ok("Hello again")])

@@ -380,7 +380,7 @@ fn next_cloud_utt_offset() -> u64 {
 
 /// 音频与追赶播放配置快照（`listen.voice_volume` / `voice.catchup.*` / `audio.*`），支持运行中热更新。
 #[derive(Clone, Copy, Debug)]
-struct CloudAudioCfg {
+pub(crate) struct CloudAudioCfg {
     voice_volume: f32,
     apply_loudness: bool,
     catchup_enabled: bool,
@@ -487,9 +487,20 @@ struct CloudShared {
     voice_wake: Arc<(Mutex<()>, std::sync::Condvar)>,
     /// 云端发言出声后写入重播缓存的回调（`Direction::Speak` 注入）。
     replay_hook: ReplayHook,
+    /// 云端收到非空最终字幕时上报语音活跃度（`note_speech_activity`）。
+    note_speech_activity: Arc<dyn Fn(&AppState) + Send + Sync>,
 }
 
 type ReplayHook = Arc<RwLock<Option<Arc<dyn Fn(u64, Vec<f32>) + Send + Sync>>>>;
+
+/// 下游跨通道音频/持久化/语音活跃度强制契约（无 `Default`）。
+/// 任何云腿构造（`build_leg` / `CloudLeg::new`）必须显式接线全部字段，漏接即编译失败。
+pub(crate) struct CloudAudioPorts {
+    pub voice_sink: Arc<dyn VirtualMicSink>,
+    pub replay_hook: ReplayHook,
+    pub audio_cfg: CloudAudioCfg,
+    pub note_speech_activity: Arc<dyn Fn(&AppState) + Send + Sync>,
+}
 
 /// 云端腿的事件出口（晚绑定）：字幕走既有 `ListenSink`，状态走既有 IPC 通道。
 struct CloudOut {
@@ -1099,7 +1110,7 @@ impl ListenSink for CloudPersistSink {
                 .unwrap_or_else(PoisonError::into_inner)
                 .as_ref()
             {
-                out.state.note_speech_activity();
+                (self.leg.shared.note_speech_activity)(&out.state);
             }
         }
         self.persist_final(&e);
@@ -1201,15 +1212,13 @@ struct CloudLegDeps {
     fallback_local: bool,
     consent_ok: bool,
     voice_enabled: bool,
-    voice_sink: Arc<dyn VirtualMicSink>,
     gate: Arc<EchoGate>,
     clock: Arc<dyn Clock>,
     /// 发言方向的译音暂存闸；旁听方向 `None`。
     speak_gate: Option<Arc<SpeakGate>>,
     /// 心跳周期（`link.cloud.keepalive_ms`；`None` = 15s 默认）。仅 Gemini 生效。
     keepalive_ms: Option<u64>,
-    audio_cfg: CloudAudioCfg,
-    replay_hook: ReplayHook,
+    audio_ports: CloudAudioPorts,
 }
 
 impl CloudLeg {
@@ -1222,13 +1231,17 @@ impl CloudLeg {
             fallback_local,
             consent_ok,
             voice_enabled,
-            voice_sink,
             gate,
             clock,
             speak_gate,
             keepalive_ms,
-            audio_cfg,
-            replay_hook,
+            audio_ports:
+                CloudAudioPorts {
+                    voice_sink,
+                    replay_hook,
+                    audio_cfg,
+                    note_speech_activity,
+                },
         }: CloudLegDeps,
         rt: &tokio::runtime::Handle,
     ) -> Result<Arc<Self>, String> {
@@ -1261,6 +1274,7 @@ impl CloudLeg {
             audio_cfg: Mutex::new(audio_cfg),
             voice_wake: Arc::new((Mutex::new(()), std::sync::Condvar::new())),
             replay_hook,
+            note_speech_activity,
         });
         let (voice_tx, voice_rx) = mpsc::channel();
         spawn_voice_player(
@@ -2386,19 +2400,24 @@ impl CloudBuildCtx {
         replay_hook: ReplayHook,
     ) -> Result<Arc<CloudLeg>, BuildFailure> {
         let store = self.store.lock().unwrap_or_else(PoisonError::into_inner);
+        let audio_ports = CloudAudioPorts {
+            voice_sink: match direction {
+                Direction::Listen => (self.listen_voice_sink)(),
+                Direction::Speak => (self.speak_voice_sink)(),
+            },
+            replay_hook,
+            audio_cfg: CloudAudioCfg::from_config(cfg, direction),
+            note_speech_activity: Arc::new(|state: &AppState| state.note_speech_activity()),
+        };
         build_leg(
             direction,
             cfg,
             &**store,
             self.maker.as_ref(),
-            match direction {
-                Direction::Listen => (self.listen_voice_sink)(),
-                Direction::Speak => (self.speak_voice_sink)(),
-            },
             Arc::clone(&self.gate),
             Arc::clone(&self.clock),
             speak_gate,
-            replay_hook,
+            audio_ports,
             &self.rt,
         )
     }
@@ -2659,7 +2678,7 @@ pub fn cloud_fingerprint(cfg: &Config, direction: Direction) -> u64 {
 
 /// `link.cloud.provider` → 供应商（缺省 gemini）。
 pub fn provider_of(cfg: &Config) -> Provider {
-    match cfg.get_str("link.cloud.provider").unwrap_or("gemini") {
+    match cfg.get_str(ptt_core::cfg_keys::LINK_CLOUD_PROVIDER).unwrap_or("gemini") {
         "doubao" => Provider::Doubao,
         _ => Provider::Gemini,
     }
@@ -2667,8 +2686,8 @@ pub fn provider_of(cfg: &Config) -> Provider {
 
 fn scheme_of(cfg: &Config, direction: Direction) -> Scheme {
     let key = match direction {
-        Direction::Listen => "link.listen.scheme",
-        Direction::Speak => "link.speak.scheme",
+        Direction::Listen => ptt_core::cfg_keys::LINK_LISTEN_SCHEME,
+        Direction::Speak => ptt_core::cfg_keys::LINK_SPEAK_SCHEME,
     };
     if cfg.get_str(key).unwrap_or("local") == "cloud" {
         Scheme::Cloud
@@ -2680,7 +2699,7 @@ fn scheme_of(cfg: &Config, direction: Direction) -> Scheme {
 /// 心跳周期（`link.cloud.keepalive_ms`）：`null` / 缺省 / 非法负数 → `None`（运行时用 15s 默认）。
 /// 仅 Gemini 生效；越界夹取在 `CloudRuntime::with_heartbeat_ms` 内完成。
 pub(crate) fn keepalive_ms(cfg: &Config) -> Option<u64> {
-    cfg.get_i64("link.cloud.keepalive_ms")
+    cfg.get_i64(ptt_core::cfg_keys::LINK_CLOUD_KEEPALIVE_MS)
         .and_then(|v| u64::try_from(v).ok())
 }
 
@@ -2690,11 +2709,10 @@ fn build_leg(
     cfg: &Config,
     store: &dyn Store,
     maker: Option<&ConnectorMaker>,
-    voice_sink: Arc<dyn VirtualMicSink>,
     gate: Arc<EchoGate>,
     clock: Arc<dyn Clock>,
     speak_gate: Option<Arc<SpeakGate>>,
-    replay_hook: ReplayHook,
+    audio_ports: CloudAudioPorts,
     rt: &tokio::runtime::Handle,
 ) -> Result<Arc<CloudLeg>, BuildFailure> {
     let config = cloud_config(cfg, direction, store)?;
@@ -2706,11 +2724,13 @@ fn build_leg(
     let normalizer: Arc<dyn TextNormalizer> = Arc::new(IdentityNormalizer);
     // 旁听出声跟 `listen.voice`；发言方向的译音就是本方向要送进会议的产物，恒出声（无第二个开关）。
     let voice_enabled = match direction {
-        Direction::Listen => cfg.get_bool("listen.voice").unwrap_or(false),
+        Direction::Listen => cfg.get_bool(ptt_core::cfg_keys::LISTEN_VOICE).unwrap_or(false),
         Direction::Speak => true,
     };
     // 降级回本地策略在本装配内读一次（与 `CloudLifecycle::configure` 同键、同缺省）。
-    let fallback_local = cfg.get_bool("link.cloud.fallback_local").unwrap_or(true);
+    let fallback_local = cfg
+        .get_bool(ptt_core::cfg_keys::LINK_CLOUD_FALLBACK_LOCAL)
+        .unwrap_or(true);
     // 首次告知**按供应商记账**：换 provider 必须重新告知（spec/config.schema.json）。
     let consent_ok = cfg.get_bool(consent_key(provider)).unwrap_or(false);
     match CloudLeg::new(
@@ -2722,13 +2742,11 @@ fn build_leg(
             fallback_local,
             consent_ok,
             voice_enabled,
-            voice_sink,
             gate,
             clock,
             speak_gate,
             keepalive_ms: keepalive_ms(cfg),
-            audio_cfg: CloudAudioCfg::from_config(cfg, direction),
-            replay_hook,
+            audio_ports,
         },
         rt,
     ) {
@@ -3741,6 +3759,7 @@ mod tests {
             }),
             voice_wake: Arc::new((Mutex::new(()), std::sync::Condvar::new())),
             replay_hook: Arc::new(RwLock::new(None)),
+            note_speech_activity: Arc::new(|state: &AppState| state.note_speech_activity()),
         })
     }
 
@@ -3774,6 +3793,7 @@ mod tests {
             )),
             voice_wake: Arc::new((Mutex::new(()), std::sync::Condvar::new())),
             replay_hook: Arc::new(RwLock::new(None)),
+            note_speech_activity: Arc::new(|state: &AppState| state.note_speech_activity()),
         })
     }
 
