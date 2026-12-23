@@ -1108,7 +1108,10 @@ impl SpeakCfg {
 
 /// 读一侧热词（`hotwords.<side>`）：`hotwords.enabled` 关闭、条目 `on=false` 或词为空都略过。
 pub fn parse_hotwords(c: &Config, side: &str) -> Vec<(String, String)> {
-    if !c.get_bool("hotwords.enabled").unwrap_or(true) {
+    if !c
+        .get_bool(ptt_core::cfg_keys::HOTWORDS_ENABLED)
+        .unwrap_or(true)
+    {
         return Vec::new();
     }
     let Some(arr) = c
@@ -1138,7 +1141,10 @@ pub fn parse_hotwords(c: &Config, side: &str) -> Vec<(String, String)> {
 
 /// 读一侧热词的“常被听成”别名 `(misheard, term)`；`hotwords.enabled` 关闭或条目 `on=false` 略过。
 pub fn parse_hotword_aliases(c: &Config, side: &str) -> Vec<(String, String)> {
-    if !c.get_bool("hotwords.enabled").unwrap_or(true) {
+    if !c
+        .get_bool(ptt_core::cfg_keys::HOTWORDS_ENABLED)
+        .unwrap_or(true)
+    {
         return Vec::new();
     }
     let Some(arr) = c
@@ -1198,12 +1204,12 @@ impl SpeakCfg {
     pub fn from_config(cfg: &Config) -> Self {
         let step = cfg.step_cfg();
         let lead_in_ms = cfg
-            .get_i64("audio.lead_in_ms")
+            .get_i64(ptt_core::cfg_keys::AUDIO_LEAD_IN_MS)
             .and_then(|n| u32::try_from(n).ok())
             .unwrap_or(200);
         let lang = |p: &str, d: &str| Lang::new(cfg.get_str(p).unwrap_or(d));
         let ptt = PttConfig::default();
-        let scheme = SpeakScheme::parse(cfg.get_str("link.speak.scheme"));
+        let scheme = SpeakScheme::parse(cfg.get_str(ptt_core::cfg_keys::LINK_SPEAK_SCHEME));
         Self {
             step,
             src_lang: lang("lang.mine", "zh"),
@@ -1211,27 +1217,29 @@ impl SpeakCfg {
             lead_in_ms,
             loudness: audio::Loudness {
                 target_dbfs: cfg
-                    .get_f64("audio.target_dbfs")
+                    .get_f64(ptt_core::cfg_keys::AUDIO_TARGET_DBFS)
                     .map_or(-20.0, |v| (v as f32).clamp(-30.0, -12.0)),
                 peak_limit_dbfs: cfg
-                    .get_f64("audio.peak_limit_dbfs")
+                    .get_f64(ptt_core::cfg_keys::AUDIO_PEAK_LIMIT_DBFS)
                     .map_or(-1.0, |v| (v as f32).clamp(-12.0, 0.0)),
             },
             vad: live_vad_config_of(cfg),
             ptt,
             ux: ux::UxCfg::from_config(cfg),
             replay_n: cfg
-                .get_i64("audio.replay_cache_n")
+                .get_i64(ptt_core::cfg_keys::AUDIO_REPLAY_CACHE_N)
                 .and_then(|n| usize::try_from(n).ok())
                 .unwrap_or(5),
             hotwords: parse_hotwords(cfg, "mine"),
             hotword_aliases: parse_hotword_aliases(cfg, "mine"),
-            hotwords_pinyin: cfg.get_bool("hotwords.pinyin").unwrap_or(true),
+            hotwords_pinyin: cfg
+                .get_bool(ptt_core::cfg_keys::HOTWORDS_PINYIN)
+                .unwrap_or(true),
             background: ptt_translate::prompt::background_of(cfg),
             mode: cfg.speak_mode(),
             auto_confirm_s: ptt_core::speak_mode::auto_confirm_s(cfg),
             voice_speed: cfg
-                .get_f64("voice.speed")
+                .get_f64(ptt_core::cfg_keys::VOICE_SPEED)
                 .filter(|v| v.is_finite())
                 .map_or(1.0, |v| v.clamp(0.7, 1.5)) as f32,
             // 默认开；真实读取在 `composition::speak_wiring::speak_cfg_of`（本文件 tests 之后的代码不计入读者扫描）。
@@ -1242,8 +1250,12 @@ impl SpeakCfg {
             lang_uncertain: lang_dir::Uncertain::Ask,
             jitter_ms: 120,
             incremental: false,
-            run_enabled: cfg.get_bool("run.enabled").unwrap_or(true),
-            auto_open_run: cfg.get_bool("hotkeys.auto_open_run").unwrap_or(false),
+            run_enabled: cfg
+                .get_bool(ptt_core::cfg_keys::RUN_ENABLED)
+                .unwrap_or(true),
+            auto_open_run: cfg
+                .get_bool(ptt_core::cfg_keys::HOTKEYS_AUTO_OPEN_RUN)
+                .unwrap_or(false),
             tail_grace_ms: SPEAK_TAIL_GRACE_MS,
             scheme,
             cloud_speak: scheme == SpeakScheme::Cloud,
@@ -1280,15 +1292,19 @@ fn build_hotwords(c: &SpeakCfg) -> (Option<Arc<HotwordCorrector<CratePinyin>>>, 
 pub fn vad_config_of(c: &Config) -> ptt_audio::VadConfig {
     let mut vad = ptt_audio::VadConfig::default();
     let f = |p: &str, d: f32| c.get_f64(p).map_or(d, |v| v as f32);
-    let speed = ptt_audio::VadResponseSpeed::parse(c.get_str("listen.vad.response_speed"));
-    let density = ptt_audio::VadSubtitleDensity::parse(c.get_str("listen.vad.subtitle_density"));
+    let speed = ptt_audio::VadResponseSpeed::parse(
+        c.get_str(ptt_core::cfg_keys::LISTEN_VAD_RESPONSE_SPEED),
+    );
+    let density = ptt_audio::VadSubtitleDensity::parse(
+        c.get_str(ptt_core::cfg_keys::LISTEN_VAD_SUBTITLE_DENSITY),
+    );
     let (speed_sil, speed_grace) = speed.vad_params();
     vad.threshold = f("listen.vad.threshold", vad.threshold);
-    vad.min_silence_s = match c.get_f64("listen.vad.min_silence_s") {
+    vad.min_silence_s = match c.get_f64(ptt_core::cfg_keys::LISTEN_VAD_MIN_SILENCE_S) {
         Some(v) if (v as f32 - ptt_audio::SCHEMA_DEFAULT_MIN_SILENCE_S).abs() >= 1e-6 => v as f32,
         _ => speed_sil,
     };
-    vad.end_grace_ms = match c.get_i64("listen.vad.end_grace_ms") {
+    vad.end_grace_ms = match c.get_i64(ptt_core::cfg_keys::LISTEN_VAD_END_GRACE_MS) {
         Some(v) if v != i64::from(ptt_audio::SCHEMA_DEFAULT_END_GRACE_MS) => {
             u32::try_from(v.max(0)).unwrap_or(speed_grace)
         }
@@ -1309,12 +1325,14 @@ pub fn live_vad_config_of(c: &Config) -> ptt_audio::VadConfig {
     const LIVE_DEFAULT_END_GRACE_MS: u32 = 200;
 
     let mut vad = vad_config_of(c);
-    let speed = ptt_audio::VadResponseSpeed::parse(c.get_str("listen.vad.response_speed"));
+    let speed = ptt_audio::VadResponseSpeed::parse(
+        c.get_str(ptt_core::cfg_keys::LISTEN_VAD_RESPONSE_SPEED),
+    );
     let custom_sil = c
-        .get_f64("listen.vad.min_silence_s")
+        .get_f64(ptt_core::cfg_keys::LISTEN_VAD_MIN_SILENCE_S)
         .is_some_and(|v| (v as f32 - ptt_audio::SCHEMA_DEFAULT_MIN_SILENCE_S).abs() >= 1e-6);
     let custom_grace = c
-        .get_i64("listen.vad.end_grace_ms")
+        .get_i64(ptt_core::cfg_keys::LISTEN_VAD_END_GRACE_MS)
         .is_some_and(|v| v != i64::from(ptt_audio::SCHEMA_DEFAULT_END_GRACE_MS));
     if speed == ptt_audio::VadResponseSpeed::Balanced && !custom_sil && !custom_grace {
         vad.min_silence_s = LIVE_DEFAULT_MIN_SILENCE_S;

@@ -288,7 +288,7 @@
   async function applyConfig(patch: Record<string, unknown>): Promise<boolean> {
     const seq = shared.systemStore.beginConfigWrite();
     try {
-      const next = await shared.configStore.patch(patch);
+      const next = await shared.configStore.patch(patch, { localConfigSeq: seq });
       if (next === null) {
         shared.systemStore.rollbackConfigWrite(seq);
         const msg = shared.configStore.error;

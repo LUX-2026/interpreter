@@ -356,7 +356,11 @@ pub fn prepare_delete(
         return Err(PlanError::CoreRequired);
     }
 
-    let old_models = config.get().get("models").cloned().unwrap_or(Value::Null);
+    let old_models = config
+        .get()
+        .get(ptt_core::cfg_keys::SECTION_MODELS)
+        .cloned()
+        .unwrap_or(Value::Null);
     let in_plan: Vec<Slot> = e
         .slots
         .iter()
@@ -609,7 +613,11 @@ pub fn models_value(e: &EffectivePlan) -> Value {
 }
 
 fn stored_models(config: &ConfigService) -> Value {
-    config.get().get("models").cloned().unwrap_or(Value::Null)
+    config
+        .get()
+        .get(ptt_core::cfg_keys::SECTION_MODELS)
+        .cloned()
+        .unwrap_or(Value::Null)
 }
 
 /// 精确替换 `models` 段，并在同一次配置写入里合并 `voice.<lang>_engine` 补丁。

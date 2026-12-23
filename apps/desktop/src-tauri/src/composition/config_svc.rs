@@ -175,7 +175,7 @@ fn patched(cur: &Config, patch: &Value) -> Result<Config, AppError> {
     }
     let mut patch = patch.clone();
     strip_mask(&mut patch);
-    let explicit_preset = patch.get("preset").is_some();
+    let explicit_preset = patch.get(ptt_core::cfg_keys::PRESET).is_some();
     let mut v = cur.as_value().clone();
     merge(&mut v, &patch);
     let mut cfg = Config::from_value(v)
@@ -406,7 +406,7 @@ impl ConfigService {
     pub fn onboarding_pending(&self) -> Vec<String> {
         let raw = self
             .get()
-            .get("onboarding.pending")
+            .get(ptt_core::cfg_keys::ONBOARDING_PENDING)
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();

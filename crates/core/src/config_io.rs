@@ -183,7 +183,10 @@ pub fn config_import(current: &Config, text: &str) -> ImportOutcome {
     migrate::apply_background_task_removal(&mut value);
     let secrets_ignored = drop_secrets(&mut value);
 
-    let ver = match value.get("schema_version").and_then(Value::as_u64) {
+    let ver = match value
+        .get(crate::cfg_keys::SCHEMA_VERSION)
+        .and_then(Value::as_u64)
+    {
         Some(n) => match u32::try_from(n) {
             Ok(n) => n,
             Err(_) => return reject("设置版本号不正确，可能不是本软件导出的文件。"),

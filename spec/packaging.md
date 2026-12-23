@@ -39,7 +39,7 @@ sherpa-onnx 静态库需 x86_64 与 arm64 各一份，缺则分别 `cargo build 
 - `hdiutil create -volname 同传箱 -srcfolder dist/<pack>/stage -format UDZO dist/<pack>/TongChuanXiang-<ver>-<pack>-<arch>.dmg`；生成同名 `.sha256`。文件名与输出目录按包区分，见下节。
 - **DMG 根目录**：`同传箱.app`、指向 `/Applications` 的快捷方式、《首次打开.txt》。说明文件源为仓库 `assets/首次打开.txt`，`build-dmg.sh` 在 `hdiutil create` 前复制进 staging；`verify-dmg.sh` 挂载后断言快捷方式存在、说明文件非空且与源文件逐字一致。DMG 窗口背景与布局不在 v1。
 - **发布页**：正文由 `.github/release-footer.md` 渲染，含两个 DMG、各自同名 `.sha256`、≤3 条本版变更、首次打开三步、升级三步与已知限制；`release.yml` 渲染后断言占位符不残留、摘要非空。
-- **首次打开与升级（四处同一套文字：发布页、README、`docs/pitfalls.md`、DMG 内《首次打开.txt》）**：① 打开 DMG，把「同传箱」拖进「应用程序」；② 从「应用程序」打开；系统拦一次时，去 系统设置 → 隐私与安全性 → 「仍要打开」；③ 授予麦克风与「屏幕与系统音频录制」。升级：退出同传箱 → 打开新 DMG，把「同传箱」拖进「应用程序」替换旧版本 → 按首次打开的第 2 步再放行一次。权限名称以 `apps/desktop/src-tauri/Info.plist` 的三条用途说明为准；系统弹窗的实际名称需在 macOS 15.0 干净机器上核对。
+- **首次打开与升级（四处同一套文字：发布页、README、`docs/pitfalls.md`、DMG 内《首次打开.txt》）**：① 打开 DMG，把「同传箱」拖进「应用程序」；② 从「应用程序」打开；系统拦一次时，去 系统设置 → 隐私与安全性 → 「仍要打开」；③ 授予麦克风与「屏幕与系统音频录制」。升级：退出同传箱 → 打开新 DMG，把「同传箱」拖进「应用程序」替换旧版本 → 按首次打开的第 2 步再放行一次。权限名称以 `apps/desktop/src-tauri/Info.plist` 的三条用途说明为准；系统弹窗的实际名称需在 macOS 26.0 干净机器上核对。
 - **不做 Developer ID 签名与公证**（C7），保留 ad-hoc 或固定自签证书的本地签名；**不做自动更新与检查更新**，关于页不新增网络请求。
 
 ## 模型清单契约 v2

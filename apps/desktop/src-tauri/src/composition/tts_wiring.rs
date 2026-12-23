@@ -695,7 +695,7 @@ pub(crate) fn tts_model_ids() -> Vec<String> {
         return Vec::new();
     };
     manifest
-        .get("models")
+        .get(ptt_core::cfg_keys::SECTION_MODELS)
         .and_then(serde_json::Value::as_array)
         .map(|models| {
             models

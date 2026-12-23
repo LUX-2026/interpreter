@@ -2119,7 +2119,7 @@ mod assembly_tests {
 /// 是否应预加载本地发言 ASR：仅当发言未关闭且发言方案不走云端音到音时才预加载。
 fn should_warm_speak_asr(cfg: &Config) -> bool {
     cfg.speak_mode() != ptt_core::SpeakMode::Off
-        && cfg.get_str("link.speak.scheme") != Some("cloud")
+        && cfg.get_str(ptt_core::cfg_keys::LINK_SPEAK_SCHEME) != Some("cloud")
 }
 
 #[cfg(test)]

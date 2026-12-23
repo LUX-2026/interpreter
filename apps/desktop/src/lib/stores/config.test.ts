@@ -251,4 +251,31 @@ describe('ConfigStore', () => {
     await pA;
     expect((store.config as { speak: { mode: string } }).speak.mode).toBe('auto');
   });
+
+  it('forwards external localConfigSeq to setConfigWithSeq while keeping internal writeSeq stale guard', async () => {
+    const p1 = deferred<ConfigView | null>();
+    const p2 = deferred<ConfigView | null>();
+    const setConfigWithSeq = vi
+      .fn<NonNullable<ConfigTransport['setConfigWithSeq']>>()
+      .mockImplementationOnce(() => p1.promise)
+      .mockImplementationOnce(() => p2.promise);
+    const store = new ConfigStore({
+      getConfig: vi.fn(async () => ({ run: { enabled: true } })),
+      setConfigWithSeq,
+    });
+    await store.load();
+
+    const first = store.patch({ run: { enabled: false } }, { localConfigSeq: 41 });
+    const second = store.patch({ run: { enabled: true } }, { localConfigSeq: 42 });
+
+    expect(setConfigWithSeq).toHaveBeenNthCalledWith(1, { run: { enabled: false } }, 41);
+    expect(setConfigWithSeq).toHaveBeenNthCalledWith(2, { run: { enabled: true } }, 42);
+
+    p2.resolve({ run: { enabled: true } });
+    await second;
+    p1.resolve({ run: { enabled: false } });
+    await first;
+
+    expect((store.config as { run: { enabled: boolean } }).run.enabled).toBe(true);
+  });
 });

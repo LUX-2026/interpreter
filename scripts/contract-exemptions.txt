@@ -24,8 +24,10 @@ cfg-nospec translate.inline.cloud_listen # N-1298 托盘横幅文案键（t() i1
 cfg-nospec translate.inline.cloud_speak # N-1298 托盘横幅文案键（t() i18n），非配置读写
 
 # ---- cfg-noreader：schema 叶子键全仓无读者（按本段条目行计数，头数不再维护）
-# 2026-12-23：audio.out_channels / audio.out_sample_rate / downloads.mirrors / downloads.custom_mirrors /
-# meeting_detect.mode / speak.confirm_timeout_s 已由 cfg_keys.rs 纳入强类型键表，不再无读者。
+# 2026-12-23：audio.out_channels / audio.out_sample_rate / meeting_detect.mode / speak.confirm_timeout_s
+# 已由 cfg_keys.rs 纳入强类型键表，不再无读者；downloads.mirrors / downloads.custom_mirrors 仍为预留/待接线键。
+cfg-noreader downloads.mirrors # 预留键，归属 N-063 翻译上下文/背景/成本/隐私日志/镜像/同设备冷却/录音时长；接线后移除本行（R1 逐条登记，原审计 02-checks-b-summary）
+cfg-noreader downloads.custom_mirrors # V2-1A G04 新键；读者=V2-13a 设置·高级·下载镜像（仅 https）；接线后移除本行
 
 # ---- V2-1A（落地计划 v2 批 1A）：契约先行新增，读者在后续批接线；接线后移除本行
 ev-nolistener selftest_fix # V2-8c 自动修复事件后端已落地；前端监听在 V2-9b（自测卡）/V2-11（向导末步）；接线后移除本行

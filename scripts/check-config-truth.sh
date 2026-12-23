@@ -505,10 +505,50 @@ def selftest():
     }, {
         "主窗口.md": "| perf.asr_share | 省内存模式 | 下一场会议生效 |\n",
     }, [])
+
+    # Selftests for check_cfg_keys_and_raw_strings (receiver-independent, dead-key, #[cfg(test)] block)
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td)
+        (td / "crates/core/src").mkdir(parents=True)
+        (td / "apps/desktop/src-tauri/src").mkdir(parents=True)
+        (td / "apps/desktop/src").mkdir(parents=True)
+        mini_schema = {
+            "properties": {
+                "scenes": {"type": "array"},
+                "run": {"properties": {"enabled": {"type": "boolean"}}},
+                "dead": {"properties": {"key": {"type": "string"}}},
+            }
+        }
+        (td / "crates/core/src/cfg_keys.rs").write_text(
+            'pub const SCENES: &str = "scenes";\n'
+            'pub const RUN_ENABLED: &str = "run.enabled";\n'
+            'pub const DEAD_KEY: &str = "dead.key";\n',
+            encoding="utf-8",
+        )
+        (td / "apps/desktop/src-tauri/src/lib.rs").write_text(
+            '#[cfg(test)]\nmod tests { fn t(c: &Config) { let _ = c.get_bool("run.enabled"); } }\n'
+            'fn prod(next: &Config) { let _ = next.get("scenes"); let _ = next.get_bool(RUN_ENABLED); }\n',
+            encoding="utf-8",
+        )
+        gate_issues = check_cfg_keys_and_raw_strings(td, mini_schema)
+        for expected in ('禁止裸字符串 Config::get `.get("scenes"`', "死键 DEAD_KEY (dead.key)"):
+            if not any(expected in i for i in gate_issues):
+                ok = False
+                print(f"FAIL cfg_keys gate missing: {expected} in {gate_issues}")
+        if any("tests" in i for i in gate_issues):
+            ok = False
+            print(f"FAIL cfg_keys gate flagged #[cfg(test)] code: {gate_issues}")
+        if ok:
+            print("ok   cfg_keys gate (receiver-independent / dead-key / #[cfg(test)] block)")
     return 0 if ok else 1
 
 
-DEPRECATED_SCHEMA_KEYS = {"speak.max_rate", "subtitle.lag_hint_s"}
+DEPRECATED_SCHEMA_KEYS = {
+    "speak.max_rate",
+    "subtitle.lag_hint_s",
+    "downloads.mirrors",
+    "downloads.custom_mirrors",
+}
 CFG_KEYS_RS = "crates/core/src/cfg_keys.rs"
 RAW_CFG_EXEMPT_FILES = {
     "crates/core/src/cfg_keys.rs",
@@ -535,6 +575,78 @@ def collect_schema_paths(schema):
 
     walk(schema)
     return leaves, sections
+
+
+def strip_cfg_test_blocks(text: str) -> str:
+    """Remove only #[cfg(test)] items (brace-delimited blocks or semicolon items), keeping later code."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    attr_re = re.compile(r"#\[cfg\(\s*test\s*\)\]")
+    while i < n:
+        m = attr_re.search(text, i)
+        if not m:
+            out.append(text[i:])
+            break
+        out.append(text[i:m.start()])
+        j = m.end()
+        # Skip optional inner attributes/doc/visibility/fn/mod signature up to '{' or ';'
+        in_str = None
+        while j < n:
+            c = text[j]
+            if in_str:
+                if c == "\\":
+                    j += 2
+                    continue
+                if c == in_str:
+                    in_str = None
+                j += 1
+                continue
+            if c in ('"', "'"):
+                # Avoid Rust lifetime like 'a
+                if c == "'" and j + 1 < n and text[j + 1].isalpha() and (j + 2 >= n or text[j + 2] != "'"):
+                    j += 1
+                    continue
+                in_str = c
+                j += 1
+                continue
+            if c == ";":
+                j += 1
+                break
+            if c == "{":
+                depth = 0
+                while j < n:
+                    ch = text[j]
+                    if in_str:
+                        if ch == "\\":
+                            j += 2
+                            continue
+                        if ch == in_str:
+                            in_str = None
+                        j += 1
+                        continue
+                    if ch in ('"', "'"):
+                        if ch == "'" and j + 1 < n and text[j + 1].isalpha() and (j + 2 >= n or text[j + 2] != "'"):
+                            j += 1
+                            continue
+                        in_str = ch
+                        j += 1
+                        continue
+                    if ch == "{":
+                        depth += 1
+                    elif ch == "}":
+                        depth -= 1
+                        if depth == 0:
+                            j += 1
+                            break
+                    j += 1
+                break
+            j += 1
+        # Preserve line numbers for error reporting
+        skipped_newlines = text[m.start():j].count("\n")
+        out.append("\n" * skipped_newlines)
+        i = j
+    return "".join(out)
 
 
 def check_cfg_keys_and_raw_strings(root: pathlib.Path, schema: dict) -> list[str]:
@@ -569,22 +681,24 @@ def check_cfg_keys_and_raw_strings(root: pathlib.Path, schema: dict) -> list[str
     rust_corpus = []
     ui_corpus = []
     typed_pat = re.compile(r'\.\s*(?:get_bool|get_i64|get_f64|get_str)\s*\(\s*"([^"]+)"')
-    cfg_get_pat = re.compile(r'\b(?:cfg|config|new|old|c|cur|latest|snap)\s*\.\s*get\s*\(\s*"([^"]+)"')
+    cfg_get_pat = re.compile(r'\.\s*get\s*\(\s*"([^"]+)"')
 
     for rdir in ("crates", "apps/desktop/src-tauri/src"):
         for p in sorted((root / rdir).rglob("*.rs")):
             rel = p.relative_to(root).as_posix()
             text = p.read_text(encoding="utf-8", errors="replace")
-            rust_corpus.append(text)
+            if rel != CFG_KEYS_RS:
+                rust_corpus.append(text)
             if rel in RAW_CFG_EXEMPT_FILES or "/tests/" in rel or rel.endswith("/tests.rs"):
                 continue
-            head = text[: text.find("#[cfg(test)]")] if "#[cfg(test)]" in text else text
+            head = strip_cfg_test_blocks(text)
+            uses_config = bool(re.search(r"\bConfig\b", head))
             for m in typed_pat.finditer(head):
                 line = head[: m.start()].count("\n") + 1
                 issues.append(f'{rel}:{line}: 禁止裸字符串 Config 读取 `{m.group(0)}`，请改用 ptt_core::cfg_keys')
             for m in cfg_get_pat.finditer(head):
                 key = m.group(1)
-                if "." in key or key in expected_leaves or key in sections:
+                if "." in key or (uses_config and (key in expected_leaves or key in sections)):
                     line = head[: m.start()].count("\n") + 1
                     issues.append(f'{rel}:{line}: 禁止裸字符串 Config::get `{m.group(0)}`，请改用 ptt_core::cfg_keys')
 

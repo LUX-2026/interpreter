@@ -560,7 +560,10 @@ fn commit_edits(
     let prev_preset = get_path(&v, "preset").cloned().unwrap_or(Value::Null);
     let cand = Config::from_value(v).map_err(issues_to_vec)?;
     let next = preset::with_detected_preset(&cand).map_err(issues_to_vec)?;
-    let now_preset = next.get("preset").cloned().unwrap_or(Value::Null);
+    let now_preset = next
+        .get(crate::cfg_keys::PRESET)
+        .cloned()
+        .unwrap_or(Value::Null);
     if now_preset != prev_preset {
         all.push(KeyEdit {
             key: "preset".into(),

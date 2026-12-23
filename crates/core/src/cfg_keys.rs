@@ -228,9 +228,7 @@ pub const HOTWORDS_ENABLED: &str = "hotwords.enabled";
 pub const HOTWORDS_PINYIN: &str = "hotwords.pinyin";
 
 // ─── downloads ───
-pub const DOWNLOADS_MIRRORS: &str = "downloads.mirrors";
 pub const DOWNLOADS_TIMEOUT_S: &str = "downloads.timeout_s";
-pub const DOWNLOADS_CUSTOM_MIRRORS: &str = "downloads.custom_mirrors";
 
 // ─── privacy ───
 pub const PRIVACY_SAVE_HISTORY: &str = "privacy.save_history";
@@ -370,10 +368,14 @@ pub const SECTION_LLM_TASKS_TRANSLATE: &str = "llm.tasks.translate";
 pub const SECTION_LLM_BACKENDS: &str = "llm.backends";
 pub const SECTION_LLM_LOCAL: &str = "llm.local";
 pub const SECTION_LLM_FALLBACK: &str = "llm.fallback";
+pub const SECTION_LLM: &str = "llm";
 pub const SECTION_HOTWORDS_MINE: &str = "hotwords.mine";
+pub const SECTION_MODELS: &str = "models";
 pub const SECTION_MODELS_SLOTS: &str = "models.slots";
 pub const SECTION_MODELS_PREFERENCES: &str = "models.preferences";
 pub const SECTION_TIER_DEFAULTS: &str = "tier_defaults";
+pub const SECTION_SCENES: &str = "scenes";
+pub const SECTION_UI: &str = "ui";
 
 // ─── Dynamic Key Builders ───
 /// Build `link.cloud.consent.<provider>` key.

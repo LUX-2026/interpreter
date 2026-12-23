@@ -397,7 +397,7 @@ impl CloudAudioCfg {
     fn from_config(cfg: &Config, direction: Direction) -> Self {
         let voice_volume = match direction {
             Direction::Listen => cfg
-                .get_f64("listen.voice_volume")
+                .get_f64(ptt_core::cfg_keys::LISTEN_VOICE_VOLUME)
                 .filter(|v| v.is_finite())
                 .map_or(1.0, |v| v.clamp(0.0, 1.0)) as f32,
             Direction::Speak => 1.0,
@@ -405,30 +405,34 @@ impl CloudAudioCfg {
         Self {
             voice_volume,
             apply_loudness: true,
-            catchup_enabled: cfg.get_bool("voice.catchup.enabled").unwrap_or(true),
+            catchup_enabled: cfg
+                .get_bool(ptt_core::cfg_keys::VOICE_CATCHUP_ENABLED)
+                .unwrap_or(true),
             tts_expire_s: cfg
-                .get_f64("voice.catchup.tts_expire_s")
+                .get_f64(ptt_core::cfg_keys::VOICE_CATCHUP_TTS_EXPIRE_S)
                 .filter(|v| v.is_finite())
                 .map_or(12.0, |v| v.clamp(5.0, 60.0)),
-            skip_to_latest: cfg.get_bool("voice.catchup.skip_to_latest").unwrap_or(true),
+            skip_to_latest: cfg
+                .get_bool(ptt_core::cfg_keys::VOICE_CATCHUP_SKIP_TO_LATEST)
+                .unwrap_or(true),
             max_rate: cfg
-                .get_f64("voice.catchup.max_rate")
+                .get_f64(ptt_core::cfg_keys::VOICE_CATCHUP_MAX_RATE)
                 .filter(|v| v.is_finite())
                 .map_or(1.2, |v| v.clamp(1.0, 1.5)) as f32,
             jitter_buffer_ms: cfg
-                .get_i64("audio.jitter_buffer_ms")
+                .get_i64(ptt_core::cfg_keys::AUDIO_JITTER_BUFFER_MS)
                 .and_then(|v| u64::try_from(v).ok())
                 .map_or(JITTER_LEAD_MIN_MS, |v| v.clamp(100, 600)),
             target_dbfs: cfg
-                .get_f64("audio.target_dbfs")
+                .get_f64(ptt_core::cfg_keys::AUDIO_TARGET_DBFS)
                 .filter(|v| v.is_finite())
                 .map_or(-20.0, |v| (v as f32).clamp(-30.0, -12.0)),
             peak_limit_dbfs: cfg
-                .get_f64("audio.peak_limit_dbfs")
+                .get_f64(ptt_core::cfg_keys::AUDIO_PEAK_LIMIT_DBFS)
                 .filter(|v| v.is_finite())
                 .map_or(-1.0, |v| (v as f32).clamp(-12.0, 0.0)),
             lead_in_ms: cfg
-                .get_i64("audio.lead_in_ms")
+                .get_i64(ptt_core::cfg_keys::AUDIO_LEAD_IN_MS)
                 .and_then(|v| u32::try_from(v).ok())
                 .map_or(0, |v| v.clamp(0, 200)),
         }
@@ -2461,8 +2465,13 @@ impl CloudWiring {
         clock: Arc<dyn Clock>,
         rt: &tokio::runtime::Handle,
     ) -> Arc<Self> {
-        let confirm = cfg.get_bool("speak.confirm").unwrap_or(true)
-            && cfg.get_str("speak.trigger").unwrap_or("hold") != "live";
+        let confirm = cfg
+            .get_bool(ptt_core::cfg_keys::SPEAK_CONFIRM)
+            .unwrap_or(true)
+            && cfg
+                .get_str(ptt_core::cfg_keys::SPEAK_TRIGGER)
+                .unwrap_or("hold")
+                != "live";
         let speak_gate = Arc::new(SpeakGate::new(confirm));
         let speak_busy = Arc::clone(&speak_gate.busy);
         let build = Arc::new(CloudBuildCtx {
@@ -2786,7 +2795,10 @@ fn cloud_config(
     direction: Direction,
     store: &dyn Store,
 ) -> Result<CloudConfig, BuildFailure> {
-    match cfg.get_str("link.cloud.provider").unwrap_or("gemini") {
+    match cfg
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_PROVIDER)
+        .unwrap_or("gemini")
+    {
         "doubao" => doubao_config_with_store(cfg, direction, Some(store))
             .map(CloudConfig::Doubao)
             .map_err(|e| BuildFailure {
@@ -2825,32 +2837,36 @@ fn doubao_config_with_store(
 ) -> Result<DoubaoConfig, ptt_link::doubao::DoubaoConfigError> {
     let (source, target) = match direction {
         Direction::Listen => (
-            cfg.get_str("lang.peer").unwrap_or("en"),
-            cfg.get_str("lang.mine").unwrap_or("zh"),
+            cfg.get_str(ptt_core::cfg_keys::LANG_PEER).unwrap_or("en"),
+            cfg.get_str(ptt_core::cfg_keys::LANG_MINE).unwrap_or("zh"),
         ),
         Direction::Speak => (
-            cfg.get_str("lang.mine").unwrap_or("zh"),
-            cfg.get_str("lang.peer").unwrap_or("en"),
+            cfg.get_str(ptt_core::cfg_keys::LANG_MINE).unwrap_or("zh"),
+            cfg.get_str(ptt_core::cfg_keys::LANG_PEER).unwrap_or("en"),
         ),
     };
     let mut doubao = DoubaoConfig::new(
-        cfg.get_str("link.cloud.doubao.api_key").unwrap_or(""),
+        cfg.get_str(ptt_core::cfg_keys::LINK_CLOUD_DOUBAO_API_KEY)
+            .unwrap_or(""),
         source,
         target,
     );
     doubao.app_key = cfg
-        .get_str("link.cloud.doubao.app_key")
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_DOUBAO_APP_KEY)
         .unwrap_or("")
         .to_owned();
     doubao.access_key = cfg
-        .get_str("link.cloud.doubao.access_key")
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_DOUBAO_ACCESS_KEY)
         .unwrap_or("")
         .to_owned();
     doubao.voice = cfg
-        .get_str("link.cloud.doubao.voice")
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_DOUBAO_VOICE)
         .unwrap_or("")
         .to_owned();
-    doubao.mode = match cfg.get_str("link.cloud.doubao.mode").unwrap_or("s2s") {
+    doubao.mode = match cfg
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_DOUBAO_MODE)
+        .unwrap_or("s2s")
+    {
         "s2t" => DoubaoMode::S2t,
         _ => DoubaoMode::S2s,
     };
@@ -2865,7 +2881,10 @@ fn doubao_config_with_store(
 /// 从 `hotwords.{peer,mine}` 读同一份词表（与卡 12 的投影共源），投给豆包。
 pub fn glossary_from_config(cfg: &Config, direction: Direction) -> Glossary {
     use serde_json::Value;
-    if !cfg.get_bool("hotwords.enabled").unwrap_or(true) {
+    if !cfg
+        .get_bool(ptt_core::cfg_keys::HOTWORDS_ENABLED)
+        .unwrap_or(true)
+    {
         return Glossary::default();
     }
     let key = match direction {
@@ -2919,7 +2938,10 @@ pub fn glossary_from_config(cfg: &Config, direction: Direction) -> Glossary {
 /// 从会话库取某方向的术语表真值（票 23）：旁听=对方说（peer），发言=我说（mine）。
 /// 只取启用表 + 逐词启用的条目；缺译名/空词仍如实搬运，由 `LiveConfig::projected()` 统一判无效并统计忽略。
 fn glossary_from_store(cfg: &Config, store: &dyn Store, direction: Direction) -> Glossary {
-    if !cfg.get_bool("hotwords.enabled").unwrap_or(true) {
+    if !cfg
+        .get_bool(ptt_core::cfg_keys::HOTWORDS_ENABLED)
+        .unwrap_or(true)
+    {
         return Glossary::default();
     }
     let dir = match direction {
@@ -2949,45 +2971,58 @@ pub fn live_config(
     direction: Direction,
     store: &dyn Store,
 ) -> Result<LiveConfig, ConfigError> {
-    let mode = match cfg.get_str("link.cloud.gemini.mode").unwrap_or("translate") {
+    let mode = match cfg
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_MODE)
+        .unwrap_or("translate")
+    {
         "live" => GeminiMode::Live,
         _ => GeminiMode::Translate,
     };
     let explicit = cfg
-        .get_str("link.cloud.gemini.target_language")
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_TARGET_LANGUAGE)
         .unwrap_or("")
         .trim()
         .to_owned();
     let target = if explicit.is_empty() {
         match direction {
-            Direction::Listen => cfg.get_str("lang.mine").unwrap_or("zh").to_owned(),
-            Direction::Speak => cfg.get_str("lang.peer").unwrap_or("en").to_owned(),
+            Direction::Listen => cfg
+                .get_str(ptt_core::cfg_keys::LANG_MINE)
+                .unwrap_or("zh")
+                .to_owned(),
+            Direction::Speak => cfg
+                .get_str(ptt_core::cfg_keys::LANG_PEER)
+                .unwrap_or("en")
+                .to_owned(),
         }
     } else {
         explicit
     };
     let mut live = LiveConfig::translate(
-        cfg.get_str("link.cloud.gemini.project").unwrap_or(""),
+        cfg.get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_PROJECT)
+            .unwrap_or(""),
         target,
     );
-    live.requires_project = cfg.get_str("link.cloud.gemini.auth").unwrap_or("adc") != "api_key";
+    live.requires_project = cfg
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_AUTH)
+        .unwrap_or("adc")
+        != "api_key";
     live.mode = mode;
     live.model = cfg
-        .get_str("link.cloud.gemini.model")
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_MODEL)
         .unwrap_or("")
         .to_owned();
     live.location = cfg
-        .get_str("link.cloud.gemini.location")
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_LOCATION)
         .unwrap_or("global")
         .to_owned();
     live.echo_target_language = cfg
-        .get_bool("link.cloud.gemini.echo_target_language")
+        .get_bool(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_ECHO_TARGET_LANGUAGE)
         .unwrap_or(false);
     live.session_resumption = cfg
-        .get_bool("link.cloud.gemini.session_resumption")
+        .get_bool(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_SESSION_RESUMPTION)
         .unwrap_or(true);
     live.voice = cfg
-        .get_str("link.cloud.gemini.voice")
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_VOICE)
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
@@ -3011,9 +3046,11 @@ fn production_connector(
     }
     // ADC 模式必须填项目；API Key 模式项目可选。缺项目时先判配置，
     // 免得同一份配置在有 ADC 的机器上真去建连、在没 ADC 的机器上报成「未配置凭据」，两地结论不一致。
-    let auth = cfg.get_str("link.cloud.gemini.auth").unwrap_or("adc");
+    let auth = cfg
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_AUTH)
+        .unwrap_or("adc");
     let project = cfg
-        .get_str("link.cloud.gemini.project")
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_PROJECT)
         .unwrap_or("")
         .trim()
         .to_owned();
@@ -3025,7 +3062,8 @@ fn production_connector(
     }
     let provider: Arc<dyn TokenProvider> = match auth {
         "api_key" => Arc::new(ApiKeyProvider::new(
-            cfg.get_str("link.cloud.gemini.api_key").unwrap_or(""),
+            cfg.get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_API_KEY)
+                .unwrap_or(""),
         )),
         _ => match AdcTokenProvider::from_default_path() {
             Ok(p) => Arc::new(p),
@@ -3038,7 +3076,7 @@ fn production_connector(
         },
     };
     let location = cfg
-        .get_str("link.cloud.gemini.location")
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_LOCATION)
         .unwrap_or("global")
         .to_owned();
     Ok(Box::new(GeminiConnector {
@@ -3272,11 +3310,19 @@ impl super::pipeline::PipelineHandle for CloudLifecycle {
         // 票 79：确认口径跟随配置（`speak.confirm` 且非 live）；关确认时已暂存的整句立即放行。
         if let Some(leg) = &leg {
             if let Some(g) = &leg.shared.speak_gate {
-                let trigger = cfg.get_str("speak.trigger").unwrap_or("hold");
-                g.set_confirm(cfg.get_bool("speak.confirm").unwrap_or(true) && trigger != "live");
+                let trigger = cfg
+                    .get_str(ptt_core::cfg_keys::SPEAK_TRIGGER)
+                    .unwrap_or("hold");
+                g.set_confirm(
+                    cfg.get_bool(ptt_core::cfg_keys::SPEAK_CONFIRM)
+                        .unwrap_or(true)
+                        && trigger != "live",
+                );
             }
             if self.direction == Direction::Listen {
-                let on = cfg.get_bool("listen.voice").unwrap_or(false);
+                let on = cfg
+                    .get_bool(ptt_core::cfg_keys::LISTEN_VOICE)
+                    .unwrap_or(false);
                 if leg.shared.voice_enabled.swap(on, Ordering::SeqCst) != on {
                     leg.shared.voice_wake.1.notify_all();
                 }
@@ -3287,7 +3333,8 @@ impl super::pipeline::PipelineHandle for CloudLifecycle {
                 .unwrap_or_else(PoisonError::into_inner) =
                 CloudAudioCfg::from_config(cfg, self.direction);
             leg.shared.fallback_local.store(
-                cfg.get_bool("link.cloud.fallback_local").unwrap_or(true),
+                cfg.get_bool(ptt_core::cfg_keys::LINK_CLOUD_FALLBACK_LOCAL)
+                    .unwrap_or(true),
                 Ordering::SeqCst,
             );
             // P2-4 fail-closed：首次告知未确认（默认 false）→ 不建连、不发音频。
@@ -3299,7 +3346,9 @@ impl super::pipeline::PipelineHandle for CloudLifecycle {
             .as_ref()
             .map_or_else(|| provider_of(cfg), |l| l.provider);
         let consent = cfg.get_bool(consent_key(provider)).unwrap_or(false);
-        let run = cfg.get_bool("run.enabled").unwrap_or(true);
+        let run = cfg
+            .get_bool(ptt_core::cfg_keys::RUN_ENABLED)
+            .unwrap_or(true);
         let cloud = scheme_of(cfg, self.direction) == Scheme::Cloud;
         let want = run && cloud && consent;
         let was = self.started.load(Ordering::SeqCst);
@@ -3327,13 +3376,19 @@ impl super::pipeline::PipelineHandle for CloudLifecycle {
 fn link_mode_of(cfg: &Config, provider: Provider) -> Option<LinkMode> {
     match provider {
         Provider::Doubao => Some(
-            match cfg.get_str("link.cloud.doubao.mode").unwrap_or("s2s") {
+            match cfg
+                .get_str(ptt_core::cfg_keys::LINK_CLOUD_DOUBAO_MODE)
+                .unwrap_or("s2s")
+            {
                 "s2t" => LinkMode::S2t,
                 _ => LinkMode::S2s,
             },
         ),
         Provider::Gemini => Some(
-            match cfg.get_str("link.cloud.gemini.mode").unwrap_or("translate") {
+            match cfg
+                .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_MODE)
+                .unwrap_or("translate")
+            {
                 "live" => LinkMode::Live,
                 _ => LinkMode::Translate,
             },

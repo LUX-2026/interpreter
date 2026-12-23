@@ -718,12 +718,14 @@ fn tts_needed(
     listen_fallen_back_to_local: bool,
     speak_fallen_back_to_local: bool,
 ) -> bool {
-    let listen_voice = config.get_bool("listen.voice").unwrap_or(false);
-    let listen_cloud =
-        config.get_str("link.listen.scheme") == Some("cloud") && !listen_fallen_back_to_local;
+    let listen_voice = config
+        .get_bool(ptt_core::cfg_keys::LISTEN_VOICE)
+        .unwrap_or(false);
+    let listen_cloud = config.get_str(ptt_core::cfg_keys::LINK_LISTEN_SCHEME) == Some("cloud")
+        && !listen_fallen_back_to_local;
     let speak_on = config.speak_mode() != ptt_core::SpeakMode::Off;
-    let speak_cloud =
-        config.get_str("link.speak.scheme") == Some("cloud") && !speak_fallen_back_to_local;
+    let speak_cloud = config.get_str(ptt_core::cfg_keys::LINK_SPEAK_SCHEME) == Some("cloud")
+        && !speak_fallen_back_to_local;
     (listen_voice && !listen_cloud) || (speak_on && !speak_cloud)
 }
 

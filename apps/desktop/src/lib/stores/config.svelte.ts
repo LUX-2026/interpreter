@@ -182,7 +182,10 @@ export class ConfigStore {
   }
 
   /** Apply a JSON merge patch with optimistic preview and automatic rollback on failure. */
-  async patch(patch: Record<string, unknown>): Promise<ConfigView | null> {
+  async patch(
+    patch: Record<string, unknown>,
+    options?: { localConfigSeq?: number },
+  ): Promise<ConfigView | null> {
     if (!this.#transport.setConfig && !this.#transport.setConfigWithSeq) {
       throw new Error('ConfigTransport.setConfig is not configured');
     }
@@ -190,6 +193,7 @@ export class ConfigStore {
     const prevState = this.state;
     this.#writeSeq += 1;
     const seq = this.#writeSeq;
+    const txSeq = options?.localConfigSeq ?? seq;
 
     if (prevConfig !== null) {
       this.config = mergeOptimistic(prevConfig, patch);
@@ -197,7 +201,7 @@ export class ConfigStore {
 
     try {
       const next = this.#transport.setConfigWithSeq
-        ? await this.#transport.setConfigWithSeq(patch, seq)
+        ? await this.#transport.setConfigWithSeq(patch, txSeq)
         : await this.#transport.setConfig!(patch);
       if (seq !== this.#writeSeq) {
         if (!configKnown(next)) void this.load();

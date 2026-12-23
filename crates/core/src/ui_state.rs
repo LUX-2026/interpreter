@@ -121,7 +121,10 @@ impl UiState {
     /// 从 `state.json` 根对象读 `ui`（容错：缺失/类型不对/坏项都当缺省，不崩）。
     pub fn from_state(root: &Value) -> Self {
         let mut s = Self::default();
-        let Some(ui) = root.get("ui").and_then(Value::as_object) else {
+        let Some(ui) = root
+            .get(crate::cfg_keys::SECTION_UI)
+            .and_then(Value::as_object)
+        else {
             return s;
         };
         // 复用写入口的校验：逐键尝试，坏的忽略（不让一个坏键毁掉其它键）。

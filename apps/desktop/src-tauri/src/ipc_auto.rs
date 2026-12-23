@@ -292,7 +292,7 @@ pub(crate) fn detected_tier(cfg: &Config, rec: Option<&BenchRecord>) -> Option<S
 
 /// 当前生效档位：手动覆盖（A/B/C）优先，否则程序检测到的（实测优先）；都没有则 `None`。
 pub(crate) fn effective_tier(cfg: &Config, rec: Option<&BenchRecord>) -> Option<String> {
-    match cfg.get_str("perf.tier_override") {
+    match cfg.get_str(ptt_core::cfg_keys::PERF_TIER_OVERRIDE) {
         Some(t @ ("A" | "B" | "C")) => Some(t.to_string()),
         _ => detected_tier(cfg, rec),
     }
@@ -303,7 +303,9 @@ pub(crate) fn effective_tier(cfg: &Config, rec: Option<&BenchRecord>) -> Option<
 pub async fn capability_report(state: State<'_, AppState>) -> Res<CapabilityReportDto> {
     let cfg = state.services().config.get();
     let rules = TierRules::from_config(&cfg);
-    let ov = cfg.get_str("perf.tier_override").map(str::to_string);
+    let ov = cfg
+        .get_str(ptt_core::cfg_keys::PERF_TIER_OVERRIDE)
+        .map(str::to_string);
     // 只读缓存：本命令不跑基准、不写文件（自动触发路径也只能读这里）。
     let cached = state.services().bench.cached();
     let now = u64::try_from(crate::ipc::now_ms()).unwrap_or(0);

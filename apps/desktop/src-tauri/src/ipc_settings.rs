@@ -309,7 +309,7 @@ pub(crate) async fn llm_models_of(
 
     let Some(saved) = cfg
         .as_value()
-        .get("llm")
+        .get(ptt_core::cfg_keys::SECTION_LLM)
         .and_then(|v| v.get("backends"))
         .and_then(|v| v.get(backend))
     else {

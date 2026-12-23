@@ -114,7 +114,10 @@ fn startup_pack_change(
     if config.notes().read_only.is_some() {
         return None;
     }
-    let previous_notice = config.get().get_str("ui.pack_notice").map(str::to_owned);
+    let previous_notice = config
+        .get()
+        .get_str(ptt_core::cfg_keys::UI_PACK_NOTICE)
+        .map(str::to_owned);
     ptt_models::roots::pack_change(previous_notice.as_deref(), pack)
 }
 
@@ -641,7 +644,7 @@ fn compose_root(app: &tauri::App, services: Services) -> composition::root::Root
     let level = services
         .config
         .get()
-        .get_str("perf.diarization")
+        .get_str(ptt_core::cfg_keys::PERF_DIARIZATION)
         .and_then(ptt_diar::DiarLevel::parse)
         .unwrap_or(ptt_diar::DiarLevel::Off);
     let tagger = ptt_diar::Diarizer::new(
@@ -727,7 +730,10 @@ fn compose_root(app: &tauri::App, services: Services) -> composition::root::Root
             std::thread::spawn(move || {
                 let svc = &st.services().config;
                 let old = svc.get();
-                if !old.get_bool("speak.cue_sound").unwrap_or(false) {
+                if !old
+                    .get_bool(ptt_core::cfg_keys::SPEAK_CUE_SOUND)
+                    .unwrap_or(false)
+                {
                     return;
                 }
                 match svc.set_patch(&serde_json::json!({"speak": {"cue_sound": false}})) {
@@ -765,7 +771,7 @@ fn run_startup_sequence(
     let save_history = services
         .config
         .get()
-        .get_bool("privacy.save_history")
+        .get_bool(ptt_core::cfg_keys::PRIVACY_SAVE_HISTORY)
         .unwrap_or(true);
     let mut ctl = composition::process::SysProcessControl::new();
     let input = composition::startup::StartupInput {
@@ -807,7 +813,7 @@ fn run_startup_sequence(
         if !services
             .config
             .get()
-            .get_bool("run.enabled")
+            .get_bool(ptt_core::cfg_keys::RUN_ENABLED)
             .unwrap_or(true)
         {
             if let Err(e) = services
@@ -937,7 +943,7 @@ pub fn run() -> tauri::Result<()> {
                     .services()
                     .config
                     .get()
-                    .get_bool("lan_captions.enabled")
+                    .get_bool(ptt_core::cfg_keys::LAN_CAPTIONS_ENABLED)
                     .unwrap_or(false)
                 {
                     let lan = state.lan_captions_apply();
@@ -969,7 +975,7 @@ pub fn run() -> tauri::Result<()> {
             s.services()
                 .config
                 .get()
-                .get_bool("subtitle.enabled")
+                .get_bool(ptt_core::cfg_keys::SUBTITLE_ENABLED)
                 .unwrap_or(true)
         });
         if show_overlay && overlay_auto::show_without_focus(app.handle()) {

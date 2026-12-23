@@ -47,7 +47,7 @@ echo "macOS ${MACOS_VER}，芯片 $(uname -m)"
 if is_rosetta; then
   warn "当前终端运行在 Rosetta 下（uname -m 显示 x86_64，但机器是 Apple 芯片）：rustup 会装成 x86_64 主机工具链，构建与模型架构判断会按 Intel 处理。建议在“原生”终端（Terminal/iTerm 关闭“使用 Rosetta 打开”）重跑"
 fi
-awk -v v="$MACOS_VER" 'BEGIN{split(v,a,".");exit !((a[1]>15)||(a[1]==15&&a[2]>=0))}' \
+awk -v v="$MACOS_VER" 'BEGIN{split(v,a,".");exit !((a[1]>26)||(a[1]==26&&a[2]>=0))}' \
   && ok "系统版本 ≥26.0" || warn "系统低于 26.0：v1 仅支持 macOS ≥26.0，运行与真机验收需升级"
 
 for t in curl shasum tar; do

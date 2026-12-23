@@ -890,7 +890,10 @@ impl AppState {
                 .cloned()
                 .unwrap_or(Value::Null);
             let (next, scene) = sc::save(cur, &req, now_ms).map_err(scene_err)?;
-            let after = next.get("scenes").cloned().unwrap_or(Value::Null);
+            let after = next
+                .get(ptt_core::cfg_keys::SECTION_SCENES)
+                .cloned()
+                .unwrap_or(Value::Null);
             Ok((Some(next), (scene, before, after)))
         })?;
         let label = t("quick.toast.scene_updated").replace("{name}", &scene.name);
