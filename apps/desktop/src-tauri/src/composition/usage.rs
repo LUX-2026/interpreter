@@ -185,7 +185,8 @@ fn budget_cfg(cfg: &Config) -> BudgetConfig {
             Some("stop") => OnCap::Stop,
             _ => OnCap::Continue,
         },
-        cfg.get_f64(ptt_core::cfg_keys::LLM_BUDGET_WARN_RATIO).unwrap_or(0.8),
+        cfg.get_f64(ptt_core::cfg_keys::LLM_BUDGET_WARN_RATIO)
+            .unwrap_or(0.8),
     )
 }
 

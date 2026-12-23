@@ -60,8 +60,14 @@ impl AppState {
     /// 通用 `set_config` 与专用开关命令都走这一条路径。
     pub fn lan_captions_apply(&self) -> Applied {
         let cfg = self.services().config.get();
-        let enabled = cfg.get_bool(ptt_core::cfg_keys::LAN_CAPTIONS_ENABLED).unwrap_or(false);
-        let port = u16::try_from(cfg.get_i64(ptt_core::cfg_keys::LAN_CAPTIONS_PORT).unwrap_or(0)).unwrap_or(0);
+        let enabled = cfg
+            .get_bool(ptt_core::cfg_keys::LAN_CAPTIONS_ENABLED)
+            .unwrap_or(false);
+        let port = u16::try_from(
+            cfg.get_i64(ptt_core::cfg_keys::LAN_CAPTIONS_PORT)
+                .unwrap_or(0),
+        )
+        .unwrap_or(0);
         let svc = &self.services().lan_captions;
         let old = svc.status();
         let new = svc.apply(enabled, port);

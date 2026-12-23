@@ -194,7 +194,10 @@ pub async fn session_summary_generate(
                     .map(str::to_string)
             })
             .unwrap_or_default();
-        let lang = cfg.get_str(ptt_core::cfg_keys::LANG_MINE).unwrap_or("zh").to_string();
+        let lang = cfg
+            .get_str(ptt_core::cfg_keys::LANG_MINE)
+            .unwrap_or("zh")
+            .to_string();
         (lines, provider, lang, has_provider)
     };
     let valid: Vec<i64> = lines.iter().map(|l| l.id).collect();

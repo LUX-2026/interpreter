@@ -132,12 +132,17 @@ pub fn should_auto_show(cfg: &Config, visible: bool, read_only: bool) -> bool {
 
 /// 同 [`should_auto_show`]，引导期放行由调用方传入（可单测）。
 pub fn should_auto_show_when(cfg: &Config, visible: bool, onboarding_released: bool) -> bool {
-    cfg.get_bool(ptt_core::cfg_keys::SUBTITLE_ENABLED).unwrap_or(true) && onboarding_released && !visible
+    cfg.get_bool(ptt_core::cfg_keys::SUBTITLE_ENABLED)
+        .unwrap_or(true)
+        && onboarding_released
+        && !visible
 }
 
 /// 窗口可见状态与配置不一致时要写的补丁；一致返回 `None`（避免空写/回环）。
 pub fn enabled_patch(cfg: &Config, visible: bool) -> Option<serde_json::Value> {
-    (cfg.get_bool(ptt_core::cfg_keys::SUBTITLE_ENABLED).unwrap_or(true) != visible)
+    (cfg.get_bool(ptt_core::cfg_keys::SUBTITLE_ENABLED)
+        .unwrap_or(true)
+        != visible)
         .then(|| serde_json::json!({ "subtitle": { "enabled": visible } }))
 }
 
@@ -256,9 +261,13 @@ pub fn on_disclosure_ask(app: &tauri::AppHandle) {
     if !ask_needs_temp_show(cached_visible()) {
         return;
     }
-    let enabled = app
-        .try_state::<crate::ipc::AppState>()
-        .is_some_and(|s| s.services().config.get().get_bool(ptt_core::cfg_keys::SUBTITLE_ENABLED) == Some(true));
+    let enabled = app.try_state::<crate::ipc::AppState>().is_some_and(|s| {
+        s.services()
+            .config
+            .get()
+            .get_bool(ptt_core::cfg_keys::SUBTITLE_ENABLED)
+            == Some(true)
+    });
     // 持久开关本来就开着：显示即“开着的样子”，不算临时。
     TEMP_SHOWN.store(!enabled, Ordering::Relaxed);
     if !show_without_focus(app) {
@@ -282,9 +291,13 @@ pub fn on_disclosure_ask(app: &tauri::AppHandle) {
 pub fn release_temp_show(app: &tauri::AppHandle) {
     use tauri::Manager;
     let temp = TEMP_SHOWN.swap(false, Ordering::Relaxed);
-    let enabled = app
-        .try_state::<crate::ipc::AppState>()
-        .is_some_and(|s| s.services().config.get().get_bool(ptt_core::cfg_keys::SUBTITLE_ENABLED) == Some(true));
+    let enabled = app.try_state::<crate::ipc::AppState>().is_some_and(|s| {
+        s.services()
+            .config
+            .get()
+            .get_bool(ptt_core::cfg_keys::SUBTITLE_ENABLED)
+            == Some(true)
+    });
     if !release_should_hide(temp, enabled, cached_visible()) {
         return;
     }

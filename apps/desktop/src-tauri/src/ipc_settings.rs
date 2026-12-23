@@ -88,7 +88,9 @@ pub(crate) fn after_change(app: &AppHandle, state: &AppState, old: &Config, new:
     }
     // F1：设置里把“显示字幕”关了 → 正在显示的字幕窗随之收起（持久选择，开关即真相）。
     if keys.iter().any(|k| k == "subtitle.enabled")
-        && !new.get_bool(ptt_core::cfg_keys::SUBTITLE_ENABLED).unwrap_or(false)
+        && !new
+            .get_bool(ptt_core::cfg_keys::SUBTITLE_ENABLED)
+            .unwrap_or(false)
     {
         if let Some(w) = tauri::Manager::get_webview_window(
             app,
@@ -148,8 +150,12 @@ pub fn subtitle_switch_turned_on(keys: &[String], old: &Config, new: &Config) ->
 
 /// 及时总结开关这次是否真的切换了（纯决策，可单测）：返回 `Some(新值)` 表示要切字幕窗内容模式。
 pub fn minutes_mode_transition(old: &Config, new: &Config) -> Option<bool> {
-    let was = old.get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_ENABLED).unwrap_or(false);
-    let now = new.get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_ENABLED).unwrap_or(false);
+    let was = old
+        .get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_ENABLED)
+        .unwrap_or(false);
+    let now = new
+        .get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_ENABLED)
+        .unwrap_or(false);
     (was != now).then_some(now)
 }
 
@@ -238,9 +244,10 @@ pub(crate) fn notify_config_change<R: tauri::Runtime>(
 
 /// 本次变化是否包含 `general.autostart`；是则返回新取值。
 pub(crate) fn autostart_change(keys: &[String], new: &Config) -> Option<bool> {
-    keys.iter()
-        .any(|k| k == "general.autostart")
-        .then(|| new.get_bool(ptt_core::cfg_keys::GENERAL_AUTOSTART).unwrap_or(false))
+    keys.iter().any(|k| k == "general.autostart").then(|| {
+        new.get_bool(ptt_core::cfg_keys::GENERAL_AUTOSTART)
+            .unwrap_or(false)
+    })
 }
 
 // ───────────── 本地 LLM 探测 ─────────────
@@ -494,7 +501,10 @@ pub fn set_config_with_seq(
 pub(crate) fn set_run_enabled(app: &AppHandle, state: &AppState) -> bool {
     let svc = &state.services().config;
     let old = svc.get();
-    if old.get_bool(ptt_core::cfg_keys::RUN_ENABLED).unwrap_or(true) {
+    if old
+        .get_bool(ptt_core::cfg_keys::RUN_ENABLED)
+        .unwrap_or(true)
+    {
         return true;
     }
     let patch = json!({"run": {"enabled": true}});
@@ -544,8 +554,12 @@ pub(crate) fn set_patch_with_hotkey_preflight(
         crate::meeting_ux::preflight_hotkeys(services.hotkey.get().map(|s| s.as_ref()), old, new)?;
         // 自听（N-1166）：只在「关 → 开」时校验实际输出是不是耳机类；外放拒绝开启（会把自己的译音再收回来）。
         // 泵未装配（单测/降级）时跳过，实际出声仍受 `GatedOutput` 的设备守卫约束。
-        let turning_on = !old.get_bool(ptt_core::cfg_keys::SPEAK_SELF_MONITOR).unwrap_or(true)
-            && new.get_bool(ptt_core::cfg_keys::SPEAK_SELF_MONITOR).unwrap_or(true);
+        let turning_on = !old
+            .get_bool(ptt_core::cfg_keys::SPEAK_SELF_MONITOR)
+            .unwrap_or(true)
+            && new
+                .get_bool(ptt_core::cfg_keys::SPEAK_SELF_MONITOR)
+                .unwrap_or(true);
         if turning_on {
             if let Some(pump) = services.pump.get() {
                 if let Err(block) = pump.self_monitor_guard() {
@@ -710,10 +724,14 @@ pub(crate) fn onboarding_set_impl<R: tauri::Runtime>(
 ) -> Res<Option<crate::ipc::Applied>> {
     // F5：向导完成（done 由 false 变 true）或本次流程走完才起旁听常开（启动时因未完成而跳过）；已起则幂等。
     let fx = onboarding_effects(
-        old.get_bool(ptt_core::cfg_keys::ONBOARDING_GUIDED).unwrap_or(false),
-        new.get_bool(ptt_core::cfg_keys::ONBOARDING_GUIDED).unwrap_or(false),
-        old.get_bool(ptt_core::cfg_keys::ONBOARDING_DONE).unwrap_or(false),
-        new.get_bool(ptt_core::cfg_keys::ONBOARDING_DONE).unwrap_or(false),
+        old.get_bool(ptt_core::cfg_keys::ONBOARDING_GUIDED)
+            .unwrap_or(false),
+        new.get_bool(ptt_core::cfg_keys::ONBOARDING_GUIDED)
+            .unwrap_or(false),
+        old.get_bool(ptt_core::cfg_keys::ONBOARDING_DONE)
+            .unwrap_or(false),
+        new.get_bool(ptt_core::cfg_keys::ONBOARDING_DONE)
+            .unwrap_or(false),
         flow_finished,
     );
     let applied = fx.listen_boot.then(|| state.listen_boot());
@@ -1363,7 +1381,10 @@ pub fn get_network_peers(state: State<'_, AppState>) -> Res<Vec<NetworkPeer>> {
             hosts.push(h.clone());
         }
     }
-    if cfg.get_bool(ptt_core::cfg_keys::RUN_ENABLED).unwrap_or(false) {
+    if cfg
+        .get_bool(ptt_core::cfg_keys::RUN_ENABLED)
+        .unwrap_or(false)
+    {
         for leg in [&report.realtime.listen, &report.realtime.speak] {
             if leg.active {
                 if let Some(h) = &leg.host {
@@ -1627,13 +1648,20 @@ pub(crate) fn cloud_status_of(cfg: &Config, adc: bool) -> CloudStatusDto {
 }
 
 fn gemini_status(cfg: &Config, adc: bool) -> ProviderAvailability {
-    let auth = cfg.get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_AUTH).unwrap_or("adc");
+    let auth = cfg
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_AUTH)
+        .unwrap_or("adc");
     let project = cfg
         .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_PROJECT)
         .unwrap_or("")
         .trim();
-    let mode = cfg.get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_MODE).unwrap_or("translate");
-    let model = cfg.get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_MODEL).unwrap_or("").trim();
+    let mode = cfg
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_MODE)
+        .unwrap_or("translate");
+    let model = cfg
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_MODEL)
+        .unwrap_or("")
+        .trim();
     let location = cfg
         .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_LOCATION)
         .unwrap_or("global")
@@ -2005,7 +2033,9 @@ pub(crate) async fn cloud_test_with_cfg(
             };
         }
     };
-    let auth = merged.get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_AUTH).unwrap_or("adc");
+    let auth = merged
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_AUTH)
+        .unwrap_or("adc");
     let api_key = merged
         .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_API_KEY)
         .unwrap_or("")

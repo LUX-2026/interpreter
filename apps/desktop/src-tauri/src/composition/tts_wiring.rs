@@ -169,13 +169,15 @@ fn build_locals(_: &TtsLayout, _: i32) -> Locals {
 /// 旁听是否真的会出声（决定生命周期预热是否需要加载旁听方向的本地来源）。
 /// 听译文是独立开关 `listen.voice`，且打开后强制翻译字幕采集；默认两关：什么都不预热。
 fn listen_voice_enabled(cfg: &Config) -> bool {
-    cfg.get_bool(ptt_core::cfg_keys::LISTEN_VOICE).unwrap_or(false)
+    cfg.get_bool(ptt_core::cfg_keys::LISTEN_VOICE)
+        .unwrap_or(false)
 }
 
 /// 发言是否真的会出声（模式 B 全自动时判断是否在生命周期预热发言方向）。默认 `voice`。
 fn speak_voice_enabled(cfg: &Config) -> bool {
     matches!(
-        cfg.get_str(ptt_core::cfg_keys::SPEAK_OUTPUT).unwrap_or("voice"),
+        cfg.get_str(ptt_core::cfg_keys::SPEAK_OUTPUT)
+            .unwrap_or("voice"),
         "voice" | "both"
     )
 }
@@ -426,7 +428,8 @@ impl TtsHub {
             RouterConfig::default(),
             Arc::new(MonoClock::new()),
         ));
-        EngineSynth::from_hub(hub).with_speed(cfg.get_f64(ptt_core::cfg_keys::VOICE_SPEED).unwrap_or(1.0) as f32)
+        EngineSynth::from_hub(hub)
+            .with_speed(cfg.get_f64(ptt_core::cfg_keys::VOICE_SPEED).unwrap_or(1.0) as f32)
     }
 
     /// 配置指纹：`configure` 用它判断是否需要重应用 `apply_config`（排除 `voice.catchup.*`）。
@@ -453,7 +456,9 @@ impl TtsHub {
             zh_kokoro_voice: cfg.get_str(ptt_core::cfg_keys::VOICE_ZH_KOKORO_VOICE),
             en_kokoro_voice: cfg.get_str(ptt_core::cfg_keys::VOICE_EN_KOKORO_VOICE),
             fixed_voice: cfg.get_str(ptt_core::cfg_keys::VOICE_FIXED_VOICE),
-            speed_bits: cfg.get_f64(ptt_core::cfg_keys::VOICE_SPEED).map_or(0, f64::to_bits),
+            speed_bits: cfg
+                .get_f64(ptt_core::cfg_keys::VOICE_SPEED)
+                .map_or(0, f64::to_bits),
             idle_unload_min: cfg.get_i64(ptt_core::cfg_keys::PERF_IDLE_UNLOAD_MIN),
         };
         let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -563,16 +568,20 @@ impl TtsHub {
     /// 判断某方向在 `warm_up` 时是否需要预热本地 TTS：
     /// 对应方向启用了语音输出，且（未走云端音到音 OR 开启了 `link.cloud.fallback_local` 明确预热备路）。
     fn should_warm_direction(cfg: &Config, dir: ptt_core::Direction) -> bool {
-        let fallback_local = cfg.get_bool(ptt_core::cfg_keys::LINK_CLOUD_FALLBACK_LOCAL).unwrap_or(true);
+        let fallback_local = cfg
+            .get_bool(ptt_core::cfg_keys::LINK_CLOUD_FALLBACK_LOCAL)
+            .unwrap_or(true);
         match dir {
             ptt_core::Direction::Listen => {
                 listen_voice_enabled(cfg)
-                    && (cfg.get_str(ptt_core::cfg_keys::LINK_LISTEN_SCHEME) != Some("cloud") || fallback_local)
+                    && (cfg.get_str(ptt_core::cfg_keys::LINK_LISTEN_SCHEME) != Some("cloud")
+                        || fallback_local)
             }
             ptt_core::Direction::Speak => {
                 matches!(cfg.speak_mode(), SpeakMode::Auto)
                     && speak_voice_enabled(cfg)
-                    && (cfg.get_str(ptt_core::cfg_keys::LINK_SPEAK_SCHEME) != Some("cloud") || fallback_local)
+                    && (cfg.get_str(ptt_core::cfg_keys::LINK_SPEAK_SCHEME) != Some("cloud")
+                        || fallback_local)
             }
         }
     }

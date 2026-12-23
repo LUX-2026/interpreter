@@ -113,7 +113,8 @@ fn step_screen_follow(
 /// 从配置取共享隐藏开关。字幕窗点击穿透已彻底移除（2026-11-25），窗口恒整窗可点。
 /// 旧 `subtitle.click_through` 档位在读配置时已删除（`ptt_core::migrate::apply_click_through_removal`）。
 pub fn hide_from_capture(cfg: &ptt_core::Config) -> bool {
-    cfg.get_bool(ptt_core::cfg_keys::SUBTITLE_HIDE_WHEN_SHARING).unwrap_or(true)
+    cfg.get_bool(ptt_core::cfg_keys::SUBTITLE_HIDE_WHEN_SHARING)
+        .unwrap_or(true)
 }
 
 /// 启动恢复位置的结果：要移动到的位置 + 是否需提示“已移到主屏”。
@@ -297,8 +298,8 @@ pub fn persist_size(state: &crate::ipc::AppState, size: (i64, i64), monitor_id: 
     let (w, h) = (size.0 as f64, size.1 as f64);
     let (same_global, same_screen) = {
         let cfg = state.services().config.get();
-        let same_global =
-            cfg.get_f64(ptt_core::cfg_keys::SUBTITLE_SIZE_W) == Some(w) && cfg.get_f64(ptt_core::cfg_keys::SUBTITLE_SIZE_H) == Some(h);
+        let same_global = cfg.get_f64(ptt_core::cfg_keys::SUBTITLE_SIZE_W) == Some(w)
+            && cfg.get_f64(ptt_core::cfg_keys::SUBTITLE_SIZE_H) == Some(h);
         let same_screen = monitor_id.is_none_or(|id| {
             cfg.get(ptt_core::cfg_keys::SUBTITLE_SCREEN_SIZES)
                 .and_then(|m| m.get(id))

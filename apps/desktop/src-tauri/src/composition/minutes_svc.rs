@@ -62,7 +62,9 @@ pub fn engine_config(cfg: &Config, my_lang: &str) -> MinutesConfig {
     };
     let u = |v: i64| u64::try_from(v).unwrap_or(0);
     MinutesConfig {
-        enabled: cfg.get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_ENABLED).unwrap_or(false),
+        enabled: cfg
+            .get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_ENABLED)
+            .unwrap_or(false),
         interval_min: u32::try_from(geti(
             "llm.tasks.minutes.interval_min",
             i64::from(d.interval_min),
@@ -871,7 +873,9 @@ impl MinutesHub {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone();
-            let enabled = cfg.get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_ENABLED).unwrap_or(false);
+            let enabled = cfg
+                .get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_ENABLED)
+                .unwrap_or(false);
             d.set_config_enabled(enabled);
             d.reload_thresholds(&engine_config(&cfg, my_lang));
             let now = now_ms();

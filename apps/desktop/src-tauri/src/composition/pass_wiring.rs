@@ -28,7 +28,10 @@ pub const POLL_EVERY: Duration = Duration::from_millis(100);
 /// 模式 B/C（连续监听）：强制暂停（`Paused(live)`）。配置值从不被改写。
 pub fn pass_cfg_of(cfg: &Config) -> (PassMode, bool) {
     (
-        PassMode::parse(cfg.get_str(ptt_core::cfg_keys::SPEAK_PASSTHROUGH).unwrap_or("auto")),
+        PassMode::parse(
+            cfg.get_str(ptt_core::cfg_keys::SPEAK_PASSTHROUGH)
+                .unwrap_or("auto"),
+        ),
         cfg.speak_mode() == ptt_core::SpeakMode::Auto,
     )
 }

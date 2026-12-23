@@ -806,17 +806,25 @@ impl AppSpeakEvents {
 pub fn speak_cfg_of(cfg: &Config) -> SpeakCfg {
     let mut c = SpeakCfg::from_config(cfg);
     // 性能包 A/C：译文流式显示、句级合成流水线（默认开，spec/config.schema.json）。
-    c.trans_stream = cfg.get_bool(ptt_core::cfg_keys::SUBTITLE_TRANS_STREAM).unwrap_or(true);
-    c.chunked_send = cfg.get_bool(ptt_core::cfg_keys::SPEAK_CHUNKED_SEND).unwrap_or(true);
+    c.trans_stream = cfg
+        .get_bool(ptt_core::cfg_keys::SUBTITLE_TRANS_STREAM)
+        .unwrap_or(true);
+    c.chunked_send = cfg
+        .get_bool(ptt_core::cfg_keys::SPEAK_CHUNKED_SEND)
+        .unwrap_or(true);
     // 句级流水线的句首预缓冲（N-745；audio-pipeline §7.5/§7.9）。
     c.jitter_ms = cfg
         .get_i64(ptt_core::cfg_keys::AUDIO_JITTER_BUFFER_MS)
         .and_then(|n| u32::try_from(n).ok())
         .unwrap_or(120);
     // V2-15/G38 逐句判方向与 `lang.uncertain`（语种统计模型 ptt-langid，仅 zh/en；其余语对退回文字系粗判）。
-    c.per_sentence = cfg.get_bool(ptt_core::cfg_keys::LANG_PER_SENTENCE).unwrap_or(false);
-    c.lang_uncertain =
-        crate::speak::lang_dir::Uncertain::parse(cfg.get_str(ptt_core::cfg_keys::LANG_UNCERTAIN).unwrap_or("ask"));
+    c.per_sentence = cfg
+        .get_bool(ptt_core::cfg_keys::LANG_PER_SENTENCE)
+        .unwrap_or(false);
+    c.lang_uncertain = crate::speak::lang_dir::Uncertain::parse(
+        cfg.get_str(ptt_core::cfg_keys::LANG_UNCERTAIN)
+            .unwrap_or("ask"),
+    );
     // 增量识别（audio-pipeline §2f）：`speak.incremental_asr` on/off 在这里直接取；auto 取档位，由 `SpeakPipeline::configure`
     // 用运行时调参（`Tune::incremental_asr`）覆盖（这里不知道档位）。
     c.incremental = cfg.get_str(ptt_core::cfg_keys::SPEAK_INCREMENTAL_ASR) == Some("on");
@@ -844,17 +852,27 @@ pub fn speak_cfg_of(cfg: &Config) -> SpeakCfg {
 /// `link.speak.scheme == "local"`（含未设置时的默认 local）读 `llm.local.primary`；
 /// `"text"` / `"cloud"` 读 `llm.tasks.translate.primary`。
 pub fn phrase_model_of(cfg: &Config) -> Option<String> {
-    let scheme = cfg.get_str(ptt_core::cfg_keys::LINK_SPEAK_SCHEME).unwrap_or("local");
+    let scheme = cfg
+        .get_str(ptt_core::cfg_keys::LINK_SPEAK_SCHEME)
+        .unwrap_or("local");
     let (prefix, primary) = if scheme == "local" {
-        let configured = cfg.get_str(ptt_core::cfg_keys::LLM_LOCAL_PRIMARY).unwrap_or("").trim();
+        let configured = cfg
+            .get_str(ptt_core::cfg_keys::LLM_LOCAL_PRIMARY)
+            .unwrap_or("")
+            .trim();
         if configured.is_empty() || configured == "system_mt" {
             return Some("local:system_mt".to_string());
         }
         ("local", configured)
     } else {
-        ("text", cfg.get_str(ptt_core::cfg_keys::LLM_TASKS_TRANSLATE_PRIMARY)?)
+        (
+            "text",
+            cfg.get_str(ptt_core::cfg_keys::LLM_TASKS_TRANSLATE_PRIMARY)?,
+        )
     };
-    let backend = cfg.get(ptt_core::cfg_keys::SECTION_LLM_BACKENDS).and_then(|b| b.get(primary))?;
+    let backend = cfg
+        .get(ptt_core::cfg_keys::SECTION_LLM_BACKENDS)
+        .and_then(|b| b.get(primary))?;
     if backend.get("kind").and_then(|k| k.as_str()) == Some("system_mt") {
         return Some(format!("local:{primary}"));
     }
@@ -931,16 +949,24 @@ fn speak_cfg_fp(cfg: &Config, inc_now: bool) -> u64 {
         inc_now,
         speak: val_str(ptt_core::cfg_keys::SECTION_SPEAK),
         audio: val_str(ptt_core::cfg_keys::SECTION_AUDIO),
-        voice_speed_bits: cfg.get_f64(ptt_core::cfg_keys::VOICE_SPEED).map_or(0, f64::to_bits),
+        voice_speed_bits: cfg
+            .get_f64(ptt_core::cfg_keys::VOICE_SPEED)
+            .map_or(0, f64::to_bits),
         hotwords_enabled: cfg.get_bool(ptt_core::cfg_keys::HOTWORDS_ENABLED),
         hotwords_mine: val_str(ptt_core::cfg_keys::SECTION_HOTWORDS_MINE),
         hotwords_pinyin: cfg.get_bool(ptt_core::cfg_keys::HOTWORDS_PINYIN),
         background: val_str(ptt_core::cfg_keys::SECTION_BACKGROUND),
         lang: val_str(ptt_core::cfg_keys::SECTION_LANG),
         threads: cfg.get_i64(ptt_core::cfg_keys::PERF_THREADS),
-        speak_scheme: cfg.get_str(ptt_core::cfg_keys::LINK_SPEAK_SCHEME).map(str::to_owned),
-        listen_source: cfg.get_str(ptt_core::cfg_keys::LINK_LISTEN_SOURCE).map(str::to_owned),
-        listen_room_mic: cfg.get_str(ptt_core::cfg_keys::LINK_LISTEN_ROOM_MIC).map(str::to_owned),
+        speak_scheme: cfg
+            .get_str(ptt_core::cfg_keys::LINK_SPEAK_SCHEME)
+            .map(str::to_owned),
+        listen_source: cfg
+            .get_str(ptt_core::cfg_keys::LINK_LISTEN_SOURCE)
+            .map(str::to_owned),
+        listen_room_mic: cfg
+            .get_str(ptt_core::cfg_keys::LINK_LISTEN_ROOM_MIC)
+            .map(str::to_owned),
         listen_voice: cfg.get_bool(ptt_core::cfg_keys::LISTEN_VOICE),
         listen_enabled: cfg.get_bool(ptt_core::cfg_keys::LISTEN_ENABLED),
         listen_vad: val_str(ptt_core::cfg_keys::SECTION_LISTEN_VAD),
@@ -948,7 +974,9 @@ fn speak_cfg_fp(cfg: &Config, inc_now: bool) -> u64 {
         auto_open_run: cfg.get_bool(ptt_core::cfg_keys::HOTKEYS_AUTO_OPEN_RUN),
         trans_stream: cfg.get_bool(ptt_core::cfg_keys::SUBTITLE_TRANS_STREAM),
         translate_task: val_str(ptt_core::cfg_keys::SECTION_LLM_TASKS_TRANSLATE),
-        llm_local_primary: cfg.get_str(ptt_core::cfg_keys::LLM_LOCAL_PRIMARY).map(str::to_owned),
+        llm_local_primary: cfg
+            .get_str(ptt_core::cfg_keys::LLM_LOCAL_PRIMARY)
+            .map(str::to_owned),
         llm_backends: val_str(ptt_core::cfg_keys::SECTION_LLM_BACKENDS),
     };
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -1009,8 +1037,10 @@ impl PipelineHandle for SpeakPipeline {
     fn configure(&self, cfg: &Config) {
         // 自听开关（N-1166）：先写 desired，再去重——设备守卫（allowed）由平台泵维护，
         // 这里只表达用户意图，外放时 `GatedOutput` 仍不会写监听口。
-        self.self_monitor
-            .set_desired(cfg.get_bool(ptt_core::cfg_keys::SPEAK_SELF_MONITOR).unwrap_or(true));
+        self.self_monitor.set_desired(
+            cfg.get_bool(ptt_core::cfg_keys::SPEAK_SELF_MONITOR)
+                .unwrap_or(true),
+        );
         let inc_now = self.incremental_now(cfg);
         let fp = speak_cfg_fp(cfg, inc_now);
         {

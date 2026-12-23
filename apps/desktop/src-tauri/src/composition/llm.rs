@@ -394,7 +394,9 @@ fn llm_fingerprint(cfg: &Config) -> serde_json::Value {
     let fp = LlmCfgFp {
         backends: val_str(ptt_core::cfg_keys::SECTION_LLM_BACKENDS),
         local: val_str(ptt_core::cfg_keys::SECTION_LLM_LOCAL),
-        tr_mode: cfg.get_str(ptt_core::cfg_keys::LLM_TASKS_TRANSLATE_MODE).map(str::to_owned),
+        tr_mode: cfg
+            .get_str(ptt_core::cfg_keys::LLM_TASKS_TRANSLATE_MODE)
+            .map(str::to_owned),
         tr_primary: cfg
             .get_str(ptt_core::cfg_keys::LLM_TASKS_TRANSLATE_PRIMARY)
             .map(str::to_owned),
@@ -402,9 +404,15 @@ fn llm_fingerprint(cfg: &Config) -> serde_json::Value {
             .get_str(ptt_core::cfg_keys::LLM_TASKS_TRANSLATE_FALLBACK)
             .map(str::to_owned),
         tr_timeout: cfg.get_i64(ptt_core::cfg_keys::LLM_TASKS_TRANSLATE_TIMEOUT_S),
-        min_mode: cfg.get_str(ptt_core::cfg_keys::LLM_TASKS_MINUTES_MODE).map(str::to_owned),
-        min_primary: cfg.get_str(ptt_core::cfg_keys::LLM_TASKS_MINUTES_PRIMARY).map(str::to_owned),
-        min_fallback: cfg.get_str(ptt_core::cfg_keys::LLM_TASKS_MINUTES_FALLBACK).map(str::to_owned),
+        min_mode: cfg
+            .get_str(ptt_core::cfg_keys::LLM_TASKS_MINUTES_MODE)
+            .map(str::to_owned),
+        min_primary: cfg
+            .get_str(ptt_core::cfg_keys::LLM_TASKS_MINUTES_PRIMARY)
+            .map(str::to_owned),
+        min_fallback: cfg
+            .get_str(ptt_core::cfg_keys::LLM_TASKS_MINUTES_FALLBACK)
+            .map(str::to_owned),
         min_follow: cfg.get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_FOLLOW),
         min_timeout: cfg.get_i64(ptt_core::cfg_keys::LLM_TASKS_MINUTES_TIMEOUT_S),
         never_cloud_fallback: cfg.get_bool(ptt_core::cfg_keys::LLM_NEVER_CLOUD_FALLBACK),
@@ -633,13 +641,18 @@ impl LlmHub {
         usage: Arc<dyn ptt_translate::budget::UsageSink>,
     ) -> (Arc<dyn Translator>, Arc<dyn Translator>) {
         let system_mt = Arc::clone(&self.system_mt);
-        let fallback = cfg.get_bool(ptt_core::cfg_keys::LLM_LOCAL_SYSTEM_MT_FALLBACK).unwrap_or(true);
+        let fallback = cfg
+            .get_bool(ptt_core::cfg_keys::LLM_LOCAL_SYSTEM_MT_FALLBACK)
+            .unwrap_or(true);
         let mut local_specs: Vec<BackendSpec> = specs
             .iter()
             .filter(|s| s.is_local() || s.is_system_mt())
             .cloned()
             .collect();
-        let configured = cfg.get_str(ptt_core::cfg_keys::LLM_LOCAL_PRIMARY).unwrap_or("").trim();
+        let configured = cfg
+            .get_str(ptt_core::cfg_keys::LLM_LOCAL_PRIMARY)
+            .unwrap_or("")
+            .trim();
         let primary = if configured.is_empty() {
             "system_mt".to_string()
         } else {
@@ -757,7 +770,9 @@ impl LlmHub {
         let primary_is_system = specs
             .iter()
             .any(|s| s.name == translate_primary && s.kind == "system_mt");
-        let auto_fallback = cfg.get_bool(ptt_core::cfg_keys::LLM_FALLBACK_SYSTEM_MT).unwrap_or(true);
+        let auto_fallback = cfg
+            .get_bool(ptt_core::cfg_keys::LLM_FALLBACK_SYSTEM_MT)
+            .unwrap_or(true);
         // 系统翻译（Apple Translation）由组合根注入；业务 crate 只经平台抽象使用。
         let system_mt = Arc::clone(&self.system_mt);
         let translate_rc = tuning::router_config_for(cfg, &[Task::Translate]);
@@ -766,7 +781,9 @@ impl LlmHub {
         let minutes_route = minutes_rc.tasks.first().map(|(_, r)| r);
         let translate_configured =
             translate_route.is_some_and(|r| is_route_configured(cfg, &specs, r));
-        let minutes_enabled = cfg.get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_ENABLED).unwrap_or(false);
+        let minutes_enabled = cfg
+            .get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_ENABLED)
+            .unwrap_or(false);
         let minutes_configured =
             minutes_enabled && minutes_route.is_some_and(|r| is_route_configured(cfg, &specs, r));
         let local_route = cfg
@@ -966,9 +983,10 @@ impl LlmHub {
 
     /// 配置快照到达：路由器相关片段变了才重建（返回是否重建）。
     pub fn configure(&self, cfg: &Config) -> bool {
-        self.translator
-            .outbound()
-            .set_enabled(cfg.get_bool(ptt_core::cfg_keys::PRIVACY_LOG_OUTBOUND).unwrap_or(true));
+        self.translator.outbound().set_enabled(
+            cfg.get_bool(ptt_core::cfg_keys::PRIVACY_LOG_OUTBOUND)
+                .unwrap_or(true),
+        );
         match self.claim_if_changed(cfg) {
             Some(gen) => {
                 self.build(cfg, gen);
@@ -981,9 +999,10 @@ impl LlmHub {
     /// 同 [`Self::configure`]，但重建放到后台线程做（重建含会话库全表扫描，不得拖慢调用方：
     /// 调用方是状态机分发线程，全停路径也要经过它）。返回是否已触发重建。
     pub fn configure_in_background(self: &Arc<Self>, cfg: &Config) -> bool {
-        self.translator
-            .outbound()
-            .set_enabled(cfg.get_bool(ptt_core::cfg_keys::PRIVACY_LOG_OUTBOUND).unwrap_or(true));
+        self.translator.outbound().set_enabled(
+            cfg.get_bool(ptt_core::cfg_keys::PRIVACY_LOG_OUTBOUND)
+                .unwrap_or(true),
+        );
         let Some(gen) = self.claim_if_changed(cfg) else {
             return false;
         };

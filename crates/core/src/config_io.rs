@@ -320,9 +320,14 @@ fn backends_missing_key(cfg: &Config) -> Vec<String> {
     let cloud_active = cfg.get_str(crate::cfg_keys::LINK_LISTEN_SCHEME) == Some("cloud")
         || cfg.get_str(crate::cfg_keys::LINK_SPEAK_SCHEME) == Some("cloud");
     if cloud_active {
-        match cfg.get_str(crate::cfg_keys::LINK_CLOUD_PROVIDER).unwrap_or("gemini") {
+        match cfg
+            .get_str(crate::cfg_keys::LINK_CLOUD_PROVIDER)
+            .unwrap_or("gemini")
+        {
             "gemini" => {
-                let auth = cfg.get_str(crate::cfg_keys::LINK_CLOUD_GEMINI_AUTH).unwrap_or("adc");
+                let auth = cfg
+                    .get_str(crate::cfg_keys::LINK_CLOUD_GEMINI_AUTH)
+                    .unwrap_or("adc");
                 let key = cfg
                     .get_str(crate::cfg_keys::LINK_CLOUD_GEMINI_API_KEY)
                     .unwrap_or("")

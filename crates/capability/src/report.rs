@@ -121,7 +121,10 @@ impl Settings {
             .map(TierOverride::parse)
             .unwrap_or_default();
         let mut forced = Vec::new();
-        if let Some(arr) = cfg.get(ptt_core::cfg_keys::PERF_FORCED).and_then(|v| v.as_array()) {
+        if let Some(arr) = cfg
+            .get(ptt_core::cfg_keys::PERF_FORCED)
+            .and_then(|v| v.as_array())
+        {
             for f in arr
                 .iter()
                 .filter_map(|v| v.as_str())

@@ -711,7 +711,9 @@ pub fn tune_snapshot(
     );
     let tier = rep.tier.as_deref();
     let auto_draft = rep.perf_defaults.is_some_and(|p| p.draft_asr)
-        && cfg.get_bool(ptt_core::cfg_keys::PERF_DRAFT_ASR).unwrap_or(true);
+        && cfg
+            .get_bool(ptt_core::cfg_keys::PERF_DRAFT_ASR)
+            .unwrap_or(true);
     tune_of(&cfg, tier, hw.cores, hw.ram_gb(), auto_draft)
 }
 
@@ -728,7 +730,9 @@ pub fn tune_of(
         Some("off") => false,
         _ => auto_draft,
     };
-    let punctuation = cfg.get_bool(ptt_core::cfg_keys::LISTEN_PUNCTUATION).unwrap_or(true);
+    let punctuation = cfg
+        .get_bool(ptt_core::cfg_keys::LISTEN_PUNCTUATION)
+        .unwrap_or(true);
     let (listen_threads, speak_threads, tts_threads) =
         thread_plan(cfg, tier, cores, ram_gb, draft_enabled, punctuation);
     let share = match cfg.get_str(ptt_core::cfg_keys::PERF_ASR_SHARE) {
@@ -737,7 +741,9 @@ pub fn tune_of(
         _ => tier == Some("C"),
     };
     // 语种：按句判语种 → 两边 auto；旁听另需“对方常用语言”为空（多语言会议不能固定）。
-    let per_sentence = cfg.get_bool(ptt_core::cfg_keys::LANG_PER_SENTENCE).unwrap_or(false);
+    let per_sentence = cfg
+        .get_bool(ptt_core::cfg_keys::LANG_PER_SENTENCE)
+        .unwrap_or(false);
     let peer_multi = cfg
         .get(ptt_core::cfg_keys::LANG_PEER_COMMON)
         .and_then(serde_json::Value::as_array)
@@ -756,7 +762,9 @@ pub fn tune_of(
     crate::listen::draft::Tune {
         incremental_asr,
         punctuation,
-        use_itn: cfg.get_bool(ptt_core::cfg_keys::LISTEN_USE_ITN).unwrap_or(true),
+        use_itn: cfg
+            .get_bool(ptt_core::cfg_keys::LISTEN_USE_ITN)
+            .unwrap_or(true),
         asr_threads: listen_threads,
         speak_asr_threads: speak_threads,
         tts_threads,
@@ -1300,7 +1308,8 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
         Arc::clone(&pass_ctrl),
         Arc::clone(&level_meter),
         Arc::clone(&pcm_sink) as Arc<dyn VirtualMicSink>,
-        cfg.get_f64(ptt_core::cfg_keys::AUDIO_GATE_FLOOR_DBFS).unwrap_or(-80.0) as f32,
+        cfg.get_f64(ptt_core::cfg_keys::AUDIO_GATE_FLOOR_DBFS)
+            .unwrap_or(-80.0) as f32,
         Arc::clone(&pass_now),
     );
     {

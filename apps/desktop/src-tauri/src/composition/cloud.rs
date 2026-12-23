@@ -2678,7 +2678,10 @@ pub fn cloud_fingerprint(cfg: &Config, direction: Direction) -> u64 {
 
 /// `link.cloud.provider` → 供应商（缺省 gemini）。
 pub fn provider_of(cfg: &Config) -> Provider {
-    match cfg.get_str(ptt_core::cfg_keys::LINK_CLOUD_PROVIDER).unwrap_or("gemini") {
+    match cfg
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_PROVIDER)
+        .unwrap_or("gemini")
+    {
         "doubao" => Provider::Doubao,
         _ => Provider::Gemini,
     }
@@ -2724,7 +2727,9 @@ fn build_leg(
     let normalizer: Arc<dyn TextNormalizer> = Arc::new(IdentityNormalizer);
     // 旁听出声跟 `listen.voice`；发言方向的译音就是本方向要送进会议的产物，恒出声（无第二个开关）。
     let voice_enabled = match direction {
-        Direction::Listen => cfg.get_bool(ptt_core::cfg_keys::LISTEN_VOICE).unwrap_or(false),
+        Direction::Listen => cfg
+            .get_bool(ptt_core::cfg_keys::LISTEN_VOICE)
+            .unwrap_or(false),
         Direction::Speak => true,
     };
     // 降级回本地策略在本装配内读一次（与 `CloudLifecycle::configure` 同键、同缺省）。

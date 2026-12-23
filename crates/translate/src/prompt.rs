@@ -180,7 +180,9 @@ pub fn background_of(cfg: &ptt_core::Config) -> Option<String> {
     {
         return None;
     }
-    let fixed = cfg.get_str(ptt_core::cfg_keys::BACKGROUND_FIXED).unwrap_or("");
+    let fixed = cfg
+        .get_str(ptt_core::cfg_keys::BACKGROUND_FIXED)
+        .unwrap_or("");
     let max = cfg
         .get_i64(ptt_core::cfg_keys::BACKGROUND_FIXED_MAX_CHARS)
         .and_then(|n| usize::try_from(n).ok())

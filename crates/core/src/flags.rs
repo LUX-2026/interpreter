@@ -96,7 +96,10 @@ impl FeatureFlags {
                 cfg.get_str(crate::cfg_keys::LLM_TASKS_TRANSLATE_MODE),
                 d.translate_mode,
             ),
-            minutes_mode: TaskMode::parse(cfg.get_str(crate::cfg_keys::LLM_TASKS_MINUTES_MODE), d.minutes_mode),
+            minutes_mode: TaskMode::parse(
+                cfg.get_str(crate::cfg_keys::LLM_TASKS_MINUTES_MODE),
+                d.minutes_mode,
+            ),
             listen_speaks: b("listen.voice", d.listen_speaks),
             diarization: match cfg.get_str(crate::cfg_keys::PERF_DIARIZATION) {
                 Some("high") => Diarization::High,

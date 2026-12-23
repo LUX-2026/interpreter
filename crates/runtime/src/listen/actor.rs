@@ -787,7 +787,10 @@ struct HotwordEntry {
 
 /// `link.listen.apps`：去空白、去空项、保序去重（bundle id 大小写敏感）。
 fn parse_listen_apps(c: &Config) -> Vec<String> {
-    let Some(arr) = c.get(ptt_core::cfg_keys::LINK_LISTEN_APPS).and_then(|v| v.as_array()) else {
+    let Some(arr) = c
+        .get(ptt_core::cfg_keys::LINK_LISTEN_APPS)
+        .and_then(|v| v.as_array())
+    else {
         return Vec::new();
     };
     let mut out: Vec<String> = Vec::new();
@@ -803,10 +806,16 @@ fn parse_listen_apps(c: &Config) -> Vec<String> {
 }
 
 fn parse_hotwords(c: &Config) -> Vec<HotwordEntry> {
-    if !c.get_bool(ptt_core::cfg_keys::HOTWORDS_ENABLED).unwrap_or(true) {
+    if !c
+        .get_bool(ptt_core::cfg_keys::HOTWORDS_ENABLED)
+        .unwrap_or(true)
+    {
         return Vec::new();
     }
-    let Some(arr) = c.get(ptt_core::cfg_keys::HOTWORDS_PEER).and_then(|v| v.as_array()) else {
+    let Some(arr) = c
+        .get(ptt_core::cfg_keys::HOTWORDS_PEER)
+        .and_then(|v| v.as_array())
+    else {
         return Vec::new();
     };
     arr.iter()
@@ -991,20 +1000,36 @@ impl Cfg {
             vad,
             translate_concurrency: n("pipeline.translate_concurrency", 2).max(1),
             translate_queue_max: n("pipeline.translate_queue_max", 6).clamp(2, 20),
-            listen_voice: c.get_bool(ptt_core::cfg_keys::LISTEN_VOICE).unwrap_or(false),
+            listen_voice: c
+                .get_bool(ptt_core::cfg_keys::LISTEN_VOICE)
+                .unwrap_or(false),
             tts_queue_max: n("pipeline.tts_queue_max", 3).max(1),
-            catchup: c.get_bool(ptt_core::cfg_keys::VOICE_CATCHUP_ENABLED).unwrap_or(true),
+            catchup: c
+                .get_bool(ptt_core::cfg_keys::VOICE_CATCHUP_ENABLED)
+                .unwrap_or(true),
             tts_expire_s: u32::try_from(n("voice.catchup.tts_expire_s", 12)).unwrap_or(12),
-            skip_to_latest: c.get_bool(ptt_core::cfg_keys::VOICE_CATCHUP_SKIP_TO_LATEST).unwrap_or(true),
+            skip_to_latest: c
+                .get_bool(ptt_core::cfg_keys::VOICE_CATCHUP_SKIP_TO_LATEST)
+                .unwrap_or(true),
             max_rate: c
                 .get_f64(ptt_core::cfg_keys::VOICE_CATCHUP_MAX_RATE)
                 .map_or(1.3, |v| v as f32),
             hotwords: parse_hotwords(c),
-            hotwords_pinyin: c.get_bool(ptt_core::cfg_keys::HOTWORDS_PINYIN).unwrap_or(true),
-            early_split: c.get_bool(ptt_core::cfg_keys::LISTEN_EARLY_SPLIT).unwrap_or(false),
-            merge_gap_ms: u64::try_from(c.get_i64(ptt_core::cfg_keys::LISTEN_MERGE_GAP_MS).unwrap_or(1000).max(0))
-                .unwrap_or(1000),
-            stable_prefix: c.get_bool(ptt_core::cfg_keys::LISTEN_STABLE_PREFIX_ENABLED).unwrap_or(true),
+            hotwords_pinyin: c
+                .get_bool(ptt_core::cfg_keys::HOTWORDS_PINYIN)
+                .unwrap_or(true),
+            early_split: c
+                .get_bool(ptt_core::cfg_keys::LISTEN_EARLY_SPLIT)
+                .unwrap_or(false),
+            merge_gap_ms: u64::try_from(
+                c.get_i64(ptt_core::cfg_keys::LISTEN_MERGE_GAP_MS)
+                    .unwrap_or(1000)
+                    .max(0),
+            )
+            .unwrap_or(1000),
+            stable_prefix: c
+                .get_bool(ptt_core::cfg_keys::LISTEN_STABLE_PREFIX_ENABLED)
+                .unwrap_or(true),
             stable_min_chars: n("listen.stable_prefix.min_chars", 20).clamp(8, 60),
             stable_agree_n: u8::try_from(n("listen.stable_prefix.agree_n", 2))
                 .unwrap_or(2)
@@ -1016,14 +1041,23 @@ impl Cfg {
                     .max(0),
             )
             .unwrap_or(24),
-            per_sentence: c.get_bool(ptt_core::cfg_keys::LANG_PER_SENTENCE).unwrap_or(false),
+            per_sentence: c
+                .get_bool(ptt_core::cfg_keys::LANG_PER_SENTENCE)
+                .unwrap_or(false),
             uncertain: crate::speak::lang_dir::Uncertain::parse(
-                c.get_str(ptt_core::cfg_keys::LANG_UNCERTAIN).unwrap_or("ask"),
+                c.get_str(ptt_core::cfg_keys::LANG_UNCERTAIN)
+                    .unwrap_or("ask"),
             ),
-            trans_stream: c.get_bool(ptt_core::cfg_keys::SUBTITLE_TRANS_STREAM).unwrap_or(true),
+            trans_stream: c
+                .get_bool(ptt_core::cfg_keys::SUBTITLE_TRANS_STREAM)
+                .unwrap_or(true),
             tr_timeout: ptt_translate::tuning::translate_timeout(c),
-            audio_cooldown_ms: u64::try_from(c.get_i64(ptt_core::cfg_keys::AUDIO_COOLDOWN_MS).unwrap_or(400).max(0))
-                .unwrap_or(400),
+            audio_cooldown_ms: u64::try_from(
+                c.get_i64(ptt_core::cfg_keys::AUDIO_COOLDOWN_MS)
+                    .unwrap_or(400)
+                    .max(0),
+            )
+            .unwrap_or(400),
             listen_source: ListenSource::parse(c.get_str(ptt_core::cfg_keys::LINK_LISTEN_SOURCE)),
             // 空串按未选：房间麦只认 UID，绝不把空值当“用默认输入”（票 80）。
             room_mic: c
@@ -1035,7 +1069,9 @@ impl Cfg {
             trim_output_mic_channels: c
                 .get_bool(ptt_core::cfg_keys::LINK_LISTEN_TRIM_OUTPUT_MIC_CHANNELS)
                 .unwrap_or(false),
-            aec: c.get_bool(ptt_core::cfg_keys::LINK_LISTEN_AEC).unwrap_or(false),
+            aec: c
+                .get_bool(ptt_core::cfg_keys::LINK_LISTEN_AEC)
+                .unwrap_or(false),
             listen_scheme: ListenScheme::parse(c.get_str(ptt_core::cfg_keys::LINK_LISTEN_SCHEME)),
             local_is_system_mt: c
                 .get_str(ptt_core::cfg_keys::LLM_LOCAL_PRIMARY)

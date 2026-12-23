@@ -314,7 +314,11 @@ impl ConfigService {
     /// 「向导完成 → 保存被拒 → 下次启动再弹」的死循环，也会让 F5 门槛永远拦住旁听。只读原因由主窗
     /// 顶部横幅解释（migration-truth/03）。
     pub fn onboarding_done(&self) -> bool {
-        self.notes().read_only.is_some() || self.get().get_bool(ptt_core::cfg_keys::ONBOARDING_DONE).unwrap_or(false)
+        self.notes().read_only.is_some()
+            || self
+                .get()
+                .get_bool(ptt_core::cfg_keys::ONBOARDING_DONE)
+                .unwrap_or(false)
     }
 
     /// `set_config`：合并 patch → schema 校验 → 重新判定 preset（patch 未显式给 `preset` 时）→ 落盘。
@@ -392,7 +396,10 @@ impl ConfigService {
     /// 只读配置（更新版本 / 迁移失败）视为已走完流程：继续弹向导会陷入保存被拒的死循环。
     pub fn onboarding_guided(&self) -> bool {
         self.notes().read_only.is_some()
-            || self.get().get_bool(ptt_core::cfg_keys::ONBOARDING_GUIDED).unwrap_or(false)
+            || self
+                .get()
+                .get_bool(ptt_core::cfg_keys::ONBOARDING_GUIDED)
+                .unwrap_or(false)
     }
 
     /// 四项地基未满足项，按 `Foundation::ALL` 的固定顺序；未知值忽略。

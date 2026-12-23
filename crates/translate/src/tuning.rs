@@ -110,7 +110,10 @@ pub struct TranslateTuning {
 impl TranslateTuning {
     pub fn from_config(cfg: &Config) -> Self {
         Self {
-            retry: retry_policy(cfg.get_i64(ptt_core::cfg_keys::TRANSLATE_MAX_RETRIES).unwrap_or(2)),
+            retry: retry_policy(
+                cfg.get_i64(ptt_core::cfg_keys::TRANSLATE_MAX_RETRIES)
+                    .unwrap_or(2),
+            ),
             timeout: translate_timeout(cfg),
             unit_hint: cfg
                 .get_str(ptt_core::cfg_keys::TRANSLATE_UNIT_HINT)
@@ -132,7 +135,10 @@ impl TranslateTuning {
 
 /// `llm.backends`（不含 api_key；密钥由调用方从配置/`SecretStore` 单独取）。名字排序，便于稳定输出。
 pub fn backend_specs(cfg: &Config) -> Vec<BackendSpec> {
-    let Some(map) = cfg.get(ptt_core::cfg_keys::SECTION_LLM_BACKENDS).and_then(|v| v.as_object()) else {
+    let Some(map) = cfg
+        .get(ptt_core::cfg_keys::SECTION_LLM_BACKENDS)
+        .and_then(|v| v.as_object())
+    else {
         return Vec::new();
     };
     let mut out: Vec<BackendSpec> = map
@@ -174,7 +180,9 @@ pub fn task_routes(cfg: &Config) -> Vec<(Task, TaskRoute)> {
             continue;
         }
         let follow = match task {
-            Task::Minutes => cfg.get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_FOLLOW) == Some(true),
+            Task::Minutes => {
+                cfg.get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_FOLLOW) == Some(true)
+            }
             Task::Translate | Task::Background | Task::Summary => false,
         };
         if follow {
@@ -215,7 +223,8 @@ pub fn budget_config(cfg: &Config) -> BudgetConfig {
         cfg.get_f64(ptt_core::cfg_keys::LLM_BUDGET_DAILY_CAP),
         cfg.get_f64(ptt_core::cfg_keys::LLM_BUDGET_MONTHLY_CAP),
         on_cap,
-        cfg.get_f64(ptt_core::cfg_keys::LLM_BUDGET_WARN_RATIO).unwrap_or(0.8),
+        cfg.get_f64(ptt_core::cfg_keys::LLM_BUDGET_WARN_RATIO)
+            .unwrap_or(0.8),
     )
 }
 
@@ -224,8 +233,13 @@ pub fn budget_config(cfg: &Config) -> BudgetConfig {
 pub fn router_config(cfg: &Config) -> RouterConfig {
     RouterConfig {
         tasks: task_routes(cfg),
-        never_cloud_fallback: cfg.get_bool(ptt_core::cfg_keys::LLM_NEVER_CLOUD_FALLBACK).unwrap_or(false),
-        retry: retry_policy(cfg.get_i64(ptt_core::cfg_keys::TRANSLATE_MAX_RETRIES).unwrap_or(2)),
+        never_cloud_fallback: cfg
+            .get_bool(ptt_core::cfg_keys::LLM_NEVER_CLOUD_FALLBACK)
+            .unwrap_or(false),
+        retry: retry_policy(
+            cfg.get_i64(ptt_core::cfg_keys::TRANSLATE_MAX_RETRIES)
+                .unwrap_or(2),
+        ),
         ..RouterConfig::default()
     }
 }
