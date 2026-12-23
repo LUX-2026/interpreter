@@ -833,7 +833,7 @@ build_one_pack() { # <minimal|recommended> [reuse_minimal_app: 0|1]
     [ -d "$APP" ] || die "无法复用 minimal 产物（目录不存在）：$APP"
     say "-- 复用已构建的 minimal .app，叠加推荐包模型与清单（跳过重复编译）"
     res="$APP/Contents/Resources"
-    rm -rf "$APP/Contents/_CodeSignature"
+    safe_rm_rf "$APP/Contents/_CodeSignature" "$APP" || die "拒绝清理旧签名目录 $APP/Contents/_CodeSignature"
     safe_rm_rf "$res/$MODELS_RES_DIR" "$res" || die "拒绝清理旧模型目录 $res/$MODELS_RES_DIR"
     rm -f "$res/$PACK_MARKER_NAME" "$res/$BUNDLE_MANIFEST_NAME"
     mkdir -p "$res/$MODELS_RES_DIR"
