@@ -28,7 +28,18 @@ fn main() {
 
     println!("cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH");
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=../../.git/HEAD");
+    if let Some(head) = Command::new("git")
+        .args(["rev-parse", "--git-path", "HEAD"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|p| !p.is_empty() && std::path::Path::new(p).exists())
+    {
+        println!("cargo:rerun-if-changed={head}");
+    } else if std::path::Path::new("../../../.git/HEAD").exists() {
+        println!("cargo:rerun-if-changed=../../../.git/HEAD");
+    }
     ensure_system_mt_helper();
     tauri_build::build()
 }

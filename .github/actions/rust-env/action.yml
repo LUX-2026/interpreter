@@ -7,6 +7,13 @@ inputs:
   tools:
     description: Tools for taiki-e/install-action.
     default: cargo-nextest
+outputs:
+  sherpa-prebuilt-hit:
+    description: Whether target/sherpa-onnx-prebuilt was restored with valid .a files.
+    value: ${{ steps.sherpa-prebuilt-check.outputs.hit }}
+  sherpa-prebuilt-key:
+    description: Cache key for target/sherpa-onnx-prebuilt.
+    value: ${{ steps.sherpa-prebuilt.outputs.cache-primary-key }}
 runs:
   using: composite
   steps:
@@ -14,8 +21,19 @@ runs:
       # The runner's built-in sqlite3 lacks FTS5, which spec/db.sql needs (keg-only, so put it first on PATH).
       shell: bash
       run: |
-        HOMEBREW_NO_AUTO_UPDATE=1 brew install jq sqlite
-        echo "$(brew --prefix sqlite)/bin" >> "$GITHUB_PATH"
+        pkgs=()
+        command -v jq >/dev/null 2>&1 || pkgs+=(jq)
+        need_sqlite=0
+        if ! command -v sqlite3 >/dev/null 2>&1 || ! sqlite3 :memory: "CREATE VIRTUAL TABLE t USING fts5(x);" >/dev/null 2>&1; then
+          need_sqlite=1
+          pkgs+=(sqlite)
+        fi
+        if [ "${#pkgs[@]}" -gt 0 ]; then
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install "${pkgs[@]}"
+        fi
+        if [ "$need_sqlite" = "1" ]; then
+          echo "$(brew --prefix sqlite)/bin" >> "$GITHUB_PATH"
+        fi
     - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       with:
         version: 11.15.1
@@ -55,13 +73,25 @@ runs:
         cache-shared-key: ${{ inputs.cache-key }}
         cache-save-if: ${{ github.ref == 'refs/heads/main' }}
         cache-on-failure: true
+    - name: Restore sherpa-onnx-prebuilt
+      id: sherpa-prebuilt
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: target/sherpa-onnx-prebuilt
+        key: sherpa-prebuilt-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'scripts/fetch-sherpa-libs.sh') }}
     - name: Reset cached sherpa-onnx-sys build
-      # rust-cache restores the sys crate's build script as fresh and target/sherpa-onnx-prebuilt with an empty lib/
-      # (its .a files are pruned), so nothing re-extracts the archive and linking fails. Drop both to force a rebuild.
+      # rust-cache prunes .a files in target/sherpa-onnx-prebuilt; keep sherpa-onnx-sys fingerprints only when
+      # the separate sherpa-prebuilt cache restored valid .a libraries.
+      id: sherpa-prebuilt-check
       shell: bash
       run: |
-        rm -rf target/sherpa-onnx-prebuilt
-        [ -d target ] && find target -type d \( -path '*/build/sherpa-onnx-sys-*' -o -path '*/.fingerprint/sherpa-onnx-sys-*' \) -prune -exec rm -rf {} + || true
+        if [ "${{ steps.sherpa-prebuilt.outputs.cache-hit }}" = "true" ] && [ -n "$(find target/sherpa-onnx-prebuilt -name '*.a' -print -quit 2>/dev/null)" ]; then
+          echo "hit=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "hit=false" >> "$GITHUB_OUTPUT"
+          rm -rf target/sherpa-onnx-prebuilt
+          [ -d target ] && find target -type d \( -path '*/build/sherpa-onnx-sys-*' -o -path '*/.fingerprint/sherpa-onnx-sys-*' \) -prune -exec rm -rf {} + || true
+        fi
     - name: Restore sherpa-onnx static libs
       id: sherpa
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
