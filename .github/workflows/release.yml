@@ -471,7 +471,7 @@ jobs:
   attest:
     name: Attest release artifacts
     needs: [prepare, package]
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.auto_publish == true)
+    if: always() && needs.prepare.result == 'success' && needs.package.result == 'success' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.auto_publish == true))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -509,7 +509,7 @@ jobs:
   publish:
     name: Draft GitHub release
     needs: [prepare, package, attest]
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.auto_publish == true)
+    if: always() && needs.prepare.result == 'success' && needs.package.result == 'success' && needs.attest.result == 'success' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.auto_publish == true))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
