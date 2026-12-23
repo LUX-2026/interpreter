@@ -361,8 +361,16 @@ pub fn build_diagnostics(cfg: &Config, ctx: DiagContext<'_>) -> DiagnosticBundle
             tier: tier_summary(ctx.tier),
             apple_silicon: ctx.apple_silicon,
             memory_gb: ctx.memory_gb,
-            input_kind: device_kind(ctx.devices, cfg.get_str("devices.mic_uid"), true),
-            output_kind: device_kind(ctx.devices, cfg.get_str("devices.tts_out_uid"), false),
+            input_kind: device_kind(
+                ctx.devices,
+                cfg.get_str(ptt_core::cfg_keys::DEVICES_MIC_UID),
+                true,
+            ),
+            output_kind: device_kind(
+                ctx.devices,
+                cfg.get_str(ptt_core::cfg_keys::DEVICES_TTS_OUT_UID),
+                false,
+            ),
             virtual_mic_present: ctx.virtual_mic_present,
         },
         error_counts: ctx.error_counts,

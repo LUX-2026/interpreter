@@ -235,7 +235,7 @@ pub(crate) fn build_capability_report_full(
             // 避免把没在低系统上跑过的基准缓存标成 measured。
             dto.measured = false;
             dto.headroom_gb = None;
-            dto.reasons = vec!["macOS 版本低于 15.0，没法判断档位，请先升级系统。".into()];
+            dto.reasons = vec!["macOS 版本低于 26.0，没法判断档位，请先升级系统。".into()];
         }
         _ => {
             dto.measured = false;
@@ -292,7 +292,7 @@ pub(crate) fn detected_tier(cfg: &Config, rec: Option<&BenchRecord>) -> Option<S
 
 /// 当前生效档位：手动覆盖（A/B/C）优先，否则程序检测到的（实测优先）；都没有则 `None`。
 pub(crate) fn effective_tier(cfg: &Config, rec: Option<&BenchRecord>) -> Option<String> {
-    match cfg.get_str("perf.tier_override") {
+    match cfg.get_str(ptt_core::cfg_keys::PERF_TIER_OVERRIDE) {
         Some(t @ ("A" | "B" | "C")) => Some(t.to_string()),
         _ => detected_tier(cfg, rec),
     }
@@ -303,7 +303,9 @@ pub(crate) fn effective_tier(cfg: &Config, rec: Option<&BenchRecord>) -> Option<
 pub async fn capability_report(state: State<'_, AppState>) -> Res<CapabilityReportDto> {
     let cfg = state.services().config.get();
     let rules = TierRules::from_config(&cfg);
-    let ov = cfg.get_str("perf.tier_override").map(str::to_string);
+    let ov = cfg
+        .get_str(ptt_core::cfg_keys::PERF_TIER_OVERRIDE)
+        .map(str::to_string);
     // 只读缓存：本命令不跑基准、不写文件（自动触发路径也只能读这里）。
     let cached = state.services().bench.cached();
     let now = u64::try_from(crate::ipc::now_ms()).unwrap_or(0);
@@ -788,7 +790,7 @@ mod tests {
             os,
         }
     }
-    const OK_OS: OsVersion = OsVersion::new(15, 1, 0);
+    const OK_OS: OsVersion = OsVersion::new(26, 1, 0);
 
     #[test]
     fn route_status_maps_snapshot_and_unconfigured() {
@@ -860,9 +862,9 @@ mod tests {
             &TierRules::default(),
             None,
         );
-        // spec/ipc/05a：系统 <15.0 → tier 空、unknown（不阻断由启动 warn 负责）。
+        // spec/ipc/05a：系统 <26.0 → tier 空、unknown（不阻断由启动 warn 负责）。
         assert_eq!((r.tier, r.tier_source.as_str()), (None, "unknown"));
-        assert!(r.perf_defaults.is_none() && r.reasons[0].contains("15.0"));
+        assert!(r.perf_defaults.is_none() && r.reasons[0].contains("26.0"));
     }
 
     #[test]
@@ -1133,7 +1135,7 @@ mod measured_tests {
             chip,
             cores: 8,
             ram_bytes: gb << 30,
-            os: OsVersion::new(15, 1, 0),
+            os: OsVersion::new(26, 1, 0),
         }
     }
 

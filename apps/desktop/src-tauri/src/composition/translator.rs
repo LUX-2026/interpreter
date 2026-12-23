@@ -57,8 +57,8 @@ impl SchemeState {
 
     fn from_config(cfg: &Config) -> (RouteScheme, RouteScheme) {
         (
-            parse_scheme(cfg.get_str("link.listen.scheme")),
-            parse_scheme(cfg.get_str("link.speak.scheme")),
+            parse_scheme(cfg.get_str(ptt_core::cfg_keys::LINK_LISTEN_SCHEME)),
+            parse_scheme(cfg.get_str(ptt_core::cfg_keys::LINK_SPEAK_SCHEME)),
         )
     }
 

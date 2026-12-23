@@ -380,7 +380,7 @@ fn next_cloud_utt_offset() -> u64 {
 
 /// 音频与追赶播放配置快照（`listen.voice_volume` / `voice.catchup.*` / `audio.*`），支持运行中热更新。
 #[derive(Clone, Copy, Debug)]
-struct CloudAudioCfg {
+pub(crate) struct CloudAudioCfg {
     voice_volume: f32,
     apply_loudness: bool,
     catchup_enabled: bool,
@@ -397,7 +397,7 @@ impl CloudAudioCfg {
     fn from_config(cfg: &Config, direction: Direction) -> Self {
         let voice_volume = match direction {
             Direction::Listen => cfg
-                .get_f64("listen.voice_volume")
+                .get_f64(ptt_core::cfg_keys::LISTEN_VOICE_VOLUME)
                 .filter(|v| v.is_finite())
                 .map_or(1.0, |v| v.clamp(0.0, 1.0)) as f32,
             Direction::Speak => 1.0,
@@ -405,30 +405,34 @@ impl CloudAudioCfg {
         Self {
             voice_volume,
             apply_loudness: true,
-            catchup_enabled: cfg.get_bool("voice.catchup.enabled").unwrap_or(true),
+            catchup_enabled: cfg
+                .get_bool(ptt_core::cfg_keys::VOICE_CATCHUP_ENABLED)
+                .unwrap_or(true),
             tts_expire_s: cfg
-                .get_f64("voice.catchup.tts_expire_s")
+                .get_f64(ptt_core::cfg_keys::VOICE_CATCHUP_TTS_EXPIRE_S)
                 .filter(|v| v.is_finite())
                 .map_or(12.0, |v| v.clamp(5.0, 60.0)),
-            skip_to_latest: cfg.get_bool("voice.catchup.skip_to_latest").unwrap_or(true),
+            skip_to_latest: cfg
+                .get_bool(ptt_core::cfg_keys::VOICE_CATCHUP_SKIP_TO_LATEST)
+                .unwrap_or(true),
             max_rate: cfg
-                .get_f64("voice.catchup.max_rate")
+                .get_f64(ptt_core::cfg_keys::VOICE_CATCHUP_MAX_RATE)
                 .filter(|v| v.is_finite())
                 .map_or(1.2, |v| v.clamp(1.0, 1.5)) as f32,
             jitter_buffer_ms: cfg
-                .get_i64("audio.jitter_buffer_ms")
+                .get_i64(ptt_core::cfg_keys::AUDIO_JITTER_BUFFER_MS)
                 .and_then(|v| u64::try_from(v).ok())
                 .map_or(JITTER_LEAD_MIN_MS, |v| v.clamp(100, 600)),
             target_dbfs: cfg
-                .get_f64("audio.target_dbfs")
+                .get_f64(ptt_core::cfg_keys::AUDIO_TARGET_DBFS)
                 .filter(|v| v.is_finite())
                 .map_or(-20.0, |v| (v as f32).clamp(-30.0, -12.0)),
             peak_limit_dbfs: cfg
-                .get_f64("audio.peak_limit_dbfs")
+                .get_f64(ptt_core::cfg_keys::AUDIO_PEAK_LIMIT_DBFS)
                 .filter(|v| v.is_finite())
                 .map_or(-1.0, |v| (v as f32).clamp(-12.0, 0.0)),
             lead_in_ms: cfg
-                .get_i64("audio.lead_in_ms")
+                .get_i64(ptt_core::cfg_keys::AUDIO_LEAD_IN_MS)
                 .and_then(|v| u32::try_from(v).ok())
                 .map_or(0, |v| v.clamp(0, 200)),
         }
@@ -487,9 +491,20 @@ struct CloudShared {
     voice_wake: Arc<(Mutex<()>, std::sync::Condvar)>,
     /// 云端发言出声后写入重播缓存的回调（`Direction::Speak` 注入）。
     replay_hook: ReplayHook,
+    /// 云端收到非空最终字幕时上报语音活跃度（`note_speech_activity`）。
+    note_speech_activity: Arc<dyn Fn(&AppState) + Send + Sync>,
 }
 
 type ReplayHook = Arc<RwLock<Option<Arc<dyn Fn(u64, Vec<f32>) + Send + Sync>>>>;
+
+/// 下游跨通道音频/持久化/语音活跃度强制契约（无 `Default`）。
+/// 任何云腿构造（`build_leg` / `CloudLeg::new`）必须显式接线全部字段，漏接即编译失败。
+pub(crate) struct CloudAudioPorts {
+    pub voice_sink: Arc<dyn VirtualMicSink>,
+    pub replay_hook: ReplayHook,
+    pub audio_cfg: CloudAudioCfg,
+    pub note_speech_activity: Arc<dyn Fn(&AppState) + Send + Sync>,
+}
 
 /// 云端腿的事件出口（晚绑定）：字幕走既有 `ListenSink`，状态走既有 IPC 通道。
 struct CloudOut {
@@ -1099,7 +1114,7 @@ impl ListenSink for CloudPersistSink {
                 .unwrap_or_else(PoisonError::into_inner)
                 .as_ref()
             {
-                out.state.note_speech_activity();
+                (self.leg.shared.note_speech_activity)(&out.state);
             }
         }
         self.persist_final(&e);
@@ -1201,15 +1216,13 @@ struct CloudLegDeps {
     fallback_local: bool,
     consent_ok: bool,
     voice_enabled: bool,
-    voice_sink: Arc<dyn VirtualMicSink>,
     gate: Arc<EchoGate>,
     clock: Arc<dyn Clock>,
     /// 发言方向的译音暂存闸；旁听方向 `None`。
     speak_gate: Option<Arc<SpeakGate>>,
     /// 心跳周期（`link.cloud.keepalive_ms`；`None` = 15s 默认）。仅 Gemini 生效。
     keepalive_ms: Option<u64>,
-    audio_cfg: CloudAudioCfg,
-    replay_hook: ReplayHook,
+    audio_ports: CloudAudioPorts,
 }
 
 impl CloudLeg {
@@ -1222,13 +1235,17 @@ impl CloudLeg {
             fallback_local,
             consent_ok,
             voice_enabled,
-            voice_sink,
             gate,
             clock,
             speak_gate,
             keepalive_ms,
-            audio_cfg,
-            replay_hook,
+            audio_ports:
+                CloudAudioPorts {
+                    voice_sink,
+                    replay_hook,
+                    audio_cfg,
+                    note_speech_activity,
+                },
         }: CloudLegDeps,
         rt: &tokio::runtime::Handle,
     ) -> Result<Arc<Self>, String> {
@@ -1261,6 +1278,7 @@ impl CloudLeg {
             audio_cfg: Mutex::new(audio_cfg),
             voice_wake: Arc::new((Mutex::new(()), std::sync::Condvar::new())),
             replay_hook,
+            note_speech_activity,
         });
         let (voice_tx, voice_rx) = mpsc::channel();
         spawn_voice_player(
@@ -2386,19 +2404,24 @@ impl CloudBuildCtx {
         replay_hook: ReplayHook,
     ) -> Result<Arc<CloudLeg>, BuildFailure> {
         let store = self.store.lock().unwrap_or_else(PoisonError::into_inner);
+        let audio_ports = CloudAudioPorts {
+            voice_sink: match direction {
+                Direction::Listen => (self.listen_voice_sink)(),
+                Direction::Speak => (self.speak_voice_sink)(),
+            },
+            replay_hook,
+            audio_cfg: CloudAudioCfg::from_config(cfg, direction),
+            note_speech_activity: Arc::new(|state: &AppState| state.note_speech_activity()),
+        };
         build_leg(
             direction,
             cfg,
             &**store,
             self.maker.as_ref(),
-            match direction {
-                Direction::Listen => (self.listen_voice_sink)(),
-                Direction::Speak => (self.speak_voice_sink)(),
-            },
             Arc::clone(&self.gate),
             Arc::clone(&self.clock),
             speak_gate,
-            replay_hook,
+            audio_ports,
             &self.rt,
         )
     }
@@ -2442,8 +2465,13 @@ impl CloudWiring {
         clock: Arc<dyn Clock>,
         rt: &tokio::runtime::Handle,
     ) -> Arc<Self> {
-        let confirm = cfg.get_bool("speak.confirm").unwrap_or(true)
-            && cfg.get_str("speak.trigger").unwrap_or("hold") != "live";
+        let confirm = cfg
+            .get_bool(ptt_core::cfg_keys::SPEAK_CONFIRM)
+            .unwrap_or(true)
+            && cfg
+                .get_str(ptt_core::cfg_keys::SPEAK_TRIGGER)
+                .unwrap_or("hold")
+                != "live";
         let speak_gate = Arc::new(SpeakGate::new(confirm));
         let speak_busy = Arc::clone(&speak_gate.busy);
         let build = Arc::new(CloudBuildCtx {
@@ -2575,59 +2603,94 @@ impl CloudWiring {
 /// 按方向取指纹（票 10）：本方向的 scheme 与词表只影响本方向；服务商 / 凭据 / 模式 / 语言对
 /// 是两方向共用配置，变化时两边各自重建。避免「只切发言方式却重建旁听腿」打断另一方向在途句。
 pub fn cloud_fingerprint(cfg: &Config, direction: Direction) -> u64 {
+    use ptt_core::cfg_keys;
     use std::hash::{Hash, Hasher};
-    const SHARED_KEYS: &[&str] = &[
-        "link.cloud.provider",
-        "link.cloud.keepalive_ms",
-        "lang.peer",
-        "lang.mine",
-        "hotwords.enabled",
-        "background.fixed",
-        "llm.tasks.translate.use_background",
-    ];
-    const GEMINI_KEYS: &[&str] = &[
-        "link.cloud.gemini.mode",
-        "link.cloud.gemini.auth",
-        "link.cloud.gemini.project",
-        "link.cloud.gemini.location",
-        "link.cloud.gemini.model",
-        "link.cloud.gemini.target_language",
-        "link.cloud.gemini.echo_target_language",
-        "link.cloud.gemini.session_resumption",
-        "link.cloud.gemini.voice",
-        "link.cloud.gemini.api_key",
-    ];
-    const DOUBAO_KEYS: &[&str] = &[
-        "link.cloud.doubao.api_key",
-        "link.cloud.doubao.app_key",
-        "link.cloud.doubao.access_key",
-        "link.cloud.doubao.voice",
-        "link.cloud.doubao.mode",
-    ];
-    let provider_keys: &[&str] = match provider_of(cfg) {
-        Provider::Gemini => GEMINI_KEYS,
-        Provider::Doubao => DOUBAO_KEYS,
-    };
+
+    #[derive(Hash)]
+    struct CloudSharedFp<'a> {
+        provider: Option<&'a str>,
+        keepalive_ms: Option<i64>,
+        lang_peer: Option<&'a str>,
+        lang_mine: Option<&'a str>,
+        hotwords_enabled: Option<bool>,
+        background_fixed: Option<&'a str>,
+        use_background: Option<bool>,
+        scheme: Option<&'a str>,
+        hotwords_json: Option<String>,
+    }
+
+    #[derive(Hash)]
+    struct CloudGeminiFp<'a> {
+        mode: Option<&'a str>,
+        auth: Option<&'a str>,
+        project: Option<&'a str>,
+        location: Option<&'a str>,
+        model: Option<&'a str>,
+        target_language: Option<&'a str>,
+        echo_target_language: Option<bool>,
+        session_resumption: Option<bool>,
+        voice: Option<&'a str>,
+        api_key: Option<&'a str>,
+    }
+
+    #[derive(Hash)]
+    struct CloudDoubaoFp<'a> {
+        api_key: Option<&'a str>,
+        app_key: Option<&'a str>,
+        access_key: Option<&'a str>,
+        voice: Option<&'a str>,
+        mode: Option<&'a str>,
+    }
+
     let (scheme_key, hotword_key) = match direction {
-        Direction::Listen => ("link.listen.scheme", "hotwords.peer"),
-        Direction::Speak => ("link.speak.scheme", "hotwords.mine"),
+        Direction::Listen => (cfg_keys::LINK_LISTEN_SCHEME, cfg_keys::HOTWORDS_PEER),
+        Direction::Speak => (cfg_keys::LINK_SPEAK_SCHEME, cfg_keys::HOTWORDS_MINE),
     };
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    for key in SHARED_KEYS
-        .iter()
-        .copied()
-        .chain(provider_keys.iter().copied())
-        .chain([scheme_key, hotword_key])
-    {
-        key.hash(&mut h);
-        cfg.get(key).map(|v| v.to_string()).hash(&mut h);
+    CloudSharedFp {
+        provider: cfg.get_str(cfg_keys::LINK_CLOUD_PROVIDER),
+        keepalive_ms: cfg.get_i64(cfg_keys::LINK_CLOUD_KEEPALIVE_MS),
+        lang_peer: cfg.get_str(cfg_keys::LANG_PEER),
+        lang_mine: cfg.get_str(cfg_keys::LANG_MINE),
+        hotwords_enabled: cfg.get_bool(cfg_keys::HOTWORDS_ENABLED),
+        background_fixed: cfg.get_str(cfg_keys::BACKGROUND_FIXED),
+        use_background: cfg.get_bool(cfg_keys::LLM_TASKS_TRANSLATE_USE_BACKGROUND),
+        scheme: cfg.get_str(scheme_key),
+        hotwords_json: cfg.get(hotword_key).map(ToString::to_string),
+    }
+    .hash(&mut h);
+    match provider_of(cfg) {
+        Provider::Gemini => CloudGeminiFp {
+            mode: cfg.get_str(cfg_keys::LINK_CLOUD_GEMINI_MODE),
+            auth: cfg.get_str(cfg_keys::LINK_CLOUD_GEMINI_AUTH),
+            project: cfg.get_str(cfg_keys::LINK_CLOUD_GEMINI_PROJECT),
+            location: cfg.get_str(cfg_keys::LINK_CLOUD_GEMINI_LOCATION),
+            model: cfg.get_str(cfg_keys::LINK_CLOUD_GEMINI_MODEL),
+            target_language: cfg.get_str(cfg_keys::LINK_CLOUD_GEMINI_TARGET_LANGUAGE),
+            echo_target_language: cfg.get_bool(cfg_keys::LINK_CLOUD_GEMINI_ECHO_TARGET_LANGUAGE),
+            session_resumption: cfg.get_bool(cfg_keys::LINK_CLOUD_GEMINI_SESSION_RESUMPTION),
+            voice: cfg.get_str(cfg_keys::LINK_CLOUD_GEMINI_VOICE),
+            api_key: cfg.get_str(cfg_keys::LINK_CLOUD_GEMINI_API_KEY),
+        }
+        .hash(&mut h),
+        Provider::Doubao => CloudDoubaoFp {
+            api_key: cfg.get_str(cfg_keys::LINK_CLOUD_DOUBAO_API_KEY),
+            app_key: cfg.get_str(cfg_keys::LINK_CLOUD_DOUBAO_APP_KEY),
+            access_key: cfg.get_str(cfg_keys::LINK_CLOUD_DOUBAO_ACCESS_KEY),
+            voice: cfg.get_str(cfg_keys::LINK_CLOUD_DOUBAO_VOICE),
+            mode: cfg.get_str(cfg_keys::LINK_CLOUD_DOUBAO_MODE),
+        }
+        .hash(&mut h),
     }
     h.finish()
 }
 
 /// `link.cloud.provider` → 供应商（缺省 gemini）。
 pub fn provider_of(cfg: &Config) -> Provider {
-    match cfg.get_str("link.cloud.provider").unwrap_or("gemini") {
+    match cfg
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_PROVIDER)
+        .unwrap_or("gemini")
+    {
         "doubao" => Provider::Doubao,
         _ => Provider::Gemini,
     }
@@ -2635,8 +2698,8 @@ pub fn provider_of(cfg: &Config) -> Provider {
 
 fn scheme_of(cfg: &Config, direction: Direction) -> Scheme {
     let key = match direction {
-        Direction::Listen => "link.listen.scheme",
-        Direction::Speak => "link.speak.scheme",
+        Direction::Listen => ptt_core::cfg_keys::LINK_LISTEN_SCHEME,
+        Direction::Speak => ptt_core::cfg_keys::LINK_SPEAK_SCHEME,
     };
     if cfg.get_str(key).unwrap_or("local") == "cloud" {
         Scheme::Cloud
@@ -2648,7 +2711,7 @@ fn scheme_of(cfg: &Config, direction: Direction) -> Scheme {
 /// 心跳周期（`link.cloud.keepalive_ms`）：`null` / 缺省 / 非法负数 → `None`（运行时用 15s 默认）。
 /// 仅 Gemini 生效；越界夹取在 `CloudRuntime::with_heartbeat_ms` 内完成。
 pub(crate) fn keepalive_ms(cfg: &Config) -> Option<u64> {
-    cfg.get_i64("link.cloud.keepalive_ms")
+    cfg.get_i64(ptt_core::cfg_keys::LINK_CLOUD_KEEPALIVE_MS)
         .and_then(|v| u64::try_from(v).ok())
 }
 
@@ -2658,11 +2721,10 @@ fn build_leg(
     cfg: &Config,
     store: &dyn Store,
     maker: Option<&ConnectorMaker>,
-    voice_sink: Arc<dyn VirtualMicSink>,
     gate: Arc<EchoGate>,
     clock: Arc<dyn Clock>,
     speak_gate: Option<Arc<SpeakGate>>,
-    replay_hook: ReplayHook,
+    audio_ports: CloudAudioPorts,
     rt: &tokio::runtime::Handle,
 ) -> Result<Arc<CloudLeg>, BuildFailure> {
     let config = cloud_config(cfg, direction, store)?;
@@ -2674,11 +2736,15 @@ fn build_leg(
     let normalizer: Arc<dyn TextNormalizer> = Arc::new(IdentityNormalizer);
     // 旁听出声跟 `listen.voice`；发言方向的译音就是本方向要送进会议的产物，恒出声（无第二个开关）。
     let voice_enabled = match direction {
-        Direction::Listen => cfg.get_bool("listen.voice").unwrap_or(false),
+        Direction::Listen => cfg
+            .get_bool(ptt_core::cfg_keys::LISTEN_VOICE)
+            .unwrap_or(false),
         Direction::Speak => true,
     };
     // 降级回本地策略在本装配内读一次（与 `CloudLifecycle::configure` 同键、同缺省）。
-    let fallback_local = cfg.get_bool("link.cloud.fallback_local").unwrap_or(true);
+    let fallback_local = cfg
+        .get_bool(ptt_core::cfg_keys::LINK_CLOUD_FALLBACK_LOCAL)
+        .unwrap_or(true);
     // 首次告知**按供应商记账**：换 provider 必须重新告知（spec/config.schema.json）。
     let consent_ok = cfg.get_bool(consent_key(provider)).unwrap_or(false);
     match CloudLeg::new(
@@ -2690,13 +2756,11 @@ fn build_leg(
             fallback_local,
             consent_ok,
             voice_enabled,
-            voice_sink,
             gate,
             clock,
             speak_gate,
             keepalive_ms: keepalive_ms(cfg),
-            audio_cfg: CloudAudioCfg::from_config(cfg, direction),
-            replay_hook,
+            audio_ports,
         },
         rt,
     ) {
@@ -2731,7 +2795,10 @@ fn cloud_config(
     direction: Direction,
     store: &dyn Store,
 ) -> Result<CloudConfig, BuildFailure> {
-    match cfg.get_str("link.cloud.provider").unwrap_or("gemini") {
+    match cfg
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_PROVIDER)
+        .unwrap_or("gemini")
+    {
         "doubao" => doubao_config_with_store(cfg, direction, Some(store))
             .map(CloudConfig::Doubao)
             .map_err(|e| BuildFailure {
@@ -2770,32 +2837,36 @@ fn doubao_config_with_store(
 ) -> Result<DoubaoConfig, ptt_link::doubao::DoubaoConfigError> {
     let (source, target) = match direction {
         Direction::Listen => (
-            cfg.get_str("lang.peer").unwrap_or("en"),
-            cfg.get_str("lang.mine").unwrap_or("zh"),
+            cfg.get_str(ptt_core::cfg_keys::LANG_PEER).unwrap_or("en"),
+            cfg.get_str(ptt_core::cfg_keys::LANG_MINE).unwrap_or("zh"),
         ),
         Direction::Speak => (
-            cfg.get_str("lang.mine").unwrap_or("zh"),
-            cfg.get_str("lang.peer").unwrap_or("en"),
+            cfg.get_str(ptt_core::cfg_keys::LANG_MINE).unwrap_or("zh"),
+            cfg.get_str(ptt_core::cfg_keys::LANG_PEER).unwrap_or("en"),
         ),
     };
     let mut doubao = DoubaoConfig::new(
-        cfg.get_str("link.cloud.doubao.api_key").unwrap_or(""),
+        cfg.get_str(ptt_core::cfg_keys::LINK_CLOUD_DOUBAO_API_KEY)
+            .unwrap_or(""),
         source,
         target,
     );
     doubao.app_key = cfg
-        .get_str("link.cloud.doubao.app_key")
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_DOUBAO_APP_KEY)
         .unwrap_or("")
         .to_owned();
     doubao.access_key = cfg
-        .get_str("link.cloud.doubao.access_key")
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_DOUBAO_ACCESS_KEY)
         .unwrap_or("")
         .to_owned();
     doubao.voice = cfg
-        .get_str("link.cloud.doubao.voice")
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_DOUBAO_VOICE)
         .unwrap_or("")
         .to_owned();
-    doubao.mode = match cfg.get_str("link.cloud.doubao.mode").unwrap_or("s2s") {
+    doubao.mode = match cfg
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_DOUBAO_MODE)
+        .unwrap_or("s2s")
+    {
         "s2t" => DoubaoMode::S2t,
         _ => DoubaoMode::S2s,
     };
@@ -2810,7 +2881,10 @@ fn doubao_config_with_store(
 /// 从 `hotwords.{peer,mine}` 读同一份词表（与卡 12 的投影共源），投给豆包。
 pub fn glossary_from_config(cfg: &Config, direction: Direction) -> Glossary {
     use serde_json::Value;
-    if !cfg.get_bool("hotwords.enabled").unwrap_or(true) {
+    if !cfg
+        .get_bool(ptt_core::cfg_keys::HOTWORDS_ENABLED)
+        .unwrap_or(true)
+    {
         return Glossary::default();
     }
     let key = match direction {
@@ -2864,7 +2938,10 @@ pub fn glossary_from_config(cfg: &Config, direction: Direction) -> Glossary {
 /// 从会话库取某方向的术语表真值（票 23）：旁听=对方说（peer），发言=我说（mine）。
 /// 只取启用表 + 逐词启用的条目；缺译名/空词仍如实搬运，由 `LiveConfig::projected()` 统一判无效并统计忽略。
 fn glossary_from_store(cfg: &Config, store: &dyn Store, direction: Direction) -> Glossary {
-    if !cfg.get_bool("hotwords.enabled").unwrap_or(true) {
+    if !cfg
+        .get_bool(ptt_core::cfg_keys::HOTWORDS_ENABLED)
+        .unwrap_or(true)
+    {
         return Glossary::default();
     }
     let dir = match direction {
@@ -2894,45 +2971,58 @@ pub fn live_config(
     direction: Direction,
     store: &dyn Store,
 ) -> Result<LiveConfig, ConfigError> {
-    let mode = match cfg.get_str("link.cloud.gemini.mode").unwrap_or("translate") {
+    let mode = match cfg
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_MODE)
+        .unwrap_or("translate")
+    {
         "live" => GeminiMode::Live,
         _ => GeminiMode::Translate,
     };
     let explicit = cfg
-        .get_str("link.cloud.gemini.target_language")
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_TARGET_LANGUAGE)
         .unwrap_or("")
         .trim()
         .to_owned();
     let target = if explicit.is_empty() {
         match direction {
-            Direction::Listen => cfg.get_str("lang.mine").unwrap_or("zh").to_owned(),
-            Direction::Speak => cfg.get_str("lang.peer").unwrap_or("en").to_owned(),
+            Direction::Listen => cfg
+                .get_str(ptt_core::cfg_keys::LANG_MINE)
+                .unwrap_or("zh")
+                .to_owned(),
+            Direction::Speak => cfg
+                .get_str(ptt_core::cfg_keys::LANG_PEER)
+                .unwrap_or("en")
+                .to_owned(),
         }
     } else {
         explicit
     };
     let mut live = LiveConfig::translate(
-        cfg.get_str("link.cloud.gemini.project").unwrap_or(""),
+        cfg.get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_PROJECT)
+            .unwrap_or(""),
         target,
     );
-    live.requires_project = cfg.get_str("link.cloud.gemini.auth").unwrap_or("adc") != "api_key";
+    live.requires_project = cfg
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_AUTH)
+        .unwrap_or("adc")
+        != "api_key";
     live.mode = mode;
     live.model = cfg
-        .get_str("link.cloud.gemini.model")
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_MODEL)
         .unwrap_or("")
         .to_owned();
     live.location = cfg
-        .get_str("link.cloud.gemini.location")
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_LOCATION)
         .unwrap_or("global")
         .to_owned();
     live.echo_target_language = cfg
-        .get_bool("link.cloud.gemini.echo_target_language")
+        .get_bool(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_ECHO_TARGET_LANGUAGE)
         .unwrap_or(false);
     live.session_resumption = cfg
-        .get_bool("link.cloud.gemini.session_resumption")
+        .get_bool(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_SESSION_RESUMPTION)
         .unwrap_or(true);
     live.voice = cfg
-        .get_str("link.cloud.gemini.voice")
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_VOICE)
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
@@ -2956,9 +3046,11 @@ fn production_connector(
     }
     // ADC 模式必须填项目；API Key 模式项目可选。缺项目时先判配置，
     // 免得同一份配置在有 ADC 的机器上真去建连、在没 ADC 的机器上报成「未配置凭据」，两地结论不一致。
-    let auth = cfg.get_str("link.cloud.gemini.auth").unwrap_or("adc");
+    let auth = cfg
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_AUTH)
+        .unwrap_or("adc");
     let project = cfg
-        .get_str("link.cloud.gemini.project")
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_PROJECT)
         .unwrap_or("")
         .trim()
         .to_owned();
@@ -2970,7 +3062,8 @@ fn production_connector(
     }
     let provider: Arc<dyn TokenProvider> = match auth {
         "api_key" => Arc::new(ApiKeyProvider::new(
-            cfg.get_str("link.cloud.gemini.api_key").unwrap_or(""),
+            cfg.get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_API_KEY)
+                .unwrap_or(""),
         )),
         _ => match AdcTokenProvider::from_default_path() {
             Ok(p) => Arc::new(p),
@@ -2983,7 +3076,7 @@ fn production_connector(
         },
     };
     let location = cfg
-        .get_str("link.cloud.gemini.location")
+        .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_LOCATION)
         .unwrap_or("global")
         .to_owned();
     Ok(Box::new(GeminiConnector {
@@ -3217,11 +3310,19 @@ impl super::pipeline::PipelineHandle for CloudLifecycle {
         // 票 79：确认口径跟随配置（`speak.confirm` 且非 live）；关确认时已暂存的整句立即放行。
         if let Some(leg) = &leg {
             if let Some(g) = &leg.shared.speak_gate {
-                let trigger = cfg.get_str("speak.trigger").unwrap_or("hold");
-                g.set_confirm(cfg.get_bool("speak.confirm").unwrap_or(true) && trigger != "live");
+                let trigger = cfg
+                    .get_str(ptt_core::cfg_keys::SPEAK_TRIGGER)
+                    .unwrap_or("hold");
+                g.set_confirm(
+                    cfg.get_bool(ptt_core::cfg_keys::SPEAK_CONFIRM)
+                        .unwrap_or(true)
+                        && trigger != "live",
+                );
             }
             if self.direction == Direction::Listen {
-                let on = cfg.get_bool("listen.voice").unwrap_or(false);
+                let on = cfg
+                    .get_bool(ptt_core::cfg_keys::LISTEN_VOICE)
+                    .unwrap_or(false);
                 if leg.shared.voice_enabled.swap(on, Ordering::SeqCst) != on {
                     leg.shared.voice_wake.1.notify_all();
                 }
@@ -3232,7 +3333,8 @@ impl super::pipeline::PipelineHandle for CloudLifecycle {
                 .unwrap_or_else(PoisonError::into_inner) =
                 CloudAudioCfg::from_config(cfg, self.direction);
             leg.shared.fallback_local.store(
-                cfg.get_bool("link.cloud.fallback_local").unwrap_or(true),
+                cfg.get_bool(ptt_core::cfg_keys::LINK_CLOUD_FALLBACK_LOCAL)
+                    .unwrap_or(true),
                 Ordering::SeqCst,
             );
             // P2-4 fail-closed：首次告知未确认（默认 false）→ 不建连、不发音频。
@@ -3244,7 +3346,9 @@ impl super::pipeline::PipelineHandle for CloudLifecycle {
             .as_ref()
             .map_or_else(|| provider_of(cfg), |l| l.provider);
         let consent = cfg.get_bool(consent_key(provider)).unwrap_or(false);
-        let run = cfg.get_bool("run.enabled").unwrap_or(true);
+        let run = cfg
+            .get_bool(ptt_core::cfg_keys::RUN_ENABLED)
+            .unwrap_or(true);
         let cloud = scheme_of(cfg, self.direction) == Scheme::Cloud;
         let want = run && cloud && consent;
         let was = self.started.load(Ordering::SeqCst);
@@ -3272,13 +3376,19 @@ impl super::pipeline::PipelineHandle for CloudLifecycle {
 fn link_mode_of(cfg: &Config, provider: Provider) -> Option<LinkMode> {
     match provider {
         Provider::Doubao => Some(
-            match cfg.get_str("link.cloud.doubao.mode").unwrap_or("s2s") {
+            match cfg
+                .get_str(ptt_core::cfg_keys::LINK_CLOUD_DOUBAO_MODE)
+                .unwrap_or("s2s")
+            {
                 "s2t" => LinkMode::S2t,
                 _ => LinkMode::S2s,
             },
         ),
         Provider::Gemini => Some(
-            match cfg.get_str("link.cloud.gemini.mode").unwrap_or("translate") {
+            match cfg
+                .get_str(ptt_core::cfg_keys::LINK_CLOUD_GEMINI_MODE)
+                .unwrap_or("translate")
+            {
                 "live" => LinkMode::Live,
                 _ => LinkMode::Translate,
             },
@@ -3709,6 +3819,7 @@ mod tests {
             }),
             voice_wake: Arc::new((Mutex::new(()), std::sync::Condvar::new())),
             replay_hook: Arc::new(RwLock::new(None)),
+            note_speech_activity: Arc::new(|state: &AppState| state.note_speech_activity()),
         })
     }
 
@@ -3742,6 +3853,7 @@ mod tests {
             )),
             voice_wake: Arc::new((Mutex::new(()), std::sync::Condvar::new())),
             replay_hook: Arc::new(RwLock::new(None)),
+            note_speech_activity: Arc::new(|state: &AppState| state.note_speech_activity()),
         })
     }
 

@@ -8,7 +8,6 @@
   import FileClock from '@lucide/svelte/icons/file-clock';
   import SettingsIcon from '@lucide/svelte/icons/settings';
   import { t, tf } from '$lib/i18n';
-  import { readConfigOnce } from '$lib/link/readiness';
   import { linkRebuild, staleRebuildText } from '$lib/link/rebuild.svelte';
   import { chains } from '$lib/stores/chains.svelte';
   import { getSharedConfigStore } from '$lib/stores/config.svelte';
@@ -173,14 +172,12 @@
     };
   });
 
-  // 设置：进入设置页时读一次配置（标签切换不重读）
-  let settingsConfig = $state<ConfigView | null>(null);
-  let settingsLoad = $state<'loading' | 'ready' | 'failed'>('loading');
+  // 设置：共用全局单一 ConfigStore 快照（避免重复 get_config / config://changed 订阅）
+  const sharedCfg = getSharedConfigStore();
+  const settingsConfig = $derived(sharedCfg.config as ConfigView | null);
+  const settingsLoad = $derived(sharedCfg.state);
   async function loadSettings() {
-    // 票 13：与首页 / 面板共用读取入口；失败 / 未返回清掉旧值，设置外壳按 unknown 渲染。
-    const r = await readConfigOnce(() => realSettingsServices.loadConfig());
-    settingsConfig = r.config;
-    settingsLoad = r.state;
+    await sharedCfg.load();
   }
   const onSettingsPage = $derived(route.page === 'settings');
   /** 会话进行中（票 22）：首页 / 设置页共用同一判据，不各写一份。 */
@@ -200,29 +197,15 @@
     prevModal = modal;
     if (onSettingsPage && (closedModal || untrack(() => settingsConfig === null))) untrack(() => void loadSettings());
   });
-  // 票 22：设置页订阅 `config://changed`（与面板/字幕窗同一通道），并用获焦兜底重读——
+  // 票 22：设置页复用 ConfigStore 的 config://changed 订阅，并用获焦兜底重读——
   // 别处改了服务商 / 认证后回来，不能出现「认证状态新、服务商旧」的半新半旧。
   $effect(() => {
     if (!onSettingsPage) return;
-    let off: (() => void) | undefined;
-    let gone = false;
-    void listen<{ paths: string[] }>('config://changed', () => {
-      if (gone) return;
-      const sharedCfg = getSharedConfigStore();
-      if (sharedCfg.consumeLocalChanged() && sharedCfg.config) {
-        settingsConfig = sharedCfg.config as ConfigView;
-        settingsLoad = 'ready';
-        return;
-      }
-      void loadSettings();
-    })
-      .then((u) => (gone ? u() : (off = u)))
-      .catch(() => {});
+    const stopCfg = sharedCfg.start();
     const onFocus = () => void loadSettings();
     window.addEventListener('focus', onFocus);
     return () => {
-      gone = true;
-      off?.();
+      stopCfg();
       window.removeEventListener('focus', onFocus);
     };
   });
@@ -542,7 +525,7 @@
           {sessionRunning}
           cloudStatus={home.cloudStatus}
           onRecheckCloud={() => void home.refreshCloudStatus()}
-          onConfig={(c) => (settingsConfig = c)}
+          onConfig={(c) => sharedCfg.applySnapshot(c as Record<string, unknown> | null)}
           modelsEpoch={home.modelsEpoch}
         />
       {/if}

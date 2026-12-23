@@ -4,7 +4,7 @@
 
 ---
 
-## 下载与安装包说明（macOS 15.0+ Universal）
+## 下载与安装包说明（macOS 26.0+ Universal）
 
 两份安装包均为 Universal 通用包，同时支持 Apple Silicon 与 Intel Mac：
 
@@ -36,4 +36,4 @@ gh attestation verify TongChuanXiang-<version>-recommended-universal.dmg --repo 
 
 </details>
 
-> 需要 macOS 15.0 或更高版本 · 许可协议：PolyForm Noncommercial 1.0.0（仅限非商业使用）。
+> 需要 macOS 26.0 或更高版本 · 许可协议：PolyForm Noncommercial 1.0.0（仅限非商业使用）。

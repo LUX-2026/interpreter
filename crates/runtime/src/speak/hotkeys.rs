@@ -197,7 +197,7 @@ impl SpeakHotkeys {
         }
         // 取消键只解析、不注册（录音期间才临时注册）；非法规格（含仅 Option）启动时就上报一次。
         let cancel_spec = cfg
-            .get_str("hotkeys.cancel")
+            .get_str(ptt_core::cfg_keys::HOTKEYS_CANCEL)
             .unwrap_or(DEFAULT_CANCEL)
             .to_string();
         let cancel_combo = match parse_hotkey(&cancel_spec) {
@@ -261,7 +261,7 @@ impl SpeakHotkeys {
     /// 新键失败回滚到旧键并上报；非录音期间只记下，下次录音才注册（冲突到那时才会发现并上报）。
     fn reload_cancel(&mut self, cfg: &Config) -> Option<HotkeyFailure> {
         let spec = cfg
-            .get_str("hotkeys.cancel")
+            .get_str(ptt_core::cfg_keys::HOTKEYS_CANCEL)
             .unwrap_or(DEFAULT_CANCEL)
             .to_string();
         if spec == self.cancel_spec {

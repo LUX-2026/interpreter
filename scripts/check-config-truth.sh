@@ -505,7 +505,219 @@ def selftest():
     }, {
         "主窗口.md": "| perf.asr_share | 省内存模式 | 下一场会议生效 |\n",
     }, [])
+
+    # Selftests for check_cfg_keys_and_raw_strings (receiver-independent, dead-key, #[cfg(test)] block)
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td)
+        (td / "crates/core/src").mkdir(parents=True)
+        (td / "apps/desktop/src-tauri/src").mkdir(parents=True)
+        (td / "apps/desktop/src").mkdir(parents=True)
+        mini_schema = {
+            "properties": {
+                "scenes": {"type": "array"},
+                "run": {"properties": {"enabled": {"type": "boolean"}}},
+                "dead": {"properties": {"key": {"type": "string"}}},
+            }
+        }
+        (td / "crates/core/src/cfg_keys.rs").write_text(
+            'pub const SCENES: &str = "scenes";\n'
+            'pub const RUN_ENABLED: &str = "run.enabled";\n'
+            'pub const DEAD_KEY: &str = "dead.key";\n',
+            encoding="utf-8",
+        )
+        (td / "apps/desktop/src-tauri/src/lib.rs").write_text(
+            '#[cfg(test)]\nmod tests { fn t(c: &Config) { let _ = c.get_bool("run.enabled"); } }\n'
+            'fn prod(next: &Config) { let _ = next.get("scenes"); let _ = next.get_bool(RUN_ENABLED); }\n',
+            encoding="utf-8",
+        )
+        gate_issues = check_cfg_keys_and_raw_strings(td, mini_schema)
+        for expected in ('禁止裸字符串 Config::get `.get("scenes"`', "死键 DEAD_KEY (dead.key)"):
+            if not any(expected in i for i in gate_issues):
+                ok = False
+                print(f"FAIL cfg_keys gate missing: {expected} in {gate_issues}")
+        if any('.get_bool("run.enabled"' in i for i in gate_issues):
+            ok = False
+            print(f"FAIL cfg_keys gate flagged #[cfg(test)] code: {gate_issues}")
+        if ok:
+            print("ok   cfg_keys gate (receiver-independent / dead-key / #[cfg(test)] block)")
     return 0 if ok else 1
+
+
+DEPRECATED_SCHEMA_KEYS = {
+    "speak.max_rate",
+    "subtitle.lag_hint_s",
+    "downloads.mirrors",
+    "downloads.custom_mirrors",
+}
+CFG_KEYS_RS = "crates/core/src/cfg_keys.rs"
+RAW_CFG_EXEMPT_FILES = {
+    "crates/core/src/cfg_keys.rs",
+    "crates/core/src/config.rs",
+    "crates/core/src/migrate.rs",
+}
+
+
+def collect_schema_paths(schema):
+    leaves, sections = set(), set()
+
+    def walk(node, prefix=""):
+        if not isinstance(node, dict):
+            return
+        props = node.get("properties")
+        if props:
+            for k, v in props.items():
+                path = f"{prefix}.{k}" if prefix else k
+                if isinstance(v, dict) and "properties" in v:
+                    sections.add(path)
+                    walk(v, path)
+                else:
+                    leaves.add(path)
+
+    walk(schema)
+    return leaves, sections
+
+
+def strip_cfg_test_blocks(text: str) -> str:
+    """Remove only #[cfg(test)] items (brace-delimited blocks or semicolon items), keeping later code."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    attr_re = re.compile(r"#\[cfg\(\s*test\s*\)\]")
+    while i < n:
+        m = attr_re.search(text, i)
+        if not m:
+            out.append(text[i:])
+            break
+        out.append(text[i:m.start()])
+        j = m.end()
+        # Skip optional inner attributes/doc/visibility/fn/mod signature up to '{' or ';'
+        in_str = None
+        while j < n:
+            c = text[j]
+            if in_str:
+                if c == "\\":
+                    j += 2
+                    continue
+                if c == in_str:
+                    in_str = None
+                j += 1
+                continue
+            if c in ('"', "'"):
+                # Avoid Rust lifetime like 'a
+                if c == "'" and j + 1 < n and text[j + 1].isalpha() and (j + 2 >= n or text[j + 2] != "'"):
+                    j += 1
+                    continue
+                in_str = c
+                j += 1
+                continue
+            if c == ";":
+                j += 1
+                break
+            if c == "{":
+                depth = 0
+                while j < n:
+                    ch = text[j]
+                    if in_str:
+                        if ch == "\\":
+                            j += 2
+                            continue
+                        if ch == in_str:
+                            in_str = None
+                        j += 1
+                        continue
+                    if ch in ('"', "'"):
+                        if ch == "'" and j + 1 < n and text[j + 1].isalpha() and (j + 2 >= n or text[j + 2] != "'"):
+                            j += 1
+                            continue
+                        in_str = ch
+                        j += 1
+                        continue
+                    if ch == "{":
+                        depth += 1
+                    elif ch == "}":
+                        depth -= 1
+                        if depth == 0:
+                            j += 1
+                            break
+                    j += 1
+                break
+            j += 1
+        # Preserve line numbers for error reporting
+        skipped_newlines = text[m.start():j].count("\n")
+        out.append("\n" * skipped_newlines)
+        i = j
+    return "".join(out)
+
+
+def check_cfg_keys_and_raw_strings(root: pathlib.Path, schema: dict) -> list[str]:
+    issues: list[str] = []
+    cfg_keys_path = root / CFG_KEYS_RS
+    if not cfg_keys_path.exists():
+        return [f"缺少强类型配置键表：{CFG_KEYS_RS}"]
+
+    leaves, sections = collect_schema_paths(schema)
+    expected_leaves = leaves - DEPRECATED_SCHEMA_KEYS
+
+    const_re = re.compile(r'pub const ([A-Z0-9_]+): &str = "([^"]+)";')
+    cfg_text = cfg_keys_path.read_text(encoding="utf-8")
+    consts: dict[str, str] = {}
+    for m in const_re.finditer(cfg_text):
+        consts[m.group(1)] = m.group(2)
+
+    section_consts = {k: v for k, v in consts.items() if k.startswith("SECTION_")}
+    leaf_consts = {k: v for k, v in consts.items() if not k.startswith("SECTION_")}
+
+    # 1a. Bidirectional parity: schema leaves <-> cfg_keys constants
+    leaf_vals = set(leaf_consts.values())
+    for missing in sorted(expected_leaves - leaf_vals):
+        issues.append(f"{CFG_KEYS_RS}: 缺少 schema 键常量 {missing}")
+    for extra in sorted(leaf_vals - expected_leaves):
+        issues.append(f"{CFG_KEYS_RS}: 存在 schema 中已删除/未定义的常量 {extra}")
+    for name, val in sorted(section_consts.items()):
+        if val not in sections and val not in leaves:
+            issues.append(f"{CFG_KEYS_RS}: SECTION 常量 {name}={val} 不在 schema 中")
+
+    # 1b. Dead-key check: every non-deprecated leaf const must be referenced in Rust or UI
+    rust_corpus = []
+    ui_corpus = []
+    typed_pat = re.compile(r'\.\s*(?:get_bool|get_i64|get_f64|get_str)\s*\(\s*"([^"]+)"')
+    cfg_get_pat = re.compile(r'\.\s*get\s*\(\s*"([^"]+)"')
+
+    for rdir in ("crates", "apps/desktop/src-tauri/src"):
+        for p in sorted((root / rdir).rglob("*.rs")):
+            rel = p.relative_to(root).as_posix()
+            text = p.read_text(encoding="utf-8", errors="replace")
+            if rel != CFG_KEYS_RS:
+                rust_corpus.append(text)
+            if rel in RAW_CFG_EXEMPT_FILES or "/tests/" in rel or rel.endswith("/tests.rs"):
+                continue
+            head = strip_cfg_test_blocks(text)
+            uses_config = bool(re.search(r"\bConfig\b", head))
+            for m in typed_pat.finditer(head):
+                line = head[: m.start()].count("\n") + 1
+                issues.append(f'{rel}:{line}: 禁止裸字符串 Config 读取 `{m.group(0)}`，请改用 ptt_core::cfg_keys')
+            for m in cfg_get_pat.finditer(head):
+                key = m.group(1)
+                if "." in key or (uses_config and (key in expected_leaves or key in sections)):
+                    line = head[: m.start()].count("\n") + 1
+                    issues.append(f'{rel}:{line}: 禁止裸字符串 Config::get `{m.group(0)}`，请改用 ptt_core::cfg_keys')
+
+    for p in sorted((root / "apps/desktop/src").rglob("*")):
+        if p.suffix in (".svelte", ".ts", ".json"):
+            ui_corpus.append(p.read_text(encoding="utf-8", errors="replace"))
+
+    rust_joined = "\n".join(rust_corpus)
+    ui_joined = "\n".join(ui_corpus)
+    # Dynamic section families whose leaves are accessed via section/builder or generated UI defaults
+    dynamic_families = ("tier_defaults.", "models.slots.", "models.preferences.")
+    for name, val in sorted(leaf_consts.items()):
+        if val.startswith(dynamic_families):
+            continue
+        leaf_seg = val.rsplit(".", 1)[-1]
+        if name not in rust_joined and val not in ui_joined and leaf_seg not in ui_joined:
+            issues.append(f"{CFG_KEYS_RS}: 死键 {name} ({val}) 在 Rust 与前端均未引用")
+
+    return issues
 
 
 if SELFTEST:
@@ -513,6 +725,7 @@ if SELFTEST:
 
 issues = run_check([ROOT / p for p in UI_ROOTS], ROOT / SPEC_DIR,
                    ROOT / SCHEMA, load_allowlist(ROOT / ALLOWLIST), ROOT, ROOT / I18N)
+issues.extend(check_cfg_keys_and_raw_strings(ROOT, json.loads((ROOT / SCHEMA).read_text(encoding="utf-8"))))
 if issues:
     print("配置真值门禁未通过：")
     for i in issues:

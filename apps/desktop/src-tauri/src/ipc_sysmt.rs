@@ -41,8 +41,14 @@ pub struct SystemMtPrepareDto {
 }
 
 fn pair(cfg: &Config) -> (String, String) {
-    let mine = cfg.get_str("lang.mine").unwrap_or("zh").to_string();
-    let peer = cfg.get_str("lang.peer").unwrap_or("en").to_string();
+    let mine = cfg
+        .get_str(ptt_core::cfg_keys::LANG_MINE)
+        .unwrap_or("zh")
+        .to_string();
+    let peer = cfg
+        .get_str(ptt_core::cfg_keys::LANG_PEER)
+        .unwrap_or("en")
+        .to_string();
     (mine, peer)
 }
 

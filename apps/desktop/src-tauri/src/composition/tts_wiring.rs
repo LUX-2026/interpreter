@@ -169,13 +169,15 @@ fn build_locals(_: &TtsLayout, _: i32) -> Locals {
 /// 旁听是否真的会出声（决定生命周期预热是否需要加载旁听方向的本地来源）。
 /// 听译文是独立开关 `listen.voice`，且打开后强制翻译字幕采集；默认两关：什么都不预热。
 fn listen_voice_enabled(cfg: &Config) -> bool {
-    cfg.get_bool("listen.voice").unwrap_or(false)
+    cfg.get_bool(ptt_core::cfg_keys::LISTEN_VOICE)
+        .unwrap_or(false)
 }
 
 /// 发言是否真的会出声（模式 B 全自动时判断是否在生命周期预热发言方向）。默认 `voice`。
 fn speak_voice_enabled(cfg: &Config) -> bool {
     matches!(
-        cfg.get_str("speak.output").unwrap_or("voice"),
+        cfg.get_str(ptt_core::cfg_keys::SPEAK_OUTPUT)
+            .unwrap_or("voice"),
         "voice" | "both"
     )
 }
@@ -408,7 +410,7 @@ impl TtsHub {
     }
 
     fn idle_unload_of(cfg: &Config) -> Option<Duration> {
-        cfg.get_i64("perf.idle_unload_min")
+        cfg.get_i64(ptt_core::cfg_keys::PERF_IDLE_UNLOAD_MIN)
             .filter(|m| *m > 0)
             .and_then(|m| u64::try_from(m).ok())
             .map(|m| Duration::from_secs(m.saturating_mul(60)))
@@ -426,7 +428,8 @@ impl TtsHub {
             RouterConfig::default(),
             Arc::new(MonoClock::new()),
         ));
-        EngineSynth::from_hub(hub).with_speed(cfg.get_f64("voice.speed").unwrap_or(1.0) as f32)
+        EngineSynth::from_hub(hub)
+            .with_speed(cfg.get_f64(ptt_core::cfg_keys::VOICE_SPEED).unwrap_or(1.0) as f32)
     }
 
     /// 配置指纹：`configure` 用它判断是否需要重应用 `apply_config`（排除 `voice.catchup.*`）。
@@ -446,15 +449,17 @@ impl TtsHub {
             idle_unload_min: Option<i64>,
         }
         let fp = TtsCfgFp {
-            engine: cfg.get_str("voice.engine"),
-            zh_engine: cfg.get_str("voice.zh_engine"),
-            en_engine: cfg.get_str("voice.en_engine"),
-            vctk_sid: cfg.get_i64("voice.vctk_sid"),
-            zh_kokoro_voice: cfg.get_str("voice.zh_kokoro_voice"),
-            en_kokoro_voice: cfg.get_str("voice.en_kokoro_voice"),
-            fixed_voice: cfg.get_str("voice.fixed_voice"),
-            speed_bits: cfg.get_f64("voice.speed").map_or(0, f64::to_bits),
-            idle_unload_min: cfg.get_i64("perf.idle_unload_min"),
+            engine: cfg.get_str(ptt_core::cfg_keys::VOICE_ENGINE),
+            zh_engine: cfg.get_str(ptt_core::cfg_keys::VOICE_ZH_ENGINE),
+            en_engine: cfg.get_str(ptt_core::cfg_keys::VOICE_EN_ENGINE),
+            vctk_sid: cfg.get_i64(ptt_core::cfg_keys::VOICE_VCTK_SID),
+            zh_kokoro_voice: cfg.get_str(ptt_core::cfg_keys::VOICE_ZH_KOKORO_VOICE),
+            en_kokoro_voice: cfg.get_str(ptt_core::cfg_keys::VOICE_EN_KOKORO_VOICE),
+            fixed_voice: cfg.get_str(ptt_core::cfg_keys::VOICE_FIXED_VOICE),
+            speed_bits: cfg
+                .get_f64(ptt_core::cfg_keys::VOICE_SPEED)
+                .map_or(0, f64::to_bits),
+            idle_unload_min: cfg.get_i64(ptt_core::cfg_keys::PERF_IDLE_UNLOAD_MIN),
         };
         let mut h = std::collections::hash_map::DefaultHasher::new();
         fp.hash(&mut h);
@@ -563,16 +568,20 @@ impl TtsHub {
     /// 判断某方向在 `warm_up` 时是否需要预热本地 TTS：
     /// 对应方向启用了语音输出，且（未走云端音到音 OR 开启了 `link.cloud.fallback_local` 明确预热备路）。
     fn should_warm_direction(cfg: &Config, dir: ptt_core::Direction) -> bool {
-        let fallback_local = cfg.get_bool("link.cloud.fallback_local").unwrap_or(true);
+        let fallback_local = cfg
+            .get_bool(ptt_core::cfg_keys::LINK_CLOUD_FALLBACK_LOCAL)
+            .unwrap_or(true);
         match dir {
             ptt_core::Direction::Listen => {
                 listen_voice_enabled(cfg)
-                    && (cfg.get_str("link.listen.scheme") != Some("cloud") || fallback_local)
+                    && (cfg.get_str(ptt_core::cfg_keys::LINK_LISTEN_SCHEME) != Some("cloud")
+                        || fallback_local)
             }
             ptt_core::Direction::Speak => {
                 matches!(cfg.speak_mode(), SpeakMode::Auto)
                     && speak_voice_enabled(cfg)
-                    && (cfg.get_str("link.speak.scheme") != Some("cloud") || fallback_local)
+                    && (cfg.get_str(ptt_core::cfg_keys::LINK_SPEAK_SCHEME) != Some("cloud")
+                        || fallback_local)
             }
         }
     }
@@ -584,11 +593,11 @@ impl TtsHub {
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
         if Self::should_warm_direction(&cfg, ptt_core::Direction::Listen) {
-            let mine = cfg.get_str("lang.mine").unwrap_or("zh");
+            let mine = cfg.get_str(ptt_core::cfg_keys::LANG_MINE).unwrap_or("zh");
             self.synth.warm_lang(mine);
         }
         if Self::should_warm_direction(&cfg, ptt_core::Direction::Speak) {
-            let peer = cfg.get_str("lang.peer").unwrap_or("en");
+            let peer = cfg.get_str(ptt_core::cfg_keys::LANG_PEER).unwrap_or("en");
             self.synth.warm_lang(peer);
         }
     }
@@ -686,7 +695,7 @@ pub(crate) fn tts_model_ids() -> Vec<String> {
         return Vec::new();
     };
     manifest
-        .get("models")
+        .get(ptt_core::cfg_keys::SECTION_MODELS)
         .and_then(serde_json::Value::as_array)
         .map(|models| {
             models

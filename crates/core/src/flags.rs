@@ -93,12 +93,15 @@ impl FeatureFlags {
         Self {
             minutes_enabled: b("llm.tasks.minutes.enabled", d.minutes_enabled),
             translate_mode: TaskMode::parse(
-                cfg.get_str("llm.tasks.translate.mode"),
+                cfg.get_str(crate::cfg_keys::LLM_TASKS_TRANSLATE_MODE),
                 d.translate_mode,
             ),
-            minutes_mode: TaskMode::parse(cfg.get_str("llm.tasks.minutes.mode"), d.minutes_mode),
+            minutes_mode: TaskMode::parse(
+                cfg.get_str(crate::cfg_keys::LLM_TASKS_MINUTES_MODE),
+                d.minutes_mode,
+            ),
             listen_speaks: b("listen.voice", d.listen_speaks),
-            diarization: match cfg.get_str("perf.diarization") {
+            diarization: match cfg.get_str(crate::cfg_keys::PERF_DIARIZATION) {
                 Some("high") => Diarization::High,
                 Some("mid") => Diarization::Mid,
                 Some("low") => Diarization::Low,
@@ -108,7 +111,7 @@ impl FeatureFlags {
             adaptive: b("perf.adaptive", d.adaptive),
             self_recognition: b("perf.self_recognition", d.self_recognition),
             prevent_idle_sleep: b("power.prevent_idle_sleep", d.prevent_idle_sleep),
-            disclosure: match cfg.get_str("speak.disclosure") {
+            disclosure: match cfg.get_str(crate::cfg_keys::SPEAK_DISCLOSURE) {
                 Some("auto") => Disclosure::Auto,
                 Some("off") => Disclosure::Off,
                 Some("ask") => Disclosure::Ask,

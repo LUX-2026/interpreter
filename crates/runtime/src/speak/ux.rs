@@ -42,11 +42,11 @@ impl UxCfg {
         Self {
             disclosure: cfg.feature_flags().disclosure,
             disclosure_text: cfg
-                .get_str("speak.disclosure_text")
+                .get_str(ptt_core::cfg_keys::SPEAK_DISCLOSURE_TEXT)
                 .unwrap_or_default()
                 .to_string(),
             normalize_numbers: cfg
-                .get_bool("audio.normalize_numbers")
+                .get_bool(ptt_core::cfg_keys::AUDIO_NORMALIZE_NUMBERS)
                 .unwrap_or(d.normalize_numbers),
             today: None,
         }

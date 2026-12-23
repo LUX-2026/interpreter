@@ -30,7 +30,8 @@ pub fn released_when(cfg: &ptt_core::Config, read_only: bool, flow_finished: boo
     // 只读（数据来自更新版本 / 迁移失败）：`onboarding.done` 不可信，按已 onboarded 放行采集与字幕。
     read_only
         || ptt_core::run::onboarding_capture_gate(
-            cfg.get_bool("onboarding.done").unwrap_or(false),
+            cfg.get_bool(ptt_core::cfg_keys::ONBOARDING_DONE)
+                .unwrap_or(false),
             flow_finished,
         )
 }

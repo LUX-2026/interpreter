@@ -213,7 +213,10 @@ pub fn refresh(
     let pending = pending_of(facts, speak_required);
     let done = facts.all_ok(speak_required);
     let before_pending = config.onboarding_pending();
-    let before_done = config.get().get_bool("onboarding.done").unwrap_or(false);
+    let before_done = config
+        .get()
+        .get_bool(ptt_core::cfg_keys::ONBOARDING_DONE)
+        .unwrap_or(false);
     let done_write = (before_done != done && (allow_done_downgrade || done)).then_some(done);
     if before_pending == pending && done_write.is_none() {
         return Ok(false);

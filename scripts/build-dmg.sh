@@ -993,8 +993,8 @@ preflight_common() {
   if [ "$(uname -s)" = "Darwin" ]; then
     ver="$(sw_vers -productVersion 2>/dev/null || echo 0)"
     major="${ver%%.*}"
-    if [ "${major:-0}" -lt 15 ]; then
-      pre_fail "系统 $ver 低于 15.0（最低支持版本）。"
+    if [ "${major:-0}" -lt 26 ]; then
+      pre_fail "系统 $ver 低于 26.0（最低支持版本）。"
     fi
   fi
   for tool in cargo pnpm codesign hdiutil security plutil shasum ditto file find; do

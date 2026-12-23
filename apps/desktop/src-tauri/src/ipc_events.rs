@@ -1030,7 +1030,7 @@ fn subtitle_gate_ctx(app: &AppHandle) -> (Option<u64>, bool, bool) {
     let sub_enabled = svc
         .config
         .get()
-        .get_bool("subtitle.enabled")
+        .get_bool(ptt_core::cfg_keys::SUBTITLE_ENABLED)
         .unwrap_or(true);
     (snap.session_id, sharing_hidden, sub_enabled)
 }

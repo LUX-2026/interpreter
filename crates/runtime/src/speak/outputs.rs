@@ -150,6 +150,17 @@ pub struct OutputStats {
     pub monitor_errors: AtomicU64,
 }
 
+/// 发言发声出口的强制装配契约（无 `Default`）：
+/// 任何构造 [`GatedOutput`] 的调用方必须显式接线虚拟麦、耳机监听、演练门控、自听状态与电平表，
+/// 漏接任一端口即在编译期失败。
+pub struct SpeakOutSink {
+    pub vmic: Arc<dyn VirtualMicSink>,
+    pub monitor: Option<Arc<dyn VirtualMicSink>>,
+    pub rehearsal: Arc<dyn RehearsalState>,
+    pub self_monitor: Arc<dyn SelfMonitorState>,
+    pub meter: Arc<dyn LevelMeter>,
+}
+
 /// 门控后的出口：对 actor 来说就是一个 `VirtualMicSink`。
 pub struct GatedOutput {
     vmic: Arc<dyn VirtualMicSink>,
@@ -166,31 +177,16 @@ pub struct GatedOutput {
 }
 
 impl GatedOutput {
-    pub fn new(vmic: Arc<dyn VirtualMicSink>, rehearsal: Arc<dyn RehearsalState>) -> Self {
+    pub fn new(sink: SpeakOutSink) -> Self {
         Self {
-            vmic,
-            monitor: None,
-            rehearsal,
-            self_monitor: Arc::new(NeverSelfMonitor),
-            meter: Arc::new(NoMeter),
+            vmic: sink.vmic,
+            monitor: sink.monitor,
+            rehearsal: sink.rehearsal,
+            self_monitor: sink.self_monitor,
+            meter: sink.meter,
             stats: Arc::new(OutputStats::default()),
             vmic_dirty: AtomicBool::new(false),
         }
-    }
-
-    pub fn with_monitor(mut self, m: Arc<dyn VirtualMicSink>) -> Self {
-        self.monitor = Some(m);
-        self
-    }
-
-    pub fn with_self_monitor(mut self, s: Arc<dyn SelfMonitorState>) -> Self {
-        self.self_monitor = s;
-        self
-    }
-
-    pub fn with_meter(mut self, m: Arc<dyn LevelMeter>) -> Self {
-        self.meter = m;
-        self
     }
 
     pub fn stats(&self) -> Arc<OutputStats> {
@@ -291,9 +287,13 @@ mod tests {
         let mon = Arc::new(WavSink::new(FMT));
         let flag = Arc::new(AtomicBool::new(false));
         let meter = Arc::new(Meter(Mutex::new(Vec::new())));
-        let g = GatedOutput::new(vmic.clone(), Arc::new(flag.clone()))
-            .with_monitor(mon.clone())
-            .with_meter(meter.clone());
+        let g = GatedOutput::new(SpeakOutSink {
+            vmic: vmic.clone(),
+            monitor: Some(mon.clone()),
+            rehearsal: Arc::new(flag.clone()),
+            self_monitor: Arc::new(NeverSelfMonitor),
+            meter: meter.clone(),
+        });
         (g, flag, vmic, mon, meter)
     }
 
@@ -304,9 +304,13 @@ mod tests {
         let vmic = Arc::new(WavSink::new(FMT));
         let mon = Arc::new(WavSink::new(FMT));
         let status = Arc::new(SelfMonitorStatus::new(true));
-        let g = GatedOutput::new(vmic.clone(), Arc::new(NeverRehearsal))
-            .with_monitor(mon.clone())
-            .with_self_monitor(status.clone());
+        let g = GatedOutput::new(SpeakOutSink {
+            vmic: vmic.clone(),
+            monitor: Some(mon.clone()),
+            rehearsal: Arc::new(NeverRehearsal),
+            self_monitor: status.clone(),
+            meter: Arc::new(NoMeter),
+        });
 
         // 配置开、但设备守卫未放行（外放/不可用）→ 不写监听。
         g.write(&[0.3, -0.2]).unwrap();
@@ -330,9 +334,13 @@ mod tests {
         let mon2 = Arc::new(WavSink::new(FMT));
         let rehearsal = Arc::new(AtomicBool::new(true));
         let off = Arc::new(SelfMonitorStatus::new(false));
-        let g2 = GatedOutput::new(vmic2, Arc::new(rehearsal))
-            .with_monitor(mon2.clone())
-            .with_self_monitor(off);
+        let g2 = GatedOutput::new(SpeakOutSink {
+            vmic: vmic2,
+            monitor: Some(mon2.clone()),
+            rehearsal: Arc::new(rehearsal),
+            self_monitor: off,
+            meter: Arc::new(NoMeter),
+        });
         g2.write(&[0.1]).unwrap();
         assert_eq!(mon2.samples().len(), 1, "演练监听不依赖自听配置");
     }
@@ -373,8 +381,13 @@ mod tests {
         for _ in 0..4 {
             let vmic = Arc::new(WavSink::new(FMT));
             let mon = Arc::new(WavSink::new(FMT));
-            let g = GatedOutput::new(vmic.clone(), Arc::new(Flip(AtomicU64::new(0))))
-                .with_monitor(mon.clone());
+            let g = GatedOutput::new(SpeakOutSink {
+                vmic: vmic.clone(),
+                monitor: Some(mon.clone()),
+                rehearsal: Arc::new(Flip(AtomicU64::new(0))),
+                self_monitor: Arc::new(NeverSelfMonitor),
+                meter: Arc::new(NoMeter),
+            });
             g.write(&[0.1, 0.2]).unwrap();
             let (v, m) = (vmic.samples().len(), mon.samples().len());
             assert!(

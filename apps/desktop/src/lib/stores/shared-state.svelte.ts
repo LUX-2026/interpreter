@@ -9,7 +9,7 @@ import { tauriQuickApi, tauriQuickEvents } from '$lib/quick/api';
 import { tauriSystemAdapter } from '$lib/system/adapter';
 import { SystemStore } from '$lib/system/store.svelte';
 import { deriveViewModel } from '$lib/system/view-model';
-import { ConfigStore } from './config.svelte';
+import { ConfigStore, getSharedConfigStore } from './config.svelte';
 import {
   affectsDerived,
   deriveSharedState,
@@ -117,16 +117,15 @@ export class SharedStateStore {
     });
     this.configStore =
       configStore ??
-      new ConfigStore(
-        {
-          getConfig: () => this.#api.getConfig(),
-          onConfigChanged: this.#api.onConfigChanged,
-        },
-        {
-          shouldReloadOnPaths: affectsDerived,
-          onSnapshot: () => this.#recompute(),
-        },
-      );
+      (api === tauriSharedStateApi
+        ? getSharedConfigStore()
+        : new ConfigStore(
+            {
+              getConfig: () => this.#api.getConfig(),
+              onConfigChanged: this.#api.onConfigChanged,
+            },
+            { shouldReloadOnPaths: affectsDerived },
+          ));
   }
 
   /** 应用一份配置快照，按当前 tray 重算。null = 没读到真值（unknown），不算 ready。 */
@@ -157,6 +156,7 @@ export class SharedStateStore {
         await this.#api.onSystemSnapshot((snap) => this.applySystemSnapshot(snap)),
       );
     }
+    this.#offs.push(this.configStore.subscribe(() => this.#recompute()));
     this.#offs.push(this.configStore.start());
     await this.configStore.whenStarted();
     if (this.#api.onFocus) {

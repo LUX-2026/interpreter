@@ -65,7 +65,11 @@ impl CuePlayer {
     pub fn on_phase(&self, prev: Phase, now: Phase) {
         let rec = |p| matches!(p, Phase::Capturing | Phase::Locked);
         let (was, is) = (rec(prev), rec(now));
-        if was == is || !(self.config)().get_bool("speak.cue_sound").unwrap_or(false) {
+        if was == is
+            || !(self.config)()
+                .get_bool(ptt_core::cfg_keys::SPEAK_CUE_SOUND)
+                .unwrap_or(false)
+        {
             return;
         }
         if self.block.as_ref().is_some_and(|b| b()) {

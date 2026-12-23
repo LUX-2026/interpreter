@@ -7,6 +7,7 @@
 
 pub mod backlog;
 pub mod catchup;
+pub mod cfg_keys;
 pub mod config;
 pub mod config_io;
 pub mod diagnostics;

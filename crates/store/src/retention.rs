@@ -45,7 +45,7 @@ impl RetentionPolicy {
     /// 由会话创建时写入 `sessions.no_save`，不在此处。
     pub fn from_config(cfg: &Config) -> Self {
         let d = Self::default();
-        let days = match cfg.get("privacy.retention_days") {
+        let days = match cfg.get(ptt_core::cfg_keys::PRIVACY_RETENTION_DAYS) {
             Some(v) if v.is_null() => None,
             Some(v) => v
                 .as_u64()
@@ -55,13 +55,13 @@ impl RetentionPolicy {
             None => d.history_days,
         };
         let hours = cfg
-            .get_i64("privacy.audio_retention_hours")
+            .get_i64(ptt_core::cfg_keys::PRIVACY_AUDIO_RETENTION_HOURS)
             .and_then(|n| u32::try_from(n).ok())
             .filter(|n| (1..=168).contains(n))
             .unwrap_or(d.audio_hours);
         Self {
             save_history: cfg
-                .get_bool("privacy.save_history")
+                .get_bool(ptt_core::cfg_keys::PRIVACY_SAVE_HISTORY)
                 .unwrap_or(d.save_history),
             history_days: days,
             audio_hours: hours,

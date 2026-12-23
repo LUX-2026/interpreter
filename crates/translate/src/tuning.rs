@@ -74,7 +74,7 @@ pub fn retry_policy(max_retries: i64) -> RetryPolicy {
 /// `llm.tasks.translate.timeout_s`（夹到 3..=60）。
 pub fn translate_timeout(cfg: &Config) -> Duration {
     let s = cfg
-        .get_i64("llm.tasks.translate.timeout_s")
+        .get_i64(ptt_core::cfg_keys::LLM_TASKS_TRANSLATE_TIMEOUT_S)
         .unwrap_or(DEFAULT_TIMEOUT_S as i64)
         .clamp(3, 60);
     Duration::from_secs(u64::try_from(s).unwrap_or(DEFAULT_TIMEOUT_S))
@@ -110,20 +110,23 @@ pub struct TranslateTuning {
 impl TranslateTuning {
     pub fn from_config(cfg: &Config) -> Self {
         Self {
-            retry: retry_policy(cfg.get_i64("translate.max_retries").unwrap_or(2)),
+            retry: retry_policy(
+                cfg.get_i64(ptt_core::cfg_keys::TRANSLATE_MAX_RETRIES)
+                    .unwrap_or(2),
+            ),
             timeout: translate_timeout(cfg),
             unit_hint: cfg
-                .get_str("translate.unit_hint")
+                .get_str(ptt_core::cfg_keys::TRANSLATE_UNIT_HINT)
                 .and_then(UnitHint::parse)
                 .unwrap_or(UnitHint::Auto),
             merge_short: cfg
-                .get_bool("translate.backlog.merge_short")
+                .get_bool(ptt_core::cfg_keys::TRANSLATE_BACKLOG_MERGE_SHORT)
                 .unwrap_or(true),
             fast_model: cfg
-                .get_str("translate.backlog.fast_model")
+                .get_str(ptt_core::cfg_keys::TRANSLATE_BACKLOG_FAST_MODEL)
                 .and_then(parse_fast_model),
             lag_hint_s: cfg
-                .get_f64("translate.backlog.lag_hint_s")
+                .get_f64(ptt_core::cfg_keys::TRANSLATE_BACKLOG_LAG_HINT_S)
                 .unwrap_or(6.0)
                 .clamp(2.0, 30.0),
         }
@@ -132,7 +135,10 @@ impl TranslateTuning {
 
 /// `llm.backends`（不含 api_key；密钥由调用方从配置/`SecretStore` 单独取）。名字排序，便于稳定输出。
 pub fn backend_specs(cfg: &Config) -> Vec<BackendSpec> {
-    let Some(map) = cfg.get("llm.backends").and_then(|v| v.as_object()) else {
+    let Some(map) = cfg
+        .get(ptt_core::cfg_keys::SECTION_LLM_BACKENDS)
+        .and_then(|v| v.as_object())
+    else {
         return Vec::new();
     };
     let mut out: Vec<BackendSpec> = map
@@ -174,7 +180,9 @@ pub fn task_routes(cfg: &Config) -> Vec<(Task, TaskRoute)> {
             continue;
         }
         let follow = match task {
-            Task::Minutes => cfg.get_bool("llm.tasks.minutes.follow") == Some(true),
+            Task::Minutes => {
+                cfg.get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_FOLLOW) == Some(true)
+            }
             Task::Translate | Task::Background | Task::Summary => false,
         };
         if follow {
@@ -206,16 +214,17 @@ pub fn task_routes(cfg: &Config) -> Vec<(Task, TaskRoute)> {
 
 /// `llm.budget` → 预算配置（元 → 微元由 [`BudgetConfig::from_yuan`] 完成）。
 pub fn budget_config(cfg: &Config) -> BudgetConfig {
-    let on_cap = match cfg.get_str("llm.budget.on_cap") {
+    let on_cap = match cfg.get_str(ptt_core::cfg_keys::LLM_BUDGET_ON_CAP) {
         Some("source_only") => OnCap::SourceOnly,
         Some("stop") => OnCap::Stop,
         _ => OnCap::Continue,
     };
     BudgetConfig::from_yuan(
-        cfg.get_f64("llm.budget.daily_cap"),
-        cfg.get_f64("llm.budget.monthly_cap"),
+        cfg.get_f64(ptt_core::cfg_keys::LLM_BUDGET_DAILY_CAP),
+        cfg.get_f64(ptt_core::cfg_keys::LLM_BUDGET_MONTHLY_CAP),
         on_cap,
-        cfg.get_f64("llm.budget.warn_ratio").unwrap_or(0.8),
+        cfg.get_f64(ptt_core::cfg_keys::LLM_BUDGET_WARN_RATIO)
+            .unwrap_or(0.8),
     )
 }
 
@@ -224,8 +233,13 @@ pub fn budget_config(cfg: &Config) -> BudgetConfig {
 pub fn router_config(cfg: &Config) -> RouterConfig {
     RouterConfig {
         tasks: task_routes(cfg),
-        never_cloud_fallback: cfg.get_bool("llm.never_cloud_fallback").unwrap_or(false),
-        retry: retry_policy(cfg.get_i64("translate.max_retries").unwrap_or(2)),
+        never_cloud_fallback: cfg
+            .get_bool(ptt_core::cfg_keys::LLM_NEVER_CLOUD_FALLBACK)
+            .unwrap_or(false),
+        retry: retry_policy(
+            cfg.get_i64(ptt_core::cfg_keys::TRANSLATE_MAX_RETRIES)
+                .unwrap_or(2),
+        ),
         ..RouterConfig::default()
     }
 }

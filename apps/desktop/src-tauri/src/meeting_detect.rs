@@ -121,7 +121,7 @@ pub fn spawn(app: &tauri::AppHandle) {
                 .services()
                 .config
                 .get()
-                .get_bool("meeting_detect.enabled")
+                .get_bool(ptt_core::cfg_keys::MEETING_DETECT_ENABLED)
                 .unwrap_or(false);
             let own = state.snapshot().session_id.is_some();
             let p = Arc::clone(&probe);
@@ -219,7 +219,7 @@ pub fn spawn_selftest_probe(app: &tauri::AppHandle) {
                 .services()
                 .config
                 .get()
-                .get_bool("meeting_detect.enabled")
+                .get_bool(ptt_core::cfg_keys::MEETING_DETECT_ENABLED)
                 .unwrap_or(false);
             let p = Arc::clone(&probe);
             let mut e = std::mem::take(&mut edges);

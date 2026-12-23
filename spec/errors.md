@@ -6,7 +6,7 @@
 
 | code | 触发 | user_message | 按钮 | 自动重试 |
 |---|---|---|---|---|
-| E_OS_TOO_OLD | macOS < 15.0（**不是运行时门禁**） | —（不弹、不阻断） | — | 否 |
+| E_OS_TOO_OLD | macOS < 26.0（**不是运行时门禁**） | —（不弹、不阻断） | — | 否 |
 | E_PERM_MIC | 麦克风被拒 | 没有麦克风权限，无法录你的声音 | 打开系统设置 | 否 |
 | E_PERM_SYSAUDIO | 系统音频未授权/静音 5s | 听不到会议声音，可能未授权系统音频录制 | 打开系统设置 / 重新检测 | 否 |
 | E_PERM_REVOKED | 运行中权限被撤销 | 权限已被关闭，旁听已暂停 | 打开系统设置 | 否 |
@@ -58,7 +58,7 @@
 | E_LAN_CAPTIONS_FAIL | 局域网字幕页（同网络看字幕）本地服务起不来：端口被占用 / 找不到局域网地址 / 绑定被拒 / 其它绑定失败 / 访问令牌生成失败；`detail.reason` 取 `port_in_use` / `no_lan_address` / `bind_denied` / `bind_failed` / `token_failed` | 同网络看字幕没能打开 | 重试 | 否 |
 | E_INTERNAL | 其它 | 出了点问题 | 导出诊断 | 否 |
 
-注（「系统太旧」定一处）：系统版本门禁**只靠 `Info.plist` 的 `LSMinimumSystemVersion=15.0`**，低于该版本的 Finder 直接拒绝启动。运行时不弹任何“系统太旧”对话框、不阻断（应用本来起不来）；运行时读到低于 15.0 时**只写一条 `tracing::warn` 日志**（含实际版本号，供诊断），`E_OS_TOO_OLD` 仅保留为诊断包里的日志码/枚举值，`user_message` 与按钮恒空。打包侧同口径见 `spec/packaging.md`。`errors.md` 是这条口径的唯一出处，packaging 只引用不另立规则。
+注（「系统太旧」定一处）：系统版本门禁**只靠 `Info.plist` 的 `LSMinimumSystemVersion=26.0`**，低于该版本的 Finder 直接拒绝启动。运行时不弹任何“系统太旧”对话框、不阻断（应用本来起不来）；运行时读到低于 26.0 时**只写一条 `tracing::warn` 日志**（含实际版本号，供诊断），`E_OS_TOO_OLD` 仅保留为诊断包里的日志码/枚举值，`user_message` 与按钮恒空。打包侧同口径见 `spec/packaging.md`。`errors.md` 是这条口径的唯一出处，packaging 只引用不另立规则。
 
 注（错误归因）：`E_DRIVER_ABSENT` 只用于“驱动不在盘上/未安装”；驱动已在但系统未枚举到（已安装未加载）一律 `E_DRIVER_NOT_LOADED`，文案与出口不得写“去安装”。朗读输出打不开 / 设备中途断开一律 `E_DEVICE_LOST`，不得报 `E_TTS_FAIL`；`E_TTS_FAIL` 只用于合成本身失败，且不得声称“已改用系统声音”（除非确实切换了）。
 

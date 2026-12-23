@@ -1090,7 +1090,7 @@ mod tests {
             ("os_unsupported", None),
             "不跑任何探测，也就不给档位"
         );
-        let ok = bench_report(&hw(OsVersion::new(15, 0, 0)), None, &rules);
+        let ok = bench_report(&hw(OsVersion::new(26, 0, 0)), None, &rules);
         assert_eq!(ok.outcome, "passed");
         assert_eq!(ok.tier.as_deref(), Some("A"));
         assert!(!ok.measured);

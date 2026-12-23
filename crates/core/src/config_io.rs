@@ -183,7 +183,10 @@ pub fn config_import(current: &Config, text: &str) -> ImportOutcome {
     migrate::apply_background_task_removal(&mut value);
     let secrets_ignored = drop_secrets(&mut value);
 
-    let ver = match value.get("schema_version").and_then(Value::as_u64) {
+    let ver = match value
+        .get(crate::cfg_keys::SCHEMA_VERSION)
+        .and_then(Value::as_u64)
+    {
         Some(n) => match u32::try_from(n) {
             Ok(n) => n,
             Err(_) => return reject("设置版本号不正确，可能不是本软件导出的文件。"),
@@ -317,14 +320,19 @@ fn backends_missing_key(cfg: &Config) -> Vec<String> {
         })
         .unwrap_or_default();
 
-    let cloud_active = cfg.get_str("link.listen.scheme") == Some("cloud")
-        || cfg.get_str("link.speak.scheme") == Some("cloud");
+    let cloud_active = cfg.get_str(crate::cfg_keys::LINK_LISTEN_SCHEME) == Some("cloud")
+        || cfg.get_str(crate::cfg_keys::LINK_SPEAK_SCHEME) == Some("cloud");
     if cloud_active {
-        match cfg.get_str("link.cloud.provider").unwrap_or("gemini") {
+        match cfg
+            .get_str(crate::cfg_keys::LINK_CLOUD_PROVIDER)
+            .unwrap_or("gemini")
+        {
             "gemini" => {
-                let auth = cfg.get_str("link.cloud.gemini.auth").unwrap_or("adc");
+                let auth = cfg
+                    .get_str(crate::cfg_keys::LINK_CLOUD_GEMINI_AUTH)
+                    .unwrap_or("adc");
                 let key = cfg
-                    .get_str("link.cloud.gemini.api_key")
+                    .get_str(crate::cfg_keys::LINK_CLOUD_GEMINI_API_KEY)
                     .unwrap_or("")
                     .trim();
                 if auth == "api_key" && key.is_empty() {
@@ -333,15 +341,15 @@ fn backends_missing_key(cfg: &Config) -> Vec<String> {
             }
             "doubao" => {
                 let api = cfg
-                    .get_str("link.cloud.doubao.api_key")
+                    .get_str(crate::cfg_keys::LINK_CLOUD_DOUBAO_API_KEY)
                     .unwrap_or("")
                     .trim();
                 let app = cfg
-                    .get_str("link.cloud.doubao.app_key")
+                    .get_str(crate::cfg_keys::LINK_CLOUD_DOUBAO_APP_KEY)
                     .unwrap_or("")
                     .trim();
                 let access = cfg
-                    .get_str("link.cloud.doubao.access_key")
+                    .get_str(crate::cfg_keys::LINK_CLOUD_DOUBAO_ACCESS_KEY)
                     .unwrap_or("")
                     .trim();
                 let has_cred = !api.is_empty() || (!app.is_empty() && !access.is_empty());

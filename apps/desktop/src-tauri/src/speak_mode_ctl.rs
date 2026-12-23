@@ -54,7 +54,10 @@ impl AppState {
             let mut v = cur.as_value().clone();
             v["speak"]["mode"] = json!(mode.as_str());
             if mode == SpeakMode::Hold
-                && matches!(cur.get_str("speak.trigger"), Some("live" | "off"))
+                && matches!(
+                    cur.get_str(ptt_core::cfg_keys::SPEAK_TRIGGER),
+                    Some("live" | "off")
+                )
             {
                 v["speak"]["trigger"] = json!("hold");
             }

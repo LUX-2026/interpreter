@@ -7,17 +7,17 @@ pnpm -C apps/desktop install --frozen-lockfile
 SHERPA_ONNX_ARCHIVE_DIR=<离线缓存目录> pnpm -C apps/desktop tauri build --target universal-apple-darwin
 ```
 sherpa-onnx 静态库需 x86_64 与 arm64 各一份，缺则分别 `cargo build --target` 后 `lipo -create`；仍不行则出两个 dmg。
-系统翻译 helper（`binaries/system-mt-helper`）同理：`build-system-mt-helper.sh universal-apple-darwin` 必须分别用 `swiftc -target arm64-apple-macosx15.0` 与 `-target x86_64-apple-macosx15.0` 各编一份，再 `lipo -create`；`build-dmg.sh` 构建后用 `lipo -archs` 断言产物包含目标架构（universal 缺一即失败，不静默）。crates 源默认 crates.io；网络受限时可在本机 `~/.cargo/config.toml` 自行配置镜像，不写入仓库。
+系统翻译 helper（`binaries/system-mt-helper`）同理：`build-system-mt-helper.sh universal-apple-darwin` 必须分别用 `swiftc -target arm64-apple-macosx26.0` 与 `-target x86_64-apple-macosx26.0` 各编一份，再 `lipo -create`；`build-dmg.sh` 构建后用 `lipo -archs` 断言产物包含目标架构（universal 缺一即失败，不静默）。crates 源默认 crates.io；网络受限时可在本机 `~/.cargo/config.toml` 自行配置镜像，不写入仓库。
 
 ## Info.plist 与权限（开发直接照写）
-落地方式：`apps/desktop/src-tauri/Info.plist`（plist 文件，Tauri 与默认 Info.plist 合并）由 `tauri.conf.json` 的 `bundle.macOS.infoPlist`（值是**文件路径**，不是内联键值）引用；`minimumSystemVersion=15.0` 生成 `LSMinimumSystemVersion`；`entitlements` 指向 `src-tauri/Entitlements.plist`，`hardenedRuntime:false`。`build-dmg.sh` 构建后用 `plutil` 复核 bundle id 与两条用途描述。当前 Info.plist 含：`NSMicrophoneUsageDescription`、`NSAudioCaptureUsageDescription`、`NSLocalNetworkUsageDescription`（同网络看字幕）、`LSUIElement`、`NSHighResolutionCapable`；`NSAppleEventsUsageDescription` 暂不加（见下表“可能多余”，实测需要再加）。
+落地方式：`apps/desktop/src-tauri/Info.plist`（plist 文件，Tauri 与默认 Info.plist 合并）由 `tauri.conf.json` 的 `bundle.macOS.infoPlist`（值是**文件路径**，不是内联键值）引用；`minimumSystemVersion=26.0` 生成 `LSMinimumSystemVersion`；`entitlements` 指向 `src-tauri/Entitlements.plist`，`hardenedRuntime:false`。`build-dmg.sh` 构建后用 `plutil` 复核 bundle id 与两条用途描述。当前 Info.plist 含：`NSMicrophoneUsageDescription`、`NSAudioCaptureUsageDescription`、`NSLocalNetworkUsageDescription`（同网络看字幕）、`LSUIElement`、`NSHighResolutionCapable`；`NSAppleEventsUsageDescription` 暂不加（见下表“可能多余”，实测需要再加）。
 | 键 | 值（用户可见文案） | 用途 |
 |---|---|---|
 | `NSMicrophoneUsageDescription` | 用于录下你说的话并翻译（默认只在本机处理；启用云端实时同传时会上传音频） | 麦克风（说话链路） |
-| `NSAudioCaptureUsageDescription` | 用于听取会议声音并生成字幕（默认只在本机处理；启用云端实时同传时会上传音频） | Core Audio tap 系统音频录制（v1 运行环境 macOS ≥15.0） |
+| `NSAudioCaptureUsageDescription` | 用于听取会议声音并生成字幕（默认只在本机处理；启用云端实时同传时会上传音频） | Core Audio tap 系统音频录制（v1 运行环境 macOS ≥26.0） |
 | `NSLocalNetworkUsageDescription` | 用于让同一网络下的手机查看字幕（只传文字） | 同网络看字幕（局域网字幕页；默认关，仅本机局域网传文本） |
 | `LSUIElement` | `true`（菜单栏常驻，无 Dock 图标；主窗口打开时临时切 Regular） | Accessory 策略 |
-| `LSMinimumSystemVersion` | `15.0` | 低于此系统 Finder 即拒绝启动。**这是「系统太旧」的唯一门禁**；运行时不弹窗、不阻断，只记一条 warn 日志（口径见 `spec/errors.md` E_OS_TOO_OLD 注） |
+| `LSMinimumSystemVersion` | `26.0` | 低于此系统 Finder 即拒绝启动。**这是「系统太旧」的唯一门禁**；运行时不弹窗、不阻断，只记一条 warn 日志（口径见 `spec/errors.md` E_OS_TOO_OLD 注） |
 | `NSAppleEventsUsageDescription` | （不添加） | **不需要**：虚拟声卡安装由 macOS 系统安装器完成，软件不代执行、不重启音频服务，不再需要向其他应用发 Apple Event |
 | `NSHighResolutionCapable` | `true` | — |
 
@@ -39,7 +39,7 @@ sherpa-onnx 静态库需 x86_64 与 arm64 各一份，缺则分别 `cargo build 
 - `hdiutil create -volname 同传箱 -srcfolder dist/<pack>/stage -format UDZO dist/<pack>/TongChuanXiang-<ver>-<pack>-<arch>.dmg`；生成同名 `.sha256`。文件名与输出目录按包区分，见下节。
 - **DMG 根目录**：`同传箱.app`、指向 `/Applications` 的快捷方式、《首次打开.txt》。说明文件源为仓库 `assets/首次打开.txt`，`build-dmg.sh` 在 `hdiutil create` 前复制进 staging；`verify-dmg.sh` 挂载后断言快捷方式存在、说明文件非空且与源文件逐字一致。DMG 窗口背景与布局不在 v1。
 - **发布页**：正文由 `.github/release-footer.md` 渲染，含两个 DMG、各自同名 `.sha256`、≤3 条本版变更、首次打开三步、升级三步与已知限制；`release.yml` 渲染后断言占位符不残留、摘要非空。
-- **首次打开与升级（四处同一套文字：发布页、README、`docs/pitfalls.md`、DMG 内《首次打开.txt》）**：① 打开 DMG，把「同传箱」拖进「应用程序」；② 从「应用程序」打开；系统拦一次时，去 系统设置 → 隐私与安全性 → 「仍要打开」；③ 授予麦克风与「屏幕与系统音频录制」。升级：退出同传箱 → 打开新 DMG，把「同传箱」拖进「应用程序」替换旧版本 → 按首次打开的第 2 步再放行一次。权限名称以 `apps/desktop/src-tauri/Info.plist` 的三条用途说明为准；系统弹窗的实际名称需在 macOS 15.0 干净机器上核对。
+- **首次打开与升级（四处同一套文字：发布页、README、`docs/pitfalls.md`、DMG 内《首次打开.txt》）**：① 打开 DMG，把「同传箱」拖进「应用程序」；② 从「应用程序」打开；系统拦一次时，去 系统设置 → 隐私与安全性 → 「仍要打开」；③ 授予麦克风与「屏幕与系统音频录制」。升级：退出同传箱 → 打开新 DMG，把「同传箱」拖进「应用程序」替换旧版本 → 按首次打开的第 2 步再放行一次。权限名称以 `apps/desktop/src-tauri/Info.plist` 的三条用途说明为准；系统弹窗的实际名称需在 macOS 26.0 干净机器上核对。
 - **不做 Developer ID 签名与公证**（C7），保留 ad-hoc 或固定自签证书的本地签名；**不做自动更新与检查更新**，关于页不新增网络请求。
 
 ## 模型清单契约 v2

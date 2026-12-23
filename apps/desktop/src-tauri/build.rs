@@ -49,9 +49,9 @@ fn ensure_system_mt_helper() {
         return;
     }
     let arch = if target.starts_with("x86_64") {
-        "x86_64-apple-macos15.0"
+        "x86_64-apple-macos26.0"
     } else {
-        "arm64-apple-macos15.0"
+        "arm64-apple-macos26.0"
     };
     let _ = std::fs::create_dir_all(&dir);
     let status = Command::new("xcrun")

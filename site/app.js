@@ -784,6 +784,16 @@
     });
   }
 
+  function minMacOsLabel(tagName) {
+    const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(String(tagName || '').trim());
+    if (!m) return null;
+    const maj = Number(m[1]);
+    const min = Number(m[2]);
+    const pat = Number(m[3]);
+    if (maj === 0 && min === 0 && pat < 2) return 'macOS 15.0+';
+    return 'macOS 26.0+';
+  }
+
   function renderLatestRelease(rel) {
     const assets = rel.assets || [];
     const rec = pickDmg(assets, 'recommended');
@@ -792,8 +802,13 @@
     const primary = rec || min || anyDmg;
 
     const staleTag = lastLatestStale ? (currentLang === 'en' ? ' (cached)' : '（缓存）') : '';
-    document.getElementById('hero-version').textContent = `macOS 15.0+ · Universal · ${rel.tag_name}`;
-    document.getElementById('mobile-bar-ver').textContent = `${rel.tag_name} · macOS 15.0+`;
+    const minOs = minMacOsLabel(rel.tag_name);
+    document.getElementById('hero-version').textContent = minOs
+      ? `${minOs} · Universal · ${rel.tag_name}`
+      : `Universal · ${rel.tag_name}`;
+    document.getElementById('mobile-bar-ver').textContent = minOs
+      ? `${rel.tag_name} · ${minOs}`
+      : `${rel.tag_name}`;
     document.getElementById('dl-subtitle').textContent =
       currentLang === 'en'
         ? `Latest release: ${rel.tag_name} (published ${formatDate(rel.published_at)})${staleTag}`

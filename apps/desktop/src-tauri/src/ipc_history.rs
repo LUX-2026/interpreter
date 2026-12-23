@@ -190,11 +190,14 @@ pub async fn session_summary_generate(
         let has_provider = resolved.is_some();
         let provider = resolved
             .or_else(|| {
-                cfg.get_str("llm.tasks.translate.primary")
+                cfg.get_str(ptt_core::cfg_keys::LLM_TASKS_TRANSLATE_PRIMARY)
                     .map(str::to_string)
             })
             .unwrap_or_default();
-        let lang = cfg.get_str("lang.mine").unwrap_or("zh").to_string();
+        let lang = cfg
+            .get_str(ptt_core::cfg_keys::LANG_MINE)
+            .unwrap_or("zh")
+            .to_string();
         (lines, provider, lang, has_provider)
     };
     let valid: Vec<i64> = lines.iter().map(|l| l.id).collect();

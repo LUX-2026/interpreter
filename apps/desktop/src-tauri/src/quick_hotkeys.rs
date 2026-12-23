@@ -143,7 +143,7 @@ impl SceneHotkeys {
     fn desired(cfg: &Config) -> Vec<(String, String, SceneKey)> {
         let mut v = vec![(
             "scene_next".to_string(),
-            cfg.get_str("hotkeys.scene_next")
+            cfg.get_str(ptt_core::cfg_keys::HOTKEYS_SCENE_NEXT)
                 .unwrap_or(crate::meeting_ux::default_hotkey("scene_next"))
                 .to_string(),
             SceneKey::Next,

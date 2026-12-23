@@ -35,7 +35,7 @@ pub const TICK_EVERY: Duration = Duration::from_millis(250);
 pub fn gate_cfg_from_config(cfg: &Config, trigger: Trigger) -> GateCfg {
     let base = GateCfg {
         system_cooldown_ms: cfg
-            .get_i64("audio.cooldown_ms")
+            .get_i64(ptt_core::cfg_keys::AUDIO_COOLDOWN_MS)
             .and_then(|n| u64::try_from(n).ok())
             .unwrap_or(400),
         ..GateCfg::default()

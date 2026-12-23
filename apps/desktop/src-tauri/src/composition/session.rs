@@ -131,20 +131,27 @@ impl SessionCore {
 
     /// 配置里的运行总闸（旧配置缺键按 `true`，U-12）。
     fn run_of(cfg: &Config) -> bool {
-        cfg.get_bool("run.enabled").unwrap_or(true)
+        cfg.get_bool(ptt_core::cfg_keys::RUN_ENABLED)
+            .unwrap_or(true)
     }
 
     /// 听侧消费者并集（U-18：运行开但全关仍不采集）。翻译字幕真值由 `listen.enabled`（意愿）
     /// 与依赖（`listen.voice` / 及时总结）共同决定，见 `Consumers::subtitle_effective`。
     fn consumers_of(&self, cfg: &Config) -> Consumers {
         Consumers {
-            listen: cfg.get_bool("listen.enabled").unwrap_or(false),
-            listen_voice: cfg.get_bool("listen.voice").unwrap_or(false),
+            listen: cfg
+                .get_bool(ptt_core::cfg_keys::LISTEN_ENABLED)
+                .unwrap_or(false),
+            listen_voice: cfg
+                .get_bool(ptt_core::cfg_keys::LISTEN_VOICE)
+                .unwrap_or(false),
             // 记录**不是**启动采集的消费者（G07：开始记录本身不拉起采集）。
             // 记录开着时收起字幕要保持采集见 `record_keeps_capture`。
             record: false,
             minutes: self.session_id.is_some()
-                && cfg.get_bool("llm.tasks.minutes.enabled").unwrap_or(false),
+                && cfg
+                    .get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_ENABLED)
+                    .unwrap_or(false),
         }
     }
 

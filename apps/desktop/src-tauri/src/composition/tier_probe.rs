@@ -37,22 +37,22 @@ pub fn record_startup_tier(config: &ConfigService, hw: &HardwareInfo) -> Detecte
         source = detected.basis.as_str(),
         "startup tier"
     );
-    if cfg.get_str("device.detected_tier") != Some(detected.tier.as_str()) {
+    if cfg.get_str(ptt_core::cfg_keys::DEVICE_DETECTED_TIER) != Some(detected.tier.as_str()) {
         let mut patch =
             serde_json::json!({ "device": { "detected_tier": detected.tier.as_str() } });
         // §4：首次探测才能真正应用「A/B 8 轮、C 5 轮」——schema 默认只能写一个值，档位默认此前
         // 只喂给报告。只在这个时刻、且存储值仍是 schema 默认（8/1200，= 用户没设过）时补写；
         // 用户改过的值原样保留。写入后文件即生效值，读时不再覆盖。
         let defaults = ptt_core::Config::default();
-        let default_turns = defaults.get_i64("llm.tasks.translate.ctx_turns");
-        let default_chars = defaults.get_i64("llm.tasks.translate.ctx_max_chars");
+        let default_turns = defaults.get_i64(ptt_core::cfg_keys::LLM_TASKS_TRANSLATE_CTX_TURNS);
+        let default_chars = defaults.get_i64(ptt_core::cfg_keys::LLM_TASKS_TRANSLATE_CTX_MAX_CHARS);
         let tier_c = detected.tier.as_str() == "C";
         let tier_turns = ptt_core::config::context_turns_for_tier(tier_c);
         let tier_chars = ptt_core::config::derive_context_chars(tier_turns);
         let tier_turns = i64::try_from(tier_turns).unwrap_or_default();
         let tier_chars = i64::try_from(tier_chars).unwrap_or_default();
-        if cfg.get_i64("llm.tasks.translate.ctx_turns") == default_turns
-            && cfg.get_i64("llm.tasks.translate.ctx_max_chars") == default_chars
+        if cfg.get_i64(ptt_core::cfg_keys::LLM_TASKS_TRANSLATE_CTX_TURNS) == default_turns
+            && cfg.get_i64(ptt_core::cfg_keys::LLM_TASKS_TRANSLATE_CTX_MAX_CHARS) == default_chars
             && (Some(tier_turns) != default_turns || Some(tier_chars) != default_chars)
         {
             patch["llm"] = serde_json::json!({
@@ -275,7 +275,7 @@ mod tests {
         assert_eq!(log.matches("E_OS_TOO_OLD").count(), 1, "{log}");
         let have = format!("{}.{}.{}", old.os.major, old.os.minor, old.os.patch);
         assert!(log.contains(&have), "要带实际版本号 {have}：{log}");
-        assert!(log.contains("15.0.0"), "要带最低支持版本：{log}");
+        assert!(log.contains("26.0.0"), "要带最低支持版本：{log}");
     }
 
     #[test]
@@ -310,6 +310,6 @@ mod tests {
             record_startup_tier(&c, &hw(Chip::AppleSilicon, 16))
         });
         let log = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
-        assert!(!log.contains("E_OS_TOO_OLD"), "15.0+ 不得有版本告警：{log}");
+        assert!(!log.contains("E_OS_TOO_OLD"), "26.0+ 不得有版本告警：{log}");
     }
 }

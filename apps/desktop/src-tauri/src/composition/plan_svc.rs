@@ -129,7 +129,7 @@ pub fn ensure_writable(config: &ConfigService) -> Result<(), PlanError> {
 pub fn effective(config: &Config, manifest: &Manifest, pack: Pack) -> EffectivePlan {
     let mut plan_repaired = false;
     let stored_kind = config
-        .get("models.plan")
+        .get(ptt_core::cfg_keys::MODELS_PLAN)
         .and_then(Value::as_str)
         .and_then(PlanKind::from_key)
         .unwrap_or_else(|| {
@@ -150,7 +150,7 @@ pub fn effective(config: &Config, manifest: &Manifest, pack: Pack) -> EffectiveP
     let mut slots = match kind.profile() {
         Some(name) => profile_slots(manifest, name),
         None => {
-            let stored = slot_map(config.get("models.slots"));
+            let stored = slot_map(config.get(ptt_core::cfg_keys::SECTION_MODELS_SLOTS));
             let before = stored.len();
             let (kept, _) = filter_slots(manifest, stored);
             plan_repaired |= kept.len() < before;
@@ -165,7 +165,7 @@ pub fn effective(config: &Config, manifest: &Manifest, pack: Pack) -> EffectiveP
         plan_repaired = true;
     }
 
-    let preferences_stored = slot_map(config.get("models.preferences"));
+    let preferences_stored = slot_map(config.get(ptt_core::cfg_keys::SECTION_MODELS_PREFERENCES));
     let (preferences, preferences_repaired) =
         filter_preferences(manifest, &slots, preferences_stored);
 
@@ -253,7 +253,7 @@ pub fn set_plan(
     .map_err(|_| PlanError::Invalid)?;
 
     let cfg = config.get();
-    let preferences_stored = slot_map(cfg.get("models.preferences"));
+    let preferences_stored = slot_map(cfg.get(ptt_core::cfg_keys::SECTION_MODELS_PREFERENCES));
     let (preferences, preferences_repaired) =
         filter_preferences(manifest, &slots, preferences_stored);
     if !preferences_repaired.is_empty() {
@@ -356,7 +356,11 @@ pub fn prepare_delete(
         return Err(PlanError::CoreRequired);
     }
 
-    let old_models = config.get().get("models").cloned().unwrap_or(Value::Null);
+    let old_models = config
+        .get()
+        .get(ptt_core::cfg_keys::SECTION_MODELS)
+        .cloned()
+        .unwrap_or(Value::Null);
     let in_plan: Vec<Slot> = e
         .slots
         .iter()
@@ -609,7 +613,11 @@ pub fn models_value(e: &EffectivePlan) -> Value {
 }
 
 fn stored_models(config: &ConfigService) -> Value {
-    config.get().get("models").cloned().unwrap_or(Value::Null)
+    config
+        .get()
+        .get(ptt_core::cfg_keys::SECTION_MODELS)
+        .cloned()
+        .unwrap_or(Value::Null)
 }
 
 /// 精确替换 `models` 段，并在同一次配置写入里合并 `voice.<lang>_engine` 补丁。

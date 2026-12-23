@@ -175,14 +175,16 @@ pub fn sanitize_background(s: &str) -> String {
 /// 自动段（模型维护）尚无落点，暂不注入。
 pub fn background_of(cfg: &ptt_core::Config) -> Option<String> {
     if !cfg
-        .get_bool("llm.tasks.translate.use_background")
+        .get_bool(ptt_core::cfg_keys::LLM_TASKS_TRANSLATE_USE_BACKGROUND)
         .unwrap_or(true)
     {
         return None;
     }
-    let fixed = cfg.get_str("background.fixed").unwrap_or("");
+    let fixed = cfg
+        .get_str(ptt_core::cfg_keys::BACKGROUND_FIXED)
+        .unwrap_or("");
     let max = cfg
-        .get_i64("background.fixed_max_chars")
+        .get_i64(ptt_core::cfg_keys::BACKGROUND_FIXED_MAX_CHARS)
         .and_then(|n| usize::try_from(n).ok())
         .unwrap_or(BACKGROUND_FIXED_MAX_CHARS);
     let cut: String = fixed.chars().take(max).collect();

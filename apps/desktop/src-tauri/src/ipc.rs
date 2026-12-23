@@ -1221,13 +1221,24 @@ impl AppState {
     fn new_session_row(cfg: &Config) -> ptt_store::NewSession {
         ptt_store::NewSession {
             started_at: now_ms(),
-            preset: cfg.get_str("preset").unwrap_or("careful").to_string(),
+            preset: cfg
+                .get_str(ptt_core::cfg_keys::PRESET)
+                .unwrap_or("careful")
+                .to_string(),
             // 档位检测未接线：先记 B（中档），接入 capability 实测后改读实测档位。
             tier: ptt_store::Tier::B,
-            peer_lang: cfg.get_str("lang.peer").unwrap_or("en").to_string(),
-            my_lang: cfg.get_str("lang.mine").unwrap_or("zh").to_string(),
+            peer_lang: cfg
+                .get_str(ptt_core::cfg_keys::LANG_PEER)
+                .unwrap_or("en")
+                .to_string(),
+            my_lang: cfg
+                .get_str(ptt_core::cfg_keys::LANG_MINE)
+                .unwrap_or("zh")
+                .to_string(),
             title: None,
-            no_save: cfg.get_bool("privacy.no_save_session").unwrap_or(false),
+            no_save: cfg
+                .get_bool(ptt_core::cfg_keys::PRIVACY_NO_SAVE_SESSION)
+                .unwrap_or(false),
         }
     }
 
@@ -1420,7 +1431,7 @@ impl AppState {
                     .svc
                     .config
                     .get()
-                    .get_bool("llm.tasks.minutes.enabled")
+                    .get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_ENABLED)
                     .unwrap_or(false)
             {
                 let patch =
@@ -1482,7 +1493,7 @@ impl AppState {
             .svc
             .config
             .get()
-            .get_bool("llm.tasks.minutes.enabled")
+            .get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_ENABLED)
             .unwrap_or(false)
         {
             let patch =
@@ -1651,7 +1662,7 @@ impl AppState {
             .svc
             .config
             .get()
-            .get_i64("record.idle_stop_min")
+            .get_i64(ptt_core::cfg_keys::RECORD_IDLE_STOP_MIN)
             .unwrap_or(15)
             .max(1);
         let limit_secs = u64::try_from(limit_min.saturating_mul(60)).unwrap_or(u64::MAX);
@@ -1956,7 +1967,9 @@ impl AppState {
             || cfg.speak_mode() != ptt_core::SpeakMode::Off
             || (g.session.live()
                 && !g.session.listen_paused()
-                && cfg.get_bool("listen.enabled").unwrap_or(true))
+                && cfg
+                    .get_bool(ptt_core::cfg_keys::LISTEN_ENABLED)
+                    .unwrap_or(true))
     }
 
     /// 重算“活动中”，变了就通知链路句柄（防睡眠等挂在这里）。锁外调用。
@@ -2097,7 +2110,10 @@ impl AppState {
     pub fn selftest_listen(&self) -> (bool, bool) {
         let cfg = self.svc.config.get();
         let g = self.lock();
-        let live = g.session.live() && cfg.get_bool("listen.enabled").unwrap_or(true);
+        let live = g.session.live()
+            && cfg
+                .get_bool(ptt_core::cfg_keys::LISTEN_ENABLED)
+                .unwrap_or(true);
         let paused = g.session.live() && g.session.listen_paused();
         (live && !paused, paused)
     }
@@ -2270,13 +2286,17 @@ impl AppState {
         if keys.iter().any(|k| k == "run.enabled") {
             if let Some(rt) = self.svc.speak.get() {
                 rt.handle.send(crate::speak::Input::RunChanged {
-                    enabled: cfg.get_bool("run.enabled").unwrap_or(true),
+                    enabled: cfg
+                        .get_bool(ptt_core::cfg_keys::RUN_ENABLED)
+                        .unwrap_or(true),
                 });
             }
         }
         // 关运行丢弃旁听在途句：按 WB-1 给一次可见告知（发言链路在途句由发言 actor 自己提示）。
-        let run_off =
-            keys.iter().any(|k| k == "run.enabled") && !cfg.get_bool("run.enabled").unwrap_or(true);
+        let run_off = keys.iter().any(|k| k == "run.enabled")
+            && !cfg
+                .get_bool(ptt_core::cfg_keys::RUN_ENABLED)
+                .unwrap_or(true);
         let (applied, turn) = {
             let mut g = self.lock();
             let listen_was_busy = g.session.listen_busy();
@@ -2834,7 +2854,10 @@ pub fn voice_effective_get(state: State<'_, AppState>) -> Res<VoiceEffectiveDto>
     let rt = speak_rt(&state)?;
     let cfg = state.services().config.get();
     let vc = VoiceConfig::from_config(&cfg);
-    let lang = cfg.get_str("lang.peer").unwrap_or("en").to_string();
+    let lang = cfg
+        .get_str(ptt_core::cfg_keys::LANG_PEER)
+        .unwrap_or("en")
+        .to_string();
     let base = lang
         .split(['-', '_'])
         .next()

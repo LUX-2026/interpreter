@@ -36,7 +36,7 @@ pub struct OsVersion {
 }
 
 impl OsVersion {
-    pub const MIN_SUPPORTED: OsVersion = OsVersion::new(15, 0, 0);
+    pub const MIN_SUPPORTED: OsVersion = OsVersion::new(26, 0, 0);
     pub const fn new(major: u32, minor: u32, patch: u32) -> Self {
         Self {
             major,
@@ -332,7 +332,7 @@ mod tests {
             chip,
             cores: 8,
             ram_bytes: gb * GB,
-            os: OsVersion::new(15, 0, 0),
+            os: OsVersion::new(26, 0, 0),
         }
     }
 
@@ -523,12 +523,12 @@ mod tests {
 
     #[test]
     fn os_version_gate() {
-        assert_eq!(OsVersion::MIN_SUPPORTED, OsVersion::new(15, 0, 0));
-        assert!(!OsVersion::new(14, 5, 9).supported());
-        assert!(!OsVersion::new(14, 6, 0).supported());
+        assert_eq!(OsVersion::MIN_SUPPORTED, OsVersion::new(26, 0, 0));
+        assert!(!OsVersion::new(15, 5, 0).supported());
+        assert!(!OsVersion::new(25, 9, 9).supported());
         assert!(!OsVersion::new(14, 9, 9).supported());
-        assert!(OsVersion::new(15, 0, 0).supported());
-        assert!(OsVersion::new(15, 0, 1).supported());
+        assert!(OsVersion::new(26, 0, 0).supported());
+        assert!(OsVersion::new(26, 0, 1).supported());
         assert!(!OsVersion::new(13, 9, 0).supported());
     }
 

@@ -183,7 +183,7 @@ find crates apps/desktop/src-tauri/src apps/desktop/src -type f \( -name '*.rs' 
 grep '\.rs$' "$W/files" > "$W/f_rs" || true
 grep -v '\.rs$' "$W/files" > "$W/f_other" || true
 grep '^apps/desktop/src/' "$W/f_other" > "$W/f_fe" || true
-grep -vE '/scene\.rs$|/scene/|/preset\.rs$|/migrate\.rs$|/config\.rs$|/config_io\.rs$' "$W/f_rs" > "$W/f_rs_readers" || true
+grep -vE '/cfg_keys\.rs$|/scene\.rs$|/scene/|/preset\.rs$|/migrate\.rs$|/config\.rs$|/config_io\.rs$' "$W/f_rs" > "$W/f_rs_readers" || true
 { xargs python3 "$STRIP_PY" < "$W/f_rs"; xargs cat < "$W/f_other"; } > "$W/all.txt" 2>/dev/null || true
 xargs python3 "$STRIP_PY" < "$W/f_rs_readers" > "$W/rs_readers.txt" 2>/dev/null || true
 xargs cat < "$W/f_fe" > "$W/fe.txt" 2>/dev/null || true
@@ -266,8 +266,13 @@ r8=$(judge cfg-nospec "代码读写的配置键不在 spec/config.schema.json" "
 #   R3 前端读者：lib/settings/（设置页=写入方）之外的前端非测试文件里，同一文件同时出现顶层段名与属性访问 `.叶子`/`["叶子"]`（如字幕窗 windows/overlay/config.ts 的 o.auto_fade；纯展示项没有 Rust 读者属正常）
 #   R4（仅零读者判定用）lib/settings/ 之外的前端文件里出现完整键路径字面量（快捷操作/字幕窗按键读取；无法区分读写，宽松认作读者）
 # 已知盲区：字段名与键叶子不同（如 devices.tts_out → tts_out_uid）、整段 serde 反序列化、动态拼接键——只能豁免登记并写明读者位置。
+: > "$W/cfg_const_map"
+if [ -f crates/core/src/cfg_keys.rs ]; then
+  sed -nE 's/^[[:space:]]*pub const ([A-Z0-9_]+): &str = "([^"]+)";/\1\t\2/p' crates/core/src/cfg_keys.rs > "$W/cfg_const_map" || true
+fi
 { grep -hoE "\"($TOPRE)(\.[a-z_0-9]+)+\"" "$W/rs_readers.txt" | tr -d '"'
   grep -hoE "\"/($TOPRE)(/[a-z_0-9]+)+\"" "$W/rs_readers.txt" | tr -d '"' | sed 's#^/##; s#/#.#g'
+  grep -hoE '\b[A-Z][A-Z0-9_]{2,}\b' "$W/rs_readers.txt" | awk -F'\t' 'NR==FNR{m[$1]=$2; next} ($0 in m){print m[$0]}' "$W/cfg_const_map" -
 } | sort -u > "$W/rs_read" || true
 awk -F. 'NF>=2 {print $0 "\t" $1 "\t" $(NF-1) "\t" $NF}' "$W/sk" > "$W/sk_parts"
 grep -E '/config\.rs$|/config_io\.rs$' "$W/f_rs" > "$W/f_rs_mapper" || true
@@ -275,6 +280,7 @@ grep -E '/config\.rs$|/config_io\.rs$' "$W/f_rs" > "$W/f_rs_mapper" || true
 if [ -s "$W/f_rs_mapper" ]; then xargs python3 "$STRIP_PY" < "$W/f_rs_mapper" > "$W/rs_mapper.txt" 2>/dev/null || true; fi
 { grep -hoE "\"($TOPRE)(\.[a-z_0-9]+)+\"" "$W/rs_mapper.txt" | tr -d '"'
   grep -hoE "\"/($TOPRE)(/[a-z_0-9]+)+\"" "$W/rs_mapper.txt" | tr -d '"' | sed 's#^/##; s#/#.#g'
+  grep -hoE '\b[A-Z][A-Z0-9_]{2,}\b' "$W/rs_mapper.txt" | awk -F'\t' 'NR==FNR{m[$1]=$2; next} ($0 in m){print m[$0]}' "$W/cfg_const_map" -
 } | sort -u > "$W/map_keys" || true
 grep -hoE '\.[a-z_0-9]+([^a-z_0-9(]|$)' "$W/rs_readers.txt" | sed -E 's/^\.([a-z_0-9]+).*/\1/' | sort -u > "$W/rs_fields" || true
 awk -F'\t' 'FILENAME==ARGV[1]{m[$0]=1; next} FILENAME==ARGV[2]{f[$0]=1; next} ($1 in m) && (($4 in f) || (($3 "_" $4) in f)) {print $1}' "$W/map_keys" "$W/rs_fields" "$W/sk_parts" | sort -u > "$W/rs_typed" || true

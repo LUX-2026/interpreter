@@ -2002,12 +2002,12 @@ mod tests {
             hardware_check(&fourteen_six, &r),
             (CheckOutcome::OsUnsupported, None)
         );
-        let b = hw(Chip::AppleSilicon, 8, OsVersion::new(15, 0, 0));
+        let b = hw(Chip::AppleSilicon, 8, OsVersion::new(26, 0, 0));
         assert_eq!(
             hardware_check(&b, &r),
             (CheckOutcome::Passed, Some(Tier::B))
         );
-        let c = hw(Chip::Intel, 32, OsVersion::new(15, 0, 0));
+        let c = hw(Chip::Intel, 32, OsVersion::new(26, 0, 0));
         assert_eq!(
             hardware_check(&c, &r),
             (CheckOutcome::Passed, Some(Tier::C))

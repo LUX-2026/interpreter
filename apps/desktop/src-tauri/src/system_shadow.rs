@@ -167,7 +167,9 @@ pub fn compare_parity(snap: &SystemSnapshotDto, tray: &TrayState, cfg: &Config) 
     }
 
     // 6. 记录与纪要域
-    let minutes_on = cfg.get_bool("llm.tasks.minutes.enabled").unwrap_or(false);
+    let minutes_on = cfg
+        .get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_ENABLED)
+        .unwrap_or(false);
     if snap.recording.meeting_active != tray.meeting_active
         || snap.recording.record_on != tray.record_on
         || snap.recording.minutes_enabled != minutes_on
@@ -182,8 +184,12 @@ pub fn compare_parity(snap: &SystemSnapshotDto, tray: &TrayState, cfg: &Config) 
     }
 
     // 8. 派生汇总（对照 shared-derived.ts）
-    let listen_intent = cfg.get_bool("listen.enabled").unwrap_or(false);
-    let listen_voice = cfg.get_bool("listen.voice").unwrap_or(false);
+    let listen_intent = cfg
+        .get_bool(ptt_core::cfg_keys::LISTEN_ENABLED)
+        .unwrap_or(false);
+    let listen_voice = cfg
+        .get_bool(ptt_core::cfg_keys::LISTEN_VOICE)
+        .unwrap_or(false);
     let expected_sub_on = listen_intent || listen_voice || minutes_on;
     if snap.derived.subtitle_on != expected_sub_on {
         diffs.push("derived.subtitle_on mismatch".into());
