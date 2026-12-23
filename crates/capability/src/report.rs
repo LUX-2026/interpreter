@@ -394,7 +394,7 @@ mod tests {
                 chip: Chip::AppleSilicon,
                 cores: 8,
                 ram_bytes: 16 * GB,
-                os: OsVersion::new(15, 0, 0),
+                os: OsVersion::new(26, 0, 0),
             },
             bench: tier_bench,
             models_ready: true,

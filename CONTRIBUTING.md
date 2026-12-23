@@ -33,7 +33,7 @@ This guide covers the development environment, commands, contract rules, the com
 
 ## Requirements
 
-- macOS ≥ 15.0 (Apple silicon or Intel).
+- macOS ≥ 26.0 (Apple silicon or Intel).
 - Xcode command line tools: `xcode-select --install`.
 - Rust: the version is pinned by `rust-toolchain.toml` (currently 1.99.1); install via [rustup](https://rustup.rs).
 - Node.js 24 and pnpm: the repo ships `.nvmrc`, and `packageManager` pins the pnpm version; `corepack enable` is recommended.

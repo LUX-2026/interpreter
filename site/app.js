@@ -792,8 +792,8 @@
     const primary = rec || min || anyDmg;
 
     const staleTag = lastLatestStale ? (currentLang === 'en' ? ' (cached)' : '（缓存）') : '';
-    document.getElementById('hero-version').textContent = `macOS 15.0+ · Universal · ${rel.tag_name}`;
-    document.getElementById('mobile-bar-ver').textContent = `${rel.tag_name} · macOS 15.0+`;
+    document.getElementById('hero-version').textContent = `macOS 26.0+ · Universal · ${rel.tag_name}`;
+    document.getElementById('mobile-bar-ver').textContent = `${rel.tag_name} · macOS 26.0+`;
     document.getElementById('dl-subtitle').textContent =
       currentLang === 'en'
         ? `Latest release: ${rel.tag_name} (published ${formatDate(rel.published_at)})${staleTag}`

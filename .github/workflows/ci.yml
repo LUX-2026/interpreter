@@ -337,6 +337,17 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select Xcode 26 toolchain on non-macOS-26 runners
+        if: ${{ !startsWith(vars.MACOS_RUNNER || 'macos-26', 'macos-26') }}
+        run: |
+          for x in /Applications/Xcode_26*.app; do
+            if [ -d "$x" ]; then
+              sudo xcode-select -s "$x/Contents/Developer"
+              xcodebuild -version
+              exit 0
+            fi
+          done
+          echo "::warning::Xcode_26*.app not found under /Applications; using default Xcode"
       - uses: ./.github/actions/rust-env
         with:
           cache-key: rust-test

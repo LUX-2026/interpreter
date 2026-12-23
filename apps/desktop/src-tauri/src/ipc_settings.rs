@@ -3075,7 +3075,7 @@ mod tests {
             chip: Chip::AppleSilicon,
             cores: 8,
             ram_bytes: 16_u64 << 30,
-            os: OsVersion::new(15, 1, 0),
+            os: OsVersion::new(26, 1, 0),
         };
         let rules = TierRules::default();
         let report_grade = |probe: &TranslateProbe| {

@@ -275,7 +275,7 @@ mod tests {
         assert_eq!(log.matches("E_OS_TOO_OLD").count(), 1, "{log}");
         let have = format!("{}.{}.{}", old.os.major, old.os.minor, old.os.patch);
         assert!(log.contains(&have), "要带实际版本号 {have}：{log}");
-        assert!(log.contains("15.0.0"), "要带最低支持版本：{log}");
+        assert!(log.contains("26.0.0"), "要带最低支持版本：{log}");
     }
 
     #[test]
@@ -310,6 +310,6 @@ mod tests {
             record_startup_tier(&c, &hw(Chip::AppleSilicon, 16))
         });
         let log = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
-        assert!(!log.contains("E_OS_TOO_OLD"), "15.0+ 不得有版本告警：{log}");
+        assert!(!log.contains("E_OS_TOO_OLD"), "26.0+ 不得有版本告警：{log}");
     }
 }

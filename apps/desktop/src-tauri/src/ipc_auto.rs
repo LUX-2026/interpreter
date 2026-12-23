@@ -235,7 +235,7 @@ pub(crate) fn build_capability_report_full(
             // 避免把没在低系统上跑过的基准缓存标成 measured。
             dto.measured = false;
             dto.headroom_gb = None;
-            dto.reasons = vec!["macOS 版本低于 15.0，没法判断档位，请先升级系统。".into()];
+            dto.reasons = vec!["macOS 版本低于 26.0，没法判断档位，请先升级系统。".into()];
         }
         _ => {
             dto.measured = false;
@@ -788,7 +788,7 @@ mod tests {
             os,
         }
     }
-    const OK_OS: OsVersion = OsVersion::new(15, 1, 0);
+    const OK_OS: OsVersion = OsVersion::new(26, 1, 0);
 
     #[test]
     fn route_status_maps_snapshot_and_unconfigured() {
@@ -860,9 +860,9 @@ mod tests {
             &TierRules::default(),
             None,
         );
-        // spec/ipc/05a：系统 <15.0 → tier 空、unknown（不阻断由启动 warn 负责）。
+        // spec/ipc/05a：系统 <26.0 → tier 空、unknown（不阻断由启动 warn 负责）。
         assert_eq!((r.tier, r.tier_source.as_str()), (None, "unknown"));
-        assert!(r.perf_defaults.is_none() && r.reasons[0].contains("15.0"));
+        assert!(r.perf_defaults.is_none() && r.reasons[0].contains("26.0"));
     }
 
     #[test]
@@ -1133,7 +1133,7 @@ mod measured_tests {
             chip,
             cores: 8,
             ram_bytes: gb << 30,
-            os: OsVersion::new(15, 1, 0),
+            os: OsVersion::new(26, 1, 0),
         }
     }
 

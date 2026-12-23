@@ -48,7 +48,7 @@ if is_rosetta; then
   warn "当前终端运行在 Rosetta 下（uname -m 显示 x86_64，但机器是 Apple 芯片）：rustup 会装成 x86_64 主机工具链，构建与模型架构判断会按 Intel 处理。建议在“原生”终端（Terminal/iTerm 关闭“使用 Rosetta 打开”）重跑"
 fi
 awk -v v="$MACOS_VER" 'BEGIN{split(v,a,".");exit !((a[1]>15)||(a[1]==15&&a[2]>=0))}' \
-  && ok "系统版本 ≥15.0" || warn "系统低于 15.0：v1 仅支持 macOS ≥15.0，运行与真机验收需升级"
+  && ok "系统版本 ≥26.0" || warn "系统低于 26.0：v1 仅支持 macOS ≥26.0，运行与真机验收需升级"
 
 for t in curl shasum tar; do
   command -v "$t" >/dev/null 2>&1 || { fail "缺少系统命令 ${t}（macOS 自带，PATH 可能被改坏）"; echo "汇总：环境异常，先修 PATH 后重试"; exit 1; }

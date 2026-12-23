@@ -27,10 +27,10 @@ OUTDIR="$PTT_ROOT/apps/desktop/src-tauri/binaries"
 mkdir -p "$OUTDIR"
 OUT="$OUTDIR/system-mt-helper-$TRIPLE"
 
-# 单架构编译：显式指定 macOS 15.0 部署目标，与 Info.plist 的最低系统一致。
+# 单架构编译：显式指定 macOS 26.0 部署目标，与 Info.plist 的最低系统一致。
 compile_arch() {
   local arch="$1" out="$2"
-  xcrun swiftc -O -target "${arch}-apple-macosx15.0" -o "$out" "$SRC"
+  xcrun swiftc -O -target "${arch}-apple-macosx26.0" -o "$out" "$SRC"
 }
 
 case "$TRIPLE" in

@@ -5,7 +5,7 @@
 **Local-first, dual-channel simultaneous interpreter for macOS.**  
 系统音频直采双语字幕与译音，按住说话或一直说实时译入会议麦克风 —— 不派机器人进场，兼容任意会议软件。
 
-[![macOS](https://img.shields.io/badge/macOS-15.0%2B_Universal-09090b?style=flat-square&logo=apple&logoColor=white)](https://lux-2026.github.io/interpreter/)
+[![macOS](https://img.shields.io/badge/macOS-26.0%2B_Universal-09090b?style=flat-square&logo=apple&logoColor=white)](https://lux-2026.github.io/interpreter/)
 [![Stack](https://img.shields.io/badge/Rust_%2B_Tauri_v2_%2B_Svelte_5-18181b?style=flat-square)](docs/architecture.md)
 [![Release](https://img.shields.io/github/v/release/LUX-2026/interpreter?style=flat-square&color=2dd4bf&label=Release)](https://github.com/LUX-2026/interpreter/releases/latest)
 [![License](https://img.shields.io/badge/License-PolyForm_Noncommercial-52525b?style=flat-square)](LICENSE)
@@ -42,7 +42,7 @@
 
 ## 安装与首次打开
 
-从 **[官方下载页](https://lux-2026.github.io/interpreter/)** 或 [GitHub Releases](https://github.com/LUX-2026/interpreter/releases/latest) 获取 Universal DMG（支持 Apple Silicon & Intel，最低 **macOS 15.0**）：
+从 **[官方下载页](https://lux-2026.github.io/interpreter/)** 或 [GitHub Releases](https://github.com/LUX-2026/interpreter/releases/latest) 获取 Universal DMG（支持 Apple Silicon & Intel，最低 **macOS 26.0**）：
 
 | 安装包 | 说明 |
 | --- | --- |
