@@ -288,11 +288,13 @@
   async function applyConfig(patch: Record<string, unknown>): Promise<boolean> {
     const seq = shared.systemStore.beginConfigWrite();
     try {
-      const setWithSeq = (commands as { setConfigWithSeq?: (p: never, s: number) => Promise<unknown> }).setConfigWithSeq;
-      const next = setWithSeq
-        ? unwrap(await setWithSeq(patch as never, seq) as never)
-        : unwrap(await commands.setConfig(patch as never));
-      if (next !== null && typeof next === 'object') shared.setConfig(next as Record<string, unknown>);
+      const next = await shared.configStore.patch(patch);
+      if (next === null) {
+        shared.systemStore.rollbackConfigWrite(seq);
+        const msg = shared.configStore.error;
+        showToast(msg || t('quick.toast.generic_fail'));
+        return false;
+      }
       if ('link' in patch) void refreshCloudStatus();
       return true;
     } catch (e) {

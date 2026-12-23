@@ -108,11 +108,27 @@ export class ConfigStore {
   #subscriptionGen = 0;
   #offs: Array<() => void> = [];
   #startPromise: Promise<void> | null = null;
+  #listeners: Array<(config: ConfigView | null, state: ConfigState) => void> = [];
 
   constructor(transport: ConfigTransport = tauriConfigTransport, options: ConfigStoreOptions = {}) {
     this.#transport = transport;
     this.#shouldReloadOnPaths = options.shouldReloadOnPaths;
     this.#onSnapshot = options.onSnapshot;
+  }
+
+  /** Subscribe to snapshot/state updates; returns an unsubscribe callback. */
+  subscribe(cb: (config: ConfigView | null, state: ConfigState) => void): () => void {
+    this.#listeners.push(cb);
+    return () => {
+      this.#listeners = this.#listeners.filter((fn) => fn !== cb);
+    };
+  }
+
+  #notifySnapshot(): void {
+    this.#onSnapshot?.(this.config, this.state);
+    for (const cb of this.#listeners) {
+      cb(this.config, this.state);
+    }
   }
 
   /** Apply an externally obtained snapshot (or null for failed/unknown). */
@@ -125,7 +141,7 @@ export class ConfigStore {
       this.config = null;
       this.state = 'failed';
     }
-    this.#onSnapshot?.(this.config, this.state);
+    this.#notifySnapshot();
   }
 
   /** Load full config snapshot with concurrent request deduplication. */
@@ -146,14 +162,14 @@ export class ConfigStore {
           this.state = 'failed';
           this.error = null;
         }
-        this.#onSnapshot?.(this.config, this.state);
+        this.#notifySnapshot();
         return this.config;
       } catch (err) {
         if (seqAtStart !== this.#writeSeq) return this.config;
         this.config = null;
         this.state = 'failed';
         this.error = toErrorMessage(err);
-        this.#onSnapshot?.(this.config, this.state);
+        this.#notifySnapshot();
         return null;
       } finally {
         if (this.#loadGen === loadGen) {
@@ -192,13 +208,13 @@ export class ConfigStore {
         this.config = next;
         this.state = 'ready';
         this.error = null;
-        this.#onSnapshot?.(this.config, this.state);
+        this.#notifySnapshot();
         return next;
       }
       this.config = prevConfig;
       this.state = prevState;
       this.error = null;
-      this.#onSnapshot?.(this.config, this.state);
+      this.#notifySnapshot();
       return null;
     } catch (err) {
       if (seq !== this.#writeSeq) {
@@ -208,7 +224,7 @@ export class ConfigStore {
       this.config = prevConfig;
       this.state = prevState;
       this.error = toErrorMessage(err);
-      this.#onSnapshot?.(this.config, this.state);
+      this.#notifySnapshot();
       return null;
     }
   }

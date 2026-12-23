@@ -365,7 +365,6 @@ pub const SECTION_AUDIO: &str = "audio";
 pub const SECTION_BACKGROUND: &str = "background";
 pub const SECTION_LANG: &str = "lang";
 pub const SECTION_LISTEN_VAD: &str = "listen.vad";
-pub const SECTION_FEATURES: &str = "features";
 pub const SECTION_DEVICES: &str = "devices";
 pub const SECTION_LLM_TASKS_TRANSLATE: &str = "llm.tasks.translate";
 pub const SECTION_LLM_BACKENDS: &str = "llm.backends";
