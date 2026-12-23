@@ -535,7 +535,7 @@ def selftest():
             if not any(expected in i for i in gate_issues):
                 ok = False
                 print(f"FAIL cfg_keys gate missing: {expected} in {gate_issues}")
-        if any("tests" in i for i in gate_issues):
+        if any('.get_bool("run.enabled"' in i for i in gate_issues):
             ok = False
             print(f"FAIL cfg_keys gate flagged #[cfg(test)] code: {gate_issues}")
         if ok:

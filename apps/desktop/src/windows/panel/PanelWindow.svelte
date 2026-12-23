@@ -291,8 +291,7 @@
       const next = await shared.configStore.patch(patch, { localConfigSeq: seq });
       if (next === null) {
         shared.systemStore.rollbackConfigWrite(seq);
-        const msg = shared.configStore.error;
-        showToast(msg || t('quick.toast.generic_fail'));
+        fail(shared.configStore.lastError ?? shared.configStore.error);
         return false;
       }
       if ('link' in patch) void refreshCloudStatus();

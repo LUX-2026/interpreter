@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { IpcError } from '$lib/ipc';
 import { ConfigStore, type ConfigTransport, type ConfigView } from './config.svelte';
 
 function deferred<T>() {
@@ -277,5 +278,57 @@ describe('ConfigStore', () => {
     await first;
 
     expect((store.config as { run: { enabled: boolean } }).run.enabled).toBe(true);
+  });
+
+  it('preserves structured IpcError (including detail=config_read_only) in lastError on failed patch', async () => {
+    const readOnlyErr = new IpcError({
+      code: 'E_INTERNAL',
+      user_message: 'internal',
+      detail: 'config_read_only',
+      buttons: [],
+      retryable: false,
+    });
+    const { transport } = makeTransport({ run: { enabled: true } });
+    (transport.setConfig as ReturnType<typeof vi.fn>).mockRejectedValueOnce(readOnlyErr);
+
+    const store = new ConfigStore(transport);
+    await store.load();
+
+    const res = await store.patchPath('run.enabled', false);
+    expect(res).toBeNull();
+    expect(store.lastError).toBe(readOnlyErr);
+    expect((store.lastError as IpcError).dto.detail).toBe('config_read_only');
+    expect(store.config).toEqual({ run: { enabled: true } });
+    expect(store.state).toBe('ready');
+
+    // Subsequent successful patch clears lastError
+    await store.patchPath('run.enabled', false);
+    expect(store.lastError).toBeNull();
+  });
+
+  it('rolls back overlapping failed writes to last confirmed config instead of another pending preview', async () => {
+    const patch1 = deferred<ConfigView | null>();
+    const patch2 = deferred<ConfigView | null>();
+    const initial = { run: { enabled: true }, speak: { mode: 'off' } };
+    const { transport } = makeTransport(initial);
+    (transport.setConfig as ReturnType<typeof vi.fn>)
+      .mockImplementationOnce(() => patch1.promise)
+      .mockImplementationOnce(() => patch2.promise);
+
+    const store = new ConfigStore(transport);
+    await store.load();
+
+    const p1 = store.patchPath('speak.mode', 'hold');
+    const p2 = store.patchPath('speak.mode', 'auto');
+    expect((store.config as { speak: { mode: string } }).speak.mode).toBe('auto');
+
+    patch1.reject(new Error('p1 failed'));
+    await p1;
+    patch2.reject(new Error('p2 failed'));
+    await p2;
+
+    expect(store.config).toEqual(initial);
+    expect(store.state).toBe('ready');
+    expect(store.error).toBe('p2 failed');
   });
 });

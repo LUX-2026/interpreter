@@ -24,15 +24,18 @@ cfg-nospec translate.inline.cloud_listen # N-1298 托盘横幅文案键（t() i1
 cfg-nospec translate.inline.cloud_speak # N-1298 托盘横幅文案键（t() i18n），非配置读写
 
 # ---- cfg-noreader：schema 叶子键全仓无读者（按本段条目行计数，头数不再维护）
-# 2026-12-23：audio.out_channels / audio.out_sample_rate / meeting_detect.mode / speak.confirm_timeout_s
-# 已由 cfg_keys.rs 纳入强类型键表，不再无读者；downloads.mirrors / downloads.custom_mirrors 仍为预留/待接线键。
+# 2026-12-23：cfg_keys.rs 仅声明强类型键常量，不算配置读者；以下未接线键继续保留 ? 豁免，待实际接线后移除。
+cfg-noreader ?audio.out_channels # 预留键，归属 N-060 发言输出增强（停顿/淡入淡出/声道/提示音/自听/分块发送）；接线后移除本行（R1 逐条登记，原审计 02-checks-b-summary）
+cfg-noreader ?audio.out_sample_rate # 预留键，归属 N-060 发言输出增强（停顿/淡入淡出/声道/提示音/自听/分块发送）；接线后移除本行（R1 逐条登记，原审计 02-checks-b-summary）
 cfg-noreader downloads.mirrors # 预留键，归属 N-063 翻译上下文/背景/成本/隐私日志/镜像/同设备冷却/录音时长；接线后移除本行（R1 逐条登记，原审计 02-checks-b-summary）
 cfg-noreader downloads.custom_mirrors # V2-1A G04 新键；读者=V2-13a 设置·高级·下载镜像（仅 https）；接线后移除本行
 
 # ---- V2-1A（落地计划 v2 批 1A）：契约先行新增，读者在后续批接线；接线后移除本行
 ev-nolistener selftest_fix # V2-8c 自动修复事件后端已落地；前端监听在 V2-9b（自测卡）/V2-11（向导末步）；接线后移除本行
 ev-nolistener sys_stats # N-1050：e2e 专用（PTT_E2E=1 才发），消费者是 H1 落盘与 tests/e2e/ptt_e2e/perf.py；普通前端不监听（UI设计 11 册的诊断折线未实现）
+cfg-noreader ?meeting_detect.mode # 2026-11-30 fix-findings/08：mode 只有 notify（schema enum 唯一值、spec/ipc/12），代码不按值分支；仅 tests/e2e_wiring_preflight.rs 断言默认值（tests/ 不算读者）。加自动/静音模式时接线并移除本行
 ev-nolistener confirm_backtranslation # 票 17（2026-11-15）：原监听在确认窗，确认窗退役后暂无前端承载；回译核对后续接到 L1 或删事件时移除本行
+cfg-noreader ?speak.confirm_timeout_s # 票 06（2026-11-26）：待确认改为固定 5 秒到点丢弃（强制确认与被前置门拦下的确认不倒计时），`StepCfg.confirm_timeout_s` 已删除、代码不读；键保留仅为旧配置文件兼容（schema 默认 null 仍会写入），删键需迁移时一并移除本行
 cfg-noreader ?speak.max_record_s # 票 48 / LA-2（2026-11-11）：录音无时长上限，本键不再触发自动结束（schema 描述同此），代码不读；保留仅为旧配置文件兼容。此前只有 R5 同文件共现（speak/mod.rs 注释）把它算成读者，本批把测试钩子放进该文件后共现消失才暴露；接线或删键时移除本行
 
 # ---- N-1126（2026-11-20）：可替换出声来源，契约/设计先行；读者由 N-1153 接线，接线后移除本组

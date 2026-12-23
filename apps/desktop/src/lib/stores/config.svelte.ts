@@ -95,11 +95,14 @@ export class ConfigStore {
   config = $state<ConfigView | null>(null);
   state = $state<ConfigState>('loading');
   error = $state<string | null>(null);
+  lastError = $state<unknown>(null);
 
   readonly #transport: ConfigTransport;
   readonly #shouldReloadOnPaths?: (paths: string[]) => boolean;
   readonly #onSnapshot?: (config: ConfigView | null, state: ConfigState) => void;
 
+  #confirmedConfig: ConfigView | null = null;
+  #confirmedState: ConfigState = 'loading';
   #inFlightLoad: Promise<ConfigView | null> | null = null;
   #loadGen = 0;
   #writeSeq = 0;
@@ -134,10 +137,15 @@ export class ConfigStore {
   /** Apply an externally obtained snapshot (or null for failed/unknown). */
   applySnapshot(config: ConfigView | null): void {
     if (configKnown(config)) {
+      this.#confirmedConfig = config;
+      this.#confirmedState = 'ready';
       this.config = config;
       this.state = 'ready';
       this.error = null;
+      this.lastError = null;
     } else {
+      this.#confirmedConfig = null;
+      this.#confirmedState = 'failed';
       this.config = null;
       this.state = 'failed';
     }
@@ -154,21 +162,30 @@ export class ConfigStore {
         const next = await this.#transport.getConfig();
         if (seqAtStart !== this.#writeSeq) return this.config;
         if (configKnown(next)) {
+          this.#confirmedConfig = next;
+          this.#confirmedState = 'ready';
           this.config = next;
           this.state = 'ready';
           this.error = null;
+          this.lastError = null;
         } else {
+          this.#confirmedConfig = null;
+          this.#confirmedState = 'failed';
           this.config = null;
           this.state = 'failed';
           this.error = null;
+          this.lastError = null;
         }
         this.#notifySnapshot();
         return this.config;
       } catch (err) {
         if (seqAtStart !== this.#writeSeq) return this.config;
+        this.#confirmedConfig = null;
+        this.#confirmedState = 'failed';
         this.config = null;
         this.state = 'failed';
         this.error = toErrorMessage(err);
+        this.lastError = err;
         this.#notifySnapshot();
         return null;
       } finally {
@@ -189,14 +206,12 @@ export class ConfigStore {
     if (!this.#transport.setConfig && !this.#transport.setConfigWithSeq) {
       throw new Error('ConfigTransport.setConfig is not configured');
     }
-    const prevConfig = this.config;
-    const prevState = this.state;
     this.#writeSeq += 1;
     const seq = this.#writeSeq;
     const txSeq = options?.localConfigSeq ?? seq;
 
-    if (prevConfig !== null) {
-      this.config = mergeOptimistic(prevConfig, patch);
+    if (this.config !== null) {
+      this.config = mergeOptimistic(this.config, patch);
     }
 
     try {
@@ -209,15 +224,19 @@ export class ConfigStore {
       }
       if (configKnown(next)) {
         this.#localChangedPending += 1;
+        this.#confirmedConfig = next;
+        this.#confirmedState = 'ready';
         this.config = next;
         this.state = 'ready';
         this.error = null;
+        this.lastError = null;
         this.#notifySnapshot();
         return next;
       }
-      this.config = prevConfig;
-      this.state = prevState;
+      this.config = this.#confirmedConfig;
+      this.state = this.#confirmedState;
       this.error = null;
+      this.lastError = null;
       this.#notifySnapshot();
       return null;
     } catch (err) {
@@ -225,9 +244,10 @@ export class ConfigStore {
         void this.load();
         return null;
       }
-      this.config = prevConfig;
-      this.state = prevState;
+      this.config = this.#confirmedConfig;
+      this.state = this.#confirmedState;
       this.error = toErrorMessage(err);
+      this.lastError = err;
       this.#notifySnapshot();
       return null;
     }
@@ -276,9 +296,12 @@ export class ConfigStore {
   reset(): void {
     this.#writeSeq += 1;
     this.#inFlightLoad = null;
+    this.#confirmedConfig = null;
+    this.#confirmedState = 'loading';
     this.config = null;
     this.state = 'loading';
     this.error = null;
+    this.lastError = null;
   }
 
   async #subscribe(gen: number): Promise<void> {
