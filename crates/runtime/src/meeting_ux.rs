@@ -296,7 +296,7 @@ pub fn is_unset_hotkey(name: &str, spec: &str) -> bool {
 
 /// 配置里各场景绑定的热键：`(scene_<id>, 规格)`（空/缺省不计）。
 pub fn scene_hotkeys(cfg: &Config) -> Vec<(String, String)> {
-    cfg.get("scenes")
+    cfg.get(ptt_core::cfg_keys::SCENES)
         .and_then(serde_json::Value::as_array)
         .map(|a| {
             a.iter()

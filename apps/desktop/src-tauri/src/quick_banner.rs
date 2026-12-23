@@ -171,13 +171,13 @@ impl SystemBannerProbe {
             } else {
                 self.model_roots.pack
             },
-            pack_notice: cfg.get_str("ui.pack_notice").map(str::to_owned),
+            pack_notice: cfg.get_str(ptt_core::cfg_keys::UI_PACK_NOTICE).map(str::to_owned),
             pack_change: svc.pack_change(),
             read_only: svc.config.notes().read_only.is_some(),
             guided,
-            step: u8::try_from(cfg.get_i64("onboarding.step").unwrap_or(1)).unwrap_or(1),
+            step: u8::try_from(cfg.get_i64(ptt_core::cfg_keys::ONBOARDING_STEP).unwrap_or(1)).unwrap_or(1),
             persisted_pending: pending,
-            persisted_done: cfg.get_bool("onboarding.done").unwrap_or(false),
+            persisted_done: cfg.get_bool(ptt_core::cfg_keys::ONBOARDING_DONE).unwrap_or(false),
             foundations,
             speak_required,
             vmic: match self.vmic.guide_state() {

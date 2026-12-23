@@ -741,7 +741,7 @@ impl AppState {
             || svc.llm.get().and_then(|h| h.config_problem()).is_some()
         {
             "unconfigured".into()
-        } else if cfg.get_str("llm.tasks.translate.mode").unwrap_or("local") == "local" {
+        } else if cfg.get_str(ptt_core::cfg_keys::LLM_TASKS_TRANSLATE_MODE).unwrap_or("local") == "local" {
             "local_llm".into()
         } else {
             "cloud_llm".into()
@@ -754,7 +754,7 @@ impl AppState {
             text_route.clone()
         };
 
-        let minutes_enabled = cfg.get_bool("llm.tasks.minutes.enabled").unwrap_or(false);
+        let minutes_enabled = cfg.get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_ENABLED).unwrap_or(false);
         let minutes_route_configured = svc
             .llm
             .get()
@@ -790,11 +790,11 @@ impl AppState {
         });
 
         let later_left = cfg
-            .get("onboarding.later_steps")
+            .get(ptt_core::cfg_keys::ONBOARDING_LATER_STEPS)
             .and_then(serde_json::Value::as_array)
             .map_or(0, |l| {
                 let done = cfg
-                    .get("onboarding.done_steps")
+                    .get(ptt_core::cfg_keys::ONBOARDING_DONE_STEPS)
                     .and_then(serde_json::Value::as_array)
                     .cloned()
                     .unwrap_or_default();
@@ -806,10 +806,10 @@ impl AppState {
             mode: core::ModeRawInputs {
                 run_enabled: tray.run_enabled,
                 speak_mode: tray.speak_mode,
-                listen_enabled: cfg.get_bool("listen.enabled").unwrap_or(false),
+                listen_enabled: cfg.get_bool(ptt_core::cfg_keys::LISTEN_ENABLED).unwrap_or(false),
                 listen_voice: tray.toggles.listen_voice,
                 listen_state: listen_state_str(tray.listen).into(),
-                listen_source: cfg.get_str("link.listen.source").unwrap_or("system").into(),
+                listen_source: cfg.get_str(ptt_core::cfg_keys::LINK_LISTEN_SOURCE).unwrap_or("system").into(),
                 listen_scheme,
                 speak_scheme,
                 cloud_provider,
@@ -874,7 +874,7 @@ impl AppState {
                 onboarding: core::OnboardingState {
                     done: tray.onboarding.done,
                     remaining: tray.onboarding.remaining,
-                    step: cfg.get_i64("onboarding.step").unwrap_or(1),
+                    step: cfg.get_i64(ptt_core::cfg_keys::ONBOARDING_STEP).unwrap_or(1),
                     later_left,
                     guided: svc.config.onboarding_guided(),
                 },
@@ -983,16 +983,16 @@ impl AppState {
                 enabled: cfg
                     .get_bool(ptt_core::config::keys::SUBTITLE_ENABLED)
                     .unwrap_or(true),
-                collapsed: cfg.get_bool("subtitle.collapsed").unwrap_or(false),
+                collapsed: cfg.get_bool(ptt_core::cfg_keys::SUBTITLE_COLLAPSED).unwrap_or(false),
                 mode: cfg
                     .get_str(ptt_core::config::keys::SUBTITLE_MODE)
                     .unwrap_or("overlay")
                     .into(),
-                show: cfg.get_str("subtitle.show").unwrap_or("both").into(),
+                show: cfg.get_str(ptt_core::cfg_keys::SUBTITLE_SHOW).unwrap_or("both").into(),
                 overlay_visible: tray.toggles.overlay_visible,
-                font_size: u32::try_from(cfg.get_i64("subtitle.font_size").unwrap_or(16))
+                font_size: u32::try_from(cfg.get_i64(ptt_core::cfg_keys::SUBTITLE_FONT_SIZE).unwrap_or(16))
                     .unwrap_or(16),
-                opacity: cfg.get_f64("subtitle.opacity").unwrap_or(0.88) as f32,
+                opacity: cfg.get_f64(ptt_core::cfg_keys::SUBTITLE_OPACITY).unwrap_or(0.88) as f32,
                 active_session_id: snap.session_id,
             },
             recording: core::RecordingDomain {

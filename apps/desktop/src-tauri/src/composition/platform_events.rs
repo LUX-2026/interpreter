@@ -162,7 +162,7 @@ const fn reason_tag(r: NoticeReason) -> &'static str {
 pub fn device_config_of(cfg: &Config) -> DeviceConfig {
     let s = |k: &str| cfg.get_str(k).unwrap_or_default().to_string();
     DeviceConfig {
-        mic_prefer_builtin: cfg.get_bool("devices.mic_prefer_builtin").unwrap_or(false),
+        mic_prefer_builtin: cfg.get_bool(ptt_core::cfg_keys::DEVICES_MIC_PREFER_BUILTIN).unwrap_or(false),
         mic_uid: s("devices.mic_uid"),
         sys_out_uid: s("devices.sys_out_uid"),
         tts_out_uid: s("devices.tts_out_uid"),
@@ -183,11 +183,11 @@ pub fn preferred_tts_out(cfg: &Config) -> PreferredOutput {
     }
     PreferredOutput {
         uid: cfg
-            .get_str("devices.tts_out_uid")
+            .get_str(ptt_core::cfg_keys::DEVICES_TTS_OUT_UID)
             .unwrap_or_default()
             .to_string(),
         name: cfg
-            .get_str("devices.tts_out")
+            .get_str(ptt_core::cfg_keys::DEVICES_TTS_OUT)
             .unwrap_or_default()
             .to_string(),
     }
@@ -373,7 +373,7 @@ impl PlatformPump {
                 devices: DeviceManager::new(dcfg.clone(), inv.clone()),
                 power: PowerCoordinator::new(WakeConfig::default()),
                 thermal: ThermalGovernor::new(ThermalConfig {
-                    adaptive: cfg.get_bool("perf.adaptive").unwrap_or(true),
+                    adaptive: cfg.get_bool(ptt_core::cfg_keys::PERF_ADAPTIVE).unwrap_or(true),
                     ..ThermalConfig::default()
                 }),
                 hfp: HfpMonitor::new(HfpConfig::default()),
@@ -381,7 +381,7 @@ impl PlatformPump {
                 devices_ready: ready(&inv),
                 inventory: inv,
                 session_active: false,
-                prevent_idle: cfg.get_bool("power.prevent_idle_sleep").unwrap_or(true),
+                prevent_idle: cfg.get_bool(ptt_core::cfg_keys::POWER_PREVENT_IDLE_SLEEP).unwrap_or(true),
                 cfg_devices: dcfg,
             }),
             sink,
@@ -454,15 +454,15 @@ impl PlatformPump {
     /// 自动切换系统默认输入（票 16）：每次配置快照更新开关、听源与虚拟麦标识；
     /// 关掉开关或听源切到 room/both 时，若正在接管立即还原（不等到发言停止）。
     pub fn configure_auto_default(&self, cfg: &Config) {
-        let enabled = cfg.get_bool("devices.auto_default_input").unwrap_or(false);
+        let enabled = cfg.get_bool(ptt_core::cfg_keys::DEVICES_AUTO_DEFAULT_INPUT).unwrap_or(false);
         let speak_available =
-            !ListenSource::parse(cfg.get_str("link.listen.source")).blocks_speak();
+            !ListenSource::parse(cfg.get_str(ptt_core::cfg_keys::LINK_LISTEN_SOURCE)).blocks_speak();
         let virtual_uid = cfg
-            .get_str("devices.virtual_mic_uid")
+            .get_str(ptt_core::cfg_keys::DEVICES_VIRTUAL_MIC_UID)
             .unwrap_or_default()
             .to_string();
         let virtual_name = cfg
-            .get_str("devices.virtual_mic")
+            .get_str(ptt_core::cfg_keys::DEVICES_VIRTUAL_MIC)
             .unwrap_or_default()
             .to_string();
         let mut exit = false;
@@ -1338,12 +1338,12 @@ impl PipelineHandle for PlatformLifecycle {
             }
             let val_str = |k: &str| cfg.get(k).map(ToString::to_string);
             let fp = PlatformCfgFp {
-                devices: val_str("devices"),
-                listen_source: cfg.get_str("link.listen.source").map(str::to_owned),
-                speak_mode: cfg.get_str("speak.mode").map(str::to_owned),
-                speak_self_monitor: cfg.get_bool("speak.self_monitor"),
-                prevent_idle: cfg.get_bool("power.prevent_idle_sleep"),
-                adaptive: cfg.get_bool("perf.adaptive"),
+                devices: val_str(ptt_core::cfg_keys::SECTION_DEVICES),
+                listen_source: cfg.get_str(ptt_core::cfg_keys::LINK_LISTEN_SOURCE).map(str::to_owned),
+                speak_mode: cfg.get_str(ptt_core::cfg_keys::SPEAK_MODE).map(str::to_owned),
+                speak_self_monitor: cfg.get_bool(ptt_core::cfg_keys::SPEAK_SELF_MONITOR),
+                prevent_idle: cfg.get_bool(ptt_core::cfg_keys::POWER_PREVENT_IDLE_SLEEP),
+                adaptive: cfg.get_bool(ptt_core::cfg_keys::PERF_ADAPTIVE),
             };
             let mut h = std::collections::hash_map::DefaultHasher::new();
             fp.hash(&mut h);
@@ -1357,7 +1357,7 @@ impl PipelineHandle for PlatformLifecycle {
             *last = Some(fp);
         }
         let dcfg = device_config_of(cfg);
-        let prevent = cfg.get_bool("power.prevent_idle_sleep").unwrap_or(true);
+        let prevent = cfg.get_bool(ptt_core::cfg_keys::POWER_PREVENT_IDLE_SLEEP).unwrap_or(true);
         // 虚拟麦目标（uid 优先、名称兜底）：探测与写入端跟随配置，不再写死 BlackHole。
         crate::platform::set_virtual_mic_target(ptt_platform::vmic_guide::VirtualMicTarget {
             uid: dcfg.virtual_mic_uid.clone(),
@@ -1372,7 +1372,7 @@ impl PipelineHandle for PlatformLifecycle {
         let active = g.session_active;
         g.prevent_idle = prevent;
         g.thermal
-            .set_adaptive(cfg.get_bool("perf.adaptive").unwrap_or(true));
+            .set_adaptive(cfg.get_bool(ptt_core::cfg_keys::PERF_ADAPTIVE).unwrap_or(true));
         // 配置关闭/开启防空闲睡眠即时生效（会话进行中）。
         if g.idle.sync(&*self.0.power, active, prevent).is_err() {
             tracing::warn!(target: "ptt::app", "idle sleep assertion unavailable");

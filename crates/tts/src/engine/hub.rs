@@ -92,7 +92,7 @@ impl VoiceConfig {
     pub fn from_config(cfg: &Config) -> Self {
         let pref = |k: &str| cfg.get_str(k).map_or(SourcePref::Auto, SourcePref::parse);
         let sid = cfg
-            .get_i64("voice.vctk_sid")
+            .get_i64(ptt_core::cfg_keys::VOICE_VCTK_SID)
             .and_then(|n| u16::try_from(n).ok())
             .unwrap_or(super::vctk::DEFAULT_VCTK_SID);
         Self {
@@ -101,15 +101,15 @@ impl VoiceConfig {
             en_engine: pref("voice.en_engine"),
             vctk_sid: sid,
             zh_kokoro_voice: cfg
-                .get_str("voice.zh_kokoro_voice")
+                .get_str(ptt_core::cfg_keys::VOICE_ZH_KOKORO_VOICE)
                 .unwrap_or("default")
                 .to_string(),
             en_kokoro_voice: cfg
-                .get_str("voice.en_kokoro_voice")
+                .get_str(ptt_core::cfg_keys::VOICE_EN_KOKORO_VOICE)
                 .unwrap_or("default")
                 .to_string(),
             fixed_voice: cfg
-                .get_str("voice.fixed_voice")
+                .get_str(ptt_core::cfg_keys::VOICE_FIXED_VOICE)
                 .unwrap_or("default")
                 .to_string(),
         }

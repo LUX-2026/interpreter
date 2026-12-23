@@ -705,13 +705,13 @@ pub fn tune_snapshot(
     let rep = crate::ipc_auto::build_capability_report_cached(
         hw,
         &rules,
-        cfg.get_str("perf.tier_override"),
+        cfg.get_str(ptt_core::cfg_keys::PERF_TIER_OVERRIDE),
         rec.as_ref(),
         now,
     );
     let tier = rep.tier.as_deref();
     let auto_draft = rep.perf_defaults.is_some_and(|p| p.draft_asr)
-        && cfg.get_bool("perf.draft_asr").unwrap_or(true);
+        && cfg.get_bool(ptt_core::cfg_keys::PERF_DRAFT_ASR).unwrap_or(true);
     tune_of(&cfg, tier, hw.cores, hw.ram_gb(), auto_draft)
 }
 
@@ -723,23 +723,23 @@ pub fn tune_of(
     ram_gb: f64,
     auto_draft: bool,
 ) -> crate::listen::draft::Tune {
-    let draft_enabled = match cfg.get_str("listen.draft_asr") {
+    let draft_enabled = match cfg.get_str(ptt_core::cfg_keys::LISTEN_DRAFT_ASR) {
         Some("on") => true,
         Some("off") => false,
         _ => auto_draft,
     };
-    let punctuation = cfg.get_bool("listen.punctuation").unwrap_or(true);
+    let punctuation = cfg.get_bool(ptt_core::cfg_keys::LISTEN_PUNCTUATION).unwrap_or(true);
     let (listen_threads, speak_threads, tts_threads) =
         thread_plan(cfg, tier, cores, ram_gb, draft_enabled, punctuation);
-    let share = match cfg.get_str("perf.asr_share") {
+    let share = match cfg.get_str(ptt_core::cfg_keys::PERF_ASR_SHARE) {
         Some("on") => true,
         Some("off") => false,
         _ => tier == Some("C"),
     };
     // 语种：按句判语种 → 两边 auto；旁听另需“对方常用语言”为空（多语言会议不能固定）。
-    let per_sentence = cfg.get_bool("lang.per_sentence").unwrap_or(false);
+    let per_sentence = cfg.get_bool(ptt_core::cfg_keys::LANG_PER_SENTENCE).unwrap_or(false);
     let peer_multi = cfg
-        .get("lang.peer_common")
+        .get(ptt_core::cfg_keys::LANG_PEER_COMMON)
         .and_then(serde_json::Value::as_array)
         .is_some_and(|a| !a.is_empty());
     let fixed = |path: &str| {
@@ -748,7 +748,7 @@ pub fn tune_of(
             .filter(|_| !per_sentence)
     };
     // 发言增量识别：on/off 直接取；auto = A/B 档且未开省内存共享（共享识别器时后台识别会和旁听排队，收益被抵消）。
-    let incremental_asr = match cfg.get_str("speak.incremental_asr") {
+    let incremental_asr = match cfg.get_str(ptt_core::cfg_keys::SPEAK_INCREMENTAL_ASR) {
         Some("on") => true,
         Some("off") => false,
         _ => matches!(tier, Some("A" | "B")) && !share,
@@ -756,7 +756,7 @@ pub fn tune_of(
     crate::listen::draft::Tune {
         incremental_asr,
         punctuation,
-        use_itn: cfg.get_bool("listen.use_itn").unwrap_or(true),
+        use_itn: cfg.get_bool(ptt_core::cfg_keys::LISTEN_USE_ITN).unwrap_or(true),
         asr_threads: listen_threads,
         speak_asr_threads: speak_threads,
         tts_threads,
@@ -766,7 +766,7 @@ pub fn tune_of(
         preload_speak_asr: matches!(tier, Some("A" | "B")) && !share,
         asr_share: share,
         idle_unload_min: cfg
-            .get_i64("perf.idle_unload_min")
+            .get_i64(ptt_core::cfg_keys::PERF_IDLE_UNLOAD_MIN)
             .and_then(|n| u32::try_from(n).ok())
             .unwrap_or(10),
     }
@@ -794,7 +794,7 @@ fn thread_plan(
 ) -> (i32, i32, i32) {
     let tts_initial = i32::try_from(cores.clamp(2, 8)).unwrap_or(2);
     let forced = cfg
-        .get("perf.threads")
+        .get(ptt_core::cfg_keys::PERF_THREADS)
         .and_then(serde_json::Value::as_i64)
         .and_then(|n| i32::try_from(n).ok())
         .map(ptt_asr::cap_threads);
@@ -899,7 +899,7 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
     let replay_level = services
         .config
         .get()
-        .get_str("perf.diarization")
+        .get_str(ptt_core::cfg_keys::PERF_DIARIZATION)
         .and_then(ptt_diar::DiarLevel::parse)
         .unwrap_or(ptt_diar::DiarLevel::Off);
     let replay_models = services.model_roots.clone();
@@ -1304,7 +1304,7 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
         Arc::clone(&pass_ctrl),
         Arc::clone(&level_meter),
         Arc::clone(&pcm_sink) as Arc<dyn VirtualMicSink>,
-        cfg.get_f64("audio.gate_floor_dbfs").unwrap_or(-80.0) as f32,
+        cfg.get_f64(ptt_core::cfg_keys::AUDIO_GATE_FLOOR_DBFS).unwrap_or(-80.0) as f32,
         Arc::clone(&pass_now),
     );
     {

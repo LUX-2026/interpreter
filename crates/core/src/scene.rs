@@ -249,7 +249,7 @@ pub fn builtin_scenes() -> Vec<Scene> {
 
 /// 配置里的用户场景（按存储顺序）。
 pub fn user_scenes(cfg: &Config) -> Vec<Scene> {
-    cfg.get("scenes")
+    cfg.get(crate::cfg_keys::SCENES)
         .and_then(Value::as_array)
         .map(|a| a.iter().filter_map(Scene::from_config_value).collect())
         .unwrap_or_default()
@@ -291,7 +291,7 @@ pub fn next_scene(cfg: &Config) -> Option<Scene> {
         return None;
     }
     let cur = cfg
-        .get("last_scene")
+        .get(crate::cfg_keys::LAST_SCENE)
         .and_then(Value::as_str)
         .and_then(|id| all.iter().position(|s| s.id == id));
     let idx = cur.map_or(0, |i| (i + 1) % all.len());
@@ -358,14 +358,14 @@ fn is_local_kind(kind: &str) -> bool {
 }
 
 fn backend_exists(cfg: &Config, name: &str) -> bool {
-    cfg.get("llm.backends")
+    cfg.get(crate::cfg_keys::SECTION_LLM_BACKENDS)
         .and_then(Value::as_object)
         .is_some_and(|m| m.contains_key(name))
 }
 
 fn backend_is_cloud(cfg: &Config, name: &str) -> bool {
     let kind = cfg
-        .get("llm.backends")
+        .get(crate::cfg_keys::SECTION_LLM_BACKENDS)
         .and_then(|b| b.get(name))
         .and_then(|b| b.get("kind"))
         .and_then(Value::as_str)
@@ -412,7 +412,7 @@ pub fn plan_apply(cfg: &Config, values: &Value, _env: &ApplyEnv<'_>) -> ApplyPla
     };
 
     // 隐私：never_cloud_fallback 开启时，场景不得把翻译路由指向云后端（整组 AI 路由键都不套）。
-    if cfg.get_bool("llm.never_cloud_fallback").unwrap_or(false)
+    if cfg.get_bool(crate::cfg_keys::LLM_NEVER_CLOUD_FALLBACK).unwrap_or(false)
         && accepted.iter().any(|(k, _)| k.starts_with("llm."))
     {
         let mode = pick(&accepted, "llm.tasks.translate.mode");
@@ -447,7 +447,7 @@ pub fn plan_apply(cfg: &Config, values: &Value, _env: &ApplyEnv<'_>) -> ApplyPla
     let trigger = pick(&accepted, "speak.trigger");
     if confirm == Some(false)
         && trigger.as_ref().and_then(Value::as_str) == Some("live")
-        && !cfg.get_bool("speak.live_auto_ack").unwrap_or(false)
+        && !cfg.get_bool(crate::cfg_keys::SPEAK_LIVE_AUTO_ACK).unwrap_or(false)
     {
         let in_scene =
             |accepted: &[(String, Value)], key: &str| accepted.iter().any(|(k, _)| k == key);
@@ -500,7 +500,7 @@ pub struct SceneState {
 /// 当前场景状态；`last_scene` 指向已不存在的场景时视为没有当前场景。
 pub fn state(cfg: &Config, env: &ApplyEnv<'_>) -> SceneState {
     let found = cfg
-        .get_str("last_scene")
+        .get_str(crate::cfg_keys::LAST_SCENE)
         .filter(|s| !s.is_empty())
         .and_then(|id| find(cfg, id));
     match found {
@@ -588,8 +588,8 @@ pub fn apply_scene(
 
 /// 互换 `lang.peer` / `lang.mine`（带撤销用的改动；两者相同则无改动）。
 pub fn lang_swap(cfg: &Config) -> Result<(Config, Vec<KeyEdit>), Vec<String>> {
-    let peer = cfg.get_str("lang.peer").unwrap_or("en").to_string();
-    let mine = cfg.get_str("lang.mine").unwrap_or("zh").to_string();
+    let peer = cfg.get_str(crate::cfg_keys::LANG_PEER).unwrap_or("en").to_string();
+    let mine = cfg.get_str(crate::cfg_keys::LANG_MINE).unwrap_or("zh").to_string();
     if peer == mine {
         return Ok((cfg.clone(), Vec::new()));
     }
@@ -633,7 +633,7 @@ pub fn set_leaf(
 
 /// 「听译文」开关的目标值：已开 → 关；否则 → 开（独立布尔，不再有「仅朗读」三态）。
 pub fn listen_voice_target(cfg: &Config) -> bool {
-    !cfg.get_bool("listen.voice").unwrap_or(false)
+    !cfg.get_bool(crate::cfg_keys::LISTEN_VOICE).unwrap_or(false)
 }
 
 // ───────────── 场景增删改 ─────────────
@@ -765,7 +765,7 @@ pub fn save(cfg: &Config, req: &SaveReq, now_ms: i64) -> Result<(Config, Scene),
     // 不得捕获“live + 不确认直接发”（除非已做过二次确认）。
     if get_path(&values, "speak.confirm") == Some(&json!(false))
         && get_path(&values, "speak.trigger") == Some(&json!("live"))
-        && !cfg.get_bool("speak.live_auto_ack").unwrap_or(false)
+        && !cfg.get_bool(crate::cfg_keys::SPEAK_LIVE_AUTO_ACK).unwrap_or(false)
     {
         return Err(SceneError::LiveUnconfirmed);
     }
@@ -868,8 +868,8 @@ pub fn delete(cfg: &Config, id: &str) -> Result<(Config, Deleted), SceneError> {
         .position(|s| s.id == id)
         .ok_or(SceneError::NotFound)?;
     let scene = scenes.remove(index);
-    let was_last = cfg.get_str("last_scene") == Some(id);
-    let was_on_start = cfg.get_str("scene_on_start") == Some(id);
+    let was_last = cfg.get_str(crate::cfg_keys::LAST_SCENE) == Some(id);
+    let was_on_start = cfg.get_str(crate::cfg_keys::SCENE_ON_START) == Some(id);
     let config = with_scenes(
         cfg,
         &scenes,
@@ -899,9 +899,9 @@ pub fn restore_deleted(cfg: &Config, d: &Deleted) -> Option<Config> {
     let at = d.index.min(scenes.len());
     scenes.insert(at, d.scene.clone());
     let last =
-        (d.was_last && cfg.get("last_scene").is_none_or(Value::is_null)).then(|| json!(d.scene.id));
+        (d.was_last && cfg.get(crate::cfg_keys::LAST_SCENE).is_none_or(Value::is_null)).then(|| json!(d.scene.id));
     let on_start =
-        (d.was_on_start && cfg.get_str("scene_on_start") == Some("")).then(|| json!(d.scene.id));
+        (d.was_on_start && cfg.get_str(crate::cfg_keys::SCENE_ON_START) == Some("")).then(|| json!(d.scene.id));
     with_scenes(cfg, &scenes, last, on_start).ok()
 }
 

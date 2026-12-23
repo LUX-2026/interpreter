@@ -532,7 +532,7 @@ fn window_rows<R: tauri::Runtime>(app: &AppHandle<R>, cfg: &Config) -> (Section,
     sec.row("显示字幕 subtitle.enabled", b("subtitle.enabled"));
     sec.row(
         "字幕形态 subtitle.mode",
-        cfg.get_str("subtitle.mode").unwrap_or("未知"),
+        cfg.get_str(ptt_core::cfg_keys::SUBTITLE_MODE).unwrap_or("未知"),
     );
     if exists.get("overlay") == Some(&false) {
         findings.push(Finding::new(
@@ -687,11 +687,11 @@ fn runtime_section(state: &AppState, cfg: &Config) -> Section {
     );
     sec.row(
         "发言模式 speak.mode",
-        cfg.get_str("speak.mode").unwrap_or("未知"),
+        cfg.get_str(ptt_core::cfg_keys::SPEAK_MODE).unwrap_or("未知"),
     );
     sec.row(
         "原声直通 speak.passthrough",
-        cfg.get_str("speak.passthrough").unwrap_or("未知"),
+        cfg.get_str(ptt_core::cfg_keys::SPEAK_PASSTHROUGH).unwrap_or("未知"),
     );
     sec.row(
         "演练模式",
@@ -760,7 +760,7 @@ fn translate_section(cfg: &Config) -> Section {
     let mut sec = Section::new("翻译服务");
     let (mut total, mut with_key) = (0usize, 0usize);
     if let Some(m) = cfg
-        .get("llm.backends")
+        .get(ptt_core::cfg_keys::SECTION_LLM_BACKENDS)
         .and_then(serde_json::Value::as_object)
     {
         for (_, b) in m {

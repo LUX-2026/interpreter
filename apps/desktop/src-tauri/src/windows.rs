@@ -341,15 +341,15 @@ fn overlay_size_plan<R: Runtime>(app: &AppHandle<R>, spec: &WindowSpec) -> Optio
 /// `subtitle.screen_sizes.<monitor_id>` → 先当屏再全局。抽成纯函数便于测试（无窗口/显示器）。
 pub(crate) fn saved_overlay_size(cfg: &ptt_core::Config) -> Option<(f64, f64)> {
     let global = match (
-        cfg.get_f64("subtitle.size.w"),
-        cfg.get_f64("subtitle.size.h"),
+        cfg.get_f64(ptt_core::cfg_keys::SUBTITLE_SIZE_W),
+        cfg.get_f64(ptt_core::cfg_keys::SUBTITLE_SIZE_H),
     ) {
         (Some(w), Some(h)) => Some((w, h)),
         _ => None,
     };
     let pos = crate::overlay_rt::saved_position_from_config(cfg);
     crate::overlay::saved_size_for_screen(
-        cfg.get("subtitle.screen_sizes"),
+        cfg.get(ptt_core::cfg_keys::SUBTITLE_SCREEN_SIZES),
         pos.as_ref().map(|p| p.monitor_id.as_str()),
         global,
     )

@@ -15,16 +15,10 @@ pub const SCHEMA_VERSION: u32 = 8;
 
 /// Centralized typed config key constants & helpers to prevent key-string typos.
 pub mod keys {
-    pub const ONBOARDING_PENDING: &str = "onboarding.pending";
-    pub const ONBOARDING_DONE: &str = "onboarding.done";
-    pub const ONBOARDING_STEP: &str = "onboarding.step";
-    pub const SUBTITLE_ENABLED: &str = "subtitle.enabled";
-    pub const SUBTITLE_MODE: &str = "subtitle.mode";
-    pub const PRIVACY_LOG_OUTBOUND: &str = "privacy.log_outbound";
-
-    pub fn cloud_consent_key(provider: &str) -> String {
-        format!("link.cloud.consent.{provider}")
-    }
+    pub use crate::cfg_keys::{
+        link_cloud_consent as cloud_consent_key, ONBOARDING_DONE, ONBOARDING_PENDING,
+        ONBOARDING_STEP, PRIVACY_LOG_OUTBOUND, SUBTITLE_ENABLED, SUBTITLE_MODE,
+    };
 }
 
 /// 翻译上下文轮数的 schema 默认值（`llm.tasks.translate.ctx_turns`）。

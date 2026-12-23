@@ -62,8 +62,8 @@ impl QuickSpeak {
         match model {
             Some(m) => {
                 book.set_ctx(CacheCtx {
-                    src_lang: cfg.get_str("lang.mine").unwrap_or("zh").to_string(),
-                    dst_lang: cfg.get_str("lang.peer").unwrap_or("en").to_string(),
+                    src_lang: cfg.get_str(ptt_core::cfg_keys::LANG_MINE).unwrap_or("zh").to_string(),
+                    dst_lang: cfg.get_str(ptt_core::cfg_keys::LANG_PEER).unwrap_or("en").to_string(),
                     model: m.to_string(),
                     prompt_version: PROMPT_VERSION,
                 });

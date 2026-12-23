@@ -56,13 +56,13 @@ pub fn now_ms() -> i64 {
 pub fn engine_config(cfg: &Config, my_lang: &str) -> MinutesConfig {
     let d = MinutesConfig::default();
     let geti = |k: &str, dv: i64| cfg.get_i64(k).unwrap_or(dv);
-    let (lang, lang_auto) = match cfg.get_str("llm.tasks.minutes.lang") {
+    let (lang, lang_auto) = match cfg.get_str(ptt_core::cfg_keys::LLM_TASKS_MINUTES_LANG) {
         Some("follow_subtitle") | None => (my_lang.to_string(), true),
         Some(code) => (code.to_string(), false),
     };
     let u = |v: i64| u64::try_from(v).unwrap_or(0);
     MinutesConfig {
-        enabled: cfg.get_bool("llm.tasks.minutes.enabled").unwrap_or(false),
+        enabled: cfg.get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_ENABLED).unwrap_or(false),
         interval_min: u32::try_from(geti(
             "llm.tasks.minutes.interval_min",
             i64::from(d.interval_min),
@@ -94,7 +94,7 @@ pub fn engine_config(cfg: &Config, my_lang: &str) -> MinutesConfig {
         freeze_after: u32::try_from(geti("minutes.freeze_after", i64::from(d.freeze_after)))
             .unwrap_or(d.freeze_after),
         sim_threshold: cfg
-            .get_f64("minutes.sim_threshold")
+            .get_f64(ptt_core::cfg_keys::MINUTES_SIM_THRESHOLD)
             .unwrap_or(d.sim_threshold),
         bg_enabled: false,
         bg_pinned: false,
@@ -714,7 +714,7 @@ impl MinutesHub {
         self.cfg
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get_bool("llm.tasks.minutes.enabled")
+            .get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_ENABLED)
             .unwrap_or(false)
     }
 
@@ -871,7 +871,7 @@ impl MinutesHub {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone();
-            let enabled = cfg.get_bool("llm.tasks.minutes.enabled").unwrap_or(false);
+            let enabled = cfg.get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_ENABLED).unwrap_or(false);
             d.set_config_enabled(enabled);
             d.reload_thresholds(&engine_config(&cfg, my_lang));
             let now = now_ms();

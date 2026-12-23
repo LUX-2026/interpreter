@@ -95,8 +95,8 @@ pub fn should_hint(cfg: &Config, visible: bool, read_only: bool) -> bool {
 pub fn should_hint_when(cfg: &Config, visible: bool, onboarding_released: bool) -> bool {
     !visible
         && onboarding_released
-        && cfg.get_bool("subtitle.enabled") == Some(false)
-        && cfg.get_bool("ui.subtitle_hint_shown") != Some(true)
+        && cfg.get_bool(ptt_core::cfg_keys::SUBTITLE_ENABLED) == Some(false)
+        && cfg.get_bool(ptt_core::cfg_keys::UI_SUBTITLE_HINT_SHOWN) != Some(true)
 }
 
 /// 一次性提示的反馈（球上注意点 + 无窗口时的系统通知；不含识别/译文文本）。
@@ -111,7 +111,7 @@ pub fn subtitle_hint_feedback() -> crate::notify_user::Feedback {
 
 /// WB-12：首次因系统声音自动出窗的一次性提示是否还没出现过（`ui.auto_caption_hint_seen` 未写过）。
 pub fn should_auto_caption_hint(cfg: &Config) -> bool {
-    cfg.get_bool("ui.auto_caption_hint_seen") != Some(true)
+    cfg.get_bool(ptt_core::cfg_keys::UI_AUTO_CAPTION_HINT_SEEN) != Some(true)
 }
 
 /// 票 76：三条一次性提示每会话最多一条（关窗 > 自动出字幕 > 引导关窗）；
@@ -132,12 +132,12 @@ pub fn should_auto_show(cfg: &Config, visible: bool, read_only: bool) -> bool {
 
 /// 同 [`should_auto_show`]，引导期放行由调用方传入（可单测）。
 pub fn should_auto_show_when(cfg: &Config, visible: bool, onboarding_released: bool) -> bool {
-    cfg.get_bool("subtitle.enabled").unwrap_or(true) && onboarding_released && !visible
+    cfg.get_bool(ptt_core::cfg_keys::SUBTITLE_ENABLED).unwrap_or(true) && onboarding_released && !visible
 }
 
 /// 窗口可见状态与配置不一致时要写的补丁；一致返回 `None`（避免空写/回环）。
 pub fn enabled_patch(cfg: &Config, visible: bool) -> Option<serde_json::Value> {
-    (cfg.get_bool("subtitle.enabled").unwrap_or(true) != visible)
+    (cfg.get_bool(ptt_core::cfg_keys::SUBTITLE_ENABLED).unwrap_or(true) != visible)
         .then(|| serde_json::json!({ "subtitle": { "enabled": visible } }))
 }
 
@@ -258,7 +258,7 @@ pub fn on_disclosure_ask(app: &tauri::AppHandle) {
     }
     let enabled = app
         .try_state::<crate::ipc::AppState>()
-        .is_some_and(|s| s.services().config.get().get_bool("subtitle.enabled") == Some(true));
+        .is_some_and(|s| s.services().config.get().get_bool(ptt_core::cfg_keys::SUBTITLE_ENABLED) == Some(true));
     // 持久开关本来就开着：显示即“开着的样子”，不算临时。
     TEMP_SHOWN.store(!enabled, Ordering::Relaxed);
     if !show_without_focus(app) {
@@ -284,7 +284,7 @@ pub fn release_temp_show(app: &tauri::AppHandle) {
     let temp = TEMP_SHOWN.swap(false, Ordering::Relaxed);
     let enabled = app
         .try_state::<crate::ipc::AppState>()
-        .is_some_and(|s| s.services().config.get().get_bool("subtitle.enabled") == Some(true));
+        .is_some_and(|s| s.services().config.get().get_bool(ptt_core::cfg_keys::SUBTITLE_ENABLED) == Some(true));
     if !release_should_hide(temp, enabled, cached_visible()) {
         return;
     }

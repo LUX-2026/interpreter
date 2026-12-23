@@ -62,8 +62,8 @@ fn fail(e: ReplayError) -> AppErrorDto {
 fn settings_of(cfg: &Config) -> ReplaySettings {
     let n = |k: &str, d: i64| cfg.get_i64(k).unwrap_or(d);
     ReplaySettings {
-        src_lang: cfg.get_str("lang.peer").unwrap_or("en").to_string(),
-        dst_lang: cfg.get_str("lang.mine").unwrap_or("zh").to_string(),
+        src_lang: cfg.get_str(ptt_core::cfg_keys::LANG_PEER).unwrap_or("en").to_string(),
+        dst_lang: cfg.get_str(ptt_core::cfg_keys::LANG_MINE).unwrap_or("zh").to_string(),
         context_turns: ctx_turns_of(n("llm.tasks.translate.ctx_turns", 8)),
         context_max_chars: usize::try_from(n("llm.tasks.translate.ctx_max_chars", 1200).max(100))
             .unwrap_or(1200)

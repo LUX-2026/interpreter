@@ -236,7 +236,7 @@ impl Services {
         if let Err(e) = plan_svc::repair_and_persist(&config, models.manifest(), model_roots.pack) {
             tracing::warn!(target: "ptt::app", err = %e, "plan repair failed");
         }
-        let self_monitor_desired = config.get().get_bool("speak.self_monitor").unwrap_or(true);
+        let self_monitor_desired = config.get().get_bool(ptt_core::cfg_keys::SPEAK_SELF_MONITOR).unwrap_or(true);
         Self {
             config,
             store: Arc::new(Mutex::new(store)),

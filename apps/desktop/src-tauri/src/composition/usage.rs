@@ -178,14 +178,14 @@ pub struct UsageSnapshot {
 
 fn budget_cfg(cfg: &Config) -> BudgetConfig {
     BudgetConfig::from_yuan(
-        cfg.get_f64("llm.budget.daily_cap"),
-        cfg.get_f64("llm.budget.monthly_cap"),
-        match cfg.get_str("llm.budget.on_cap") {
+        cfg.get_f64(ptt_core::cfg_keys::LLM_BUDGET_DAILY_CAP),
+        cfg.get_f64(ptt_core::cfg_keys::LLM_BUDGET_MONTHLY_CAP),
+        match cfg.get_str(ptt_core::cfg_keys::LLM_BUDGET_ON_CAP) {
             Some("source_only") => OnCap::SourceOnly,
             Some("stop") => OnCap::Stop,
             _ => OnCap::Continue,
         },
-        cfg.get_f64("llm.budget.warn_ratio").unwrap_or(0.8),
+        cfg.get_f64(ptt_core::cfg_keys::LLM_BUDGET_WARN_RATIO).unwrap_or(0.8),
     )
 }
 

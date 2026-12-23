@@ -190,8 +190,8 @@ impl SelfTestEnv for RealEnv {
     fn cloud_schemes(&self) -> CloudSchemes {
         let cfg = self.state.services().config.get();
         CloudSchemes {
-            listen: cfg.get_str("link.listen.scheme") == Some("cloud"),
-            speak: cfg.get_str("link.speak.scheme") == Some("cloud"),
+            listen: cfg.get_str(ptt_core::cfg_keys::LINK_LISTEN_SCHEME) == Some("cloud"),
+            speak: cfg.get_str(ptt_core::cfg_keys::LINK_SPEAK_SCHEME) == Some("cloud"),
         }
     }
 
@@ -351,7 +351,7 @@ impl SelfTestEnv for RealEnv {
     fn setup(&self) -> Option<SetupFact> {
         let cfg = self.state.services().config.get();
         let v = cfg.as_value();
-        let done = cfg.get_bool("onboarding.done").unwrap_or(false);
+        let done = cfg.get_bool(ptt_core::cfg_keys::ONBOARDING_DONE).unwrap_or(false);
         let mode_step = v
             .pointer("/onboarding/done_steps")
             .and_then(|x| x.as_array())
@@ -359,7 +359,7 @@ impl SelfTestEnv for RealEnv {
         Some(SetupFact {
             translate_set: crate::composition::privacy_svc::ai_check(&cfg).ok,
             translate_needed: cfg.speak_mode() != ptt_core::SpeakMode::Off,
-            lang_pair_ok: cfg.get_str("lang.peer") != cfg.get_str("lang.mine"),
+            lang_pair_ok: cfg.get_str(ptt_core::cfg_keys::LANG_PEER) != cfg.get_str(ptt_core::cfg_keys::LANG_MINE),
             hotkey_conflicts: crate::meeting_ux::check_hotkey_config(&cfg).len(),
             speak_mode_chosen: done || mode_step,
         })

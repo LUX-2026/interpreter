@@ -58,12 +58,12 @@ impl MoveSettle {
 
 /// 位置记忆的存取（配置 `subtitle.pos` ↔ `SavedPosition`）。
 pub fn saved_position_from_config(cfg: &ptt_core::Config) -> Option<SavedPosition> {
-    serde_json::from_value(cfg.get("subtitle.pos")?.clone()).ok()
+    serde_json::from_value(cfg.get(ptt_core::cfg_keys::SUBTITLE_POS)?.clone()).ok()
 }
 
 /// 从配置读取 `subtitle.screen_follow`（非法值或缺失回落 `Fixed`）。
 pub fn screen_follow_from_config(cfg: &ptt_core::Config) -> ScreenFollow {
-    cfg.get_str("subtitle.screen_follow")
+    cfg.get_str(ptt_core::cfg_keys::SUBTITLE_SCREEN_FOLLOW)
         .map(ScreenFollow::from_config)
         .unwrap_or_default()
 }
@@ -113,7 +113,7 @@ fn step_screen_follow(
 /// 从配置取共享隐藏开关。字幕窗点击穿透已彻底移除（2026-11-25），窗口恒整窗可点。
 /// 旧 `subtitle.click_through` 档位在读配置时已删除（`ptt_core::migrate::apply_click_through_removal`）。
 pub fn hide_from_capture(cfg: &ptt_core::Config) -> bool {
-    cfg.get_bool("subtitle.hide_when_sharing").unwrap_or(true)
+    cfg.get_bool(ptt_core::cfg_keys::SUBTITLE_HIDE_WHEN_SHARING).unwrap_or(true)
 }
 
 /// 启动恢复位置的结果：要移动到的位置 + 是否需提示“已移到主屏”。
@@ -298,9 +298,9 @@ pub fn persist_size(state: &crate::ipc::AppState, size: (i64, i64), monitor_id: 
     let (same_global, same_screen) = {
         let cfg = state.services().config.get();
         let same_global =
-            cfg.get_f64("subtitle.size.w") == Some(w) && cfg.get_f64("subtitle.size.h") == Some(h);
+            cfg.get_f64(ptt_core::cfg_keys::SUBTITLE_SIZE_W) == Some(w) && cfg.get_f64(ptt_core::cfg_keys::SUBTITLE_SIZE_H) == Some(h);
         let same_screen = monitor_id.is_none_or(|id| {
-            cfg.get("subtitle.screen_sizes")
+            cfg.get(ptt_core::cfg_keys::SUBTITLE_SCREEN_SIZES)
                 .and_then(|m| m.get(id))
                 .is_some_and(|v| {
                     v.get("w").and_then(|x| x.as_f64()) == Some(w)

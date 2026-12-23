@@ -286,8 +286,8 @@ fn summarize(changes: &[Change]) -> String {
 /// 两方向是否走云端实时（N-1298）：双方向云端时不依赖本地 LLM 的翻译后端。
 fn cloud_schemes(cfg: &Config) -> (bool, bool) {
     (
-        cfg.get_str("link.listen.scheme") == Some("cloud"),
-        cfg.get_str("link.speak.scheme") == Some("cloud"),
+        cfg.get_str(ptt_core::cfg_keys::LINK_LISTEN_SCHEME) == Some("cloud"),
+        cfg.get_str(ptt_core::cfg_keys::LINK_SPEAK_SCHEME) == Some("cloud"),
     )
 }
 
@@ -313,7 +313,7 @@ fn local_backend_configured(cfg: &Config, name: &str) -> bool {
     if name.is_empty() {
         return false;
     }
-    let Some(be) = cfg.get("llm.backends").and_then(|b| b.get(name)) else {
+    let Some(be) = cfg.get(ptt_core::cfg_keys::SECTION_LLM_BACKENDS).and_then(|b| b.get(name)) else {
         return name == "system_mt";
     };
     match backend_str(be, "kind") {
@@ -331,7 +331,7 @@ fn local_backend_configured(cfg: &Config, name: &str) -> bool {
 /// 空值运行时兜底系统翻译；但「AI 是否配好」按用户显式配置判定——空值仍提示去设置，
 /// 与首启默认的「还没设置 AI 翻译」横幅语义一致（P2-4 验收：两处为空时 false）。
 pub(crate) fn local_text_configured(cfg: &Config) -> bool {
-    let name = cfg.get_str("llm.local.primary").unwrap_or("").trim();
+    let name = cfg.get_str(ptt_core::cfg_keys::LLM_LOCAL_PRIMARY).unwrap_or("").trim();
     local_backend_configured(cfg, name)
 }
 
@@ -340,7 +340,7 @@ fn cloud_backend_configured(cfg: &Config, name: &str) -> bool {
     if name.is_empty() {
         return false;
     }
-    let Some(be) = cfg.get("llm.backends").and_then(|b| b.get(name)) else {
+    let Some(be) = cfg.get(ptt_core::cfg_keys::SECTION_LLM_BACKENDS).and_then(|b| b.get(name)) else {
         return false;
     };
     if !is_valid_cloud_kind(backend_str(be, "kind")) {
@@ -355,16 +355,16 @@ fn cloud_backend_configured(cfg: &Config, name: &str) -> bool {
 /// （`cloud` 只认 `primary`；`primary_fallback` 认 `primary || fallback`；`local` 认本地 LLM / `system_mt`）。
 pub(crate) fn cloud_text_configured(cfg: &Config) -> bool {
     let mode = cfg
-        .get_str("llm.tasks.translate.mode")
+        .get_str(ptt_core::cfg_keys::LLM_TASKS_TRANSLATE_MODE)
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or("cloud");
     let primary = cfg
-        .get_str("llm.tasks.translate.primary")
+        .get_str(ptt_core::cfg_keys::LLM_TASKS_TRANSLATE_PRIMARY)
         .unwrap_or("")
         .trim();
     let fallback = cfg
-        .get_str("llm.tasks.translate.fallback")
+        .get_str(ptt_core::cfg_keys::LLM_TASKS_TRANSLATE_FALLBACK)
         .unwrap_or("")
         .trim();
     match mode {
@@ -373,9 +373,9 @@ pub(crate) fn cloud_text_configured(cfg: &Config) -> bool {
             if cloud_backend_configured(cfg, primary) || local_backend_configured(cfg, primary) {
                 return true;
             }
-            let never_cloud = cfg.get_bool("llm.never_cloud_fallback").unwrap_or(false);
+            let never_cloud = cfg.get_bool(ptt_core::cfg_keys::LLM_NEVER_CLOUD_FALLBACK).unwrap_or(false);
             let primary_is_local = cfg
-                .get("llm.backends")
+                .get(ptt_core::cfg_keys::SECTION_LLM_BACKENDS)
                 .and_then(|b| b.get(primary))
                 .is_some_and(|be| matches!(backend_str(be, "kind"), "ollama" | "lmstudio"));
             if never_cloud && primary_is_local && cloud_backend_configured(cfg, fallback) {
@@ -628,7 +628,7 @@ impl AppState {
         };
         let now_ms = i64::try_from(self.services().quick.now_ms()).unwrap_or(0);
         let ((scene, prev_last), mut applied, _) = self.commit_config(|cur| {
-            let prev_last = cur.get("last_scene").cloned().unwrap_or(Value::Null);
+            let prev_last = cur.get(ptt_core::cfg_keys::LAST_SCENE).cloned().unwrap_or(Value::Null);
             let (next, scene) = sc::save(cur, &req, now_ms).map_err(scene_err)?;
             Ok((Some(next), (scene, prev_last)))
         })?;
@@ -871,7 +871,7 @@ impl AppState {
         };
         let now_ms = i64::try_from(self.services().quick.now_ms()).unwrap_or(0);
         let ((scene, before, after), mut applied, _) = self.commit_config(|cur| {
-            let before = cur.get("scenes").cloned().unwrap_or(Value::Null);
+            let before = cur.get(ptt_core::cfg_keys::SCENES).cloned().unwrap_or(Value::Null);
             let (next, scene) = sc::save(cur, &req, now_ms).map_err(scene_err)?;
             let after = next.get("scenes").cloned().unwrap_or(Value::Null);
             Ok((Some(next), (scene, before, after)))
@@ -946,10 +946,10 @@ impl AppState {
     /// （不覆盖用户上次会后的手动调整）。回执 10 秒内可撤销。
     pub fn apply_scene_on_start(&self) -> (OnStart, Applied) {
         let cfg = self.services().config.get();
-        let is_last = cfg.get_str("scene_on_start") == Some("last");
-        let target = match cfg.get_str("scene_on_start").unwrap_or("") {
+        let is_last = cfg.get_str(ptt_core::cfg_keys::SCENE_ON_START) == Some("last");
+        let target = match cfg.get_str(ptt_core::cfg_keys::SCENE_ON_START).unwrap_or("") {
             "" => return (OnStart::None, self.dispatch_none()),
-            "last" => match cfg.get_str("last_scene").filter(|s| !s.is_empty()) {
+            "last" => match cfg.get_str(ptt_core::cfg_keys::LAST_SCENE).filter(|s| !s.is_empty()) {
                 Some(id) => id.to_string(),
                 None => return (OnStart::Missing, self.dispatch_none()),
             },
@@ -1047,7 +1047,7 @@ impl AppState {
             })
             .unwrap_or_default();
         let mut phrases: Vec<(usize, PhraseSnap)> = cfg
-            .get("speak.phrases")
+            .get(ptt_core::cfg_keys::SPEAK_PHRASES)
             .and_then(Value::as_array)
             .map(|a| {
                 a.iter()
@@ -1070,11 +1070,11 @@ impl AppState {
 
         let pending = svc.config.onboarding_pending();
         let later_left = cfg
-            .get("onboarding.later_steps")
+            .get(ptt_core::cfg_keys::ONBOARDING_LATER_STEPS)
             .and_then(Value::as_array)
             .map_or(0, |l| {
                 let done = cfg
-                    .get("onboarding.done_steps")
+                    .get(ptt_core::cfg_keys::ONBOARDING_DONE_STEPS)
                     .and_then(Value::as_array)
                     .cloned()
                     .unwrap_or_default();
@@ -1082,10 +1082,10 @@ impl AppState {
             });
         let onboarding = onboarding_snapshot(
             &pending,
-            cfg.get_bool("onboarding.done").unwrap_or(false),
+            cfg.get_bool(ptt_core::cfg_keys::ONBOARDING_DONE).unwrap_or(false),
             svc.config.onboarding_guided(),
             svc.config.notes().read_only.is_some(),
-            cfg.get_i64("onboarding.step").unwrap_or(1),
+            cfg.get_i64(ptt_core::cfg_keys::ONBOARDING_STEP).unwrap_or(1),
             later_left,
         );
 
@@ -1147,16 +1147,16 @@ impl AppState {
             ),
             toggles: Toggles {
                 overlay_visible: svc.quick.host().is_some_and(|h| h.overlay_visible()),
-                listen_voice: cfg.get_bool("listen.voice").unwrap_or(false),
-                speak_confirm: cfg.get_bool("speak.confirm").unwrap_or(true),
+                listen_voice: cfg.get_bool(ptt_core::cfg_keys::LISTEN_VOICE).unwrap_or(false),
+                speak_confirm: cfg.get_bool(ptt_core::cfg_keys::SPEAK_CONFIRM).unwrap_or(true),
                 rehearsal: svc.rehearsal.load(std::sync::atomic::Ordering::SeqCst),
             },
             lang: LangPair {
-                peer: cfg.get_str("lang.peer").unwrap_or("en").into(),
-                mine: cfg.get_str("lang.mine").unwrap_or("zh").into(),
+                peer: cfg.get_str(ptt_core::cfg_keys::LANG_PEER).unwrap_or("en").into(),
+                mine: cfg.get_str(ptt_core::cfg_keys::LANG_MINE).unwrap_or("zh").into(),
             },
             preset: PresetSnap {
-                id: cfg.get_str("preset").unwrap_or("custom").into(),
+                id: cfg.get_str(ptt_core::cfg_keys::PRESET).unwrap_or("custom").into(),
                 degraded: inputs.degraded,
             },
             scene: SceneSnap {
@@ -1219,15 +1219,15 @@ impl AppState {
             }),
             last_session,
             channels: Some(crate::quick::ChannelsSnap {
-                listen_scheme: cfg.get_str("link.listen.scheme").unwrap_or("local").into(),
-                speak_scheme: cfg.get_str("link.speak.scheme").unwrap_or("local").into(),
+                listen_scheme: cfg.get_str(ptt_core::cfg_keys::LINK_LISTEN_SCHEME).unwrap_or("local").into(),
+                speak_scheme: cfg.get_str(ptt_core::cfg_keys::LINK_SPEAK_SCHEME).unwrap_or("local").into(),
                 cloud_provider: cfg
-                    .get_str("link.cloud.provider")
+                    .get_str(ptt_core::cfg_keys::LINK_CLOUD_PROVIDER)
                     .unwrap_or("gemini")
                     .into(),
                 cloud_mode: cfg
                     .get_str(
-                        if cfg.get_str("link.cloud.provider").unwrap_or("gemini") == "doubao" {
+                        if cfg.get_str(ptt_core::cfg_keys::LINK_CLOUD_PROVIDER).unwrap_or("gemini") == "doubao" {
                             "link.cloud.doubao.mode"
                         } else {
                             "link.cloud.gemini.mode"
@@ -1824,10 +1824,10 @@ impl AppState {
                 self.toggle_leaf("listen.voice", json!(target), &text)
             }
             "toggle.speak_confirm" => {
-                let now = cfg.get_bool("speak.confirm").unwrap_or(true);
+                let now = cfg.get_bool(ptt_core::cfg_keys::SPEAK_CONFIRM).unwrap_or(true);
                 let live_unsafe = now
-                    && cfg.get_str("speak.trigger") == Some("live")
-                    && !cfg.get_bool("speak.live_auto_ack").unwrap_or(false);
+                    && cfg.get_str(ptt_core::cfg_keys::SPEAK_TRIGGER) == Some("live")
+                    && !cfg.get_bool(ptt_core::cfg_keys::SPEAK_LIVE_AUTO_ACK).unwrap_or(false);
                 if live_unsafe {
                     return self.done(QuickResult::blocked(
                         t("quick.toast.speak_confirm_blocked"),
@@ -1842,7 +1842,7 @@ impl AppState {
                 self.toggle_leaf("speak.confirm", json!(!now), &text)
             }
             "font.inc" | "font.dec" => {
-                let cur = cfg.get_i64("subtitle.font_size").unwrap_or(20);
+                let cur = cfg.get_i64(ptt_core::cfg_keys::SUBTITLE_FONT_SIZE).unwrap_or(20);
                 let next = if id == "font.inc" {
                     (cur + FONT_STEP).min(FONT_MAX)
                 } else {

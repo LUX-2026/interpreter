@@ -50,10 +50,10 @@ impl SpeakMode {
 /// 有效模式（07 §C-2）：`speak.mode` 为 `off`/`auto` 时以它为准（`off` 无视 `speak.trigger`）；
 /// 为 `hold` 时旧值 `speak.trigger=live` 仍读作 `Auto`、`speak.trigger=off` 读作 `Off`，否则 `Hold`。
 pub fn effective_mode(cfg: &Config) -> SpeakMode {
-    match cfg.get_str("speak.mode") {
+    match cfg.get_str(crate::cfg_keys::SPEAK_MODE) {
         Some("off") => SpeakMode::Off,
         Some("auto") => SpeakMode::Auto,
-        _ => match cfg.get_str("speak.trigger") {
+        _ => match cfg.get_str(crate::cfg_keys::SPEAK_TRIGGER) {
             Some("live") => SpeakMode::Auto,
             Some("off") => SpeakMode::Off,
             _ => SpeakMode::Hold,
@@ -63,7 +63,7 @@ pub fn effective_mode(cfg: &Config) -> SpeakMode {
 
 /// 模式 B 的发出前确认窗口秒数（`speak.auto_confirm_s`；0=关闭；非法/越界按 0）。仅模式 B 有效。
 pub fn auto_confirm_s(cfg: &Config) -> f64 {
-    match cfg.get_f64("speak.auto_confirm_s") {
+    match cfg.get_f64(crate::cfg_keys::SPEAK_AUTO_CONFIRM_S) {
         Some(s) if (0.5..=5.0).contains(&s) => s,
         _ => 0.0,
     }

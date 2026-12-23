@@ -80,11 +80,11 @@ pub struct VirtualMicStatusDto {
 pub fn target_from_config(cfg: &Config) -> VirtualMicTarget {
     VirtualMicTarget {
         uid: cfg
-            .get_str("devices.virtual_mic_uid")
+            .get_str(ptt_core::cfg_keys::DEVICES_VIRTUAL_MIC_UID)
             .unwrap_or_default()
             .to_string(),
         name: cfg
-            .get_str("devices.virtual_mic")
+            .get_str(ptt_core::cfg_keys::DEVICES_VIRTUAL_MIC)
             .unwrap_or_default()
             .to_string(),
     }
@@ -246,7 +246,7 @@ fn read_status(svc: &Services) -> VirtualMicStatusDto {
         target,
         state,
         devices,
-        cfg.get_bool("devices.virtual_mic_ack").unwrap_or(false),
+        cfg.get_bool(ptt_core::cfg_keys::DEVICES_VIRTUAL_MIC_ACK).unwrap_or(false),
         svc.config.notes().read_only.is_some(),
         provider(svc).install_guide(),
         official_url_from_json(crate::ipc_models::MANIFEST_JSON),
@@ -269,7 +269,7 @@ pub(crate) fn write_target(
 ) -> Result<VirtualMicTarget, AppErrorDto> {
     let cfg = config.get();
     let previous = target_from_config(&cfg);
-    let previous_ack = cfg.get_bool("devices.virtual_mic_ack").unwrap_or(false);
+    let previous_ack = cfg.get_bool(ptt_core::cfg_keys::DEVICES_VIRTUAL_MIC_ACK).unwrap_or(false);
     let target = match choose_target(uid, name, devices) {
         TargetChoice::Accepted(t) => t,
         TargetChoice::PhysicalOutput => {
@@ -323,7 +323,7 @@ pub(crate) fn reconcile_ack_after_import(
 ) -> Result<(), AppErrorDto> {
     let previous = target_from_config(old);
     let current = target_from_config(new);
-    let acknowledged = new.get_bool("devices.virtual_mic_ack").unwrap_or(false);
+    let acknowledged = new.get_bool(ptt_core::cfg_keys::DEVICES_VIRTUAL_MIC_ACK).unwrap_or(false);
     let ack = ack_after_target_change(&previous, &current, acknowledged);
     if ack != acknowledged {
         config

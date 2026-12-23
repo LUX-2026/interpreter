@@ -117,11 +117,11 @@ pub struct Settings {
 impl Settings {
     pub fn from_config(cfg: &Config) -> Self {
         let tier_override = cfg
-            .get_str("perf.tier_override")
+            .get_str(ptt_core::cfg_keys::PERF_TIER_OVERRIDE)
             .map(TierOverride::parse)
             .unwrap_or_default();
         let mut forced = Vec::new();
-        if let Some(arr) = cfg.get("perf.forced").and_then(|v| v.as_array()) {
+        if let Some(arr) = cfg.get(ptt_core::cfg_keys::PERF_FORCED).and_then(|v| v.as_array()) {
             for f in arr
                 .iter()
                 .filter_map(|v| v.as_str())

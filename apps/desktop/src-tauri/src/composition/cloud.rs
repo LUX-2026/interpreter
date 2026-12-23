@@ -2575,52 +2575,84 @@ impl CloudWiring {
 /// 按方向取指纹（票 10）：本方向的 scheme 与词表只影响本方向；服务商 / 凭据 / 模式 / 语言对
 /// 是两方向共用配置，变化时两边各自重建。避免「只切发言方式却重建旁听腿」打断另一方向在途句。
 pub fn cloud_fingerprint(cfg: &Config, direction: Direction) -> u64 {
+    use ptt_core::cfg_keys;
     use std::hash::{Hash, Hasher};
-    const SHARED_KEYS: &[&str] = &[
-        "link.cloud.provider",
-        "link.cloud.keepalive_ms",
-        "lang.peer",
-        "lang.mine",
-        "hotwords.enabled",
-        "background.fixed",
-        "llm.tasks.translate.use_background",
-    ];
-    const GEMINI_KEYS: &[&str] = &[
-        "link.cloud.gemini.mode",
-        "link.cloud.gemini.auth",
-        "link.cloud.gemini.project",
-        "link.cloud.gemini.location",
-        "link.cloud.gemini.model",
-        "link.cloud.gemini.target_language",
-        "link.cloud.gemini.echo_target_language",
-        "link.cloud.gemini.session_resumption",
-        "link.cloud.gemini.voice",
-        "link.cloud.gemini.api_key",
-    ];
-    const DOUBAO_KEYS: &[&str] = &[
-        "link.cloud.doubao.api_key",
-        "link.cloud.doubao.app_key",
-        "link.cloud.doubao.access_key",
-        "link.cloud.doubao.voice",
-        "link.cloud.doubao.mode",
-    ];
-    let provider_keys: &[&str] = match provider_of(cfg) {
-        Provider::Gemini => GEMINI_KEYS,
-        Provider::Doubao => DOUBAO_KEYS,
-    };
+
+    #[derive(Hash)]
+    struct CloudSharedFp<'a> {
+        provider: Option<&'a str>,
+        keepalive_ms: Option<i64>,
+        lang_peer: Option<&'a str>,
+        lang_mine: Option<&'a str>,
+        hotwords_enabled: Option<bool>,
+        background_fixed: Option<&'a str>,
+        use_background: Option<bool>,
+        scheme: Option<&'a str>,
+        hotwords_json: Option<String>,
+    }
+
+    #[derive(Hash)]
+    struct CloudGeminiFp<'a> {
+        mode: Option<&'a str>,
+        auth: Option<&'a str>,
+        project: Option<&'a str>,
+        location: Option<&'a str>,
+        model: Option<&'a str>,
+        target_language: Option<&'a str>,
+        echo_target_language: Option<bool>,
+        session_resumption: Option<bool>,
+        voice: Option<&'a str>,
+        api_key: Option<&'a str>,
+    }
+
+    #[derive(Hash)]
+    struct CloudDoubaoFp<'a> {
+        api_key: Option<&'a str>,
+        app_key: Option<&'a str>,
+        access_key: Option<&'a str>,
+        voice: Option<&'a str>,
+        mode: Option<&'a str>,
+    }
+
     let (scheme_key, hotword_key) = match direction {
-        Direction::Listen => ("link.listen.scheme", "hotwords.peer"),
-        Direction::Speak => ("link.speak.scheme", "hotwords.mine"),
+        Direction::Listen => (cfg_keys::LINK_LISTEN_SCHEME, cfg_keys::HOTWORDS_PEER),
+        Direction::Speak => (cfg_keys::LINK_SPEAK_SCHEME, cfg_keys::HOTWORDS_MINE),
     };
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    for key in SHARED_KEYS
-        .iter()
-        .copied()
-        .chain(provider_keys.iter().copied())
-        .chain([scheme_key, hotword_key])
-    {
-        key.hash(&mut h);
-        cfg.get(key).map(|v| v.to_string()).hash(&mut h);
+    CloudSharedFp {
+        provider: cfg.get_str(cfg_keys::LINK_CLOUD_PROVIDER),
+        keepalive_ms: cfg.get_i64(cfg_keys::LINK_CLOUD_KEEPALIVE_MS),
+        lang_peer: cfg.get_str(cfg_keys::LANG_PEER),
+        lang_mine: cfg.get_str(cfg_keys::LANG_MINE),
+        hotwords_enabled: cfg.get_bool(cfg_keys::HOTWORDS_ENABLED),
+        background_fixed: cfg.get_str(cfg_keys::BACKGROUND_FIXED),
+        use_background: cfg.get_bool(cfg_keys::LLM_TASKS_TRANSLATE_USE_BACKGROUND),
+        scheme: cfg.get_str(scheme_key),
+        hotwords_json: cfg.get(hotword_key).map(ToString::to_string),
+    }
+    .hash(&mut h);
+    match provider_of(cfg) {
+        Provider::Gemini => CloudGeminiFp {
+            mode: cfg.get_str(cfg_keys::LINK_CLOUD_GEMINI_MODE),
+            auth: cfg.get_str(cfg_keys::LINK_CLOUD_GEMINI_AUTH),
+            project: cfg.get_str(cfg_keys::LINK_CLOUD_GEMINI_PROJECT),
+            location: cfg.get_str(cfg_keys::LINK_CLOUD_GEMINI_LOCATION),
+            model: cfg.get_str(cfg_keys::LINK_CLOUD_GEMINI_MODEL),
+            target_language: cfg.get_str(cfg_keys::LINK_CLOUD_GEMINI_TARGET_LANGUAGE),
+            echo_target_language: cfg.get_bool(cfg_keys::LINK_CLOUD_GEMINI_ECHO_TARGET_LANGUAGE),
+            session_resumption: cfg.get_bool(cfg_keys::LINK_CLOUD_GEMINI_SESSION_RESUMPTION),
+            voice: cfg.get_str(cfg_keys::LINK_CLOUD_GEMINI_VOICE),
+            api_key: cfg.get_str(cfg_keys::LINK_CLOUD_GEMINI_API_KEY),
+        }
+        .hash(&mut h),
+        Provider::Doubao => CloudDoubaoFp {
+            api_key: cfg.get_str(cfg_keys::LINK_CLOUD_DOUBAO_API_KEY),
+            app_key: cfg.get_str(cfg_keys::LINK_CLOUD_DOUBAO_APP_KEY),
+            access_key: cfg.get_str(cfg_keys::LINK_CLOUD_DOUBAO_ACCESS_KEY),
+            voice: cfg.get_str(cfg_keys::LINK_CLOUD_DOUBAO_VOICE),
+            mode: cfg.get_str(cfg_keys::LINK_CLOUD_DOUBAO_MODE),
+        }
+        .hash(&mut h),
     }
     h.finish()
 }

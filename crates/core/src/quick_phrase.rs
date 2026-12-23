@@ -91,7 +91,7 @@ fn validate(label: &str, text: &str) -> Result<(String, String), PhraseError> {
 /// 从配置读取 `speak.phrases`：宽容解析，跳过无效项（空文本/重复 id/超长），最多 `MAX_PHRASES` 条。
 /// 缺 id 的条目补 `p<序号>`。
 pub fn phrases_from_config(cfg: &Config) -> Vec<Phrase> {
-    let Some(Value::Array(items)) = cfg.get("speak.phrases") else {
+    let Some(Value::Array(items)) = cfg.get(crate::cfg_keys::SPEAK_PHRASES) else {
         return Vec::new();
     };
     let mut out: Vec<Phrase> = Vec::new();
