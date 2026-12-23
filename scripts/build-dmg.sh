@@ -419,7 +419,7 @@ dmg_size_mb() { # <stage_dir>
 
 # 两步法打 DMG（避免 hdiutil create -srcfolder 在 macOS 26+ 自动估算偏小导致 No space left on device）：
 # 1) 按确定性容量建 RW UDIF → attach 到专用挂载点 → ditto 复制 → detach
-# 2) hdiutil convert -format UDZO 压缩为最终临时 DMG
+# 2) hdiutil convert -format ULFO 压缩为最终临时 DMG
 create_dmg_from_stage() { # <stage_dir> <volname> <out_dmg> <cleanup_prefix>
   local stage_dir="$1" volname="$2" out_dmg="$3" prefix="$4"
   local rw_dmg mnt dmg_mb out_dir hdiutil_rc=0 hdiutil_out=""
@@ -456,7 +456,7 @@ create_dmg_from_stage() { # <stage_dir> <volname> <out_dmg> <cleanup_prefix>
   fi
   PTT_ACTIVE_DMG_MNT=""
 
-  hdiutil_out="$(hdiutil convert "$rw_dmg" -format UDZO -imagekey zlib-level=9 -ov -o "$out_dmg" 2>&1)" \
+  hdiutil_out="$(hdiutil convert "$rw_dmg" -format ULFO -ov -o "$out_dmg" 2>&1)" \
     || hdiutil_rc=$?
   rm -f "$rw_dmg"
   if [ "$hdiutil_rc" -ne 0 ] || [ ! -s "$out_dmg" ]; then
@@ -810,9 +810,9 @@ EOF
   return 1
 }
 
-# 构建一个包：独立输出/暂存目录 → 暂存 → 构建 → 产物自校验 → 签名 → dmg。
-build_one_pack() { # <minimal|recommended>
-  local pack="$1" plan="" res members_file got_files
+# 构建一个包：独立输出/暂存目录 → 暂存 → 构建（或 --pack both 时复用 minimal .app 并叠加推荐模型）→ 产物自校验 → 签名 → dmg。
+build_one_pack() { # <minimal|recommended> [reuse_minimal_app: 0|1]
+  local pack="$1" reuse_app="${2:-0}" plan="" res members_file got_files
   setup_pack_paths "$pack"
   say ""
   say "== 构建 ${pack} 包（目标 ${TRIPLE}）=="
@@ -827,21 +827,35 @@ build_one_pack() { # <minimal|recommended>
   else
     say "最小包：不含 ${MODELS_RES_DIR}/、无 ${PACK_MARKER_NAME} 与 ${BUNDLE_MANIFEST_NAME}。"
   fi
-  stage_licenses_real
 
-  # 先删掉上一次/上一包的 app bundle，避免 tauri 只更新资源时残留上一包的 models/标记。
   APP="$APP_GLOB/$APP_DISPLAY_NAME.app"
-  safe_rm_rf "$APP" "$APP_GLOB" || die "拒绝清理旧 app bundle $APP"
+  if [ "$reuse_app" = "1" ]; then
+    [ -d "$APP" ] || die "无法复用 minimal 产物（目录不存在）：$APP"
+    say "-- 复用已构建的 minimal .app，叠加推荐包模型与清单（跳过重复编译）"
+    res="$APP/Contents/Resources"
+    safe_rm_rf "$APP/Contents/_CodeSignature" "$APP" || die "拒绝清理旧签名目录 $APP/Contents/_CodeSignature"
+    safe_rm_rf "$res/$MODELS_RES_DIR" "$res" || die "拒绝清理旧模型目录 $res/$MODELS_RES_DIR"
+    rm -f "$res/$PACK_MARKER_NAME" "$res/$BUNDLE_MANIFEST_NAME"
+    mkdir -p "$res/$MODELS_RES_DIR"
+    ditto "$MODELS_STAGE" "$res/$MODELS_RES_DIR" || die "叠加随包模型到 ${res}/${MODELS_RES_DIR} 失败。"
+    cp -p "$MARKER_STAGE" "$res/$PACK_MARKER_NAME" || die "叠加 ${PACK_MARKER_NAME} 失败。"
+    cp -p "$MANIFEST_STAGE" "$res/$BUNDLE_MANIFEST_NAME" || die "叠加 ${BUNDLE_MANIFEST_NAME} 失败。"
+  else
+    stage_licenses_real
 
-  OVERLAY_JSON="$(pack_overlay_json "$pack" "$LICENSES_STAGE" "$MODELS_STAGE" "$MARKER_STAGE" "$MANIFEST_STAGE")" \
-    || die "无法生成 bundle.resources 覆盖配置（jq）。"
-  make_tmp_file OVERLAY_FILE
-  printf '%s\n' "$OVERLAY_JSON" > "$OVERLAY_FILE"
-  say "-- 构建系统翻译 helper（Apple Translation 独立可执行）"
-  bash "$ROOT/scripts/build-system-mt-helper.sh" "$TRIPLE" || die "系统翻译 helper 编译失败（需要 Xcode Command Line Tools 的 swiftc）。"
-  say "-- 构建 ${pack} 包（覆盖配置 ${OVERLAY_FILE}；许可文本随包）"
-  pnpm -C apps/desktop tauri build --target "$TRIPLE" --bundles app --config "$OVERLAY_FILE"
-  [ -d "$APP" ] || die "没有生成 ${APP}。向上翻看 cargo/tauri 的报错；universal 失败可先 --arch aarch64（见 docs/pitfalls.md 第 9 条）。"
+    # 先删掉上一次/上一包的 app bundle，避免 tauri 只更新资源时残留上一包的 models/标记。
+    safe_rm_rf "$APP" "$APP_GLOB" || die "拒绝清理旧 app bundle $APP"
+
+    OVERLAY_JSON="$(pack_overlay_json "$pack" "$LICENSES_STAGE" "$MODELS_STAGE" "$MARKER_STAGE" "$MANIFEST_STAGE")" \
+      || die "无法生成 bundle.resources 覆盖配置（jq）。"
+    make_tmp_file OVERLAY_FILE
+    printf '%s\n' "$OVERLAY_JSON" > "$OVERLAY_FILE"
+    say "-- 构建系统翻译 helper（Apple Translation 独立可执行）"
+    bash "$ROOT/scripts/build-system-mt-helper.sh" "$TRIPLE" || die "系统翻译 helper 编译失败（需要 Xcode Command Line Tools 的 swiftc）。"
+    say "-- 构建 ${pack} 包（覆盖配置 ${OVERLAY_FILE}；许可文本随包）"
+    pnpm -C apps/desktop tauri build --target "$TRIPLE" --bundles app --config "$OVERLAY_FILE"
+    [ -d "$APP" ] || die "没有生成 ${APP}。向上翻看 cargo/tauri 的报错；universal 失败可先 --arch aarch64（见 docs/pitfalls.md 第 9 条）。"
+  fi
 
   # 系统翻译 helper 架构断言（P2-4）：universal 包不得只带宿主架构。
   HELPER_BIN="$APP/Contents/MacOS/system-mt-helper"
@@ -1280,16 +1294,22 @@ EOF
   say "  3) 由内到外逐个签名（不用 --deep）：Frameworks/Resources 内的 .dylib/.so/可执行文件 → Contents/MacOS 内可执行文件 → .app"
   say "     codesign --force --timestamp=none --entitlements $ENTITLEMENTS -s ${SIGN_ID:-<固定证书 SHA-1>} <路径>"
   say "  4) codesign --verify --deep --strict；打印并核对 DR（须含 identifier \"$BUNDLE_ID\" 与 certificate leaf = H\"<SHA-1>\"）"
-  say "  5) 两步法打 dmg（du -sk + 30% + 64 MiB 建 RW UDIF → ditto → detach → hdiutil convert UDZO）；shasum -a 256 > 同名 .sha256"
+  say "  5) 两步法打 dmg（du -sk + 30% + 64 MiB 建 RW UDIF → ditto → detach → hdiutil convert ULFO）；shasum -a 256 > 同名 .sha256"
   [ "$INSTALL" = "1" ] && say "  6) ditto <app> \"/Applications/$APP_DISPLAY_NAME.app\"（app 运行中则拒绝）"
   [ "$PRE_FAIL" = "1" ] && say "" && say "空跑发现上面的预检问题；解决后再真实执行。" || say "空跑结束，预检全部通过。"
   exit 0
 fi
 
-# ---- 5. 构建（逐包；每包独立输出/暂存目录）
+# ---- 5. 构建（逐包；--pack both 时先编 minimal 再复用其 .app 叠加 recommended）
 cd "$ROOT"
+built_minimal=0
 for p in "${PACKS[@]}"; do
-  build_one_pack "$p"
+  if [ "$p" = "recommended" ] && [ "$built_minimal" = "1" ]; then
+    build_one_pack "$p" 1
+  else
+    build_one_pack "$p" 0
+    [ "$p" = "minimal" ] && built_minimal=1
+  fi
 done
 
 # ---- 6. 安装（只允许单包；解析阶段已拒绝 --install + both）

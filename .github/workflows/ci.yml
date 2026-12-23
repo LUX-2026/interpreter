@@ -348,17 +348,19 @@ jobs:
             fi
           done
           echo "::warning::Xcode_26*.app not found under /Applications; using default Xcode"
-      - uses: ./.github/actions/rust-env
+      - id: rust-env
+        uses: ./.github/actions/rust-env
         with:
           cache-key: rust-test
           tools: cargo-nextest
-      - run: cargo clippy -p ptt-app -p ptt-platform-macos --all-targets -- -D warnings
-      - run: cargo clippy -p ptt-asr -p ptt-tts -p ptt-diar --features sherpa --all-targets -- -D warnings
+      - run: cargo clippy -p ptt-app -p ptt-platform-macos -p ptt-asr -p ptt-tts -p ptt-diar --all-targets -- -D warnings
       - uses: ./.github/actions/speech-assets
         with:
           include-models: ${{ needs.changes.outputs.run_models }}
+      - name: Build test archive (ci + realtime)
+        run: cargo nextest archive --archive-file .cache/nextest-rust.tar.zst -p ptt-app -p ptt-platform-macos -p ptt-runtime
       - name: Tests
-        run: cargo nextest run -p ptt-app -p ptt-platform-macos --profile ci
+        run: cargo nextest run --archive-file .cache/nextest-rust.tar.zst --workspace-remap . --profile ci
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -368,7 +370,7 @@ jobs:
           retention-days: 7
       - name: Tests (real-time bounds, run alone)
         id: realtime
-        run: cargo nextest run -p ptt-app -p ptt-platform-macos -p ptt-runtime --profile realtime
+        run: cargo nextest run --archive-file .cache/nextest-rust.tar.zst --workspace-remap . --profile realtime
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && (steps.realtime.conclusion == 'success' || steps.realtime.conclusion == 'failure')
         with:
@@ -378,6 +380,13 @@ jobs:
           retention-days: 7
       - name: Tests (sherpa feature crates)
         run: cargo nextest run -p ptt-asr -p ptt-tts -p ptt-diar --features sherpa --profile ci
+      - name: Save sherpa-onnx-prebuilt (main only)
+        if: github.ref == 'refs/heads/main' && steps.rust-env.outputs.sherpa-prebuilt-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/sherpa-onnx-prebuilt
+          key: ${{ steps.rust-env.outputs.sherpa-prebuilt-key }}
 
   e2e-gate:
     name: E2E evidence gate

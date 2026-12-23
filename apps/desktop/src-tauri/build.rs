@@ -28,7 +28,34 @@ fn main() {
 
     println!("cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH");
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=../../.git/HEAD");
+    let git_path = |rel: &str| -> Option<String> {
+        Command::new("git")
+            .args(["rev-parse", "--git-path", rel])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|p| !p.is_empty() && std::path::Path::new(p).exists())
+    };
+    if let Some(head) = git_path("HEAD") {
+        println!("cargo:rerun-if-changed={head}");
+        if let Some(ref_path) = Command::new("git")
+            .args(["symbolic-ref", "-q", "HEAD"])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|r| !r.is_empty())
+            .and_then(|r| git_path(&r))
+        {
+            println!("cargo:rerun-if-changed={ref_path}");
+        }
+        if let Some(packed) = git_path("packed-refs") {
+            println!("cargo:rerun-if-changed={packed}");
+        }
+    } else if std::path::Path::new("../../../.git/HEAD").exists() {
+        println!("cargo:rerun-if-changed=../../../.git/HEAD");
+    }
     ensure_system_mt_helper();
     tauri_build::build()
 }
