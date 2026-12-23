@@ -4,16 +4,13 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## [Unreleased]
 
-### Added
+## [0.0.2] - 2026-12-23
 
-- DMG 内附《首次打开.txt》：首次打开、升级放行与权限授予步骤，与发布页、README、常见问题同一套文字，README 补下载校验命令；模型组合：安装包可带推荐包或最小包，「本机模型」按能力分组显示组合内、在用与已下载状态；关于页与第三方许可清单。
-- 虚拟麦克风四态（已可用 / 未安装 / 已安装未加载 / 读取失败）贯穿向导、面板、设置与设备状态，读不到不再当成没装；驱动安装与修复的后端命令已具备「一键」能力：安装按清单官方直链下载并校验 pkg，经系统管理员授权安装，并在同一次授权里重启系统音频服务；驱动在盘但系统未枚举时可重启系统音频服务（声音中断 1-2 秒），取消不改状态、失败可重试。向导里的对应按钮仍打开官方安装页，界面接线在 #175。
-- 设置「字幕与识别」新增两个开关：去掉系统声音里的自己的麦克风声道（仅当设备把麦克风混进输出时，按探测结果决定是否可开）；房间麦克风回声消除（外放时用播放端参考信号做 AEC，耳机时不启用；VPIO 起不来只报一次 `aec_degraded`，不静默回退）。
-
-### Changed
-
-- 引导收为四步骨架，完成页按四项地基给结论；`guided` 只在用户选择出口时写入，重启仍回到完成页。
-- 推荐包成员就地读取；删除失败回滚组合并把偏好同步到运行期声音；面板确认卡只在真正发言后出现，读取/下载/重启中不再给出错误结论；旁听说话人标注改为异步，定稿不再等标注，标注晚到只补称呼与不确定标记，开启说话人区分时相邻短句不再合并、各自成行。
+- Raised minimum supported macOS version to macOS 26.0+ (System Translation / Xcode 26 SDK).
+- Unified `SystemState` machine, `SubtitleStream` gating, Home readiness page redesign, and Tray/Panel/Overlay status.
+- Decoupled Local / Cloud / Text channel settings, added Live provider registry, and redesigned VoicePicker, Recording, Incremental Minutes, and Cloud Live glossary.
+- Hardened config and onboarding pipeline with typed `cfg_keys`, compile-time audio port contracts, unified `ConfigStore`, and full-chain runtime fixes.
+- Updated product website, DMG packaging, and release/CI workflows; includes DMG first-open guide, model bundle grouping, About/licenses page, four-state virtual mic & one-click driver install/repair, mic-bleed & room-mic AEC toggles, four-step onboarding, and async speaker diarization.
 
 ## [0.0.1] - 2026-12-14
 
