@@ -41,9 +41,6 @@ fn log_unload(state: &'static str) {
     );
 }
 
-/// 监视任务每 2s 一拍；每 `IDLE_TICK_EVERY` 拍（约 30s）做一次空闲维护。
-const IDLE_TICK_EVERY: u32 = 15;
-
 /// 资源/数据位置。
 #[derive(Debug, Clone)]
 pub struct TtsLayout {
@@ -358,7 +355,7 @@ pub struct TtsHub {
     monitor: Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// 最近一次应用过的配置指纹（`configure` 比较用）：必须覆盖 `apply_config` 实际消费的键，
     /// 否则没列进来的键改了也不会触发重应用（C-02：`perf.idle_unload_min` 曾因此永不生效）。
-    last_cfg_fp: Mutex<Option<serde_json::Value>>,
+    last_cfg_fp: Mutex<Option<u64>>,
     /// 最近一次应用的配置快照（`refresh_sources` 重建引擎链用）。
     latest_cfg: Mutex<Config>,
     /// 空闲卸载阈值（`perf.idle_unload_min`；`None` = 不卸载）。
@@ -432,13 +429,36 @@ impl TtsHub {
         EngineSynth::from_hub(hub).with_speed(cfg.get_f64("voice.speed").unwrap_or(1.0) as f32)
     }
 
-    /// 配置指纹：`configure` 用它判断是否需要重应用 `apply_config`。
+    /// 配置指纹：`configure` 用它判断是否需要重应用 `apply_config`（排除 `voice.catchup.*`）。
     /// **新增 `apply_config` 消费的键时必须同步加进来**，否则改了不生效。
-    fn cfg_fingerprint(cfg: &Config) -> serde_json::Value {
-        serde_json::json!({
-            "voice": cfg.get("voice").cloned().unwrap_or_default(),
-            "perf.idle_unload_min": cfg.get_i64("perf.idle_unload_min"),
-        })
+    fn cfg_fingerprint(cfg: &Config) -> u64 {
+        use std::hash::{Hash, Hasher};
+        #[derive(Hash)]
+        struct TtsCfgFp<'a> {
+            engine: Option<&'a str>,
+            zh_engine: Option<&'a str>,
+            en_engine: Option<&'a str>,
+            vctk_sid: Option<i64>,
+            zh_kokoro_voice: Option<&'a str>,
+            en_kokoro_voice: Option<&'a str>,
+            fixed_voice: Option<&'a str>,
+            speed_bits: u64,
+            idle_unload_min: Option<i64>,
+        }
+        let fp = TtsCfgFp {
+            engine: cfg.get_str("voice.engine"),
+            zh_engine: cfg.get_str("voice.zh_engine"),
+            en_engine: cfg.get_str("voice.en_engine"),
+            vctk_sid: cfg.get_i64("voice.vctk_sid"),
+            zh_kokoro_voice: cfg.get_str("voice.zh_kokoro_voice"),
+            en_kokoro_voice: cfg.get_str("voice.en_kokoro_voice"),
+            fixed_voice: cfg.get_str("voice.fixed_voice"),
+            speed_bits: cfg.get_f64("voice.speed").map_or(0, f64::to_bits),
+            idle_unload_min: cfg.get_i64("perf.idle_unload_min"),
+        };
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        fp.hash(&mut h);
+        h.finish()
     }
 
     /// 配置快照到达：先刷新策略快照（`warm_up` 读 `link.*.scheme` / `fallback_local`），
@@ -623,21 +643,17 @@ impl TtsHub {
         }
         let hub = Arc::downgrade(self);
         let h = self.rt.spawn(async move {
-            let mut iv = tokio::time::interval(std::time::Duration::from_secs(2));
-            let mut n: u32 = 0;
+            let mut iv = tokio::time::interval(std::time::Duration::from_secs(30));
+            iv.tick().await;
             loop {
                 iv.tick().await;
-                n = n.wrapping_add(1);
-                // 低频空闲维护（约 30s）。
-                if n.is_multiple_of(IDLE_TICK_EVERY) {
-                    if let Some(h) = hub.upgrade() {
-                        let s = Arc::downgrade(&h);
-                        tokio::task::spawn_blocking(move || {
-                            if let Some(h) = s.upgrade() {
-                                h.maybe_unload_idle();
-                            }
-                        });
-                    }
+                if let Some(h) = hub.upgrade() {
+                    let s = Arc::downgrade(&h);
+                    tokio::task::spawn_blocking(move || {
+                        if let Some(h) = s.upgrade() {
+                            h.maybe_unload_idle();
+                        }
+                    });
                 }
             }
         });
@@ -731,6 +747,16 @@ mod tests {
             data_dir: data,
             model_roots: ModelRoots::new(model),
         }
+    }
+
+    #[test]
+    fn cfg_fingerprint_ignores_voice_catchup_keys() {
+        let a = Config::default();
+        let mut v = a.as_value().clone();
+        v["voice"]["catchup"]["tts_expire_s"] = serde_json::json!(45);
+        v["voice"]["catchup"]["skip_to_latest"] = serde_json::json!(false);
+        let b = Config::from_value(v).unwrap();
+        assert_eq!(TtsHub::cfg_fingerprint(&a), TtsHub::cfg_fingerprint(&b));
     }
 
     /// 05：本地声音按各自成员根解析；推荐包的 melo/vctk 走 Resources，Kokoro 不随包仍走 user 根。

@@ -316,7 +316,7 @@ mod tests {
         v["privacy"]["retention_days"] = json!(7);
         v["privacy"]["save_history"] = json!(false);
         v["subtitle"]["font_size"] = json!(30);
-        v["perf"]["denoise"] = json!(true);
+        v["perf"]["draft_asr"] = json!(false);
         v["speak"]["max_record_s"] = json!(77);
         Config::from_value(v).unwrap()
     }
@@ -572,7 +572,7 @@ mod tests {
         assert_eq!(c.get_str("speak.trigger"), Some("off"));
         // 未检测档位：perf 回到 schema 默认
         let n = restore_recommended(&cur, None).unwrap();
-        assert_eq!(n.get_bool("perf.denoise"), Some(false));
+        assert_eq!(n.get_bool("perf.draft_asr"), Some(true));
     }
 
     #[test]

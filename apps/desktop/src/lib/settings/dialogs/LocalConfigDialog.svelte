@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { t, tf, type MessageKey } from '$lib/i18n';
   import { Input } from '$lib/components/ui/input';
   import Button from '$lib/components/Button.svelte';
@@ -47,7 +48,6 @@
   const clone = (v: LocalConfigDraft): LocalConfigDraft => ({ ...v });
   // 初值只作占位；打开时由 `$effect` 从 `initial` 播种，避免把父级快照固定成组件初值。
   let draft = $state<LocalConfigDraft>({ providerId: 'ollama', baseUrl: '', model: '', sysmtFallback: true });
-  let seeded = $state('');
   let localError = $state<MessageKey | null>(null);
   let response = $state<TranslateResponseInfo | null>(null);
   let testState = $state<'idle' | 'running' | 'ok' | 'fail'>('idle');
@@ -55,14 +55,28 @@
   let probing = $state(false);
   let probe = $state<LocalLlmProbe | null>(null);
 
+  let wasOpen = false;
+  let lastInitialKey = '';
+
   $effect(() => {
     if (!open) {
-      seeded = '';
+      wasOpen = false;
+      lastInitialKey = '';
       return;
     }
     const key = JSON.stringify(initial);
-    if (seeded === key) return;
-    seeded = key;
+    if (wasOpen) {
+      if (key === lastInitialKey) return;
+      if (untrack(() => dirty)) {
+        lastInitialKey = key;
+        return;
+      }
+      lastInitialKey = key;
+      draft = clone(initial);
+      return;
+    }
+    wasOpen = true;
+    lastInitialKey = key;
     draft = clone(initial);
     localError = null;
     testState = 'idle';

@@ -355,7 +355,7 @@ describe('票 20：更多组行尾动作', () => {
     });
     expect(screen.getByTestId('set-more-local-pipeline-expand')).toHaveTextContent('展开配置');
     expect(screen.queryByTestId('set-more-mic-fold')).toBeNull();
-    expect(screen.getByTestId('set-speak-denoise')).toHaveTextContent('仅发言麦克风');
+    expect(screen.queryByTestId('set-speak-denoise')).toBeNull();
     expect(screen.getByTestId('cap-pill-set-more-entry-terms')).toHaveTextContent('当前云端模式不生效');
   });
 

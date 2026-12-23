@@ -376,7 +376,14 @@
           checked={autoOpenRun}
           controlled
           label={t('settings.hotkeys.auto_open_run.title')}
-          onchange={(v: boolean) => void onAutoOpenRunChange?.(v)}
+          onchange={async (v: boolean) => {
+            error = null;
+            try {
+              await onAutoOpenRunChange?.(v);
+            } catch (err) {
+              error = friendlyMessage(err);
+            }
+          }}
         />
       </SettingRow>
     </div>

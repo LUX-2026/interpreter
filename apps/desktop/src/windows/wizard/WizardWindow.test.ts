@@ -1375,13 +1375,13 @@ describe('完成页四分支与关窗轻提示（票 37）', () => {
     await waitFor(() => expect(s.closeWindow).toHaveBeenCalled());
   });
 
-  it('系统版本过低不再禁用下一步（E_OS_TOO_OLD 只作启动诊断日志）', async () => {
+  it('系统版本过低不再禁用下一步（也不再在挂载时自动跑 bench_run）', async () => {
     const { s } = fakeServices({
       runCheck: vi.fn(async () => ({ outcome: 'os_unsupported' as const, tier: null })),
     });
     mount(s);
     await loaded();
-    await waitFor(() => expect(s.runCheck).toHaveBeenCalled());
+    expect(s.runCheck).not.toHaveBeenCalled();
     expect(screen.queryByTestId('wizard-blocked')).toBeNull();
     expect(screen.getByTestId('wizard-next')).not.toBeDisabled();
   });
@@ -2163,5 +2163,22 @@ describe('虚拟麦一键安装与修复（Issue #25）', () => {
     // 点重试再次调用 driverInstall
     await fireEvent.click(screen.getByTestId('wizard-vmic-retry'));
     await waitFor(() => expect(driverInstall).toHaveBeenCalledTimes(2));
+  });
+
+  it('从完成页收到 applyRoute(wizard/permissions) 会重置 onCompletion 并回到第 2 步', async () => {
+    let openHandler: ((r: unknown) => void) | undefined;
+    const { s } = fakeServices({
+      onOpen: vi.fn((cb) => {
+        openHandler = cb;
+        return () => {};
+      }),
+    });
+    mount(s);
+    await toCompletion();
+    expect(screen.getByTestId('wizard-finish')).toBeInTheDocument();
+
+    openHandler?.('wizard/permissions');
+    await waitFor(() => expect(screen.queryByTestId('wizard-finish')).toBeNull());
+    expect(screen.getByTestId('wizard-step-2')).toBeInTheDocument();
   });
 });

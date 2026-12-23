@@ -73,6 +73,11 @@
     return { ok: true, n: integer ? Math.round(n) : n };
   }
 
+  let lastCommitted: number | null = null;
+  $effect(() => {
+    lastCommitted = value;
+  });
+
   function oninput(e: Event) {
     text = (e.currentTarget as HTMLInputElement).value;
   }
@@ -81,7 +86,10 @@
     if (e) text = (e.currentTarget as HTMLInputElement).value;
     const r = parse();
     if (!r.ok) return;
-    if (r.n !== value) void onSave(r.n);
+    if (r.n !== value && r.n !== lastCommitted) {
+      lastCommitted = r.n;
+      void onSave(r.n);
+    }
   }
 
   function onkeydown(e: KeyboardEvent) {

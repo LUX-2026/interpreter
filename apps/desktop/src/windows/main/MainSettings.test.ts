@@ -34,7 +34,9 @@ beforeEach(() => {
       if (getConfigFails) throw { code: 'E_INTERNAL', user_message: '读取失败', buttons: [], retryable: true, detail: null };
       return config;
     }
-    if (cmd === 'set_config') return { ...config, subtitle: { font_size: 22, mode: 'bar' } };
+    if (cmd === 'set_config' || cmd === 'set_config_with_seq') {
+      return { ...config, subtitle: { font_size: 22, mode: 'bar' } };
+    }
     if (cmd === 'get_platform_caps') return { needs_virtual_mic_driver: true };
     return null;
   });
@@ -61,7 +63,12 @@ describe('设置接真', () => {
     const sw = await screen.findByLabelText('发送前确认');
     await waitFor(() => expect(sw).not.toBeDisabled());
     await fireEvent.click(sw);
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith('set_config', { patch: { speak: { confirm: false } } }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('set_config_with_seq', {
+        patch: { speak: { confirm: false } },
+        localConfigSeq: expect.any(Number),
+      }),
+    );
   });
 
   it('读取配置失败：提示并给重试，重试成功后恢复', async () => {

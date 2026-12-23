@@ -258,6 +258,21 @@ impl PumpSink for PumpSinkSlot {
 
 /// 麦克风泵的出口：帧 → 发言 actor 的 `Input::MicFrame`（采集与否由 actor 自己分流：未采集只进前导环，N-050）；
 /// 开麦失败 → 错误事件 + 取消当前句（别让界面一直“录音中”）。
+struct PrepAsrVadHandle(Arc<Mutex<super::asr_prep::PrepAsr>>);
+
+impl PipelineHandle for PrepAsrVadHandle {
+    fn run_actions(&self, _chain: ptt_core::Chain, _actions: &[ptt_core::Action]) {}
+    fn panic_stop(&self) {}
+    fn session_started(&self, _session_id: u64) {}
+    fn session_ended(&self, _session_id: u64) {}
+    fn configure(&self, cfg: &Config) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .set_vad_config(crate::speak::vad_config_of(cfg));
+    }
+}
+
 struct SpeakMicSink {
     /// 发言运行时；热键配置非法等导致启动失败时为 None（C-03：此时麦克风泵/直通仍要活着）。
     rt: Option<Arc<SpeakRuntime>>,
@@ -951,6 +966,7 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
             let vmic = Arc::clone(&vmic_sink);
             let reh = Arc::clone(&rehearsal);
             let room_mic = Arc::clone(&platform.room_mic);
+            let self_mon = Arc::clone(&services.self_monitor);
             move || {
                 Arc::new(
                     GatedOutput::new(
@@ -960,7 +976,10 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
                     .with_monitor(crate::speak::aec_ref::tap(
                         Arc::new(PcmSink::new(Arc::clone(&hp)).with_label("cloud-speak")),
                         &room_mic,
-                    )),
+                    ))
+                    .with_self_monitor(
+                        Arc::clone(&self_mon) as Arc<dyn crate::speak::outputs::SelfMonitorState>
+                    ),
                 ) as Arc<dyn VirtualMicSink>
             }
         },
@@ -1116,22 +1135,29 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
     // 发言识别引擎（枢纽槽）；“我”的本地识别共用它（已按句切好，不裁静音）；发言 actor 用的是前面再包一层“裁首尾静音/补零”（§2c）。
     let speak_asr: Arc<Mutex<dyn ptt_asr::AsrEngine + Send>> =
         Arc::new(Mutex::new(asr_hub.speak_engine()));
-    let speak_asr_prepped: Arc<Mutex<dyn ptt_asr::AsrEngine + Send>> =
-        Arc::new(Mutex::new(super::asr_prep::PrepAsr::new(
-            Arc::clone(&speak_asr),
-            Arc::clone(&engines.vad),
-            crate::speak::vad_config_of(&cfg),
-        )));
+    let speak_asr_prep = Arc::new(Mutex::new(super::asr_prep::PrepAsr::new(
+        Arc::clone(&speak_asr),
+        Arc::clone(&engines.vad),
+        crate::speak::vad_config_of(&cfg),
+    )));
+    let speak_asr_prepped: Arc<Mutex<dyn ptt_asr::AsrEngine + Send>> = speak_asr_prep.clone();
     // 「我」的本地识别：与发言共用同一识别引擎（off 模式下发言不会同时识别），切句器独立一份。
     let self_rec = {
         let (vad, vcfg) = (Arc::clone(&engines.vad), crate::speak::vad_config_of(&cfg));
-        super::self_rec::SelfRecognizer::new(
-            Box::new(move || Box::new(LazyCutter::new(vad, vcfg))),
+        let vcfg_init = vcfg.clone();
+        let vad2 = Arc::clone(&vad);
+        let rec = super::self_rec::SelfRecognizer::new(
+            Box::new(move || Box::new(LazyCutter::new(vad, vcfg_init))),
             Arc::clone(&speak_asr),
             Arc::clone(&services.store),
             Arc::clone(&services.session_marker),
             Arc::new(now_unix_ms),
-        )
+        );
+        rec.set_vad_rebuilder(
+            vcfg,
+            Box::new(move |vc| Box::new(LazyCutter::new(Arc::clone(&vad2), vc))),
+        );
+        rec
     };
     self_rec.configure(&cfg);
     let quick = Arc::new(QuickSpeak::new(services.translator.clone(), clock.clone()));
@@ -1177,6 +1203,12 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
     // 订阅的是**腿槽**不是某条腿：热切换换腿后事件流不断，来源标注按当次腿实时读取。
     // 用独立线程阻塞收事件；连接关闭即退出，不加锁、不进异步运行时。
     if let Some(rt) = speak.as_ref() {
+        let replay_handle = Arc::clone(&rt.handle);
+        cloud
+            .speak
+            .set_replay_hook(Arc::new(move |utt_id, samples| {
+                replay_handle.record_replay(utt_id, samples);
+            }));
         let handle = Arc::clone(&rt.handle);
         let slot = Arc::clone(&cloud.speak);
         let rx = ptt_core::interpreter::Interpreter::subscribe(slot.as_ref());
@@ -1308,6 +1340,8 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
     );
     handles.push(pass_life);
     handles.push(Arc::clone(&self_rec) as Arc<dyn PipelineHandle>);
+    handles
+        .push(Arc::new(PrepAsrVadHandle(Arc::clone(&speak_asr_prep))) as Arc<dyn PipelineHandle>);
     let mode_life = super::mode_wiring::SpeakModeLifecycle::new(&cfg);
     handles.push(Arc::clone(&mode_life) as Arc<dyn PipelineHandle>);
     handles.push(Arc::clone(&mic_pump) as Arc<dyn PipelineHandle>);

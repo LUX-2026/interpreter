@@ -378,6 +378,63 @@ fn next_cloud_utt_offset() -> u64 {
     NEXT_CLOUD_UTT_OFFSET.fetch_add(1_000_000, Ordering::SeqCst)
 }
 
+/// 音频与追赶播放配置快照（`listen.voice_volume` / `voice.catchup.*` / `audio.*`），支持运行中热更新。
+#[derive(Clone, Copy, Debug)]
+struct CloudAudioCfg {
+    voice_volume: f32,
+    apply_loudness: bool,
+    catchup_enabled: bool,
+    tts_expire_s: f64,
+    skip_to_latest: bool,
+    max_rate: f32,
+    jitter_buffer_ms: u64,
+    target_dbfs: f32,
+    peak_limit_dbfs: f32,
+    lead_in_ms: u32,
+}
+
+impl CloudAudioCfg {
+    fn from_config(cfg: &Config, direction: Direction) -> Self {
+        let voice_volume = match direction {
+            Direction::Listen => cfg
+                .get_f64("listen.voice_volume")
+                .filter(|v| v.is_finite())
+                .map_or(1.0, |v| v.clamp(0.0, 1.0)) as f32,
+            Direction::Speak => 1.0,
+        };
+        Self {
+            voice_volume,
+            apply_loudness: true,
+            catchup_enabled: cfg.get_bool("voice.catchup.enabled").unwrap_or(true),
+            tts_expire_s: cfg
+                .get_f64("voice.catchup.tts_expire_s")
+                .filter(|v| v.is_finite())
+                .map_or(12.0, |v| v.clamp(5.0, 60.0)),
+            skip_to_latest: cfg.get_bool("voice.catchup.skip_to_latest").unwrap_or(true),
+            max_rate: cfg
+                .get_f64("voice.catchup.max_rate")
+                .filter(|v| v.is_finite())
+                .map_or(1.2, |v| v.clamp(1.0, 1.5)) as f32,
+            jitter_buffer_ms: cfg
+                .get_i64("audio.jitter_buffer_ms")
+                .and_then(|v| u64::try_from(v).ok())
+                .map_or(JITTER_LEAD_MIN_MS, |v| v.clamp(100, 600)),
+            target_dbfs: cfg
+                .get_f64("audio.target_dbfs")
+                .filter(|v| v.is_finite())
+                .map_or(-20.0, |v| (v as f32).clamp(-30.0, -12.0)),
+            peak_limit_dbfs: cfg
+                .get_f64("audio.peak_limit_dbfs")
+                .filter(|v| v.is_finite())
+                .map_or(-1.0, |v| (v as f32).clamp(-12.0, 0.0)),
+            lead_in_ms: cfg
+                .get_i64("audio.lead_in_ms")
+                .and_then(|v| u32::try_from(v).ok())
+                .map_or(0, |v| v.clamp(0, 200)),
+        }
+    }
+}
+
 /// 端口与事件出口共享的快照/扇出。
 struct CloudShared {
     direction: Direction,
@@ -424,7 +481,15 @@ struct CloudShared {
     /// 热切换（评审 01b P1）：本腿已被槽替换（或停稳超时）。之后本腿的一切事件丢弃，
     /// 避免旧腿迟到 `link_state` / `cancel` / `final` 与新腿 `utt_id` 串号。
     superseded: AtomicBool,
+    /// 音频增益/响度/追赶播放配置快照。
+    audio_cfg: Mutex<CloudAudioCfg>,
+    /// 译音静音解除/销毁唤醒器（消除静音期 50Hz 空转轮询）。
+    voice_wake: Arc<(Mutex<()>, std::sync::Condvar)>,
+    /// 云端发言出声后写入重播缓存的回调（`Direction::Speak` 注入）。
+    replay_hook: ReplayHook,
 }
+
+type ReplayHook = Arc<RwLock<Option<Arc<dyn Fn(u64, Vec<f32>) + Send + Sync>>>>;
 
 /// 云端腿的事件出口（晚绑定）：字幕走既有 `ListenSink`，状态走既有 IPC 通道。
 struct CloudOut {
@@ -1143,6 +1208,8 @@ struct CloudLegDeps {
     speak_gate: Option<Arc<SpeakGate>>,
     /// 心跳周期（`link.cloud.keepalive_ms`；`None` = 15s 默认）。仅 Gemini 生效。
     keepalive_ms: Option<u64>,
+    audio_cfg: CloudAudioCfg,
+    replay_hook: ReplayHook,
 }
 
 impl CloudLeg {
@@ -1160,6 +1227,8 @@ impl CloudLeg {
             clock,
             speak_gate,
             keepalive_ms,
+            audio_cfg,
+            replay_hook,
         }: CloudLegDeps,
         rt: &tokio::runtime::Handle,
     ) -> Result<Arc<Self>, String> {
@@ -1189,6 +1258,9 @@ impl CloudLeg {
             usage_row: Mutex::new(None),
             rebuild_error: Mutex::new(None),
             superseded: AtomicBool::new(false),
+            audio_cfg: Mutex::new(audio_cfg),
+            voice_wake: Arc::new((Mutex::new(()), std::sync::Condvar::new())),
+            replay_hook,
         });
         let (voice_tx, voice_rx) = mpsc::channel();
         spawn_voice_player(
@@ -1381,6 +1453,7 @@ impl CloudLeg {
 impl Drop for CloudLeg {
     fn drop(&mut self) {
         self.alive.store(false, Ordering::SeqCst);
+        self.shared.voice_wake.1.notify_all();
         // 关闭命令队列：驱动任务处理完在途命令后退出（旧行为靠 unbounded tx 被丢弃）。
         self.tx.close();
     }
@@ -1477,6 +1550,10 @@ async fn drive(
     let mut tick = tokio::time::interval(Duration::from_millis(DRIVE_TICK_MS));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
+        let active = matches!(
+            runtime.phase(),
+            LinkPhase::Connecting | LinkPhase::Live | LinkPhase::Reconnecting
+        );
         tokio::select! {
             cmd = rx.recv() => match cmd {
                 None => break,
@@ -1508,7 +1585,7 @@ async fn drive(
                 }
                 Some(Cmd::Tick(now)) => runtime.tick(now).await,
             },
-            _ = tick.tick() => {
+            _ = tick.tick(), if active => {
                 let _ = &shared;
                 runtime.tick(elapsed_ms(&base)).await;
             }
@@ -1522,6 +1599,8 @@ async fn drive(
 struct BufferedUtt {
     utt_id: Option<u64>,
     samples: Vec<f32>,
+    played_pcm: Vec<f32>,
+    enqueued_at: std::time::Instant,
     ended: bool,
     started: bool,
     decision: UttDecision,
@@ -1592,6 +1671,8 @@ fn push_voice_packet(
         queue.push_back(BufferedUtt {
             utt_id: frame.utt_id,
             samples: mono,
+            played_pcm: Vec::new(),
+            enqueued_at: std::time::Instant::now(),
             ended: frame.is_last,
             started: false,
             decision,
@@ -1610,6 +1691,57 @@ fn voice_silent(shared: &CloudShared) -> bool {
         || shared.tts_yield.load(Ordering::SeqCst)
 }
 
+fn apply_cloud_audio_processing(
+    samples: &mut Vec<f32>,
+    out_rate: u32,
+    cfg: CloudAudioCfg,
+    stretch: bool,
+    prepend_lead_in: bool,
+) {
+    if samples.is_empty() {
+        return;
+    }
+    if stretch && cfg.max_rate > 1.0 {
+        *samples = ptt_tts::stretch::time_stretch_interleaved(samples, out_rate, 1, cfg.max_rate);
+    }
+    let mut gain = cfg.voice_volume;
+    if cfg.apply_loudness {
+        let mut acc = 0.0_f64;
+        let mut n = 0_usize;
+        for &s in samples.iter() {
+            if s.abs() >= 0.003_162 {
+                acc += f64::from(s) * f64::from(s);
+                n += 1;
+            }
+        }
+        if n > 0 {
+            let rms_db = 10.0 * ((acc / n as f64).max(1e-12) as f32).log10();
+            let norm = 10f32.powf((cfg.target_dbfs - rms_db).clamp(-12.0, 12.0) / 20.0);
+            gain *= norm;
+        }
+        let peak_lin = 10f32.powf(cfg.peak_limit_dbfs / 20.0);
+        let max_sample = samples
+            .iter()
+            .fold(0.0_f32, |m, &s| m.max((s * gain).abs()));
+        if max_sample > peak_lin && max_sample > 0.0 {
+            gain *= peak_lin / max_sample;
+        }
+    }
+    if (gain - 1.0).abs() > 1e-4 {
+        for s in samples.iter_mut() {
+            *s *= gain;
+        }
+    }
+    if prepend_lead_in && cfg.lead_in_ms > 0 {
+        let pad = (u64::from(out_rate) * u64::from(cfg.lead_in_ms) / 1000) as usize;
+        if pad > 0 {
+            let mut out = vec![0.0_f32; pad];
+            out.extend_from_slice(samples);
+            *samples = out;
+        }
+    }
+}
+
 fn voice_loop(
     rx: Receiver<VoicePacket>,
     sink: Arc<dyn VirtualMicSink>,
@@ -1618,7 +1750,12 @@ fn voice_loop(
 ) {
     let out_rate = sink.format().sample_rate.max(1);
     let block = (u64::from(out_rate) * VOICE_BLOCK_MS / 1000) as usize;
-    let mut lead_ms = JITTER_LEAD_MIN_MS;
+    let initial_cfg = *shared
+        .audio_cfg
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let mut last_jitter_ms = initial_cfg.jitter_buffer_ms;
+    let mut lead_ms = last_jitter_ms;
     let mut lead = (u64::from(out_rate) * lead_ms / 1000) as usize;
     // 回声门控只服务「译音从扬声器出来、可能被采集回灌」的旁听方向；发言方向的译音直接进虚拟麦，
     // 不经过扬声器（发言人自己耳机也不播），系统采集不可能听到它，登记门控只会错误静音。
@@ -1657,9 +1794,26 @@ fn voice_loop(
                     Err(mpsc::TryRecvError::Disconnected) => return,
                 }
             }
-            // 20ms 粒度轮询开关，避免空转吃 CPU。
-            std::thread::sleep(Duration::from_millis(VOICE_BLOCK_MS));
+            // Wait on condvar instead of 50Hz polling while silent; wake immediately on state change or drop.
+            let guard = shared
+                .voice_wake
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let _ = shared
+                .voice_wake
+                .1
+                .wait_timeout(guard, Duration::from_millis(500));
             continue;
+        }
+        let audio_cfg = *shared
+            .audio_cfg
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if audio_cfg.jitter_buffer_ms != last_jitter_ms {
+            last_jitter_ms = audio_cfg.jitter_buffer_ms;
+            lead_ms = last_jitter_ms;
+            lead = (u64::from(out_rate) * lead_ms / 1000) as usize;
         }
         if let Some(g) = &gate {
             let cur_epoch = g.epoch();
@@ -1733,6 +1887,24 @@ fn voice_loop(
                 entry.samples.drain(..cut);
             }
         }
+        // Cloud Listen catchup: drop expired utterances and skip to latest when queue backs up.
+        if shared.direction == Direction::Listen && audio_cfg.catchup_enabled {
+            while let Some(front) = queue.front() {
+                if !front.started
+                    && front.enqueued_at.elapsed().as_secs_f64() > audio_cfg.tts_expire_s
+                {
+                    queue.pop_front();
+                } else {
+                    break;
+                }
+            }
+            if audio_cfg.skip_to_latest {
+                while queue.len() > 1 && !queue.front().is_some_and(|u| u.started) {
+                    queue.pop_front();
+                }
+            }
+        }
+        let queue_depth = queue.len();
         if let Some(front) = queue.front_mut() {
             let play_now = !confirm || front.decision == UttDecision::Release;
             if play_now {
@@ -1741,6 +1913,16 @@ fn voice_loop(
                     && (front.samples.len() >= lead || front.ended)
                 {
                     front.started = true;
+                    let stretch = shared.direction == Direction::Listen
+                        && audio_cfg.catchup_enabled
+                        && queue_depth > 1;
+                    apply_cloud_audio_processing(
+                        &mut front.samples,
+                        out_rate,
+                        audio_cfg,
+                        stretch,
+                        true,
+                    );
                 }
                 if front.started && !front.samples.is_empty() {
                     // 循环开头的检查之后还要等 `recv_timeout`（最长一个块，线程被饿住时更久）。让路/静音/全停
@@ -1757,6 +1939,9 @@ fn voice_loop(
                     if sink.write(&front.samples[..take]).is_ok() {
                         // 写设备恢复：若上一轮报过 `E_LINK_AUDIO`，补当前 `link_state{cloud,live}` 收起提示。
                         shared.note_audio_ok();
+                        if shared.direction == Direction::Speak {
+                            front.played_pcm.extend_from_slice(&front.samples[..take]);
+                        }
                         front.samples.drain(..take);
                     } else {
                         // 设备写失败（票 06）：字幕/链路继续，只报一次降级提示并从本句缓冲丢掉这一块，
@@ -1777,8 +1962,21 @@ fn voice_loop(
                 }
                 if front.samples.is_empty() && front.ended {
                     let finished_utt = front.utt_id;
+                    let played_pcm = std::mem::take(&mut front.played_pcm);
                     queue.pop_front();
                     sink.end_utterance();
+                    if shared.direction == Direction::Speak && !played_pcm.is_empty() {
+                        if let Some(utt_id) = finished_utt {
+                            if let Some(hook) = shared
+                                .replay_hook
+                                .read()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .as_ref()
+                            {
+                                hook(utt_id, played_pcm);
+                            }
+                        }
+                    }
                     if gated {
                         shared.gate.end_listen_playback(shared.clock.now_ms());
                         gated = false;
@@ -1848,6 +2046,7 @@ pub struct CloudLegSlot {
     /// 槽级订阅者：跨腿持续存在的事件通道（发言定稿桥等）。
     subscribers: Arc<Mutex<Vec<Sender<InterpreterEvent>>>>,
     binder: RwLock<Option<Arc<dyn CloudSlotBinder>>>,
+    replay_hook: ReplayHook,
 }
 
 impl CloudLegSlot {
@@ -1859,7 +2058,15 @@ impl CloudLegSlot {
             suspended: AtomicBool::new(false),
             subscribers: Arc::new(Mutex::new(Vec::new())),
             binder: RwLock::new(None),
+            replay_hook: Arc::new(RwLock::new(None)),
         })
+    }
+
+    pub fn set_replay_hook(&self, hook: Arc<dyn Fn(u64, Vec<f32>) + Send + Sync>) {
+        *self
+            .replay_hook
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = Some(hook);
     }
 
     pub fn direction(&self) -> Direction {
@@ -2176,6 +2383,7 @@ impl CloudBuildCtx {
         cfg: &Config,
         direction: Direction,
         speak_gate: Option<Arc<SpeakGate>>,
+        replay_hook: ReplayHook,
     ) -> Result<Arc<CloudLeg>, BuildFailure> {
         let store = self.store.lock().unwrap_or_else(PoisonError::into_inner);
         build_leg(
@@ -2190,6 +2398,7 @@ impl CloudBuildCtx {
             Arc::clone(&self.gate),
             Arc::clone(&self.clock),
             speak_gate,
+            replay_hook,
             &self.rt,
         )
     }
@@ -2260,10 +2469,12 @@ impl CloudWiring {
                 continue;
             }
             let slot = wiring.slot(direction);
-            match wiring
-                .build
-                .build(cfg, direction, wiring.speak_gate_for(direction))
-            {
+            match wiring.build.build(
+                cfg,
+                direction,
+                wiring.speak_gate_for(direction),
+                Arc::clone(&slot.replay_hook),
+            ) {
                 Ok(leg) => {
                     slot.set_leg(leg);
                     wiring.set_built(direction, Some(cloud_fingerprint(cfg, direction)));
@@ -2367,6 +2578,14 @@ pub fn cloud_fingerprint(cfg: &Config, direction: Direction) -> u64 {
     use std::hash::{Hash, Hasher};
     const SHARED_KEYS: &[&str] = &[
         "link.cloud.provider",
+        "link.cloud.keepalive_ms",
+        "lang.peer",
+        "lang.mine",
+        "hotwords.enabled",
+        "background.fixed",
+        "llm.tasks.translate.use_background",
+    ];
+    const GEMINI_KEYS: &[&str] = &[
         "link.cloud.gemini.mode",
         "link.cloud.gemini.auth",
         "link.cloud.gemini.project",
@@ -2377,24 +2596,29 @@ pub fn cloud_fingerprint(cfg: &Config, direction: Direction) -> u64 {
         "link.cloud.gemini.session_resumption",
         "link.cloud.gemini.voice",
         "link.cloud.gemini.api_key",
+    ];
+    const DOUBAO_KEYS: &[&str] = &[
         "link.cloud.doubao.api_key",
         "link.cloud.doubao.app_key",
         "link.cloud.doubao.access_key",
         "link.cloud.doubao.voice",
         "link.cloud.doubao.mode",
-        "link.cloud.keepalive_ms",
-        "lang.peer",
-        "lang.mine",
-        "hotwords.enabled",
-        "background.fixed",
-        "llm.tasks.translate.use_background",
     ];
+    let provider_keys: &[&str] = match provider_of(cfg) {
+        Provider::Gemini => GEMINI_KEYS,
+        Provider::Doubao => DOUBAO_KEYS,
+    };
     let (scheme_key, hotword_key) = match direction {
         Direction::Listen => ("link.listen.scheme", "hotwords.peer"),
         Direction::Speak => ("link.speak.scheme", "hotwords.mine"),
     };
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    for key in SHARED_KEYS.iter().copied().chain([scheme_key, hotword_key]) {
+    for key in SHARED_KEYS
+        .iter()
+        .copied()
+        .chain(provider_keys.iter().copied())
+        .chain([scheme_key, hotword_key])
+    {
         key.hash(&mut h);
         cfg.get(key).map(|v| v.to_string()).hash(&mut h);
     }
@@ -2438,6 +2662,7 @@ fn build_leg(
     gate: Arc<EchoGate>,
     clock: Arc<dyn Clock>,
     speak_gate: Option<Arc<SpeakGate>>,
+    replay_hook: ReplayHook,
     rt: &tokio::runtime::Handle,
 ) -> Result<Arc<CloudLeg>, BuildFailure> {
     let config = cloud_config(cfg, direction, store)?;
@@ -2470,6 +2695,8 @@ fn build_leg(
             clock,
             speak_gate,
             keepalive_ms: keepalive_ms(cfg),
+            audio_cfg: CloudAudioCfg::from_config(cfg, direction),
+            replay_hook,
         },
         rt,
     ) {
@@ -2849,6 +3076,7 @@ impl CloudLifecycle {
             cfg,
             self.direction,
             self.wiring.speak_gate_for(self.direction),
+            Arc::clone(&slot.replay_hook),
         ) {
             Ok(leg) => {
                 let consent = cfg.get_bool(consent_key(leg.provider)).unwrap_or(false);
@@ -2938,9 +3166,11 @@ impl super::pipeline::PipelineHandle for CloudLifecycle {
         if self.direction == Direction::Listen {
             if actions.contains(&ptt_core::Action::PauseListenTts) {
                 leg.shared.tts_yield.store(true, Ordering::SeqCst);
+                leg.shared.voice_wake.1.notify_all();
             }
             if actions.contains(&ptt_core::Action::ResumeListenTts) {
                 leg.shared.tts_yield.store(false, Ordering::SeqCst);
+                leg.shared.voice_wake.1.notify_all();
             }
         }
         // 一键全停批：静音译音 + 丢弃在途云字幕（2026-11-29 裁定：旁听停采集/识别、在途句作废）。
@@ -2948,6 +3178,7 @@ impl super::pipeline::PipelineHandle for CloudLifecycle {
         if actions.contains(&ptt_core::Action::CloseGate) {
             leg.shared.voice_muted.store(true, Ordering::SeqCst);
             leg.shared.subtitle_locked.store(true, Ordering::SeqCst);
+            leg.shared.voice_wake.1.notify_all();
         }
     }
     fn panic_stop(&self) {
@@ -2959,6 +3190,7 @@ impl super::pipeline::PipelineHandle for CloudLifecycle {
         };
         leg.shared.voice_muted.store(true, Ordering::SeqCst);
         leg.shared.subtitle_locked.store(true, Ordering::SeqCst);
+        leg.shared.voice_wake.1.notify_all();
     }
     fn run_ui(&self, events: &[(Chain, ptt_core::UiEvent)]) {
         // 用户手动恢复（任一链路宣告 `OutputUnlocked`）→ 重新允许云译音出声、云字幕上屏。
@@ -2971,6 +3203,7 @@ impl super::pipeline::PipelineHandle for CloudLifecycle {
             };
             leg.shared.voice_muted.store(false, Ordering::SeqCst);
             leg.shared.subtitle_locked.store(false, Ordering::SeqCst);
+            leg.shared.voice_wake.1.notify_all();
         }
     }
     fn session_started(&self, _session_id: u64) {}
@@ -2988,11 +3221,16 @@ impl super::pipeline::PipelineHandle for CloudLifecycle {
                 g.set_confirm(cfg.get_bool("speak.confirm").unwrap_or(true) && trigger != "live");
             }
             if self.direction == Direction::Listen {
-                leg.shared.voice_enabled.store(
-                    cfg.get_bool("listen.voice").unwrap_or(false),
-                    Ordering::SeqCst,
-                );
+                let on = cfg.get_bool("listen.voice").unwrap_or(false);
+                if leg.shared.voice_enabled.swap(on, Ordering::SeqCst) != on {
+                    leg.shared.voice_wake.1.notify_all();
+                }
             }
+            *leg.shared
+                .audio_cfg
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) =
+                CloudAudioCfg::from_config(cfg, self.direction);
             leg.shared.fallback_local.store(
                 cfg.get_bool("link.cloud.fallback_local").unwrap_or(true),
                 Ordering::SeqCst,
@@ -3464,6 +3702,13 @@ mod tests {
             usage_row: Mutex::new(None),
             rebuild_error: Mutex::new(None),
             superseded: AtomicBool::new(false),
+            audio_cfg: Mutex::new(CloudAudioCfg {
+                apply_loudness: false,
+                lead_in_ms: 0,
+                ..CloudAudioCfg::from_config(&Config::default(), Direction::Speak)
+            }),
+            voice_wake: Arc::new((Mutex::new(()), std::sync::Condvar::new())),
+            replay_hook: Arc::new(RwLock::new(None)),
         })
     }
 
@@ -3491,6 +3736,12 @@ mod tests {
             usage_row: Mutex::new(None),
             rebuild_error: Mutex::new(None),
             superseded: AtomicBool::new(false),
+            audio_cfg: Mutex::new(CloudAudioCfg::from_config(
+                &Config::default(),
+                Direction::Listen,
+            )),
+            voice_wake: Arc::new((Mutex::new(()), std::sync::Condvar::new())),
+            replay_hook: Arc::new(RwLock::new(None)),
         })
     }
 

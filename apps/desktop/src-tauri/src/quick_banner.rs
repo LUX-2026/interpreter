@@ -196,6 +196,7 @@ impl SystemBannerProbe {
 
     /// 重新探测并更新横幅（有变化时服务会触发 `tray_state` 发布与菜单重建）。会做少量阻塞 IO，别在 UI 线程调。
     pub fn refresh(&self, svc: &Services) -> bool {
+        svc.refresh_vmic_cache();
         let manifest_broken =
             crate::composition::models_svc::manifest_broken_of(crate::ipc_models::MANIFEST_JSON);
         let i = self.inputs(svc, manifest_broken);

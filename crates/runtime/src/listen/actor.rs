@@ -188,6 +188,17 @@ pub(super) enum Msg {
     },
     /// 识别/VAD/草稿引擎已装载（冷启动时 tap 已先开，期间的帧在 `startup_buf` 里等它）。
     EnginesReady(Box<EngineSet>),
+    /// Hot-reloaded Listen ASR engine when `perf.asr_share == false`.
+    AsrReloaded {
+        gen: u64,
+        sig: (Option<&'static str>, u64),
+        asr: Result<Box<dyn ListenAsr>, ptt_asr::AsrError>,
+    },
+    /// Hot-reloaded streaming draft ASR engine when `listen.draft_asr` / `perf.draft_asr` turns on.
+    DraftReady {
+        gen: u64,
+        draft: Result<Box<dyn ptt_asr::StreamingAsr + Send>, ptt_asr::AsrError>,
+    },
     CaptureStopped,
     /// 草稿线程的新假设（`gen` 过滤迟到结果；文本是用户语音内容，不得进日志）。
     DraftText {
@@ -1184,6 +1195,12 @@ pub(super) struct Actor {
     active_target: Option<LegTarget>,
     /// 当前生效的按应用过滤（系统腿；统一排序后比较，避免同一集合不同顺序误触发重建）。
     active_apps: Vec<String>,
+    /// Active `link.listen.aec` setting for the running capture.
+    active_aec: bool,
+    /// Active `link.listen.trim_output_mic_channels` setting for the running capture.
+    active_trim_mic: bool,
+    /// Signature `(wanted_lang, wanted_sig)` of the currently cached `self.asr`.
+    active_asr_sig: Option<(Option<&'static str>, u64)>,
     /// 系统腿最近 30s 的识别句（去重比对；只存文本与时间，不落盘、不进日志）。
     recent_system: VecDeque<echo_match::Heard>,
     /// 等系统句的房间句（`HOLD` 内到期放行）。
@@ -1384,6 +1401,9 @@ impl Actor {
             room_events: None,
             active_target: None,
             active_apps: Vec::new(),
+            active_aec: false,
+            active_trim_mic: false,
+            active_asr_sig: None,
             recent_system: VecDeque::new(),
             held_room: Vec::new(),
             released_room: VecDeque::new(),
@@ -1722,6 +1742,29 @@ impl Actor {
                 self.on_perm_evidence_refreshed(gen, pre, tap)
             }
             Msg::EnginesReady(e) => self.on_engines_ready(*e),
+            Msg::AsrReloaded { gen, sig, asr } => {
+                if gen == self.cap_gen {
+                    match asr {
+                        Ok(engine) => {
+                            self.asr = Some(Arc::new(Mutex::new(engine)));
+                            self.active_asr_sig = Some(sig);
+                        }
+                        Err(e) => {
+                            tracing::warn!(target: "ptt::listen", err = %e, "asr hot-reload failed");
+                        }
+                    }
+                }
+            }
+            Msg::DraftReady { gen, draft } => {
+                if gen == self.cap_gen && self.draft.is_none() {
+                    match draft {
+                        Ok(engine) => self.install_draft(engine),
+                        Err(e) => {
+                            tracing::info!(target: "ptt::listen", err = %e, "draft model unavailable; running without draft");
+                        }
+                    }
+                }
+            }
             Msg::DraftText {
                 gen,
                 text,
@@ -1875,6 +1918,40 @@ impl Actor {
         // N-1076：VAD 参数在 `Segmenter` 构造时固化，运行中改设置必须重建才生效（发言侧早就这么做，旁听侧漏了）。
         if vad_changed {
             self.rebuild_segmenter_for_vad();
+        }
+        // Hot-reload Listen ASR when language / ITN / punctuation / threads change (important for A/B tier when asr_share == false).
+        let want_asr_sig = (
+            self.d.asr.wanted_lang(super::ports::AsrRole::Listen),
+            self.d.asr.wanted_sig(super::ports::AsrRole::Listen),
+        );
+        if self.asr.is_some() && self.active_asr_sig != Some(want_asr_sig) {
+            let asr_factory = Arc::clone(&self.d.asr);
+            let tx = self.tx.clone();
+            let gen = self.cap_gen;
+            tokio::task::spawn_blocking(move || {
+                let asr = asr_factory.create();
+                let _ = tx.send(Msg::AsrReloaded {
+                    gen,
+                    sig: want_asr_sig,
+                    asr,
+                });
+            });
+        }
+        // Hot-reload draft ASR on listen.draft_asr / perf.draft_asr toggle.
+        let want_draft = self.d.draft.as_ref().is_some_and(|f| f.enabled());
+        if !want_draft {
+            if self.draft.is_some() {
+                self.draft_stop();
+            }
+        } else if self.draft.is_none() && matches!(self.cap, CapState::Running(_)) {
+            if let Some(df) = self.d.draft.as_ref().map(Arc::clone) {
+                let tx = self.tx.clone();
+                let gen = self.cap_gen;
+                tokio::task::spawn_blocking(move || {
+                    let draft = df.create();
+                    let _ = tx.send(Msg::DraftReady { gen, draft });
+                });
+            }
         }
     }
 
@@ -2185,7 +2262,11 @@ impl Actor {
         }
         let target = self.target_legs();
         let apps = self.system_apps();
-        if self.active_target.as_ref() == Some(&target) && self.active_apps == apps {
+        if self.active_target.as_ref() == Some(&target)
+            && self.active_apps == apps
+            && self.active_aec == self.cfg.aec
+            && self.active_trim_mic == self.cfg.trim_output_mic_channels
+        {
             self.src_dirty = false; // 改了又改回 / 与当前一致：无需重建
             return;
         }
@@ -2303,6 +2384,8 @@ impl Actor {
         let aec_eligible = Arc::clone(&self.d.aec_eligible);
         self.active_target = Some(target);
         self.active_apps = system_apps.clone();
+        self.active_aec = aec_cfg;
+        self.active_trim_mic = trim_mic_channels;
         self.room = None;
         self.room_frames = None;
         self.room_events = None;
@@ -2493,6 +2576,8 @@ impl Actor {
         self.room_frames = None;
         self.room_events = None;
         self.active_target = None;
+        self.active_aec = false;
+        self.active_trim_mic = false;
         self.recent_system.clear();
         self.held_room.clear();
         self.released_room.clear();
@@ -3027,7 +3112,13 @@ impl Actor {
             return;
         };
         match r.asr {
-            Some(Ok(engine)) => self.asr = Some(Arc::new(Mutex::new(engine))),
+            Some(Ok(engine)) => {
+                self.asr = Some(Arc::new(Mutex::new(engine)));
+                self.active_asr_sig = Some((
+                    self.d.asr.wanted_lang(super::ports::AsrRole::Listen),
+                    self.d.asr.wanted_sig(super::ports::AsrRole::Listen),
+                ));
+            }
             Some(Err(e)) => {
                 tracing::warn!(target: "ptt::listen", err = %e, "asr model load failed");
                 return self.fail_warm(

@@ -562,7 +562,7 @@ describe('听源跨窗口同源（票 A4）：config://changed 命中 link.liste
     const initial = s.config;
 
     // 无关变化不触发重读
-    onPaths!(['subtitle.enabled']);
+    onPaths!(['subtitle.font_size']);
     await Promise.resolve();
     expect(s.config).toBe(initial);
     expect(reads).toBe(1);

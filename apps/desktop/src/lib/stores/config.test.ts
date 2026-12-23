@@ -226,4 +226,29 @@ describe('ConfigStore', () => {
     await store.whenStarted();
     expect(unsub).toHaveBeenCalledTimes(1);
   });
+
+  it('guards concurrent patch resolution and rollback with writeSeq so stale patches do not clobber newer writes', async () => {
+    const patchA = deferred<ConfigView | null>();
+    const patchB = deferred<ConfigView | null>();
+    const { transport } = makeTransport({
+      getConfig: vi.fn(async () => ({ speak: { mode: 'off' }, subtitle: { font_size: 16 } })),
+    });
+    (transport.setConfig as ReturnType<typeof vi.fn>)
+      .mockImplementationOnce(() => patchA.promise)
+      .mockImplementationOnce(() => patchB.promise);
+
+    const store = new ConfigStore(transport);
+    await store.load();
+
+    const pA = store.patchPath('speak.mode', 'hold');
+    const pB = store.patchPath('speak.mode', 'auto');
+
+    patchB.resolve({ speak: { mode: 'auto' }, subtitle: { font_size: 16 } });
+    await pB;
+    expect((store.config as { speak: { mode: string } }).speak.mode).toBe('auto');
+
+    patchA.reject(new Error('stale A failed'));
+    await pA;
+    expect((store.config as { speak: { mode: string } }).speak.mode).toBe('auto');
+  });
 });

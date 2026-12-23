@@ -665,6 +665,7 @@ impl AppState {
 
     fn collect_system_state_inputs(&self) -> ptt_core::system_state::SystemStateInputs {
         use ptt_core::system_state as core;
+        use ptt_core::Interpreter as _;
         let tray = self.tray_state();
         let svc = self.services();
         let cfg = svc.config.get();
@@ -705,11 +706,10 @@ impl AppState {
             PillPerm::Unknown => "unknown".into(),
         };
 
-        let vmic_probe = svc.vmic.get().map(|v| v.detect());
-        let (vmic_installed, vmic_state) = match vmic_probe {
-            Some(Ok(ptt_platform::VmicState::Present { .. })) => (true, "ok".into()),
-            Some(Ok(ptt_platform::VmicState::Missing)) => (false, "missing".into()),
-            _ => (
+        let (vmic_installed, vmic_state) = match svc.cached_vmic_present() {
+            Some(true) => (true, "ok".into()),
+            Some(false) => (false, "missing".into()),
+            None => (
                 tray.banner
                     .as_ref()
                     .is_none_or(|b| b.kind.as_str() != "vmic"),
@@ -735,7 +735,7 @@ impl AppState {
         .to_string();
 
         let cloud_consent = cfg
-            .get_bool(&format!("link.cloud.{cloud_provider}.consented"))
+            .get_bool(&ptt_core::config::keys::cloud_consent_key(&cloud_provider))
             .unwrap_or(false);
         let text_route: String = if !crate::quick_run::ai_configured(&cfg)
             || svc.llm.get().and_then(|h| h.config_problem()).is_some()
@@ -760,7 +760,15 @@ impl AppState {
             .get()
             .is_some_and(|h| h.summary_provider().is_some());
 
-        let models_pending = svc.config.onboarding_pending().iter().any(|s| s == "model");
+        let models_pending = svc
+            .config
+            .onboarding_pending()
+            .iter()
+            .any(|s| s == "models");
+        static MANIFEST_BROKEN: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+            crate::composition::models_svc::manifest_broken_of(crate::ipc_models::MANIFEST_JSON)
+        });
+        let models_load_failed = *MANIFEST_BROKEN;
         let models_status = if tray.prepare_progress.is_some() {
             "downloading".into()
         } else if models_pending {
@@ -793,6 +801,7 @@ impl AppState {
                 u32::try_from(l.iter().filter(|s| !done.contains(s)).count()).unwrap_or(u32::MAX)
             });
 
+        let dual_cloud = listen_scheme == "cloud" && speak_scheme == "cloud";
         let inputs = core::SystemStateInputs {
             mode: core::ModeRawInputs {
                 run_enabled: tray.run_enabled,
@@ -845,18 +854,21 @@ impl AppState {
                 default_input_original,
                 warnings: vec![],
                 models_status,
-                models_load_failed: false,
+                models_load_failed,
                 models_missing_roles: vec![],
                 prepare_progress: tray.prepare_progress.map(|p| core::PrepareProgressState {
                     done: p.done,
                     total: p.total,
                 }),
                 ai_unconfigured: tray.ai_unconfigured,
-                ai_problem: svc
-                    .llm
-                    .get()
-                    .and_then(|h| h.config_problem())
-                    .map(str::to_owned),
+                ai_problem: if dual_cloud {
+                    None
+                } else {
+                    svc.llm
+                        .get()
+                        .and_then(|h| h.config_problem())
+                        .map(str::to_owned)
+                },
                 cloud_consent,
                 translate_route,
                 onboarding: core::OnboardingState {
@@ -911,7 +923,28 @@ impl AppState {
                     },
                     reason: rl.reason,
                 }),
-                link_rebuild: None,
+                link_rebuild: [svc.cloud.get(), svc.cloud_speak.get()]
+                    .into_iter()
+                    .flatten()
+                    .find_map(|slot| {
+                        let ls = slot.link_state();
+                        if ls.scheme == ptt_core::interpreter::Scheme::Cloud
+                            && matches!(
+                                ls.phase,
+                                ptt_core::interpreter::LinkPhase::Connecting
+                                    | ptt_core::interpreter::LinkPhase::Live
+                                    | ptt_core::interpreter::LinkPhase::Reconnecting
+                            )
+                        {
+                            ls.error.map(|err| core::LinkRebuildState {
+                                direction: ls.direction.as_str().into(),
+                                state: "failed".into(),
+                                reason: Some(err.as_str().into()),
+                            })
+                        } else {
+                            None
+                        }
+                    }),
                 offline: tray.offline,
             },
             speak: core::SpeakDomain {
@@ -947,9 +980,14 @@ impl AppState {
                     .collect(),
             },
             subtitle: core::SubtitleRawInputs {
-                enabled: cfg.get_bool("subtitle.enabled").unwrap_or(true),
+                enabled: cfg
+                    .get_bool(ptt_core::config::keys::SUBTITLE_ENABLED)
+                    .unwrap_or(true),
                 collapsed: cfg.get_bool("subtitle.collapsed").unwrap_or(false),
-                mode: cfg.get_str("subtitle.mode").unwrap_or("bilingual").into(),
+                mode: cfg
+                    .get_str(ptt_core::config::keys::SUBTITLE_MODE)
+                    .unwrap_or("overlay")
+                    .into(),
                 show: cfg.get_str("subtitle.show").unwrap_or("both").into(),
                 overlay_visible: tray.toggles.overlay_visible,
                 font_size: u32::try_from(cfg.get_i64("subtitle.font_size").unwrap_or(16))
@@ -977,8 +1015,14 @@ impl AppState {
                     },
                     found: Some(ro.found),
                 }),
-                recovery: None,
-                notify_denied: false,
+                recovery: self.recovery_abnormal_get().and_then(|r| {
+                    r.session_id.map(|sid| core::RecoveryState {
+                        session_id: sid,
+                        started_at: r.at,
+                        pending_count: r.count,
+                    })
+                }),
+                notify_denied: crate::notify_user::permission_denied(),
                 hotkeys: tray.hotkeys,
                 quit_ask: tray.quit_ask,
             },
@@ -1055,5 +1099,20 @@ mod tests {
                 "local": {"primary": "system_mt"}
             }
         })));
+    }
+
+    #[test]
+    fn readiness_models_cloud_consent_and_subtitle_mode_defaults() {
+        let s = crate::ipc::AppState::new();
+        let cfg = ptt_core::Config::from_value(serde_json::json!({
+            "onboarding": { "pending": ["models"], "done": false },
+            "link": { "cloud": { "provider": "gemini", "consent": { "gemini": true } } }
+        }))
+        .unwrap();
+        s.services().config.set_patch(cfg.as_value()).unwrap();
+        let snap = s.system_snapshot();
+        assert_eq!(snap.readiness.models_status, "missing");
+        assert!(snap.readiness.cloud_consent);
+        assert_eq!(snap.subtitle_ctl.mode, "overlay");
     }
 }

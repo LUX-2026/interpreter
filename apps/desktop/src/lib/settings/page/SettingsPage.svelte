@@ -1,5 +1,7 @@
 <script lang="ts">
-  import type { CloudStatusDto } from '$lib/bindings';
+  import { onMount } from 'svelte';
+  import { commands, events, type AudioDevicesDto, type CloudStatusDto } from '$lib/bindings';
+  import { unwrap } from '$lib/ipc';
   import { t } from '$lib/i18n';
   import type { QuickController } from '$lib/quick/controller.svelte';
   import type { ConfigView, LangOption, PatchFn, SpeakModeFn } from '../types';
@@ -45,16 +47,38 @@
     controller?: QuickController;
     modelsEpoch?: number;
   } = $props();
+
+  let sharedDevices = $state<AudioDevicesDto | null>(null);
+  async function loadSharedDevices(): Promise<void> {
+    try {
+      sharedDevices = unwrap(await commands.audioDevicesList()) ?? null;
+    } catch {
+      sharedDevices = null;
+    }
+  }
+  onMount(() => {
+    void loadSharedDevices();
+    let off: (() => void) | undefined;
+    let gone = false;
+    void events.deviceChanged
+      .listen(() => void loadSharedDevices())
+      .then((u) => (gone ? u() : (off = u)))
+      .catch(() => {});
+    return () => {
+      gone = true;
+      off?.();
+    };
+  });
 </script>
 
 <div class="flex flex-col gap-4" data-testid="settings-page" data-group-count="6">
   {#if sessionRunning}
     <p class="m-0 px-1 text-small" style="color: var(--ink-2)" role="status" data-testid="settings-session-note">{t('settings.lock.hot_switch')}</p>
   {/if}
-  <MoreGroup part="devices" {view} {ready} {patch} {onNavigate} {modelsEpoch} />
+  <MoreGroup part="devices" {view} {ready} {patch} {onNavigate} {modelsEpoch} {sharedDevices} />
   <LanguageGroup {view} {ready} {patch} {languages} {sessionRunning} {cloudStatus} {onRecheckCloud} {section} />
   <SubtitleGroup {view} {ready} {patch} {controller} {onNavigate} />
-  <SpeakGroup {view} {ready} {patch} {onSpeakMode} {speakModeBlocked} />
+  <SpeakGroup {view} {ready} {patch} {onSpeakMode} {speakModeBlocked} {sharedDevices} />
   <MoreGroup part="tools" {view} {ready} {patch} {onNavigate} />
   <MoreGroup part="about" {view} {ready} {patch} {onNavigate} />
 </div>

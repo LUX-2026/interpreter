@@ -204,11 +204,14 @@ pub(crate) fn refresh_entry_with<R: tauri::Runtime>(app: &AppHandle<R>) -> Optio
 
 /// 向导完成（`guided` false→true）后的入口收尾：先按最新权限/模型实况重算入口状态并刷新横幅，
 /// 再开主窗口（已开则只是前置）。运行时无关，便于用 mock 运行时验收“开窗前横幅已就绪”。
-pub(crate) fn finish_onboarding_entry<R: tauri::Runtime>(app: &AppHandle<R>) {
-    refresh_entry_with(app);
+pub(crate) fn finish_onboarding_entry<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+) -> Option<ipc::Applied> {
+    let applied = refresh_entry_with(app);
     if let Err(e) = crate::windows::open(app, crate::windows::WindowKind::Main) {
         tracing::warn!(target: "ptt::app", err = %e, "open main after onboarding failed");
     }
+    applied
 }
 
 /// 托盘图标状态源接线：每次状态变化按最新 `TrayState` 刷新图标与 tooltip。

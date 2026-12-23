@@ -68,7 +68,6 @@
   $effect(() => {
     void selftest.result;
     void home?.modelsEpoch;
-    void home?.downloadProgress;
     void (async () => {
       try {
         const r = await commands.modelsStatus();

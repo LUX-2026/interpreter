@@ -97,3 +97,12 @@ mod spec_ids;
 mod toggles_session;
 mod tray_state;
 mod u6b;
+
+#[test]
+fn onboarding_snapshot_uses_four_step_countdown() {
+    for (step, expected) in [(0, 4), (1, 4), (2, 3), (3, 2), (4, 1), (99, 1)] {
+        let snap = onboarding_snapshot(&[], false, false, false, step, 0);
+        assert!(!snap.done);
+        assert_eq!(snap.remaining, Some(expected), "step={step}");
+    }
+}

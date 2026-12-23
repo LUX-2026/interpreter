@@ -868,6 +868,7 @@ pub struct SpeakPipeline {
     /// 回声门控（与旁听共用同一实例）：`audio.cooldown_ms` 热更新。
     gate: Arc<EchoGate>,
     last: Mutex<Option<Config>>,
+    last_fp: Mutex<Option<u64>>,
     /// 运行时调参（档位/内存 → `incremental_asr` 的 auto 取值）；组合根装配末尾才绑定，之后 [`Self::retune`] 重推一次。
     tune: Arc<crate::listen::draft::RuntimeTune>,
     /// 上次推给发言 actor 的增量识别开关（调参变了要重推）。
@@ -889,12 +890,72 @@ impl SpeakPipeline {
             rt,
             gate,
             last: Mutex::new(None),
+            last_fp: Mutex::new(None),
             tune,
             last_inc: std::sync::atomic::AtomicBool::new(false),
             live: std::sync::atomic::AtomicBool::new(false),
             self_monitor,
         }
     }
+}
+
+fn speak_cfg_fp(cfg: &Config, inc_now: bool) -> u64 {
+    use std::hash::{Hash, Hasher};
+    #[derive(Hash)]
+    struct SpeakCfgFp {
+        inc_now: bool,
+        speak: Option<String>,
+        audio: Option<String>,
+        voice_speed_bits: u64,
+        hotwords_enabled: Option<bool>,
+        hotwords_mine: Option<String>,
+        hotwords_pinyin: Option<bool>,
+        background: Option<String>,
+        lang: Option<String>,
+        threads: Option<i64>,
+        speak_scheme: Option<String>,
+        listen_source: Option<String>,
+        listen_room_mic: Option<String>,
+        listen_voice: Option<bool>,
+        listen_enabled: Option<bool>,
+        listen_vad: Option<String>,
+        run_enabled: Option<bool>,
+        auto_open_run: Option<bool>,
+        trans_stream: Option<bool>,
+        features: Option<String>,
+        translate_task: Option<String>,
+        llm_local_primary: Option<String>,
+        llm_backends: Option<String>,
+    }
+    let val_str = |k: &str| cfg.get(k).map(ToString::to_string);
+    let fp = SpeakCfgFp {
+        inc_now,
+        speak: val_str("speak"),
+        audio: val_str("audio"),
+        voice_speed_bits: cfg.get_f64("voice.speed").map_or(0, f64::to_bits),
+        hotwords_enabled: cfg.get_bool("hotwords.enabled"),
+        hotwords_mine: val_str("hotwords.mine"),
+        hotwords_pinyin: cfg.get_bool("hotwords.pinyin"),
+        background: val_str("background"),
+        lang: val_str("lang"),
+        threads: cfg.get_i64("perf.threads"),
+        speak_scheme: cfg.get_str("link.speak.scheme").map(str::to_owned),
+        listen_source: cfg.get_str("link.listen.source").map(str::to_owned),
+        listen_room_mic: cfg.get_str("link.listen.room_mic").map(str::to_owned),
+        listen_voice: cfg.get_bool("listen.voice"),
+        listen_enabled: cfg.get_bool("listen.enabled"),
+        listen_vad: val_str("listen.vad"),
+        run_enabled: cfg.get_bool("run.enabled"),
+        auto_open_run: cfg.get_bool("hotkeys.auto_open_run"),
+        trans_stream: cfg.get_bool("subtitle.trans_stream"),
+        features: val_str("features"),
+        translate_task: val_str("llm.tasks.translate"),
+        llm_local_primary: cfg.get_str("llm.local.primary").map(str::to_owned),
+        llm_backends: val_str("llm.backends"),
+    };
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    fp.hash(&mut h);
+    h.finish()
 }
 
 impl SpeakPipeline {
@@ -952,16 +1013,15 @@ impl PipelineHandle for SpeakPipeline {
         // 这里只表达用户意图，外放时 `GatedOutput` 仍不会写监听口。
         self.self_monitor
             .set_desired(cfg.get_bool("speak.self_monitor").unwrap_or(true));
+        let inc_now = self.incremental_now(cfg);
+        let fp = speak_cfg_fp(cfg, inc_now);
         {
-            let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
-            // 配置没变且增量识别的 auto 取值也没变 → 不重复推。
-            if last.as_ref() == Some(cfg)
-                && self.incremental_now(cfg)
-                    == self.last_inc.load(std::sync::atomic::Ordering::Acquire)
-            {
+            let mut last_fp = self.last_fp.lock().unwrap_or_else(PoisonError::into_inner);
+            if last_fp.as_ref() == Some(&fp) {
                 return;
             }
-            *last = Some(cfg.clone());
+            *last_fp = Some(fp);
+            *self.last.lock().unwrap_or_else(PoisonError::into_inner) = Some(cfg.clone());
         }
         self.gate.set_system_cooldown_ms(
             cfg.get_i64("audio.cooldown_ms")
@@ -969,7 +1029,7 @@ impl PipelineHandle for SpeakPipeline {
                 .unwrap_or(400),
         );
         let mut sc = speak_cfg_of(cfg);
-        sc.incremental = self.incremental_now(cfg);
+        sc.incremental = inc_now;
         self.last_inc
             .store(sc.incremental, std::sync::atomic::Ordering::Release);
         self.rt.handle.send(Input::Configure(Box::new(sc)));

@@ -369,13 +369,54 @@ pub struct LlmHub {
     schemes: Arc<SchemeState>,
 }
 
-/// 与路由器相关的配置片段：变了才重建。
+/// 与路由器相关的配置片段：变了才重建（排除 minutes.enabled/interval_min/lang、translate.ctx_*、translate.use_background、llm.budget.*）。
 fn llm_fingerprint(cfg: &Config) -> serde_json::Value {
-    serde_json::json!({
-        "llm": cfg.get("llm").cloned().unwrap_or_default(),
-        "max_retries": cfg.get_i64("translate.max_retries"),
-        "fast_model": cfg.get_str("translate.backlog.fast_model"),
-    })
+    use std::hash::{Hash, Hasher};
+    #[derive(Hash)]
+    struct LlmCfgFp {
+        backends: Option<String>,
+        local: Option<String>,
+        tr_mode: Option<String>,
+        tr_primary: Option<String>,
+        tr_fallback: Option<String>,
+        tr_timeout: Option<i64>,
+        min_mode: Option<String>,
+        min_primary: Option<String>,
+        min_fallback: Option<String>,
+        min_follow: Option<bool>,
+        min_timeout: Option<i64>,
+        never_cloud_fallback: Option<bool>,
+        fallback: Option<String>,
+        max_retries: Option<i64>,
+        fast_model: Option<String>,
+    }
+    let val_str = |k: &str| cfg.get(k).map(ToString::to_string);
+    let fp = LlmCfgFp {
+        backends: val_str("llm.backends"),
+        local: val_str("llm.local"),
+        tr_mode: cfg.get_str("llm.tasks.translate.mode").map(str::to_owned),
+        tr_primary: cfg
+            .get_str("llm.tasks.translate.primary")
+            .map(str::to_owned),
+        tr_fallback: cfg
+            .get_str("llm.tasks.translate.fallback")
+            .map(str::to_owned),
+        tr_timeout: cfg.get_i64("llm.tasks.translate.timeout_s"),
+        min_mode: cfg.get_str("llm.tasks.minutes.mode").map(str::to_owned),
+        min_primary: cfg.get_str("llm.tasks.minutes.primary").map(str::to_owned),
+        min_fallback: cfg.get_str("llm.tasks.minutes.fallback").map(str::to_owned),
+        min_follow: cfg.get_bool("llm.tasks.minutes.follow"),
+        min_timeout: cfg.get_i64("llm.tasks.minutes.timeout_s"),
+        never_cloud_fallback: cfg.get_bool("llm.never_cloud_fallback"),
+        fallback: val_str("llm.fallback"),
+        max_retries: cfg.get_i64("translate.max_retries"),
+        fast_model: cfg
+            .get_str("translate.backlog.fast_model")
+            .map(str::to_owned),
+    };
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    fp.hash(&mut h);
+    serde_json::json!(h.finish())
 }
 
 fn api_key_of(cfg: &Config, backend: &str) -> Option<Secret> {
@@ -925,6 +966,9 @@ impl LlmHub {
 
     /// 配置快照到达：路由器相关片段变了才重建（返回是否重建）。
     pub fn configure(&self, cfg: &Config) -> bool {
+        self.translator
+            .outbound()
+            .set_enabled(cfg.get_bool("privacy.log_outbound").unwrap_or(true));
         match self.claim_if_changed(cfg) {
             Some(gen) => {
                 self.build(cfg, gen);
@@ -937,6 +981,9 @@ impl LlmHub {
     /// 同 [`Self::configure`]，但重建放到后台线程做（重建含会话库全表扫描，不得拖慢调用方：
     /// 调用方是状态机分发线程，全停路径也要经过它）。返回是否已触发重建。
     pub fn configure_in_background(self: &Arc<Self>, cfg: &Config) -> bool {
+        self.translator
+            .outbound()
+            .set_enabled(cfg.get_bool("privacy.log_outbound").unwrap_or(true));
         let Some(gen) = self.claim_if_changed(cfg) else {
             return false;
         };
@@ -1249,6 +1296,21 @@ mod tests {
 
     fn mock_mt() -> Arc<dyn ptt_platform::SystemMt> {
         Arc::new(ptt_platform::mock::MockSystemMt::default())
+    }
+
+    #[test]
+    fn llm_fingerprint_ignores_non_routing_keys() {
+        let a = Config::default();
+        let mut v = a.as_value().clone();
+        v["llm"]["tasks"]["minutes"]["enabled"] = json!(true);
+        v["llm"]["tasks"]["minutes"]["interval_min"] = json!(10);
+        v["llm"]["tasks"]["minutes"]["lang"] = json!("en");
+        v["llm"]["tasks"]["translate"]["ctx_turns"] = json!(12);
+        v["llm"]["tasks"]["translate"]["ctx_max_chars"] = json!(2000);
+        v["llm"]["tasks"]["translate"]["use_background"] = json!(false);
+        v["llm"]["budget"]["daily_cap"] = json!(9.5);
+        let b = Config::from_value(v).unwrap();
+        assert_eq!(llm_fingerprint(&a), llm_fingerprint(&b));
     }
 
     fn hub() -> (Arc<LlmHub>, Arc<SwappableTranslator>) {

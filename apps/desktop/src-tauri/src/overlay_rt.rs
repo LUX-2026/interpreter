@@ -184,17 +184,19 @@ pub fn spawn(app: &tauri::AppHandle) {
     let mut ctrl =
         OverlayController::new(std::sync::Arc::clone(&panel), VisibilityPolicy::default());
     let mut last_follow = screen_follow_from_config(&cfg);
+    let mut cached_follow = last_follow;
+    let mut cached_hide = hide_from_capture(&cfg);
+    let mut last_applied_hide: Option<bool> = None;
+    let mut last_cfg_ver: u64 = 0;
     let h = app.clone();
     tauri::async_runtime::spawn(async move {
         let mut iv = tokio::time::interval(Duration::from_millis(POLL_MS));
-        let mut n: u32 = 0;
         // 用户拖动/缩放中：窗口几何仍在变化。与旧 `OverlayCore` 同口径，静止 [`MOVE_STILL_TICKS`] 次算结束。
         let mut last: Option<Rect> = None;
         let mut moving = false;
         let mut still_ticks: u32 = 0;
         loop {
             iv.tick().await;
-            n = n.wrapping_add(1);
             let Some(w) = h.get_webview_window(label) else {
                 continue;
             };
@@ -221,12 +223,18 @@ pub fn spawn(app: &tauri::AppHandle) {
             let Some(state) = h.try_state::<crate::ipc::AppState>() else {
                 continue;
             };
-            let cfg = state.services().config.get();
-            // 约 1 秒重读一次共享隐藏开关（设置页改后立即生效，无需“配置已变”事件，N-044）。
-            if n.is_multiple_of(16) {
-                panel.set_hidden_from_capture(hide_from_capture(&cfg));
+            let ver = state.services().config.version();
+            if ver != last_cfg_ver {
+                last_cfg_ver = ver;
+                let cfg = state.services().config.get();
+                cached_hide = hide_from_capture(&cfg);
+                cached_follow = screen_follow_from_config(&cfg);
             }
-            let follow = screen_follow_from_config(&cfg);
+            if last_applied_hide != Some(cached_hide) {
+                panel.set_hidden_from_capture(cached_hide);
+                last_applied_hide = Some(cached_hide);
+            }
+            let follow = cached_follow;
             let relocated = if !moving
                 && (follow != ScreenFollow::Fixed || last_follow != ScreenFollow::Fixed)
             {

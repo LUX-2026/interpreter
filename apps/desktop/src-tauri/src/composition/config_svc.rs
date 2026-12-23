@@ -6,6 +6,7 @@
 //! 回传占位 [`SECRET_MASK`]；`set_config` 收到占位值视为“不改这个密钥”。
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use ptt_core::config::derive_context_chars;
@@ -37,6 +38,7 @@ pub struct LoadNotes {
 pub struct ConfigService {
     inner: Mutex<Backing>,
     notes: LoadNotes,
+    version: AtomicU64,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -249,6 +251,7 @@ impl ConfigService {
         Ok(Self {
             inner: Mutex::new(Backing::File(Box::new(h))),
             notes,
+            version: AtomicU64::new(1),
         })
     }
 
@@ -257,7 +260,12 @@ impl ConfigService {
         Self {
             inner: Mutex::new(Backing::Memory(Config::default())),
             notes: LoadNotes::default(),
+            version: AtomicU64::new(1),
         }
+    }
+
+    pub fn version(&self) -> u64 {
+        self.version.load(Ordering::Acquire)
     }
 
     pub fn notes(&self) -> &LoadNotes {
@@ -294,6 +302,7 @@ impl ConfigService {
                 Backing::File(h) => h.save(next).map_err(|e| io_err(&e))?,
                 Backing::Memory(c) => *c = next,
             }
+            self.version.fetch_add(1, Ordering::Release);
         }
         Ok(out)
     }

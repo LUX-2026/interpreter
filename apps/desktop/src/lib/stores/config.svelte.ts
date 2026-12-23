@@ -84,6 +84,10 @@ export const tauriConfigTransport: ConfigTransport = {
     const res = unwrap(await commands.setConfig(patch as never));
     return configKnown(res as ConfigView | null) ? (res as ConfigView) : null;
   },
+  setConfigWithSeq: async (patch, localConfigSeq) => {
+    const res = unwrap(await commands.setConfigWithSeq(patch as never, localConfigSeq));
+    return configKnown(res as ConfigView | null) ? (res as ConfigView) : null;
+  },
   onConfigChanged: (cb) => listen<{ paths: string[] }>('config://changed', (e) => cb(e.payload.paths)),
 };
 
@@ -99,6 +103,7 @@ export class ConfigStore {
   #inFlightLoad: Promise<ConfigView | null> | null = null;
   #loadGen = 0;
   #writeSeq = 0;
+  #localChangedPending = 0;
   #startCount = 0;
   #subscriptionGen = 0;
   #offs: Array<() => void> = [];
@@ -178,7 +183,12 @@ export class ConfigStore {
       const next = this.#transport.setConfigWithSeq
         ? await this.#transport.setConfigWithSeq(patch, seq)
         : await this.#transport.setConfig!(patch);
+      if (seq !== this.#writeSeq) {
+        if (!configKnown(next)) void this.load();
+        return configKnown(next) ? next : null;
+      }
       if (configKnown(next)) {
+        this.#localChangedPending += 1;
         this.config = next;
         this.state = 'ready';
         this.error = null;
@@ -191,6 +201,10 @@ export class ConfigStore {
       this.#onSnapshot?.(this.config, this.state);
       return null;
     } catch (err) {
+      if (seq !== this.#writeSeq) {
+        void this.load();
+        return null;
+      }
       this.config = prevConfig;
       this.state = prevState;
       this.error = toErrorMessage(err);
@@ -202,6 +216,13 @@ export class ConfigStore {
   /** Convenience helper to patch a dotted config path (e.g. `speak.mode`). */
   patchPath(path: string, value: unknown): Promise<ConfigView | null> {
     return this.patch(buildPatchFromPath(path, value));
+  }
+
+  /** Returns true once for each local `patch()` commit so `config://changed` listeners can skip redundant `get_config`. */
+  consumeLocalChanged(): boolean {
+    if (this.#localChangedPending <= 0) return false;
+    this.#localChangedPending -= 1;
+    return true;
   }
 
   /** Start the single `config://changed` (and optional focus) subscription. Ref-counted. */

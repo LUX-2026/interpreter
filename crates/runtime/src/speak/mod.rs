@@ -688,6 +688,11 @@ pub enum Input {
     ToneStart(tokio::sync::mpsc::UnboundedSender<()>),
     /// 设备试音结束：恢复旁听朗读（与 `ToneStart` 配对）。
     ToneEnd,
+    /// Record released cloud-speak PCM into the replay cache so `tts_replay` works in Cloud Speak mode.
+    RecordReplay {
+        utt_id: u64,
+        samples: Vec<f32>,
+    },
     /// 整句重发（`speak_retry{utt_id}`，N-1121）：失败句上下文由 actor 保留，这里带着它重走发送阶段。
     RetryFailed(RetryCtx),
     /// 本句音色/语速覆盖（确认窗下拉，`confirm_send` 在 `Confirm` 之前发）：在该句 `StartTts` 时一次性消费，
@@ -1218,8 +1223,7 @@ impl SpeakCfg {
             replay_n: cfg
                 .get_i64("audio.replay_cache_n")
                 .and_then(|n| usize::try_from(n).ok())
-                .unwrap_or(5)
-                .max(1),
+                .unwrap_or(5),
             hotwords: parse_hotwords(cfg, "mine"),
             hotword_aliases: parse_hotword_aliases(cfg, "mine"),
             hotwords_pinyin: cfg.get_bool("hotwords.pinyin").unwrap_or(true),
@@ -1594,6 +1598,11 @@ impl SpeakHandle {
     /// 缺模型（如 Kokoro 未下载）时为 `false`，IPC 侧据此返回 `rejected:voice_unavailable`。
     pub fn preview_available(&self, source: &str, lang: &str) -> bool {
         self.probe.preview_available(source, lang)
+    }
+
+    /// Record released cloud-speak PCM into the replay cache.
+    pub fn record_replay(&self, utt_id: u64, samples: Vec<f32>) {
+        self.send(Input::RecordReplay { utt_id, samples });
     }
 
     /// 试听出口（设备试音 `voice_test_tone` 直接写它；与 `speak_preview` 同一个耳机 sink，绝不写虚拟麦）。
@@ -2859,6 +2868,7 @@ impl Actor {
                 let _ = ack.send(());
             }
             Input::ToneEnd => self.notify(Notice::PreviewTtsPaused(false)),
+            Input::RecordReplay { utt_id, samples } => self.record_played(utt_id, &samples),
             Input::RetryFailed(ctx) => {
                 // 重发是用户显式动作：本条失败上下文用完即清，新一句开始时再清（见 `dispatch`）。
                 *self

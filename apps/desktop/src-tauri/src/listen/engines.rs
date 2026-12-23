@@ -159,9 +159,10 @@ mod real {
             self.plan(role).1
         }
 
-        fn wanted_sig(&self, _role: AsrRole) -> u64 {
+        fn wanted_sig(&self, role: AsrRole) -> u64 {
             let (use_itn, punctuation) = self.opts();
-            u64::from(u8::from(use_itn)) | (u64::from(u8::from(punctuation)) << 1)
+            let threads = u64::try_from(self.plan(role).0).unwrap_or(0);
+            u64::from(u8::from(use_itn)) | (u64::from(u8::from(punctuation)) << 1) | (threads << 2)
         }
     }
 

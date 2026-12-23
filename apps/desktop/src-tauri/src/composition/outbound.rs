@@ -5,6 +5,7 @@
 //! `privacy.log_outbound=false` 时由命令层返回空，见 `spec/ipc/02-addenda-platform.md`。
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
@@ -24,14 +25,35 @@ pub struct OutboundEntry {
     pub text: String,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct OutboundLog {
+    enabled: AtomicBool,
     entries: Mutex<VecDeque<OutboundEntry>>,
 }
 
+impl Default for OutboundLog {
+    fn default() -> Self {
+        Self {
+            enabled: AtomicBool::new(true),
+            entries: Mutex::new(VecDeque::new()),
+        }
+    }
+}
+
 impl OutboundLog {
-    /// 记录一次外发原文；空文本不记。超过上限丢最旧一条。
+    /// Gate outbound text recording on `privacy.log_outbound`; clears buffered entries when disabled.
+    pub fn set_enabled(&self, on: bool) {
+        self.enabled.store(on, Ordering::Release);
+        if !on {
+            self.clear();
+        }
+    }
+
+    /// 记录一次外发原文；空文本或关闭记录时不记。超过上限丢最旧一条。
     pub fn record(&self, ts: i64, dir: &str, text: &str) {
+        if !self.enabled.load(Ordering::Acquire) {
+            return;
+        }
         let text = truncate_chars(text.trim(), OUTBOUND_TEXT_MAX_CHARS);
         if text.is_empty() {
             return;
@@ -128,5 +150,17 @@ mod tests {
         log.clear();
         assert!(log.snapshot().is_empty());
         assert_eq!(log.last_ts(), None);
+    }
+
+    #[test]
+    fn set_enabled_false_clears_and_suppresses_recording() {
+        let log = OutboundLog::default();
+        log.record(1, "peer_to_me", "secret");
+        assert_eq!(log.snapshot().len(), 1);
+        log.set_enabled(false);
+        assert!(log.snapshot().is_empty());
+        log.record(2, "me_to_peer", "more secret");
+        log.set_enabled(true);
+        assert!(log.snapshot().is_empty());
     }
 }

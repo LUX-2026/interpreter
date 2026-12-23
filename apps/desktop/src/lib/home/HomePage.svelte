@@ -76,13 +76,22 @@
     void loadMicRoutes();
     void checkNotifyDenied();
 
-    const onFocus = () => void checkNotifyDenied();
+    let notifyTimer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleNotifyCheck = () => {
+      if (notifyTimer !== undefined) clearTimeout(notifyTimer);
+      notifyTimer = setTimeout(() => {
+        notifyTimer = undefined;
+        void checkNotifyDenied();
+      }, 200);
+    };
+    const onFocus = () => scheduleNotifyCheck();
     const onVisibility = () => {
-      if (document.visibilityState === 'visible') void checkNotifyDenied();
+      if (document.visibilityState === 'visible') scheduleNotifyCheck();
     };
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
+      if (notifyTimer !== undefined) clearTimeout(notifyTimer);
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
     };

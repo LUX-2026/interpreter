@@ -66,6 +66,7 @@
     virtualMicAcknowledge = () => realSubpageServices.virtualMicAcknowledge(),
     openInstaller = () => realSubpageServices.openInstaller(),
     audioDevices = async () => unwrap(await commands.audioDevicesList()) ?? null,
+    sharedDevices = undefined,
     modelsStatus = async () => unwrap(await commands.modelsStatus()) ?? [],
     modelsSetPreference = async (slot: string, model: string) => unwrap(await commands.modelsSetPreference(slot, model)),
     modelsEpoch = 0,
@@ -87,6 +88,7 @@
     virtualMicAcknowledge?: () => Promise<VmicStatusView>;
     openInstaller?: () => Promise<void>;
     audioDevices?: () => Promise<AudioDevicesDto | null>;
+    sharedDevices?: AudioDevicesDto | null;
     modelsStatus?: () => Promise<VoiceModelRow[]>;
     modelsSetPreference?: (slot: string, model: string) => Promise<VoiceModelRow[]>;
     modelsEpoch?: number;
@@ -107,25 +109,27 @@
   const ABOUT_ENTRY = { id: 'about', title: 'settings.v3.more.about', route: 'settings?modal=about' } as const;
 
   // ---- 音频设备（输入 / 自动切换默认输入 / 输出）----
-  let devices = $state<AudioDevicesDto | null>(null);
+  const isDevices = $derived(part === 'devices' || part === 'all');
+  let fetchedDevices = $state<AudioDevicesDto | null>(null);
+  const devices = $derived(sharedDevices !== undefined ? sharedDevices : fetchedDevices);
   function withSavedDevice(list: readonly { uid?: string; name: string }[] | undefined, current: string | null) {
     const options = [...(list ?? [])];
     if (current && !options.some((d) => d.name === current)) options.push({ uid: '', name: current });
     return options;
   }
-  const inputOptions = $derived(withSavedDevice(devices?.inputs, getString(view, 'devices.mic') || null));
-  const outputOptions = $derived(withSavedDevice(devices?.outputs, getString(view, 'devices.tts_out') || null));
+  const inputOptions = $derived(isDevices ? withSavedDevice(devices?.inputs, getString(view, 'devices.mic') || null) : []);
+  const outputOptions = $derived(isDevices ? withSavedDevice(devices?.outputs, getString(view, 'devices.tts_out') || null) : []);
   const inputFollowLabel = $derived(t('home.device.follow_input'));
   const outputFollowLabel = $derived(t('home.device.follow_output'));
-  const inputDefaultName = $derived(devices?.inputs?.[0]?.name ?? '');
-  const outputDefaultName = $derived(devices?.auto_selected_output?.name ?? '');
+  const inputDefaultName = $derived(isDevices ? (devices?.inputs?.[0]?.name ?? '') : '');
+  const outputDefaultName = $derived(isDevices ? (devices?.auto_selected_output?.name ?? '') : '');
   const inputDefaultDesc = $derived(
-    getString(view, 'devices.mic') === '' && inputDefaultName
+    isDevices && getString(view, 'devices.mic') === '' && inputDefaultName
       ? tf('settings.v3.devices.default_current', { name: inputDefaultName })
       : '',
   );
   const outputDefaultDesc = $derived(
-    getString(view, 'devices.tts_out') === '' && outputDefaultName
+    isDevices && getString(view, 'devices.tts_out') === '' && outputDefaultName
       ? tf('settings.v3.devices.default_current', { name: outputDefaultName })
       : '',
   );
@@ -267,31 +271,44 @@
   }
 
   const voicePrefFingerprint = $derived(
-    JSON.stringify([
-      getPath(view, 'models.preferences'),
-      getString(view, 'voice.zh_engine'),
-      getString(view, 'voice.en_engine'),
-      modelsEpoch,
-    ]),
+    isDevices
+      ? JSON.stringify([
+          getPath(view, 'models.preferences'),
+          getString(view, 'voice.zh_engine'),
+          getString(view, 'voice.en_engine'),
+          modelsEpoch,
+        ])
+      : '',
   );
 
+  let lastVoicePrefFingerprint: string | undefined;
   $effect(() => {
-    void voicePrefFingerprint;
-    if (!modelsMounted || (part !== 'devices' && part !== 'all')) return;
-    void loadModels(false);
+    const fp = voicePrefFingerprint;
+    if (!modelsMounted || !isDevices) return;
+    if (lastVoicePrefFingerprint === undefined) {
+      lastVoicePrefFingerprint = fp;
+      return;
+    }
+    if (fp !== lastVoicePrefFingerprint) {
+      lastVoicePrefFingerprint = fp;
+      void loadModels(false);
+    }
   });
 
   onMount(() => {
-    if (part !== 'devices' && part !== 'all') return;
+    if (!isDevices) return;
+    lastVoicePrefFingerprint = voicePrefFingerprint;
     modelsMounted = true;
     void checkVirtualMic();
-    void audioDevices()
-      .then((d) => {
-        devices = d;
-      })
-      .catch(() => {
-        devices = null;
-      });
+    if (sharedDevices === undefined) {
+      void audioDevices()
+        .then((d) => {
+          fetchedDevices = d;
+        })
+        .catch(() => {
+          fetchedDevices = null;
+        });
+    }
     void loadModels(true);
     void probeTapCaps();
     void realAutoServices
@@ -482,6 +499,8 @@
         return;
       }
       const args = preferenceArgs(lang, row);
+      const prevPref = getString(view, `models.preferences.${args.slot}`);
+      const prevRows = modelRows;
       const runPref = async () => {
         const updated = await modelsSetPreference(args.slot, args.model);
         if (Array.isArray(updated)) {
@@ -495,8 +514,29 @@
         await runPref();
       }
       const vp = voicePatch(lang, item);
-      const ok = await patch('voice', vp.voice as Record<string, unknown>, rowId);
-      if (ok === false) {
+      let ok = false;
+      try {
+        ok = (await patch('voice', vp.voice as Record<string, unknown>, rowId)) !== false;
+      } catch (e) {
+        if (prevPref) {
+          try {
+            await modelsSetPreference(args.slot, prevPref);
+          } catch {
+            // best-effort rollback
+          }
+        }
+        modelRows = prevRows;
+        throw e;
+      }
+      if (!ok) {
+        if (prevPref) {
+          try {
+            await modelsSetPreference(args.slot, prevPref);
+          } catch {
+            // best-effort rollback
+          }
+        }
+        modelRows = prevRows;
         pickerSlotError = t('voice.slot.save_failed');
         return;
       }

@@ -91,6 +91,19 @@ impl PrepAsr {
             trim: TrimCfg::default(),
         }
     }
+
+    /// Update `VadConfig` on hot-reload; drops the cached `SmoothedVad` so the next call rebuilds it.
+    pub fn set_vad_config(&self, cfg: VadConfig) {
+        let mut g = self
+            .vad
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if g.cfg != cfg {
+            g.cfg = cfg;
+            g.vad = None;
+            g.failed_at = None;
+        }
+    }
 }
 
 impl AsrEngine for PrepAsr {

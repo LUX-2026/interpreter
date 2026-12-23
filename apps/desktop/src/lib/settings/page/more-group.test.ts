@@ -390,4 +390,30 @@ describe('设备文案与声音下拉 + 高级折叠区', () => {
     fireEvent.click(within(densityRow).getByRole('radio', { name: '宽松' }));
     expect(patch).toHaveBeenCalledWith('listen.vad.subtitle_density', 'sparse', 'set-more-subtitle-density');
   });
+
+  it('selectVoiceItem 在 patch 失败时回滚 modelsSetPreference', async () => {
+    const patch = vi.fn(async () => false);
+    const modelsSetPreference = vi.fn(async () => voiceModels());
+    render(MoreGroup, {
+      props: {
+        view: {
+          ...cfg({ zh_engine: 'melo', en_engine: 'vctk' }),
+          models: { preferences: { tts_zh: 'tts_melo' } },
+        },
+        ready: true,
+        patch,
+        virtualMicStatus: async () => vmicDto(),
+        modelsStatus: async () => voiceModels(),
+        modelsSetPreference,
+      },
+    });
+    const readaloud = screen.getByTestId('set-more-readaloud');
+    const zhTrigger = await within(readaloud).findByTestId('set-voice-zh-trigger');
+    await fireEvent.click(zhTrigger);
+    const picker = await screen.findByTestId('voice-picker-dialog');
+    await fireEvent.click(within(picker).getByTestId('voice-picker-select-tts_kokoro:kokoro-82'));
+
+    await waitFor(() => expect(modelsSetPreference).toHaveBeenCalledWith('tts_zh', 'tts_kokoro'));
+    await waitFor(() => expect(modelsSetPreference).toHaveBeenCalledWith('tts_zh', 'tts_melo'));
+  });
 });

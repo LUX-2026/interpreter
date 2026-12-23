@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { t, tf } from '$lib/i18n';
+  import type { AudioDevicesDto } from '$lib/bindings';
   import { commands } from '$lib/bindings';
   import Switch from '$lib/components/Switch.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
@@ -25,6 +26,7 @@
     onSpeakMode,
     speakModeBlocked = false,
     devicesService = realAutoServices,
+    sharedDevices = undefined,
   }: {
     view: ConfigView | null;
     ready: boolean;
@@ -33,13 +35,13 @@
     speakModeBlocked?: boolean;
     /** 设备候选与自听守卫（测试可注入）。 */
     devicesService?: Pick<typeof realAutoServices, 'devices'>;
+    sharedDevices?: AudioDevicesDto | null;
   } = $props();
 
   const disabled = $derived(!ready);
   const mode = $derived(getString(view, 'speak.mode', 'off'));
   const speakActive = $derived(mode !== 'off');
   const speakMicBadge = $derived(t('settings.scope.speak_mic_only'));
-  const denoiseOn = $derived(getPath(view, 'perf.denoise') === true);
   const confirmOn = $derived(getPath(view, 'speak.confirm') !== false);
   // 总开关（speak.auto_send_guard）是一键全关；五条规则各自有键（speak.guard.*，N-1109）。
   const guardMaster = $derived(getPath(view, 'speak.auto_send_guard') !== false);
@@ -52,21 +54,40 @@
 
   // 自我监听（票 23，N-1166 沿用）：后端按「实际播放目标是否耳机类」给守卫结果；
   // 外放/没有可用输出时置灰并写一行原因，开关按落地值显示（置灰时不冒充「已开」）。
-  let devices = $state<AutoDevices | null>(null);
+  let fetchedDevices = $state<AutoDevices | null>(null);
   let devicesLoaded = $state(false);
   onMount(() => {
+    if (sharedDevices !== undefined) return;
     void (async () => {
       try {
-        devices = (await devicesService.devices?.()) ?? null;
+        fetchedDevices = (await devicesService.devices?.()) ?? null;
       } catch {
-        devices = null;
+        fetchedDevices = null;
       }
       devicesLoaded = true;
     })();
   });
+  const devices = $derived.by<AutoDevices | null>(() => {
+    if (sharedDevices !== undefined) {
+      if (!sharedDevices) return null;
+      const reason = sharedDevices.self_monitor.reason;
+      return {
+        outputs: sharedDevices.outputs,
+        inputs: sharedDevices.inputs,
+        autoSelected: sharedDevices.auto_selected_output,
+        rejected: sharedDevices.rejected,
+        selfMonitor: {
+          allowed: sharedDevices.self_monitor.allowed,
+          reason: reason === 'output_speaker' || reason === 'output_unavailable' ? reason : null,
+        },
+      };
+    }
+    return fetchedDevices;
+  });
+  const effectiveDevicesLoaded = $derived(sharedDevices !== undefined ? sharedDevices !== null : devicesLoaded);
   const monitorAllowed = $derived(devices?.selfMonitor?.allowed ?? false);
   const monitorNote = $derived(
-    !devicesLoaded
+    !effectiveDevicesLoaded
       ? null
       : !devices
         ? t('settings.voice.monitor.devices_failed')
@@ -227,23 +248,6 @@
   </SettingRow>
 
   {#if speakActive}
-    <SettingRow
-      title={t('settings.speak.denoise.row')}
-      description={t('settings.speak.denoise.desc')}
-      scopeBadge={speakMicBadge}
-      testid="set-speak-denoise"
-      path="perf.denoise"
-    >
-      <Switch
-        label={t('settings.speak.denoise.row')}
-        controlled
-        checked={denoiseOn}
-        disabled={true}
-        data-testid="set-speak-denoise-switch"
-        onchange={(v) => void patch('perf.denoise', v, 'set-speak-denoise')}
-      />
-    </SettingRow>
-
     <details class="adv-fold border-t border-[var(--line)]" data-testid="set-speak-advanced">
       <summary class="adv-summary flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 py-2 text-title-sm font-medium text-[var(--ink-2)]">
         <span>{t('settings.cloud.advanced')}</span>

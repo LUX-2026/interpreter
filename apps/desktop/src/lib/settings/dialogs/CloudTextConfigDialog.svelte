@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { t, tf, tOr, type MessageKey } from '$lib/i18n';
   import { Input } from '$lib/components/ui/input';
   import Button from '$lib/components/Button.svelte';
@@ -61,7 +61,6 @@
     failure: 'single',
     sysmtFallback: true,
   });
-  let seeded = $state('');
   let localError = $state<MessageKey | null>(null);
   let editingKey = $state(false);
   let response = $state<TranslateResponseInfo | null>(null);
@@ -75,14 +74,28 @@
   let switchingBack = $state(false);
   let alive = false;
 
+  let wasOpen = false;
+  let lastInitialKey = '';
+
   $effect(() => {
     if (!open) {
-      seeded = '';
+      wasOpen = false;
+      lastInitialKey = '';
       return;
     }
     const key = JSON.stringify(initial);
-    if (seeded === key) return;
-    seeded = key;
+    if (wasOpen) {
+      if (key === lastInitialKey) return;
+      if (untrack(() => dirty)) {
+        lastInitialKey = key;
+        return;
+      }
+      lastInitialKey = key;
+      draft = clone(initial);
+      return;
+    }
+    wasOpen = true;
+    lastInitialKey = key;
     draft = clone(initial);
     localError = null;
     editingKey = false;
@@ -246,7 +259,7 @@
     if (ok) {
       draft = { ...draft, hasKey: hasSavedKey || draft.apiKey.trim() !== '', apiKey: '' };
       editingKey = false;
-      seeded = JSON.stringify(draft);
+      lastInitialKey = JSON.stringify(draft);
     }
     return ok;
   }
