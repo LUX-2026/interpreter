@@ -4256,7 +4256,7 @@ dependencies = [
 
 [[package]]
 name = "ptt-app"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "fastrand",
  "getrandom 0.2.17",
@@ -4309,7 +4309,7 @@ dependencies = [
 
 [[package]]
 name = "ptt-asr"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "pinyin",
  "serde",
@@ -4323,7 +4323,7 @@ dependencies = [
 
 [[package]]
 name = "ptt-audio"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "jieba-rs",
  "thiserror 2.0.21",
@@ -4331,7 +4331,7 @@ dependencies = [
 
 [[package]]
 name = "ptt-capability"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ptt-core",
  "ptt-platform",
@@ -4339,7 +4339,7 @@ dependencies = [
 
 [[package]]
 name = "ptt-core"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "jsonschema",
  "regex",
@@ -4353,7 +4353,7 @@ dependencies = [
 
 [[package]]
 name = "ptt-diar"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "kodama",
  "sherpa-onnx",
@@ -4362,14 +4362,14 @@ dependencies = [
 
 [[package]]
 name = "ptt-langid"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "lingua",
 ]
 
 [[package]]
 name = "ptt-link"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "base64 0.23.1",
  "futures-util",
@@ -4390,7 +4390,7 @@ dependencies = [
 
 [[package]]
 name = "ptt-minutes"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "serde_json",
  "thiserror 2.0.21",
@@ -4399,7 +4399,7 @@ dependencies = [
 
 [[package]]
 name = "ptt-models"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "bzip2 0.6.1",
  "fs4",
@@ -4418,7 +4418,7 @@ dependencies = [
 
 [[package]]
 name = "ptt-platform"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "atomic-write-file",
  "futures-core",
@@ -4433,7 +4433,7 @@ dependencies = [
 
 [[package]]
 name = "ptt-platform-macos"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "block2",
  "global-hotkey",
@@ -4462,14 +4462,14 @@ dependencies = [
 
 [[package]]
 name = "ptt-platform-windows"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ptt-platform",
 ]
 
 [[package]]
 name = "ptt-runtime"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "hound",
  "ptt-asr",
@@ -4497,7 +4497,7 @@ dependencies = [
 
 [[package]]
 name = "ptt-store"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ptt-core",
  "ptt-platform",
@@ -4511,7 +4511,7 @@ dependencies = [
 
 [[package]]
 name = "ptt-translate"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "futures-util",
  "genai",
@@ -4528,7 +4528,7 @@ dependencies = [
 
 [[package]]
 name = "ptt-tts"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ptt-core",
  "ptt-platform",
