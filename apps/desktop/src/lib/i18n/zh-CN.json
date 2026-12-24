@@ -3663,6 +3663,8 @@
   "settings.v3.method.s2s": "云端音到音",
   "settings.v3.method.local.note": "音频文字都不出网；本机模型请在「本机模型」查看",
   "settings.v3.method.local.note.fallback": "音频不出网；本机文字失败时改用云端",
+  "settings.v3.local.models_desc": "本地语音识别与朗读模型在「本机模型」管理",
+  "settings.v3.local.models_open": "管理本机模型",
   "settings.v3.method.text.note": "音频不出本机，文字发给云端",
   "settings.v3.method.s2s.note": "音频直接进云端，按音频时长计费",
   "settings.v3.text.title": "文字翻译",

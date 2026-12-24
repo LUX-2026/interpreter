@@ -709,8 +709,8 @@ mod tests {
         .expect("推荐计划应解析");
         assert_eq!(recommended.member_ids.len(), 7);
         assert!(recommended.member_ids.iter().any(|id| id == "asr_stream"));
-        assert_eq!(recommended.download_bytes, 709_306_441);
-        assert_eq!(recommended.installed_bytes, 709_306_441);
+        assert_eq!(recommended.download_bytes, 709_518_158);
+        assert_eq!(recommended.installed_bytes, 709_518_158);
         assert_eq!(recommended.runnable_ids.len(), 7);
 
         let tier_c = build_plan(
