@@ -1870,14 +1870,18 @@ async fn e2e_wiring_speak_cloud_mic_to_cloud_and_voice_to_vmic() {
         "至少应有一帧 100ms/16k 音频（3200 字节），实际 {}",
         probe.bytes.load(Ordering::SeqCst)
     );
-    // 本地状态机不得介入：没有发言链路 Capturing（否则会走本地 ASR/TTS）。
+    // 本地状态机不得介入 ASR/翻译/TTS（云端按住会报 PhaseDto::Capturing 以展示录音条，但不得进本地 Recognizing/Translating/Synthesizing）。
     assert!(
         r.events().iter().all(|o| !matches!(
             o,
             Outbound::State(e)
-                if e.chain == ChainTag::Speak && e.data.state == PhaseDto::Capturing
+                if e.chain == ChainTag::Speak
+                    && matches!(
+                        e.data.state,
+                        PhaseDto::Recognizing | PhaseDto::Translating | PhaseDto::Synthesizing
+                    )
         )),
-        "云端发言不得触发本地录音相位（本地 TTS/ASR 必须让位）"
+        "云端发言不得触发本地 ASR/翻译/TTS 相位（本地 TTS/ASR 必须让位）"
     );
 
     // 输出侧：云端双轨字幕走 speak 链、scheme=cloud。
