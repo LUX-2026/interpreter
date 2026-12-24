@@ -3660,7 +3660,7 @@
   "settings.v3.method.local": "纯本地",
   "settings.v3.method.text": "云端文字",
   "settings.v3.method.s2s": "云端音到音",
-  "settings.v3.method.local.note": "音频与文字都不出网",
+  "settings.v3.method.local.note": "音频文字都不出网；本机模型请在「本机模型」查看",
   "settings.v3.method.local.note.fallback": "音频不出网；本机文字失败时改用云端",
   "settings.v3.method.text.note": "音频不出本机，文字发给云端",
   "settings.v3.method.s2s.note": "音频直接进云端，按音频时长计费",

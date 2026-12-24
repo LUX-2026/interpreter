@@ -293,25 +293,25 @@
         onclick={runTest}
       >{t('settings.v3.row.test')}</Button>
     </SettingRow>
+
+    <SettingRow title={t('settings.v3.row.response')} testid="set-lang-response">
+      {#snippet descriptionSnippet()}
+        <span data-testid="set-lang-response-value">{responseText}</span>
+      {/snippet}
+    </SettingRow>
+
+    <SettingRow
+      title={t('settings.tr.sysmt_fallback.row')}
+      description={t('settings.tr.sysmt_fallback.desc')}
+      testid="set-translate-sysmt-fallback"
+      path="llm.local.system_mt_fallback"
+    >
+      <Switch
+        label={t('settings.tr.sysmt_fallback.row')}
+        checked={draft.sysmtFallback}
+        disabled={locked}
+        onchange={(v) => (draft.sysmtFallback = v)}
+      />
+    </SettingRow>
   {/if}
-
-  <SettingRow title={t('settings.v3.row.response')} testid="set-lang-response">
-    {#snippet descriptionSnippet()}
-      <span data-testid="set-lang-response-value">{responseText}</span>
-    {/snippet}
-  </SettingRow>
-
-  <SettingRow
-    title={t('settings.tr.sysmt_fallback.row')}
-    description={t('settings.tr.sysmt_fallback.desc')}
-    testid="set-translate-sysmt-fallback"
-    path="llm.local.system_mt_fallback"
-  >
-    <Switch
-      label={t('settings.tr.sysmt_fallback.row')}
-      checked={draft.sysmtFallback}
-      disabled={locked}
-      onchange={(v) => (draft.sysmtFallback = v)}
-    />
-  </SettingRow>
 </ConfigDialog>

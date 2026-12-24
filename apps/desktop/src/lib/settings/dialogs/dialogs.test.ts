@@ -89,6 +89,24 @@ describe('纯本地设置弹框', () => {
     expect(screen.getByTestId('set-lang-dialog-local-error')).toHaveTextContent('模型名');
     expect(onsave).toHaveBeenCalledTimes(1);
   });
+
+  it('选择系统翻译时隐藏不适用的测试/接口响应/系统翻译兜底行', () => {
+    const view = cfg();
+    render(LocalConfigDialog, {
+      props: {
+        open: true,
+        initial: { ...localDraft(view), providerId: 'system_mt' },
+        view,
+        services: services(),
+        onsave: vi.fn(),
+        onclose: vi.fn(),
+      },
+    });
+    expect(screen.getByTestId('set-lang-provider-select')).toHaveValue('system_mt');
+    expect(screen.queryByTestId('set-lang-test')).toBeNull();
+    expect(screen.queryByTestId('set-lang-response')).toBeNull();
+    expect(screen.queryByTestId('set-translate-sysmt-fallback')).toBeNull();
+  });
 });
 
 describe('云端文字设置弹框', () => {
