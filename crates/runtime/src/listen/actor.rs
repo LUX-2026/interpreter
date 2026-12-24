@@ -3853,9 +3853,7 @@ impl Actor {
         d.shown = true;
         d.text.clone_from(&text);
         d.last_terminator_s = terminator_s;
-        if !boundaries.is_empty() {
-            d.cut.observe_precomputed(&text, fed_s, boundaries);
-        }
+        d.cut.observe_precomputed(&text, fed_s, boundaries);
         let stable_len = u32::try_from(d.stable.committed_text().chars().count())
             .ok()
             .filter(|&n| n > 0);

@@ -25,7 +25,7 @@
     /** 发言链相位（`chains.speak`）：录音中 / 待确认 / 发送中由它决定。 */
     phase: PhaseDto;
     /** 待确认（票 06）：`forced` = 数字/串音等强制确认（票 11：一律不倒计时）。 */
-    confirm?: { forced: boolean } | null;
+    confirm?: { forced: boolean; id?: string } | null;
     /** 待确认发送的真实全局键位（`tray_state.hotkeys.confirm_send`）；null/空 = 不渲染键帽。 */
     sendKey?: string | null;
     /** 待确认放弃的真实全局键位（`tray_state.hotkeys.confirm_discard`）；null/空 = 不渲染键帽。 */
@@ -82,13 +82,14 @@
       <span class="avatar" aria-hidden="true">{t('overlay.speaker.me')}</span>
       <span class="status" data-testid="mine-status" role="status">{status}</span>
       {#if confirm !== null}
+        {@const confirmTarget = confirm.id ?? view.utt}
         <span class="actions">
           <button
             type="button"
             class="abandon"
             data-testid="confirm-discard"
             aria-label={discardKey ? tf('overlay.mine.abandon_aria', { key: discardKey }) : undefined}
-            onclick={() => view.utt !== null && ondiscard(view.utt)}
+            onclick={() => confirmTarget !== null && ondiscard(confirmTarget)}
             >{t('overlay.mine.abandon')}{#if discardKey}<kbd class="key" aria-hidden="true">{discardKey}</kbd>{/if}</button
           >
           <button
@@ -96,7 +97,7 @@
             class="send"
             data-testid="confirm-send"
             aria-label={sendKey ? tf('overlay.mine.send_aria', { key: sendKey }) : undefined}
-            onclick={() => view.utt !== null && onsend(view.utt)}
+            onclick={() => confirmTarget !== null && onsend(confirmTarget)}
             >{t('overlay.mine.send')}{#if sendKey}<kbd class="key" aria-hidden="true">{sendKey}</kbd>{/if}</button
           >
         </span>

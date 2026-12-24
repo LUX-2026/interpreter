@@ -42,6 +42,7 @@ pub struct LazyEngine {
     lang_ok: LangCheck,
     loader: Loader,
     state: Mutex<State>,
+    load_lock: Mutex<()>,
 }
 
 impl LazyEngine {
@@ -56,6 +57,7 @@ impl LazyEngine {
                 last_used: None,
                 last_failure: None,
             }),
+            load_lock: Mutex::new(()),
         }
     }
 
@@ -91,14 +93,29 @@ impl LazyEngine {
         true
     }
 
-    /// 取（必要时加载）引擎；加载期间持锁，卸载会等它完成。
+    /// 取（必要时加载）引擎；加载过程只在 `load_lock` 内串行，不持 `state` 锁，避免阻塞 `health()` / `is_loaded()`。
     fn loaded(&self) -> Result<Arc<dyn TtsEngine>, EngineError> {
-        let mut st = lock(&self.state);
-        if let Some(e) = st.engine.clone() {
-            st.last_used = Some(Instant::now());
-            return Ok(e);
+        {
+            let mut st = lock(&self.state);
+            if let Some(e) = st.engine.clone() {
+                st.last_used = Some(Instant::now());
+                return Ok(e);
+            }
         }
-        match (self.loader)() {
+        let _load_guard = self
+            .load_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        {
+            let mut st = lock(&self.state);
+            if let Some(e) = st.engine.clone() {
+                st.last_used = Some(Instant::now());
+                return Ok(e);
+            }
+        }
+        let res = (self.loader)();
+        let mut st = lock(&self.state);
+        match res {
             Ok(e) => {
                 st.engine = Some(Arc::clone(&e));
                 st.last_used = Some(Instant::now());

@@ -744,6 +744,9 @@ impl LlmRouter {
                         SwitchReason::Failures
                     };
                     self.set_active(task, Active::Fallback, why, r);
+                    if let Some((sink, _)) = st {
+                        sink.reset();
+                    }
                     return self.call(task, fb, req, st).await;
                 }
                 // 严格本地：本地主后端持续故障且被禁止回落云 → E_TR_LOCAL_DOWN。
@@ -966,6 +969,9 @@ impl LlmRouter {
             let path_changed = lk(&self.net).generation != gen_before;
             if let Err(e) = &res {
                 if path_changed && !resent && matches!(e.kind, TrKind::Net | TrKind::Timeout) {
+                    if let Some((sink, _)) = st {
+                        sink.reset();
+                    }
                     resent = true;
                     continue;
                 }

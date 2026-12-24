@@ -612,13 +612,23 @@
         aria-label={t('settings.cloud.model')}
         data-testid="set-s2s-model-input"
         bind:value={gemini.model}
-        oninput={() => markEdited()}
+        oninput={() => {
+          const trimmed = draft.gemini.model.trim().toLowerCase();
+          draft.gemini.mode = trimmed === '' || trimmed.includes('translate') ? 'translate' : 'live';
+          markEdited();
+        }}
       />
       <ModelPickerButton
         presets={modelChoices}
         hint={t('settings.cloud.model.builtin_hint')}
         onPick={(name) => {
           draft.gemini.model = name;
+          const trimmed = name.trim().toLowerCase();
+          if (trimmed === '' || trimmed.includes('translate')) {
+            draft.gemini.mode = 'translate';
+          } else {
+            draft.gemini.mode = 'live';
+          }
           markEdited();
         }}
       />
@@ -695,27 +705,28 @@
     />
   </SettingRow>
 
-  <SettingRow
-    title={t('settings.cloud.mode')}
-    testid="set-lang-s2s-mode"
-    path={desc.paths.mode}
-  >
-    {#snippet descriptionSnippet()}
-      <span data-testid="set-s2s-mode-note">{providerLabel(provider)} {modeNoteText}</span>
-    {/snippet}
-    <SelectField
-      class="w-40"
-      aria-label={t('settings.cloud.mode')}
-      data-testid="set-s2s-mode-select"
-      value={activeMode}
-      options={modeOptions}
-      onchange={(e) => {
-        if (desc.authKind === 'api_key_or_pair') draft.doubao.mode = e.currentTarget.value;
-        else draft.gemini.mode = e.currentTarget.value;
-        markEdited();
-      }}
-    />
-  </SettingRow>
+  {#if desc.authKind === 'api_key_or_pair'}
+    <SettingRow
+      title={t('settings.cloud.mode')}
+      testid="set-lang-s2s-mode"
+      path={desc.paths.mode}
+    >
+      {#snippet descriptionSnippet()}
+        <span data-testid="set-s2s-mode-note">{providerLabel(provider)} {modeNoteText}</span>
+      {/snippet}
+      <SelectField
+        class="w-40"
+        aria-label={t('settings.cloud.mode')}
+        data-testid="set-s2s-mode-select"
+        value={activeMode}
+        options={modeOptions}
+        onchange={(e) => {
+          draft.doubao.mode = e.currentTarget.value;
+          markEdited();
+        }}
+      />
+    </SettingRow>
+  {/if}
 
   <SettingRow title={t('settings.v3.row.test')} testid="set-s2s-test">
     {#snippet descriptionSnippet()}

@@ -60,6 +60,7 @@ struct PrefetchedTts {
     lang: Lang,
     rate_bits: u32,
     speed_bits: u32,
+    cancel: CancellationToken,
     /// 在途流接收端（`take()` 后由 `speak` 直接消费实时到达的音频块，无需等整句合成结束）。
     rx: tokio::sync::mpsc::UnboundedReceiver<ptt_platform::TtsChunk>,
     done: tokio::sync::oneshot::Receiver<Result<(), SpeakError>>,
@@ -227,18 +228,23 @@ impl ListenVoice for EngineListenVoice {
                     && p.speed_bits == speed_bits
             }) {
                 if q.len() >= 2 {
-                    q.pop_front();
+                    if let Some(evicted) = q.pop_front() {
+                        evicted.cancel.cancel();
+                    }
                 }
+                let p_cancel = CancellationToken::new();
+                let p_cancel_task = p_cancel.clone();
                 q.push_back(PrefetchedTts {
                     text,
                     lang,
                     rate_bits,
                     speed_bits,
+                    cancel: p_cancel,
                     rx,
                     done: done_rx,
                 });
                 tokio::spawn(async move {
-                    let r = synth.synth_stream(req, CancellationToken::new(), tx).await;
+                    let r = synth.synth_stream(req, p_cancel_task, tx).await;
                     let _ = done_tx.send(r);
                 });
             }
@@ -300,11 +306,17 @@ impl ListenVoice for EngineListenVoice {
                             && p.speed_bits == voice_speed.to_bits()
                     })
                     .and_then(|idx| q.remove(idx))
-                    .map(|p| (p.rx, p.done))
+                    .map(|p| (p.rx, p.done, p.cancel))
             };
 
             let cached_hit = in_flight.is_some();
-            let (mut crx, synth_done_rx) = if let Some((rx, done)) = in_flight {
+            let _prefetch_guard = in_flight.as_ref().map(|(_, _, c)| c.clone().drop_guard());
+            let (mut crx, synth_done_rx) = if let Some((rx, done, p_cancel)) = in_flight {
+                let c_watch = cancel.clone();
+                tokio::spawn(async move {
+                    c_watch.cancelled().await;
+                    p_cancel.cancel();
+                });
                 (rx, Some(done))
             } else {
                 let (ctx, crx) = tokio::sync::mpsc::unbounded_channel::<ptt_platform::TtsChunk>();

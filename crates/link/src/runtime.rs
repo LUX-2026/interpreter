@@ -569,7 +569,11 @@ impl CloudRuntime {
             return;
         }
         if let Some(mut session) = self.session.take() {
-            let _ = session.send_audio_end().await;
+            let _ = tokio::time::timeout(
+                std::time::Duration::from_millis(400),
+                session.send_audio_end(),
+            )
+            .await;
         }
         self.abort_in_flight();
         self.prebuild = None;
@@ -944,6 +948,9 @@ impl CloudRuntime {
         self.goaway_deadline_ms = None;
         self.connecting_since = None;
         self.last_audio_sent_at = None;
+        self.voice_utt = None;
+        let frames = self.trimmer.boundary(self.direction);
+        self.publish_frames(frames);
         self.reset_heartbeat(now_ms);
         self.set_phase(LinkPhase::Live, None);
         // fix-04：断线后的自动重建成功——在 `link_state{cloud,live}` 之后补一条恢复事实，
@@ -1115,6 +1122,13 @@ impl CloudRuntime {
         if !updates.is_empty() {
             self.last_text_at = None;
             self.apply_updates(updates, true);
+        } else if self.last_text_at.is_some() && gap >= crate::assembler::IDLE_FINALIZE_MS {
+            // Gemini 句末标点先定稿了文本但没发 TurnComplete 时，静音窗口到期也要收尾 trimmer.pending，
+            // 否则最后一帧音频卡在 pending，导致 VoiceFrame(is_last=true) 永不发出、SpeakGate 永久卡住。
+            self.last_text_at = None;
+            self.voice_utt = None;
+            let frames = self.trimmer.boundary(self.direction);
+            self.publish_frames(frames);
         }
 
         // 5) 会话轮换：8 分钟（或服务端 goAway）预建下一会话。
@@ -1547,6 +1561,9 @@ impl CloudRuntime {
         self.prebuild_next_ping_at_ms = 0;
         // 新会话没收到旧会话在途的那块音频；在途草稿保留，由 1.5s 静音判句收尾。
         self.last_audio_sent_at = None;
+        self.voice_utt = None;
+        let frames = self.trimmer.boundary(self.direction);
+        self.publish_frames(frames);
         self.reset_heartbeat(now_ms);
     }
 
@@ -1591,11 +1608,11 @@ impl CloudRuntime {
                 samples,
                 sample_rate,
             } => {
-                // 与主会话同口径：Gemini 优先用当前译文的句标识，未设置时回退到切换时的在途 origin。
+                // 优先用旧会话切换时绑定的 forward_origin，避免新会话开口后把旧会话尾音错挂到新句 utt_id 上。
                 let utt_id = if self.dialect == SentenceDialect::Gemini {
-                    self.voice_utt
+                    tail.forward_origin
                         .map(u64::from)
-                        .or_else(|| tail.forward_origin.map(u64::from))
+                        .or_else(|| self.voice_utt.map(u64::from))
                 } else {
                     tail.forward_origin.map(u64::from)
                 };

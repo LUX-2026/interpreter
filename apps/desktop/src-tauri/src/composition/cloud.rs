@@ -925,11 +925,13 @@ impl EventSink for CloudSink {
             other => other,
         };
         if let InterpreterEvent::VoiceFrame(v) = &event {
-            let epoch = self.shared.speak_gate.as_ref().map_or(0, |g| g.epoch());
-            let _ = self.voice.send(VoicePacket {
-                epoch,
-                frame: v.clone(),
-            });
+            if !self.shared.voice_muted.load(Ordering::SeqCst) {
+                let epoch = self.shared.speak_gate.as_ref().map_or(0, |g| g.epoch());
+                let _ = self.voice.send(VoicePacket {
+                    epoch,
+                    frame: v.clone(),
+                });
+            }
         }
         let mut prev_phase = None;
         if let InterpreterEvent::LinkState(s) = &event {
@@ -1679,6 +1681,7 @@ struct BufferedUtt {
     enqueued_at: std::time::Instant,
     ended: bool,
     started: bool,
+    prepared: bool,
     norm_gain: f32,
     decision: UttDecision,
 }
@@ -1752,6 +1755,7 @@ fn push_voice_packet(
             enqueued_at: std::time::Instant::now(),
             ended: frame.is_last,
             started: false,
+            prepared: false,
             norm_gain: 1.0,
             decision,
         });
@@ -2021,16 +2025,19 @@ fn voice_loop(
                     && (front.samples.len() >= lead || front.ended)
                 {
                     front.started = true;
-                    let stretch = shared.direction == Direction::Listen
-                        && audio_cfg.catchup_enabled
-                        && queue_depth > 1;
-                    front.norm_gain = prepare_cloud_start(
-                        &mut front.samples,
-                        out_rate,
-                        audio_cfg,
-                        stretch,
-                        true,
-                    );
+                    if !front.prepared {
+                        front.prepared = true;
+                        let stretch = shared.direction == Direction::Listen
+                            && audio_cfg.catchup_enabled
+                            && queue_depth > 1;
+                        front.norm_gain = prepare_cloud_start(
+                            &mut front.samples,
+                            out_rate,
+                            audio_cfg,
+                            stretch,
+                            true,
+                        );
+                    }
                     if next_write_at.is_none() {
                         next_write_at = Some(std::time::Instant::now());
                     }
@@ -2572,6 +2579,7 @@ impl CloudWiring {
         let confirm = cfg
             .get_bool(ptt_core::cfg_keys::SPEAK_CONFIRM)
             .unwrap_or(true)
+            && cfg.speak_mode() != ptt_core::SpeakMode::Auto
             && cfg
                 .get_str(ptt_core::cfg_keys::SPEAK_TRIGGER)
                 .unwrap_or("hold")

@@ -609,7 +609,9 @@ impl Actor {
                 // 重试只留一层：流式路径 `translate_speak` 已把「重试后仍失败」标成终局（budget），
                 // 不再叠加；Bad/系统翻译不可用按各自独立上限（全链 1 次），其余仍受 max_retries。
                 let cap = e.kind_retry_cap().unwrap_or(self.cfg.max_retries);
-                let will_retry = e.is_retryable()
+                // 非流式（trans_stream=false）已由 LlmRouter 内置 run_with_retry 重试满额，不再叠加 actor 层二次重试。
+                let will_retry = self.cfg.trans_stream
+                    && e.is_retryable()
                     && !ptt_translate::stream::is_final_speak_error(&e)
                     && u.attempts <= cap;
                 if !will_retry

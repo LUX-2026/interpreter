@@ -5057,7 +5057,7 @@ impl Actor {
             },
         );
         while self.live_retry.len() > 32 {
-            self.live_retry.pop_last();
+            self.live_retry.pop_first();
         }
     }
 

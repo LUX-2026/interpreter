@@ -121,7 +121,7 @@ impl EchoGate {
     pub fn end_listen_playback(&self, now_ms: u64) {
         let prev = self
             .listen_playing
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
             .unwrap_or(0);
         if prev == 1 {
             self.sys_until_ms.fetch_max(
