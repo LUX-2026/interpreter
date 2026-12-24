@@ -206,3 +206,35 @@ async fn voice_preview_normalizes_sample_and_passes_voice_to_headphone_only() {
     );
     assert_eq!(h.tr.calls(), 0, "试听不重新翻译");
 }
+
+#[tokio::test(start_paused = true)]
+async fn stop_playback_in_idle_cancels_in_flight_voice_preview_and_clears_sink() {
+    use crate::speak::preview::{sample_text, PreviewSource, VOICE_PREVIEW_UTT_ID};
+    use ptt_core::{Lang, VoiceKind};
+
+    let mut h = harness(vec![], vec![]);
+    h.h.send(Input::Preview(PreviewCtx {
+        utt_id: VOICE_PREVIEW_UTT_ID,
+        text: SecretText(sample_text("zh").to_string()),
+        voice: VoiceKind::Fixed,
+        speed: None,
+        lang: Some(Lang::new("zh")),
+        source: Some(PreviewSource {
+            engine: "kokoro".into(),
+            voice: Some("46".into()),
+        }),
+        chain: None,
+    }));
+    h.wait_for(|n| matches!(n, Notice::Ui(UiEvent::PreviewStarted { utt_id }) if utt_id.0 == VOICE_PREVIEW_UTT_ID))
+        .await;
+
+    h.h.send(Input::StopPlayback);
+    h.wait_for(|n| matches!(n, Notice::PreviewTtsPaused(false)))
+        .await;
+    h.settle().await;
+
+    assert!(
+        h.preview.clear_count() >= 1,
+        "StopPlayback 在 Idle 相位也必须立即清空耳机试听缓冲"
+    );
+}

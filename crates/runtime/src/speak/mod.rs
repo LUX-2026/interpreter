@@ -2943,6 +2943,9 @@ impl Actor {
                 self.dispatch(Event::Cancel);
             }
             Input::StopPlayback => {
+                // `voice_preview` / `speak_preview` 不占状态机相位（Idle/AwaitConfirm 等均可试听），
+                // 必须无条件作废在途试听，不能等 `Event::StopPlayback`（仅 `Outputting` 才受理）。
+                self.cancel_preview();
                 self.dispatch(Event::StopPlayback);
             }
             Input::PanicStop => {

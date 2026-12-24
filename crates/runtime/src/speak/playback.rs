@@ -122,6 +122,7 @@ impl Actor {
     pub(super) fn cancel_preview(&mut self) {
         if let Some(t) = self.preview.take() {
             t.cancel();
+            self.deps.preview.clear();
             self.preview_local_listen = false;
             self.preview_seq = self.preview_seq.wrapping_add(1);
             self.notify(Notice::PreviewTtsPaused(false));
