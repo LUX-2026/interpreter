@@ -1681,7 +1681,9 @@ impl Actor {
             Msg::ManualResume => {
                 self.tts_gate.set(TtsPauseReason::Yield, false);
                 self.tts_gate.set(TtsPauseReason::Unread, false);
+                self.unread.clear();
                 self.unread_dirty = true;
+                self.flush_unread(true);
                 self.pump_tts();
             }
             Msg::EditContext { raw, text } => {
