@@ -113,6 +113,13 @@
   const keyInput = $derived(draft.apiKey.trim() !== '');
   const showMask = $derived(hasSavedKey && !editingKey && !keyInput);
   const mixed = $derived(pickMixBackends(view));
+  const TEXT_PRESETS = [
+    { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1/', model: 'deepseek-chat' },
+    { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1/', model: 'gpt-4o-mini' },
+    { id: 'qwen', label: '通义千问', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1/', model: 'qwen-plus' },
+    { id: 'zhipu', label: '智谱 GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4/', model: 'glm-4-flash' },
+  ] as const;
+  const isPresetUrl = $derived(TEXT_PRESETS.some((p) => p.baseUrl === draft.baseUrl.trim()));
   const failureOptions = $derived([
     { value: 'single', label: t('settings.v3.fail.single'), disabled: false },
     { value: 'cloud_primary', label: t('settings.v3.fail.cloud_primary'), disabled: mixed === null },
@@ -352,16 +359,43 @@
     />
   </SettingRow>
 
-  <SettingRow title={t('settings.ai.base_url')} testid="set-lang-base-url" path="llm.backends">
-    <Input
-      class="w-72 max-w-full"
-      aria-label={t('settings.ai.base_url')}
-      data-testid="set-lang-base-url-input"
-      disabled={locked}
-      bind:value={draft.baseUrl}
-      oninput={() => (localError = null)}
-    />
+  <SettingRow title={t('settings.ai.presets.label')} testid="set-lang-text-presets">
+    <div class="flex flex-wrap gap-1.5">
+      {#each TEXT_PRESETS as preset (preset.id)}
+        <Button
+          size="sm"
+          variant={draft.baseUrl.trim() === preset.baseUrl ? 'primary' : 'secondary'}
+          disabled={locked}
+          data-testid={`set-lang-preset-${preset.id}`}
+          onclick={() => {
+            draft = {
+              ...draft,
+              providerId: 'openai',
+              baseUrl: preset.baseUrl,
+              model: preset.model,
+            };
+            localError = null;
+          }}
+        >
+          {preset.label}
+        </Button>
+      {/each}
+    </div>
   </SettingRow>
+
+  <details class="rounded-md border border-[var(--line)] px-3 py-1.5" open={!isPresetUrl}>
+    <summary class="cursor-pointer select-none text-small" style="color: var(--ink-2)">{t('settings.ai.base_url')}</summary>
+    <SettingRow title={t('settings.ai.base_url')} testid="set-lang-base-url" path="llm.backends">
+      <Input
+        class="w-72 max-w-full"
+        aria-label={t('settings.ai.base_url')}
+        data-testid="set-lang-base-url-input"
+        disabled={locked}
+        bind:value={draft.baseUrl}
+        oninput={() => (localError = null)}
+      />
+    </SettingRow>
+  </details>
   <SettingRow
     title={t('settings.ai.model')}
     description={t('settings.ai.model.hint')}
@@ -408,11 +442,6 @@
         disabled={locked}
         bind:value={draft.apiKey}
         oninput={() => (localError = null)}
-        onblur={() => {
-          if (draft.apiKey.trim() !== '' && onautosave && !validateTextDraft(view, draft)) {
-            void autoSaveDraft();
-          }
-        }}
       />
       {#if editingKey}
         <Button size="sm" variant="ghost" data-testid="set-lang-key-cancel" onclick={() => ((editingKey = false), (draft.apiKey = ''))}>
