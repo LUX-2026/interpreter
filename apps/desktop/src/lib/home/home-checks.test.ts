@@ -72,7 +72,7 @@ describe('同传箱麦克风未装 = 需处理 · 还没装好（不是受限）
     const row = deriveDeviceChecks({ items: vmicMissing }).find((r) => r.key === 'vmic')!;
     expect(row.state).toBe('needs');
     expect(row.status).toBe('需处理');
-    expect(row.conclusion).toBe('还没装好');
+    expect(row.conclusion).toBe('未检测到虚拟麦克风');
     expect(row.retestEnabled).toBe(false);
     expect(row.guidance).toBeNull();
     expect(row.conclusion).not.toContain('受限');
@@ -105,11 +105,11 @@ describe('同传箱麦克风未装 = 需处理 · 还没装好（不是受限）
     const row = deriveDeviceChecks({ items }).find((r) => r.key === 'vmic')!;
     expect(row.state).toBe('unknown');
     expect(row.status).toBe('无法确认');
-    expect(row.conclusion).toBe('现在读不到，重测一次');
+    expect(row.conclusion).toBe('状态暂时无法读取，请重试');
     expect(row.action).toBe('retest');
     expect(row.retestEnabled).toBe(true);
     expect(row.retestLabel).toBe('device.action.retest');
-    expect(row.conclusion).not.toContain('还没装好');
+    expect(row.conclusion).not.toContain('未检测到虚拟麦克风');
   });
 
   it('状态行「麦克风指引」进设置二级页并带 focus=vmic（键盘可点）', async () => {
@@ -144,7 +144,7 @@ describe('权限读不到 = 无法确认 + 再检查', () => {
     expect(row.state).toBe('unknown');
     expect(row.status).toBe('无法确认');
     expect(row.action).toBe('recheck');
-    expect(row.conclusion).toBe('读不到授权状态');
+    expect(row.conclusion).toBe('权限状态暂不可读');
 
     const s = deriveStatusBar({ checking: false, items: permissionUnknown });
     expect(s.level).toBe('permission_unknown');
@@ -162,7 +162,7 @@ describe('权限读不到 = 无法确认 + 再检查', () => {
     expect(row.state).toBe('limited');
     expect(row.status).toBe('受限');
     expect(row.subrows.map((s) => s.key)).toEqual(['auth.microphone']);
-    expect(row.subrows[0]!.conclusion).toBe('有权限被关掉了');
+    expect(row.subrows[0]!.conclusion).toBe('缺少必要系统权限');
     expect(row.subrows[0]!.fix?.action).toBe('open_settings:microphone');
     // 被拒的权限重启也修不好：父行必须给「去修」并带上子项的授权动作。
     expect(row.action).toBe('fix');
@@ -192,7 +192,7 @@ describe('权限读不到 = 无法确认 + 再检查', () => {
     const oneRow = deriveDeviceChecks({ items: one }).find((r) => r.key === 'permission')!;
     expect(oneRow.subrows).toHaveLength(1);
     expect(oneRow.conclusion).toBe('1 项需处理');
-    expect(oneRow.subrows[0]!.conclusion).toBe('有权限被关掉了');
+    expect(oneRow.subrows[0]!.conclusion).toBe('缺少必要系统权限');
 
     const two = [
       checkItem('auth.microphone', { state: 'fail', reason: 'denied' }),
@@ -201,7 +201,7 @@ describe('权限读不到 = 无法确认 + 再检查', () => {
     const twoRow = deriveDeviceChecks({ items: two }).find((r) => r.key === 'permission')!;
     expect(twoRow.subrows).toHaveLength(2);
     expect(twoRow.conclusion).toBe('2 项需处理');
-    expect(twoRow.subrows.map((s) => s.conclusion)).toEqual(['有权限被关掉了', '有权限被关掉了']);
+    expect(twoRow.subrows.map((s) => s.conclusion)).toEqual(['缺少必要系统权限', '缺少必要系统权限']);
   });
 
   it('界面点「再检查」会重读权限（发起一次检查），不是去修', async () => {
@@ -223,7 +223,7 @@ describe('行结构（票 12）：名称 → 一句人话 → 状态 → 动作'
   it('每行按可扫读顺序排列，状态点只和状态词同组，不再占行首', async () => {
     await mount(healthy);
     const row = screen.getByTestId('check-row-mic');
-    const conclusion = within(row).getByTestId('check-conclusion-mic');
+    const conclusion = row.querySelector('.conclusion-cell')!;
     const status = within(row).getByTestId('check-status-mic');
     const action = within(row).getByTestId('check-retest-mic');
     const follows = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -317,7 +317,7 @@ describe('翻译服务行带「现在用」只读事实（2026-11-22，票 76 �
     await home.refreshConfig();
     await tick();
     expect(screen.getByTestId('check-status-translate')).toHaveTextContent('正常');
-    expect(screen.getByTestId('check-conclusion-translate')).toHaveTextContent('能用了');
+    expect(screen.queryByTestId('check-conclusion-translate')).toBeNull();
     expect(screen.queryByTestId('check-fact-translate')).toBeNull();
   });
 
@@ -358,12 +358,12 @@ describe('翻译服务行带「现在用」只读事实（2026-11-22，票 76 �
     expect(fallback.conclusion).toBe('翻译服务还没配置');
     expect(fallback.fact).toBeNull();
 
-    const bad = deriveDeviceChecks({ items: healthy, translateInline: '没用通', translateKind: 'unusable' }).find(
+    const bad = deriveDeviceChecks({ items: healthy, translateInline: '服务连接失败', translateKind: 'unusable' }).find(
       (r) => r.key === 'translate',
     )!;
     expect(bad.state).toBe('needs');
     expect(bad.status).toBe('需处理');
-    expect(bad.conclusion).toBe('没用通');
+    expect(bad.conclusion).toBe('服务连接失败');
     expect(bad.fact).toBeNull();
     expect(bad.action).toBe('fix');
 
@@ -389,7 +389,7 @@ describe('翻译服务行带「现在用」只读事实（2026-11-22，票 76 �
       translateKind: 'unusable',
     }).find((r) => r.key === 'translate')!;
     expect(byKindBad.state).toBe('needs');
-    expect(byKindBad.conclusion).toBe('没用通');
+    expect(byKindBad.conclusion).toBe('服务连接失败');
     expect(byKindBad.fact).toBe('自定义失败文案');
   });
 });
@@ -427,7 +427,7 @@ describe('首屏不出现内部记账词（用户 2026-11-18 反馈）', () => {
       expect(row.state, row.key).toBe('unknown');
       expect(row.state, row.key).not.toBe('waiting');
       if (row.key === 'permission') {
-        expect(row.conclusion).toBe('读不到授权状态');
+        expect(row.conclusion).toBe('权限状态暂不可读');
       }
     }
   });
@@ -470,7 +470,7 @@ describe('模型行不设常驻入口（票 70）', () => {
     await fireEvent.click(screen.getByTestId('checks-detail-trigger'));
     await tick();
     const row = screen.getByTestId('check-row-models');
-    expect(row).toHaveTextContent('还缺模型');
+    expect(row).toHaveTextContent('缺少所需本地模型');
     const action = within(row).getByTestId('check-models-page');
     expect(action).toHaveTextContent('查看模型');
     expect(within(row).queryByTestId('check-fix-models')).toBeNull();
@@ -609,7 +609,7 @@ describe('Home 重构：就绪摘要卡、待办卡片与事件驱动刷新', ()
     expect(screen.queryByTestId('home-todo-card-permission')).toBeNull();
   });
 
-  it('focusProblemRow 回落到 <li> 时也会补全 aria-describedby', async () => {
+  it('focusProblemRow 聚焦待办卡片按钮（含 downloading 卡片）并补全 aria-describedby', async () => {
     const { focusProblemRow } = await import('$lib/status-bar/conclusion');
     const items = [
       ...healthy.filter((i) => i.id !== 'env.models'),
@@ -618,8 +618,8 @@ describe('Home 重构：就绪摘要卡、待办卡片与事件驱动刷新', ()
     await mount(items);
     expect(focusProblemRow('models')).toBe(true);
     const card = screen.getByTestId('home-todo-card-models');
-    expect(document.activeElement).toBe(card);
-    expect(card.getAttribute('aria-describedby')).toBeTruthy();
+    expect(card.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement?.getAttribute('aria-describedby')).toBeTruthy();
   });
 
   it('真实时序：模型下载完成（download_progress done）触发重读 modelsStatus，立即从下载中转为就绪摘要卡', async () => {

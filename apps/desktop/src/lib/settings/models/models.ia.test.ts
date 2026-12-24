@@ -368,14 +368,14 @@ describe('模型页 IA：行状态与不可运行', () => {
     expect(screen.queryByTestId('md-delete-tts_fixed')).toBeNull();
   });
 
-  it('声音行显示语言与影响槽', () => {
+  it('声音行显示语言且不展示内部槽位术语', () => {
     render(ModelsPage, {
       rows: [row('tts_melo', { engine: 'melo', languages: ['zh'], voice_slots: ['tts_zh'], in_plan: true })],
       pack: pack(),
       leftovers: noLeftovers,
     });
     expect(screen.getByTestId('md-langs-tts_melo')).toHaveTextContent('中文');
-    expect(screen.getByTestId('md-slots-tts_melo')).toHaveTextContent('中文声音');
+    expect(screen.queryByTestId('md-slots-tts_melo')).toBeNull();
   });
 
   it('失败提示同时说明模型名与下一步', () => {
@@ -387,6 +387,29 @@ describe('模型页 IA：行状态与不可运行', () => {
     });
     expect(screen.getByTestId('md-fail-tts_fixed')).toHaveTextContent('模型tts_fixed：下载失败');
     expect(screen.getByTestId('md-fail-retry-tts_fixed')).toBeInTheDocument();
+    expect(screen.queryByTestId('md-download-tts_fixed')).toBeNull();
+    expect(screen.queryByTestId('md-check-tts_fixed')).toBeNull();
+  });
+
+  it('状态按钮收敛：missing 无失败只有 [下载]；ready 只有 [校验] 且带可见反馈', async () => {
+    const onCheck = vi.fn().mockResolvedValue(undefined);
+    render(ModelsPage, {
+      rows: [
+        row('vad', { status: 'missing', source: 'download', in_plan: true }),
+        row('asr', { status: 'ready', source: 'installed', in_plan: true }),
+      ],
+      pack: pack(),
+      leftovers: noLeftovers,
+      onCheck,
+    });
+    expect(screen.getByTestId('md-download-vad')).toBeInTheDocument();
+    expect(screen.queryByTestId('md-check-vad')).toBeNull();
+
+    const verifyBtn = screen.getByTestId('md-check-asr');
+    expect(verifyBtn).toHaveTextContent('校验');
+    await fireEvent.click(verifyBtn);
+    await waitFor(() => expect(onCheck).toHaveBeenCalledWith('asr'));
+    expect(await screen.findByTestId('md-check-ok-asr')).toHaveTextContent('校验通过');
   });
 });
 

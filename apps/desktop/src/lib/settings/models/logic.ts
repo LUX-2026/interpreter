@@ -262,10 +262,13 @@ export interface FailureView {
 }
 
 /** 失败 → 一句白话 + ≤2 个按钮。不含错误码。 */
-export function failureView(f: ModelFailure): FailureView {
+export function failureView(f: ModelFailure, hasAltMirror = true): FailureView {
   switch (f.kind) {
     case 'hash':
-      return { text: f.message || t('settings.models.fail.hash'), actions: ['retry', 'switch_mirror'] };
+      return {
+        text: f.message || t('settings.models.fail.hash'),
+        actions: hasAltMirror ? ['retry', 'switch_mirror'] : ['retry'],
+      };
     case 'disk_full':
       return {
         text: f.message || tf('settings.models.fail.disk', { x: formatGb(f.short_bytes ?? 0) }),
@@ -274,7 +277,10 @@ export function failureView(f: ModelFailure): FailureView {
     case 'reinstall':
       return { text: f.message || t('settings.models.fail.reinstall'), actions: [] };
     default:
-      return { text: f.message || t('settings.models.fail.download'), actions: ['retry', 'switch_mirror'] };
+      return {
+        text: f.message || t('settings.models.fail.download'),
+        actions: hasAltMirror ? ['retry', 'switch_mirror'] : ['retry'],
+      };
   }
 }
 

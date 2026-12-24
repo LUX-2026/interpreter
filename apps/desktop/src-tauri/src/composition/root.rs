@@ -1333,16 +1333,14 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
     ];
     let mut speak_pipeline: Option<Arc<SpeakPipeline>> = None;
     // 票 10：两个方向始终挂生命周期（空槽也挂），运行中切云端才可能按需建腿。
-    handles.push(
-        Arc::new(CloudLifecycle::new(Arc::clone(&cloud), Direction::Listen))
-            as Arc<dyn PipelineHandle>,
-    );
+    let cloud_listen = Arc::new(CloudLifecycle::new(Arc::clone(&cloud), Direction::Listen));
+    cloud_listen.configure(&cfg);
+    handles.push(cloud_listen as Arc<dyn PipelineHandle>);
     // 15b：发言方向独立会话。`CloudLifecycle` 按 `link.speak.scheme` + 告知独立启停，
     // 停止旁听不影响它，反之亦然。
-    handles.push(
-        Arc::new(CloudLifecycle::new(Arc::clone(&cloud), Direction::Speak))
-            as Arc<dyn PipelineHandle>,
-    );
+    let cloud_speak = Arc::new(CloudLifecycle::new(Arc::clone(&cloud), Direction::Speak));
+    cloud_speak.configure(&cfg);
+    handles.push(cloud_speak as Arc<dyn PipelineHandle>);
     handles.push(pass_life);
     handles.push(Arc::clone(&self_rec) as Arc<dyn PipelineHandle>);
     handles

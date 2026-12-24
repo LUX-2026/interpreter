@@ -156,7 +156,7 @@
           ? t('settings.scope.speak_tts')
           : undefined,
   );
-  const showListenAsrTuning = $derived(listenScheme === 'local' || listenScheme === 'text' || fallbackLocal);
+  const showListenAsrTuning = $derived(listenScheme === 'local' || listenScheme === 'text');
   const listenAsrBadge = $derived(t('settings.scope.listen_only'));
   const bothCloud = $derived(listenScheme === 'cloud' && speakScheme === 'cloud');
   const hasCloudChannel = $derived(listenScheme === 'cloud' || (speakScheme === 'cloud' && speakActive));

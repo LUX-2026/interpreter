@@ -19,6 +19,7 @@ import { t, tf, type MessageKey } from '$lib/i18n';
 import { readLinkConfig, providerLabel } from '$lib/link/scheme';
 import type { ReadinessReason } from '$lib/link/readiness';
 import { ISSUES, type StageProgress } from '$lib/selftest/logic';
+import { formatBytes } from '$lib/settings/models/logic';
 import {
   hasTranslateUnset,
   translateInlineProblem,
@@ -500,7 +501,17 @@ function modelsRow(
   running: boolean,
   downloadingLive: boolean,
   ttsNeeded: boolean,
+  localModelsRequired = true,
 ): CheckRow {
+  if (!localModelsRequired) {
+    return baseRow('models', 'ok', '', {
+      fact: text('device.fact.models.cloud'),
+      action: 'retest',
+      retest: true,
+      retestEnabled: true,
+      itemIds: ['env.models'],
+    });
+  }
   if (downloadingLive) {
     return baseRow('models', 'progress', text('device.conclusion.models.downloading'), {
       action: null,
@@ -770,19 +781,21 @@ export function deriveDeviceChecks(input: DeviceChecksInput): CheckRow[] {
   const speakMode = (input.config as { speak?: { mode?: unknown } } | null | undefined)?.speak?.mode;
   const speakOff = speakMode === 'off';
   const listenVoice = (input.config as { listen?: { voice?: unknown } } | null | undefined)?.listen?.voice === true;
-  const ttsNeeded = !speakOff || listenVoice;
+  const link = readLinkConfig(input.config ?? null);
+  const ttsNeeded = (listenVoice && link.listenScheme !== 'cloud') || (!speakOff && link.speakScheme !== 'cloud');
+  const localModelsRequired = link.listenScheme !== 'cloud' || (!speakOff && link.speakScheme !== 'cloud');
   const requiredModels = (input.models ?? []).filter((m) => isRequiredPlanModel(m, ttsNeeded));
   const progressModelRow = input.downloadProgress
     ? input.models?.find((m) => m.id === input.downloadProgress!.model)
     : undefined;
   const progressBlocks =
     Boolean(input.downloadProgress) && (!progressModelRow || isRequiredPlanModel(progressModelRow, ttsNeeded));
-  const downloadingLive = progressBlocks || requiredModels.some(isModelDownloading);
+  const downloadingLive = localModelsRequired && (progressBlocks || requiredModels.some(isModelDownloading));
   const rows = [
     micRow(items, running, input.devices),
     systemRow(items, running, input.devices),
     vmicRow(items, running, speakOff, input.vmicStatus),
-    modelsRow(items, input.models, running, downloadingLive, ttsNeeded),
+    modelsRow(items, input.models, running, downloadingLive, ttsNeeded, localModelsRequired),
     translateRow(items, running),
     permissionRow(items),
   ];
@@ -856,6 +869,10 @@ export interface HomeTodoItem {
   actionLabel: string;
   actionKind: 'fix' | 'retest' | 'recheck' | 'restart' | 'models' | 'ai' | 'cloud';
   route: string | null;
+  secondaryLabel?: string | null;
+  secondaryKind?: 'cancel_download' | 'models_page' | null;
+  secondaryRoute?: string | null;
+  failedModelId?: string | null;
   progressPercent: number | null;
 }
 
@@ -990,11 +1007,10 @@ export function deriveHomeReadiness(
   const summary = summarizeCells(input.config);
   const link = readLinkConfig(input.config ?? null);
   const speakOff = (input.config as { speak?: { mode?: unknown } } | null | undefined)?.speak?.mode === 'off';
-  const fallbackLocal =
-    (input.config as { link?: { cloud?: { fallback_local?: unknown } } } | null | undefined)?.link?.cloud
-      ?.fallback_local !== false;
+  const listenVoice = (input.config as { listen?: { voice?: unknown } } | null | undefined)?.listen?.voice === true;
+  const ttsNeeded = (listenVoice && link.listenScheme !== 'cloud') || (!speakOff && link.speakScheme !== 'cloud');
   const localModelsRequired =
-    fallbackLocal || link.listenScheme !== 'cloud' || (!speakOff && link.speakScheme !== 'cloud');
+    link.listenScheme !== 'cloud' || (!speakOff && link.speakScheme !== 'cloud');
   const blocking = rows.filter((r) => r.state !== 'ok' && (localModelsRequired || r.key !== 'models'));
   if (input.running && blocking.length === 0) {
     return { mode: 'checking', todos: [], summary };
@@ -1009,15 +1025,80 @@ export function deriveHomeReadiness(
     if (!row) continue;
     if (row.state === 'checking' || row.state === 'waiting') continue;
     const act = todoAction(row, input.translateReason, input.models);
+    if (key === 'models' && row.state === 'progress') {
+      const dp = input.downloadProgress;
+      const activeRow =
+        (dp ? input.models?.find((m) => m.id === dp.model) : undefined) ??
+        (input.models ?? []).find((m) => isRequiredPlanModel(m, ttsNeeded) && isModelDownloading(m));
+      const modelName = activeRow?.name ?? '';
+      const doneBytes = dp ? dp.doneBytes : (activeRow?.job?.done_bytes ?? 0);
+      const totalBytes = dp ? dp.totalBytes : (activeRow?.job?.total_bytes ?? activeRow?.size_bytes ?? 0);
+      const pct =
+        dp?.percent ??
+        (totalBytes > 0 ? Math.min(100, Math.floor((doneBytes / totalBytes) * 100)) : null);
+      let whatMissing = row.fact || row.conclusion || row.status;
+      if (modelName && totalBytes > 0) {
+        whatMissing = tf('home.todo.models.downloading_named', {
+          name: modelName,
+          done: formatBytes(doneBytes),
+          total: formatBytes(totalBytes),
+        });
+      } else if (modelName && pct !== null) {
+        whatMissing = tf('home.todo.models.downloading_percent', {
+          name: modelName,
+          percent: String(pct),
+        });
+      } else if (modelName) {
+        whatMissing = modelName;
+      }
+      todos.push({
+        key,
+        row,
+        title: row.title,
+        whatMissing,
+        whyMatters: text('home.todo.why.models_downloading'),
+        actionLabel: text('home.todo.action.view_download'),
+        actionKind: 'models',
+        route: 'settings?modal=models',
+        secondaryLabel: text('common.cancel'),
+        secondaryKind: 'cancel_download',
+        secondaryRoute: null,
+        progressPercent: pct,
+      });
+      continue;
+    }
+    if (key === 'models') {
+      const failedRow = (input.models ?? []).find(
+        (m) => isRequiredPlanModel(m, ttsNeeded) && m.status !== 'ready' && !isModelDownloading(m) && !!m.job?.failure,
+      );
+      if (failedRow?.job?.failure) {
+        todos.push({
+          key,
+          row,
+          title: row.title,
+          whatMissing: tf('home.todo.models.failed_named', {
+            name: failedRow.name,
+            reason: failedRow.job.failure.message,
+          }),
+          whyMatters: text('home.todo.why.models_failed'),
+          actionLabel: text('home.todo.action.retry'),
+          actionKind: 'models',
+          route: `settings?modal=models&focus=model-${failedRow.id}`,
+          secondaryLabel: text('home.todo.action.models_page'),
+          secondaryKind: 'models_page',
+          secondaryRoute: `settings?modal=models&focus=model-${failedRow.id}`,
+          failedModelId: failedRow.id,
+          progressPercent: null,
+        });
+        continue;
+      }
+    }
     todos.push({
       key,
       row,
       title: row.title,
       whatMissing: row.fact || row.conclusion || row.status,
-      whyMatters:
-        key === 'models' && row.state === 'progress'
-          ? text('home.todo.why.models_downloading')
-          : todoWhy(key),
+      whyMatters: todoWhy(key),
       ...act,
       progressPercent: key === 'models' && input.downloadProgress ? input.downloadProgress.percent : null,
     });

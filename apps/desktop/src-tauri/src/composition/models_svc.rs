@@ -224,6 +224,10 @@ pub fn human_bytes(b: u64) -> String {
 
 /// 下载/复制失败 → 白话失败信息；取消不算失败（`None`）。
 pub fn failure_of(err: &ModelError) -> Option<Failure> {
+    failure_of_with_mirror(err, true)
+}
+
+pub fn failure_of_with_mirror(err: &ModelError, has_alt_mirror: bool) -> Option<Failure> {
     Some(match err {
         ModelError::Cancelled => return None,
         ModelError::DiskFull {
@@ -242,7 +246,11 @@ pub fn failure_of(err: &ModelError) -> Option<Failure> {
         ModelError::HashMismatch { .. } => Failure {
             kind: FailKind::Hash,
             short_bytes: None,
-            message: "下载的文件没通过校验（可能是网络中途出错）。请点“换镜像”或“重试”。".into(),
+            message: if has_alt_mirror {
+                "下载的文件没通过校验（可能是网络中途出错）。请点“换镜像”或“重试”。".into()
+            } else {
+                "下载的文件没通过校验（可能是网络中途出错）。请点“重试”。".into()
+            },
         },
         ModelError::BundledOnly(_) => Failure {
             kind: FailKind::Download,
@@ -263,8 +271,11 @@ pub fn failure_of(err: &ModelError) -> Option<Failure> {
         _ => Failure {
             kind: FailKind::Download,
             short_bytes: None,
-            message: "下载没成功，可能是网络不通或这个下载站点暂时不可用。请检查网络后点“重试”，或点“换镜像”。"
-                .into(),
+            message: if has_alt_mirror {
+                "下载没成功，可能是网络不通或这个下载站点暂时不可用。请检查网络后点“重试”，或点“换镜像”。".into()
+            } else {
+                "下载没成功，可能是网络不通或这个下载站点暂时不可用。请检查网络后点“重试”。".into()
+            },
         },
     })
 }
@@ -889,12 +900,16 @@ impl ModelSupply {
     }
 
     fn fail(&self, id: &str, notify: &Notify, err: &ModelError) {
-        tracing::warn!(target: "ptt::app", code = err.code(), "model supply failed: {id}");
+        tracing::warn!(target: "ptt::app", code = err.code(), err = %err, "model supply failed: {id}");
+        let has_alt_mirror = self
+            .manifest
+            .get(id)
+            .is_ok_and(|e| self.manifest.sources(e).len() > 1);
         // 写入中途 ENOSPC 时 `failure_of` 只看到 I/O 错误，拿不到“还差多少”；
         // 用任务当前的 done/total 补上，行文案才能显示“空间不足 · 还差约 X”。
         let snap = self.job(id);
         let failure = with_remaining(
-            failure_of(err),
+            failure_of_with_mirror(err, has_alt_mirror),
             snap.as_ref().map_or(0, |j| j.done),
             snap.as_ref().map_or(0, |j| j.total),
         );

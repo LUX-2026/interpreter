@@ -161,7 +161,9 @@ impl SystemBannerProbe {
         let mut foundations =
             crate::entry_foundations(Some(self.perms.as_ref()), &cfg, &self.model_roots);
         // 模型就绪跟后端重算的 `pending` 走（部分下载/部分失败仍留 `models`），不按目录非空提前消失。
-        foundations.models = !pending.iter().any(|p| p == "models");
+        // 纯云端模式（不需要任何本地模型）时直接视为满足。
+        foundations.models = !crate::ipc_models::local_models_required(&cfg)
+            || !pending.iter().any(|p| p == "models");
         // 票 132 PERM-7：麦克风地基按有效发言模式门控；只听用户不因麦克风被卡在权限卡。
         let speak_required = !matches!(cfg.speak_mode(), ptt_core::SpeakMode::Off);
         EntryInputs {

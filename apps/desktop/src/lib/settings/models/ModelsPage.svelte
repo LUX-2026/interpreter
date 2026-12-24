@@ -22,7 +22,6 @@
     sortRows,
     SpeedTracker,
     voiceSlotLabel,
-    voiceSlotLabels,
   } from './logic';
   import type {
     DownloadProgressEvent,
@@ -201,6 +200,7 @@
 
   let error = $state<string | null>(null);
   let localFail = $state<Record<string, ModelFailure | undefined>>({});
+  let checkFeedback = $state<Record<string, 'checking' | 'ok' | undefined>>({});
   let speeds = $state<Record<string, number>>({});
   const trackers: Record<string, SpeedTracker> = {};
 
@@ -296,6 +296,20 @@
     const next = names[index] ?? names[index - 1];
     if (next) next.focus();
     else (document.querySelector('[data-testid="models-listen-title"], [data-testid="models-speak-title"], [data-testid="models-helper-title"]') as HTMLElement | null)?.focus();
+  }
+  async function checkRow(row: ModelRow): Promise<void> {
+    if (!onCheck) {
+      await run(undefined);
+      return;
+    }
+    checkFeedback = { ...checkFeedback, [row.id]: 'checking' };
+    const ok = await run(() => onCheck(row.id));
+    if (ok) {
+      checkFeedback = { ...checkFeedback, [row.id]: 'ok' };
+      announce(tf('settings.models.check_ok', { name: row.name }));
+    } else {
+      checkFeedback = { ...checkFeedback, [row.id]: undefined };
+    }
   }
   /** 行动作会换掉焦点所在的按钮；完成后把焦点放回行名，键盘用户不丢位置。 */
   async function focusRowName(id: string): Promise<void> {
@@ -452,14 +466,9 @@
       <p class="m-0 text-sm" style="color: var(--ink-2)" data-testid="md-note-{row.id}">{row.note}</p>
     {/if}
 
-    {#if row.languages?.length || row.voice_slots?.length}
+    {#if row.languages?.length}
       <div class="flex flex-wrap gap-2 text-sm" style="color: var(--ink-2)">
-        {#if row.languages?.length}
-          <span data-testid="md-langs-{row.id}">{row.languages.map((l) => t(l === 'en' ? 'settings.models.lang.en' : 'settings.models.lang.zh')).join(' / ')}</span>
-        {/if}
-        {#if row.voice_slots?.length}
-          <span data-testid="md-slots-{row.id}">{tf('settings.models.slots', { slots: voiceSlotLabels(row.voice_slots) })}</span>
-        {/if}
+        <span data-testid="md-langs-{row.id}">{row.languages.map((l) => t(l === 'en' ? 'settings.models.lang.en' : 'settings.models.lang.zh')).join(' / ')}</span>
       </div>
     {/if}
 
@@ -493,13 +502,16 @@
       {:else}
         {#if packIncomplete && (row.status === 'missing' || row.status === 'corrupt')}
           <span class="text-sm" style="color: var(--bad)" data-testid="md-pack-broken-{row.id}">{t('settings.models.error.pack_broken')}</span>
-        {:else if row.status === 'missing'}
+        {:else if row.status === 'missing' && !fail}
           <Button size="sm" data-testid="md-download-{row.id}" onclick={() => repair(row)}>{t('settings.models.action.download')}</Button>
-        {:else if row.status === 'corrupt'}
+        {:else if row.status === 'corrupt' && !fail}
           <Button size="sm" data-testid="md-repair-{row.id}" onclick={() => repair(row)}>{t('settings.models.action.repair')}</Button>
         {/if}
-        {#if !packIncomplete}
-          <Button size="sm" data-testid="md-check-{row.id}" disabled={busy} onclick={() => run(onCheck ? () => onCheck(row.id) : undefined)}>{t('settings.models.action.check')}</Button>
+        {#if !packIncomplete && row.status === 'ready'}
+          {#if checkFeedback[row.id] === 'ok'}
+            <span class="text-sm" style="color: var(--ok)" data-testid="md-check-ok-{row.id}">{t('settings.models.check_passed')}</span>
+          {/if}
+          <Button size="sm" data-testid="md-check-{row.id}" disabled={busy || checkFeedback[row.id] === 'checking'} onclick={() => void checkRow(row)}>{t('settings.models.action.verify')}</Button>
         {/if}
         {#if canDelete(row)}
           <Button
@@ -558,7 +570,7 @@
     {/if}
 
     {#if fail && !busy}
-      {@const view = failureView(fail)}
+      {@const view = failureView(fail, row.has_alt_mirror !== false)}
       <div role="alert" class="flex flex-wrap items-center gap-2" data-testid="md-fail-{row.id}" style="color: var(--bad)">
         <span>{tf('settings.models.fail.named', { name: row.name, text: view.text })}</span>
         {#each view.actions as a (a)}

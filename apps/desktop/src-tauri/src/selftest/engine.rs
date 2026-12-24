@@ -795,8 +795,8 @@ async fn stage_asr_tr(
     col.model_roles = env.missing_model_roles();
     col.model_job_active = env.models_job_active();
     let mut models = env.models();
-    // 自动修复 `models_repair`：重新备齐必需模型（后台下载，不等完成）。
-    if models == ModelsFact::Broken {
+    // 自动修复 `models_repair`：只允许手动/显式修复触发，后台自动自测（AutoTrigger）绝不静默联网下载模型。
+    if models == ModelsFact::Broken && fx.manual {
         if let Some(f) = &fx.fixer {
             match f.models_repair().await {
                 RepairOutcome::Started => {

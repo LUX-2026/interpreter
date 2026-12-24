@@ -40,6 +40,7 @@ export interface ModelRowWire {
   languages?: string[];
   voice_slots?: string[];
   in_use_slots?: string[];
+  has_alt_mirror?: boolean;
 }
 
 const JOB_STATES: readonly ModelJob['state'][] = ['queued', 'copying', 'running', 'verifying', 'failed', 'cancelled'];
@@ -91,6 +92,7 @@ export function normRow(r: ModelRowWire): ModelRow {
     languages: r.languages ?? [],
     voice_slots: r.voice_slots ?? [],
     in_use_slots: r.in_use_slots ?? [],
+    has_alt_mirror: r.has_alt_mirror ?? false,
   };
 }
 

@@ -123,9 +123,27 @@
 
   let toneBusy = $state(false);
   let toneMessage = $state<string | null>(null);
+  let toneShowGuide = $state(false);
+
+  const speakOff = $derived(
+    (home?.config as { speak?: { mode?: unknown } } | null | undefined)?.speak?.mode === 'off',
+  );
+  const vmicMissing = $derived(
+    home?.vmicStatus !== null && home?.vmicStatus !== undefined && home.vmicStatus.state !== 'ready',
+  );
 
   async function runTestTone(): Promise<void> {
     if (toneBusy) return;
+    toneShowGuide = false;
+    if (speakOff) {
+      toneMessage = t('home.diag.test_tone_speak_off');
+      return;
+    }
+    if (vmicMissing) {
+      toneMessage = t('home.diag.test_tone_no_device');
+      toneShowGuide = true;
+      return;
+    }
     toneBusy = true;
     toneMessage = null;
     try {
@@ -136,11 +154,14 @@
         toneMessage = tf('home.diag.test_tone_ok', { db: String(Math.round(r.peak_dbfs ?? -20)) });
       } else if (r.result === 'silent') {
         toneMessage = t('home.diag.test_tone_silent');
+        toneShowGuide = true;
       } else {
         toneMessage = t('home.diag.test_tone_no_device');
+        toneShowGuide = true;
       }
     } catch {
       toneMessage = t('home.diag.test_tone_fail');
+      toneShowGuide = true;
     } finally {
       toneBusy = false;
     }
@@ -182,6 +203,17 @@
     }
   }
 
+  function runTodoSecondary(todo: HomeTodoItem): void {
+    if (todo.secondaryKind === 'cancel_download') {
+      void commands.modelsCancel().catch((e) => {
+        home?.reportError(e);
+      });
+      return;
+    }
+    if (todo.secondaryRoute && navigate) {
+      navigate(todo.secondaryRoute);
+    }
+  }
   function rowFix(row: CheckRow, trigger: HTMLElement | null): void {
     void runFix(row.fix, `${row.key}:fix`, trigger);
   }
@@ -200,6 +232,16 @@
       return;
     }
     if (todo.actionKind === 'models') {
+      if (todo.row.state === 'progress' && todo.route && navigate) {
+        navigate(todo.route);
+        return;
+      }
+      if (todo.failedModelId) {
+        void commands.modelsDownload([todo.failedModelId], null).catch((e) => {
+          home?.reportError(e);
+        });
+        return;
+      }
       if (todo.row.fix) {
         void runFix(todo.row.fix, `${todo.key}:fix`, trigger);
       } else if (todo.route && navigate) {
@@ -314,7 +356,18 @@
               {/if}
             </div>
           </div>
-          {#if todo.row.state !== 'progress'}
+          <div class="todo-actions">
+            {#if todo.secondaryLabel}
+              <button
+                type="button"
+                class="action-btn"
+                data-testid="home-todo-secondary-{todo.key}"
+                disabled={running || selftest.busy !== null}
+                onclick={() => runTodoSecondary(todo)}
+              >
+                {todo.secondaryLabel}
+              </button>
+            {/if}
             <button
               type="button"
               class="action-btn primary-action"
@@ -324,7 +377,7 @@
             >
               {todo.actionLabel}
             </button>
-          {/if}
+          </div>
         </li>
       {/each}
     </ul>
@@ -357,8 +410,18 @@
         {toneBusy ? t('home.diag.test_tone_running') : t('home.diag.test_tone')}
       </button>
       <span class="diag-tone-msg" data-testid="diag-test-tone-result" role="status" aria-live="polite">
-        {toneMessage ?? ''}
+        {toneMessage ?? t('home.diag.test_tone_hint')}
       </span>
+      {#if toneShowGuide && navigate}
+        <button
+          type="button"
+          class="link"
+          data-testid="diag-test-tone-guide"
+          onclick={() => navigate('settings?section=more&focus=vmic')}
+        >
+          {t('home.diag.test_tone_guide')}
+        </button>
+      {/if}
     </div>
 
     <div class="mic-meter" data-testid="diag-mic-meter">
@@ -392,7 +455,9 @@
             </span>
             <span class="conclusion-cell">
               {#if row.state !== 'checking' && row.state !== 'waiting'}
-                <span class="conclusion" data-testid="check-conclusion-{row.key}">{row.conclusion}</span>
+                {#if row.state !== 'ok'}
+                  <span class="conclusion" data-testid="check-conclusion-{row.key}">{row.conclusion}</span>
+                {/if}
                 {#if row.components.length > 0}
                   <span class="components" data-testid="check-components-{row.key}">{row.components.join(' / ')}</span>
                 {/if}
@@ -705,6 +770,12 @@
   .action-btn:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
+  }
+  .todo-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
   }
   .action-btn.primary-action {
     border-color: var(--accent-primary);

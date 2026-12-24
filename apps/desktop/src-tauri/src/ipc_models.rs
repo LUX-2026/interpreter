@@ -142,6 +142,9 @@ pub struct ModelRowDto {
     /// 当前实际生效的声音槽（该模型在用）。
     #[serde(default)]
     pub in_use_slots: Vec<String>,
+    /// 是否有多个可用下载镜像（决定失败时是否提示“换镜像”）。
+    #[serde(default)]
+    pub has_alt_mirror: bool,
 }
 
 /// 一条可回收的用户旧副本（推荐包里随包成员的用户根同 artifact）。
@@ -577,6 +580,7 @@ pub(crate) fn model_rows_for_roots(
                 languages: Vec::new(),
                 voice_slots: Vec::new(),
                 in_use_slots: Vec::new(),
+                has_alt_mirror: m.sources(e).len() > 1,
             }
         })
         .collect()
@@ -706,8 +710,20 @@ fn current_tier(state: &AppState) -> Option<String> {
     )
 }
 
-/// 旁听必需的模型是否都在（供自检）。读不到清单或计划无效时不下结论（`None`）。
+/// 当前配置是否需要任何本地语音模型（ASR/VAD 或 TTS）。
+/// 只有当旁听走本地，或开启发言且发言走本地时才需要；`fallback_local = true` 只是兜底偏好，不阻断启动/向导/横幅。
+pub(crate) fn local_models_required(config: &ptt_core::Config) -> bool {
+    let listen_local = config.get_str(ptt_core::cfg_keys::LINK_LISTEN_SCHEME) != Some("cloud");
+    let speak_on = config.speak_mode() != ptt_core::SpeakMode::Off;
+    let speak_local = config.get_str(ptt_core::cfg_keys::LINK_SPEAK_SCHEME) != Some("cloud");
+    listen_local || (speak_on && speak_local)
+}
+
+/// 旁听必需的模型是否都在（供自检）。纯云端模式直接返回 `Some(true)`；读不到清单或计划无效时不下结论（`None`）。
 pub(crate) fn required_models_ok(config: &ptt_core::Config, roots: &ModelRoots) -> Option<bool> {
+    if !local_models_required(config) {
+        return Some(true);
+    }
     Some(current_plan(config, roots)?.core_ready)
 }
 
@@ -747,6 +763,8 @@ pub(crate) fn required_model_roles_missing_with_fallback(
     speak_fallen_back_to_local: bool,
 ) -> Option<Vec<ModelRoleDto>> {
     let plan = current_plan(config, roots)?;
+    let listen_cloud = config.get_str(ptt_core::cfg_keys::LINK_LISTEN_SCHEME) == Some("cloud")
+        && !listen_fallen_back_to_local;
     let need_tts = tts_needed(
         config,
         listen_fallen_back_to_local,
@@ -756,6 +774,9 @@ pub(crate) fn required_model_roles_missing_with_fallback(
     for row in plan.rows.iter().filter(|r| r.supported && !r.ready) {
         let role = ModelRoleDto::of_id(&row.model_id);
         if role == ModelRoleDto::Tts && !need_tts {
+            continue;
+        }
+        if role != ModelRoleDto::Tts && listen_cloud {
             continue;
         }
         if !roles.contains(&role) {
@@ -1071,6 +1092,11 @@ pub(crate) async fn repair_required_models(
     }
     let supply = Arc::clone(&state.services().models);
     let cfg = state.services().config.get();
+    if !local_models_required(&cfg) {
+        return RepairOutcome::AlreadyReady;
+    }
+    let listen_cloud = cfg.get_str(ptt_core::cfg_keys::LINK_LISTEN_SCHEME) == Some("cloud");
+    let need_tts = tts_needed(&cfg, false, false);
     let selection =
         plan_svc::effective(&cfg, supply.manifest(), state.services().model_roots.pack).selection();
     let wanted = supply.plan_ids(&selection, current_tier(state).as_deref());
@@ -1080,6 +1106,13 @@ pub(crate) async fn repair_required_models(
     let todo: Vec<String> = wanted
         .into_iter()
         .filter(|id| {
+            let role = ModelRoleDto::of_id(id);
+            if role == ModelRoleDto::Tts && !need_tts {
+                return false;
+            }
+            if role != ModelRoleDto::Tts && listen_cloud {
+                return false;
+            }
             rows.iter()
                 .find(|r| &r.id == id)
                 .is_none_or(|r| r.status != ModelStatusDto::Ready)
@@ -2813,5 +2846,46 @@ mod tests {
             before,
             "join 失败必须走同一补偿分支回写旧计划"
         );
+    }
+
+    #[test]
+    fn cloud_mode_satisfies_required_models_even_with_fallback_local_true() {
+        let d = tempfile::tempdir().unwrap();
+        let roots = ModelRoots::new(d.path());
+        let pure_cloud = ptt_core::Config::from_value(serde_json::json!({
+            "speak": { "mode": "hold" },
+            "link": {
+                "listen": { "scheme": "cloud" },
+                "speak": { "scheme": "cloud" },
+                "cloud": { "fallback_local": true }
+            }
+        }))
+        .unwrap();
+        assert!(!local_models_required(&pure_cloud));
+        assert_eq!(required_models_ok(&pure_cloud, &roots), Some(true));
+        assert_eq!(
+            required_model_roles_missing(&pure_cloud, &roots).unwrap(),
+            Vec::<ModelRoleDto>::new()
+        );
+
+        let listen_local = ptt_core::Config::from_value(serde_json::json!({
+            "speak": { "mode": "off" },
+            "link": {
+                "listen": { "scheme": "local" },
+                "speak": { "scheme": "cloud" }
+            }
+        }))
+        .unwrap();
+        assert!(local_models_required(&listen_local));
+        assert_eq!(required_models_ok(&listen_local, &roots), Some(false));
+    }
+
+    #[test]
+    fn model_rows_populate_has_alt_mirror_from_manifest_sources() {
+        let d = tempfile::tempdir().unwrap();
+        let m = Manifest::parse(MANIFEST_JSON).unwrap();
+        let rows = model_rows_for_roots(&ModelRoots::new(d.path()), &m, "aarch64", false, None);
+        let melo = rows.iter().find(|r| r.id == "tts_melo").unwrap();
+        assert!(!melo.has_alt_mirror, "tts_melo 仅配置了一个镜像源");
     }
 }

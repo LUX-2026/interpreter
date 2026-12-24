@@ -284,6 +284,17 @@ async fn failed_model_repair_leaves_models_broken_issue() {
     assert!(o.fixes.is_empty());
 }
 
+#[tokio::test]
+async fn auto_trigger_never_runs_models_repair_silently() {
+    let s = Arc::new(Shared::healthy());
+    *s.models.lock().unwrap() = ModelsFact::Broken;
+    let o = run(&s, "startup", false).await;
+    assert_eq!(s.repairs.load(Ordering::SeqCst), 0);
+    assert_eq!(ids(&o), vec!["models_broken"]);
+    assert_eq!(o.r.done.verdict, "fail");
+    assert!(o.fixes.is_empty());
+}
+
 // ───────────── net_retry ─────────────
 
 #[tokio::test]

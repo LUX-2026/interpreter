@@ -899,10 +899,9 @@ impl EventSink for CloudSink {
                     target: "ptt::link",
                     direction = self.shared.direction.as_str(),
                     code = d.code.as_str(),
-                    from = ?d.from,
-                    to = ?d.to,
+                    scheme = ?d.to,
                     reason = ?d.reason,
-                    attempt = ?d.attempt,
+                    count = ?d.attempt,
                     "cloud link degraded"
                 );
                 InterpreterEvent::Degraded(d)
@@ -942,13 +941,25 @@ impl EventSink for CloudSink {
             prev_phase = Some(guard.phase);
             *guard = s.clone();
             drop(guard);
+            if prev_phase != Some(s.phase) {
+                tracing::info!(
+                    target: "ptt::link",
+                    direction = self.shared.direction.as_str(),
+                    scheme = ?s.scheme,
+                    provider = ?s.provider,
+                    stage = ?prev_phase,
+                    state = ?s.phase,
+                    code = s.error.map(|e| e.as_str()),
+                    "cloud link phase changed"
+                );
+            }
             if s.phase == LinkPhase::Degraded {
                 tracing::warn!(
                     target: "ptt::link",
                     direction = self.shared.direction.as_str(),
                     scheme = ?s.scheme,
                     provider = ?s.provider,
-                    error = s.error.map(|e| e.as_str()),
+                    code = s.error.map(|e| e.as_str()),
                     "cloud link state degraded"
                 );
             }
@@ -3147,8 +3158,17 @@ impl Connector for DoubaoConnector {
                 ptt_link::doubao::DoubaoConfigError::MissingCredential => LinkFailure::Unconfigured,
                 _ => LinkFailure::Config,
             })?;
-            let transport = ws::connect_with_headers(doubao::ENDPOINT, &headers).await?;
-            Ok(Box::new(transport) as Box<dyn Transport>)
+            tracing::info!(target: "ptt::link", provider = "doubao", "cloud ws connecting");
+            match ws::connect_with_headers(doubao::ENDPOINT, &headers).await {
+                Ok(transport) => {
+                    tracing::info!(target: "ptt::link", provider = "doubao", "cloud ws connected");
+                    Ok(Box::new(transport) as Box<dyn Transport>)
+                }
+                Err(err) => {
+                    tracing::warn!(target: "ptt::link", provider = "doubao", err = ?err, "cloud ws connect failed");
+                    Err(err)
+                }
+            }
         })
     }
 }
@@ -3163,14 +3183,26 @@ struct GeminiConnector {
 impl Connector for GeminiConnector {
     fn connect(&mut self, _now_ms: u64) -> BoxFuture<'_, Result<Box<dyn Transport>, LinkFailure>> {
         Box::pin(async move {
-            let token = self.provider.token().await?;
-            let transport = ws::connect_with_project(
+            let token = self.provider.token().await.inspect_err(|err| {
+                tracing::warn!(target: "ptt::link", provider = "gemini", location = %self.location, err = ?err, "cloud token fetch failed");
+            })?;
+            tracing::info!(target: "ptt::link", provider = "gemini", location = %self.location, "cloud ws connecting");
+            match ws::connect_with_project(
                 &self.location,
                 WsCredential::Bearer(&token),
                 Some(&self.project),
             )
-            .await?;
-            Ok(Box::new(transport) as Box<dyn Transport>)
+            .await
+            {
+                Ok(transport) => {
+                    tracing::info!(target: "ptt::link", provider = "gemini", location = %self.location, "cloud ws connected");
+                    Ok(Box::new(transport) as Box<dyn Transport>)
+                }
+                Err(err) => {
+                    tracing::warn!(target: "ptt::link", provider = "gemini", location = %self.location, err = ?err, "cloud ws connect failed");
+                    Err(err)
+                }
+            }
         })
     }
 }
@@ -3402,9 +3434,21 @@ impl super::pipeline::PipelineHandle for CloudLifecycle {
         let was = self.started.load(Ordering::SeqCst);
         if want && !was {
             self.started.store(true, Ordering::SeqCst);
+            tracing::info!(
+                target: "ptt::link",
+                direction = self.direction.as_str(),
+                provider = provider.as_str(),
+                "cloud lifecycle starting"
+            );
             slot.start();
         } else if !want && was {
             self.started.store(false, Ordering::SeqCst);
+            tracing::info!(
+                target: "ptt::link",
+                direction = self.direction.as_str(),
+                provider = provider.as_str(),
+                "cloud lifecycle stopping"
+            );
             slot.stop();
         }
         if run && cloud && !consent {
