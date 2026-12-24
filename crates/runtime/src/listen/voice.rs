@@ -279,10 +279,10 @@ impl ListenVoice for EngineListenVoice {
                 lang: lang.clone(),
                 speed: Some(voice_speed),
             };
-            let is_system =
-                synth.pipeline_engine(&probe_req) == Some(ptt_tts::engine::EngineId::System);
-            // SystemEngine 原生支持 speed：把追赶倍速并入 SynthReq.speed，避免二次时间拉伸。
-            let req_speed = if is_system && rate > 1.005 {
+            // 只要是已注册引擎（Melo/Vctk/Kokoro/System），EngineSynth::synth_plan 已统一处理原生倍速或单声道时间拉伸，
+            // 并入 SynthReq.speed 即可，避免播放端再逐块跑一次 48kHz 立体声 WSOLA。
+            let has_engine = synth.pipeline_engine(&probe_req).is_some();
+            let req_speed = if has_engine && rate > 1.005 {
                 (voice_speed * rate).clamp(0.5, 2.5)
             } else {
                 voice_speed
@@ -311,12 +311,21 @@ impl ListenVoice for EngineListenVoice {
 
             let cached_hit = in_flight.is_some();
             let _prefetch_guard = in_flight.as_ref().map(|(_, _, c)| c.clone().drop_guard());
+            struct AbortOnDrop(Option<tokio::task::JoinHandle<()>>);
+            impl Drop for AbortOnDrop {
+                fn drop(&mut self) {
+                    if let Some(h) = self.0.take() {
+                        h.abort();
+                    }
+                }
+            }
+            let mut _watch_abort = AbortOnDrop(None);
             let (mut crx, synth_done_rx) = if let Some((rx, done, p_cancel)) = in_flight {
                 let c_watch = cancel.clone();
-                tokio::spawn(async move {
+                _watch_abort.0 = Some(tokio::spawn(async move {
                     c_watch.cancelled().await;
                     p_cancel.cancel();
-                });
+                }));
                 (rx, Some(done))
             } else {
                 let (ctx, crx) = tokio::sync::mpsc::unbounded_channel::<ptt_platform::TtsChunk>();
@@ -363,8 +372,8 @@ impl ListenVoice for EngineListenVoice {
                 }
                 // lead_in_ms=0（P3-v2-03-d）：旁听朗读写的是已打开的自己耳机，不垫静音。
                 let mut samples = render_for_sink(&[chunk], fmt, 0);
-                // 追赶变速（U4b/N-030）：非 SystemEngine 时对整块 PCM 做不变调时间拉伸。
-                if !is_system && rate > 1.005 && !samples.is_empty() {
+                // 追赶变速（U4b/N-030）：仅当未接入引擎（FakeSynth）时在播放端对整块 PCM 做时间拉伸。
+                if !has_engine && rate > 1.005 && !samples.is_empty() {
                     let (rate_hz, channels) = (fmt.sample_rate, fmt.channels.max(1));
                     samples = crate::blocking::run_blocking(|| {
                         time_stretch_interleaved(&samples, rate_hz, channels, rate)
