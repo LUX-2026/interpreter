@@ -528,20 +528,30 @@ impl CloudShared {
     /// 方案切换（降级回本地）按 `spec/ipc/19` 让该链路过期事件失效：`gen +1`。
     /// 快照在 `AppState` 晚绑定后才有；未绑定时是 no-op（不改端口事件）。
     fn bump_gen(&self) {
-        let out = self.out.read().unwrap_or_else(PoisonError::into_inner);
-        if let Some(o) = out.as_ref() {
-            o.state.bump_gen(chain_of(self.direction));
+        let state = self
+            .out
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|o| o.state.clone());
+        if let Some(state) = state {
+            state.bump_gen(chain_of(self.direction));
         }
     }
 
     /// 云端用量写入端（票 17 的表，票 07 补真实计数）：每次**建连成功**建一行（次数=真实建连次数），
     /// 句末与断连时由内核回调把累计的 `audio_ms`/token 刷进同一行（[`Self::record_usage`]）。
     fn record_cloud_call(&self, provider: Option<&'static str>, mode: Option<&'static str>) {
-        let out = self.out.read().unwrap_or_else(PoisonError::into_inner);
-        let Some(o) = out.as_ref() else {
+        let state = self
+            .out
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|o| o.state.clone());
+        let Some(state) = state else {
             return;
         };
-        let svc = o.state.services();
+        let svc = state.services();
         let sid = svc.session_marker.load(Ordering::Relaxed);
         let session_id = (sid != 0).then(|| i64::try_from(sid).unwrap_or(0));
         let ts = wall_ms();
@@ -580,11 +590,16 @@ impl CloudShared {
         let Some(id) = row else {
             return;
         };
-        let out = self.out.read().unwrap_or_else(PoisonError::into_inner);
-        let Some(o) = out.as_ref() else {
+        let state = self
+            .out
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|o| o.state.clone());
+        let Some(state) = state else {
             return;
         };
-        let svc = o.state.services();
+        let svc = state.services();
         let mut store = svc.store.lock().unwrap_or_else(PoisonError::into_inner);
         let clamp = |v: u64| i64::try_from(v).unwrap_or(i64::MAX);
         if store
@@ -639,11 +654,16 @@ impl CloudShared {
     /// 菜单栏/托盘状态同步（06）：`run.enabled` 之外的「云端同传不可用」事实。
     /// 只在晚绑定后生效；变化时触发一次 `tray_state`/图标重建。不改配置、不落库。
     fn set_cloud_degraded(&self, broken: bool) {
-        let out = self.out.read().unwrap_or_else(PoisonError::into_inner);
-        let Some(o) = out.as_ref() else {
+        let state = self
+            .out
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|o| o.state.clone());
+        let Some(state) = state else {
             return;
         };
-        let svc = o.state.services();
+        let svc = state.services();
         // 按方向分槽：旁听恢复不得清掉发言仍在降级的标记（票 06）。
         let prev = svc.cloud_degraded.any();
         svc.cloud_degraded.store(self.direction, broken);
@@ -875,6 +895,16 @@ impl EventSink for CloudSink {
         let event = match event {
             InterpreterEvent::Degraded(mut d) => {
                 d.to = degraded_to(d.code, self.shared.fallback_local.load(Ordering::SeqCst));
+                tracing::warn!(
+                    target: "ptt::link",
+                    direction = self.shared.direction.as_str(),
+                    code = d.code.as_str(),
+                    from = ?d.from,
+                    to = ?d.to,
+                    reason = ?d.reason,
+                    attempt = ?d.attempt,
+                    "cloud link degraded"
+                );
                 InterpreterEvent::Degraded(d)
             }
             InterpreterEvent::SubtitleDraft(mut d) => {
@@ -911,6 +941,17 @@ impl EventSink for CloudSink {
                 .unwrap_or_else(PoisonError::into_inner);
             prev_phase = Some(guard.phase);
             *guard = s.clone();
+            drop(guard);
+            if s.phase == LinkPhase::Degraded {
+                tracing::warn!(
+                    target: "ptt::link",
+                    direction = self.shared.direction.as_str(),
+                    scheme = ?s.scheme,
+                    provider = ?s.provider,
+                    error = s.error.map(|e| e.as_str()),
+                    "cloud link state degraded"
+                );
+            }
             // 三态（P1-1）：只有云端真正接管时才 `LEG_CLOUD`；降级时按 `fallback_local`
             // 决定「已回本地」（本地腿继续）还是「挂起」（不静默换源）。
             let next = if s.scheme == Scheme::Cloud {
@@ -1023,11 +1064,16 @@ impl CloudPersistSink {
         {
             return;
         }
-        let out = shared.out.read().unwrap_or_else(PoisonError::into_inner);
-        let Some(out) = out.as_ref() else {
+        let state = shared
+            .out
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|o| o.state.clone());
+        let Some(state) = state else {
             return;
         };
-        let svc = out.state.services();
+        let svc = state.services();
         let sid = svc.session_marker.load(Ordering::Relaxed);
         if sid == 0 {
             return;
@@ -1106,15 +1152,16 @@ impl ListenSink for CloudPersistSink {
                     .as_ref()
                     .is_some_and(|t| !t.0.trim().is_empty()))
         {
-            if let Some(out) = self
+            let state = self
                 .leg
                 .shared
                 .out
                 .read()
                 .unwrap_or_else(PoisonError::into_inner)
                 .as_ref()
-            {
-                (self.leg.shared.note_speech_activity)(&out.state);
+                .map(|out| out.state.clone());
+            if let Some(state) = state {
+                (self.leg.shared.note_speech_activity)(&state);
             }
         }
         self.persist_final(&e);
@@ -1985,12 +2032,13 @@ fn voice_loop(
                     sink.end_utterance();
                     if shared.direction == Direction::Speak && !played_pcm.is_empty() {
                         if let Some(utt_id) = finished_utt {
-                            if let Some(hook) = shared
+                            let hook = shared
                                 .replay_hook
                                 .read()
                                 .unwrap_or_else(PoisonError::into_inner)
                                 .as_ref()
-                            {
+                                .map(Arc::clone);
+                            if let Some(hook) = hook {
                                 hook(utt_id, played_pcm);
                             }
                         }
@@ -4836,5 +4884,60 @@ mod tests {
             }
             other => panic!("unexpected ev2: {other:?}"),
         }
+    }
+
+    struct NoopListenSink;
+    impl ListenSink for NoopListenSink {
+        fn subtitle_draft(&self, _: SubtitleDraft) {}
+        fn subtitle_final(&self, _: SubtitleFinal) {}
+        fn subtitle_patch(&self, _: SubtitlePatch) {}
+        fn backlog_level(&self, _: BacklogEvent) {}
+        fn lang_hint(&self, _: LangHintEvent) {}
+        fn listen_health(&self, _: ListenHealthEvent) {}
+        fn subtitle_unread(&self, _: UnreadEvent) {}
+        fn save_paused(&self, _: bool) {}
+        fn tts_skipped(&self, _: u64, _: &'static str) {}
+        fn playback_backlog(&self, _: usize, _: f32, _: Vec<u64>) {}
+        fn diar_degraded(&self, _: &'static str) {}
+    }
+
+    #[test]
+    fn cloud_sink_publish_degraded_does_not_deadlock_on_reentrant_link_state() {
+        let shared = test_voice_shared(Arc::new(SpeakGate::new(false)));
+        let state = AppState::new();
+        let observed_phase = Arc::new(Mutex::new(None));
+        let observed_cb = Arc::clone(&observed_phase);
+        let shared_cb = Arc::clone(&shared);
+        state.services().quick.set_on_change(Arc::new(move || {
+            let st = shared_cb.link_state();
+            *observed_cb.lock().unwrap_or_else(PoisonError::into_inner) = Some(st.phase);
+        }));
+        *shared.out.write().unwrap_or_else(PoisonError::into_inner) = Some(CloudOut {
+            state,
+            send: Arc::new(|_| {}),
+            app_sink: Arc::new(NoopListenSink),
+        });
+
+        let (tx, _rx) = mpsc::channel();
+        let mut sink = CloudSink {
+            shared: Arc::clone(&shared),
+            voice: tx,
+        };
+        sink.publish(InterpreterEvent::LinkState(LinkState {
+            direction: Direction::Listen,
+            scheme: Scheme::Cloud,
+            provider: Some(Provider::Gemini),
+            mode: Some(LinkMode::Translate),
+            phase: LinkPhase::Degraded,
+            error: Some(LinkError::Auth),
+        }));
+
+        assert_eq!(
+            *observed_phase
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+            Some(LinkPhase::Degraded),
+            "on_change 回调重入读取 link_state 不得死锁且应读到 Degraded"
+        );
     }
 }
