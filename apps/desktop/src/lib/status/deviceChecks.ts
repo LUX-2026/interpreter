@@ -359,7 +359,7 @@ function vmicRow(
   const driver = find(items, 'env.vmic_driver');
   const path = find(items, 'env.vmic_path');
   if (speakOff) {
-    return baseRow('vmic', 'ok', text('device.conclusion.vmic.installed'), {
+    return baseRow('vmic', 'ok', text('device.conclusion.vmic.off'), {
       retest: false,
       retestEnabled: false,
       guidance: null,
@@ -539,7 +539,7 @@ function modelsRow(
   if (!item) {
     return running
       ? baseRow('models', 'waiting', '', { retest: true, retestEnabled: false, itemIds: ['env.models'] })
-      : baseRow('models', 'unknown', text('device.conclusion.permission.unknown'), {
+      : baseRow('models', 'unknown', text('device.conclusion.models.unknown'), {
           action: 'retest',
           retest: true,
           retestEnabled: true,
@@ -575,7 +575,7 @@ function modelsRow(
         return baseRow('models', 'waiting', '', { retest: true, retestEnabled: true, itemIds: ['env.models'] });
       }
       state = 'unknown';
-      conclusion = text('device.conclusion.permission.unknown');
+      conclusion = text('device.conclusion.models.unknown');
       break;
   }
   const noRetest = item.reason === 'downloading';
@@ -610,7 +610,7 @@ function translateRow(items: readonly CheckItem[], running: boolean): CheckRow {
           retestEnabled: false,
           itemIds: ['env.translate', 'setup.translate'],
         })
-      : baseRow('translate', 'unknown', text('device.conclusion.permission.unknown'), {
+      : baseRow('translate', 'unknown', text('device.conclusion.translate.unknown'), {
           action: 'retest',
           retest: true,
           retestEnabled: true,
@@ -636,7 +636,7 @@ function translateRow(items: readonly CheckItem[], running: boolean): CheckRow {
         itemIds: ['env.translate', 'setup.translate'],
       });
     }
-    return baseRow('translate', 'unknown', text('device.conclusion.permission.unknown'), {
+    return baseRow('translate', 'unknown', text('device.conclusion.translate.unknown'), {
       action: 'retest',
       retest: true,
       retestEnabled: true,
@@ -981,7 +981,7 @@ export function deriveHomeReadiness(
   rows: readonly CheckRow[],
 ): HomeReadinessView {
   if (input.configState === 'failed' && !input.config) {
-    const errRow = baseRow('translate', 'needs', text('device.conclusion.vmic.unknown'), {
+    const errRow = baseRow('translate', 'needs', text('device.conclusion.config_failed'), {
       action: 'recheck',
       retest: true,
       retestEnabled: true,
@@ -993,7 +993,7 @@ export function deriveHomeReadiness(
           key: 'translate',
           row: errRow,
           title: text('device.row.translate'),
-          whatMissing: text('device.conclusion.vmic.unknown'),
+          whatMissing: text('device.conclusion.config_failed'),
           whyMatters: todoWhy('translate'),
           actionLabel: text('conclusion.recheck'),
           actionKind: 'recheck',

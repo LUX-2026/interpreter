@@ -151,7 +151,7 @@
 </script>
 
 <SettingsGroupSection title={t('settings.v3.group.speak')} testid="settings-group-speak">
-  <SettingRow title={t('settings.v3.row.baseline')} testid="set-speak-baseline" />
+  <SettingRow title={t('settings.v3.row.baseline')} description={t('settings.v3.row.baseline_desc')} testid="set-speak-baseline" />
 
   <!-- 票 23：发言直通（speak.passthrough）三态，各写一句后果；auto 缺省与后端一致。 -->
   <SettingRow

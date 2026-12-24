@@ -432,8 +432,15 @@
   }
 
   async function configureLink(): Promise<void> {
-    // 票 22：云端组的可寻址落点（与首页「去配置」、字幕窗「去填写 Key」同一深链），不再只开设置首页。
-    if (await runQuickCmd('cmd.window.cloud')) close();
+    if (link.listenScheme === 'cloud' || link.speakScheme === 'cloud') {
+      if (await runQuickCmd('cmd.window.cloud')) close();
+      return;
+    }
+    if (link.listenScheme === 'text' || link.speakScheme === 'text') {
+      await openMainRoute('settings/ai');
+      return;
+    }
+    await openMainRoute('settings/models');
   }
 
   async function setListenSource(next: ListenSource): Promise<void> {
