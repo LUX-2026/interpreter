@@ -95,6 +95,7 @@ impl Actor {
         self.cloud_capturing = true;
         self.mic_ready_sent = false;
         self.cloud_fed = false;
+        self.cloud_ptt_buf.clear();
         self.cloud_waiting = None;
         // P1-2：采集一开始就置「发言忙」，直通立即让路——不等 1s 按键守卫过期。
         if let Some(g) = self.deps.cloud_gate.as_ref() {
@@ -115,11 +116,17 @@ impl Actor {
             return;
         }
         self.cloud_capturing = false;
-        if !was_live && self.cloud_fed {
-            if let Some(leg) = self.deps.cloud.as_ref() {
-                // 松手后补 600ms 静音尾帧，让云端服务端 VAD 立即判定句末并触发译文/译音生成。
-                let silence = vec![0_i16; 9_600];
-                leg.feed_audio(&silence);
+        let buffered = std::mem::take(&mut self.cloud_ptt_buf);
+        if !was_live {
+            if buffered.len() >= 1_600 {
+                if let Some(leg) = self.deps.cloud.as_ref() {
+                    leg.feed_audio(&buffered);
+                    // 松手后补 1200ms 静音尾帧，让云端服务端 VAD 稳定判定句末并触发译文/译音生成。
+                    let silence = vec![0_i16; 19_200];
+                    leg.feed_audio(&silence);
+                }
+            } else {
+                self.cloud_fed = false;
             }
         }
         if let Some(g) = self.deps.cloud_gate.as_ref() {
@@ -214,6 +221,7 @@ impl Actor {
 
     /// 停止云端采集并把这一轮所有暂存/确认状态清掉（静音、全停、会话结束用）。
     pub(super) fn abort_cloud_speak(&mut self) {
+        self.cloud_ptt_buf.clear();
         self.stop_cloud_capture();
         self.discard_cloud_voice();
     }
@@ -228,13 +236,21 @@ impl Actor {
             .iter()
             .map(|s| (s.clamp(-1.0, 1.0) * 32_767.0).round() as i16)
             .collect();
-        if !pcm.is_empty() {
-            leg.feed_audio(&pcm);
-            // 票 79：真的送出过音频才认这一轮定稿；建连/热身阶段的空回合不弹确认。
-            if self.cloud_capturing {
-                self.cloud_fed = true;
-            }
+        if pcm.is_empty() {
+            return;
         }
+        if self.cloud_capturing && !self.cloud_live {
+            // 按住/点按模式：先本地暂存，松手后再整句上送，防止说话中途被服务端 VAD 提前切句发送。
+            const MAX_PTT_SAMPLES: usize = 16_000 * 60;
+            let remain = MAX_PTT_SAMPLES.saturating_sub(self.cloud_ptt_buf.len());
+            if remain > 0 {
+                let take = pcm.len().min(remain);
+                self.cloud_ptt_buf.extend_from_slice(&pcm[..take]);
+            }
+            self.cloud_fed = true;
+            return;
+        }
+        leg.feed_audio(&pcm);
     }
 
     /// 云端一句定稿（由运行时桥从云腿 `subtitle_final{speak}` 转入）。

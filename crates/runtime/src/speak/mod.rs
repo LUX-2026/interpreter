@@ -1850,6 +1850,9 @@ struct Actor {
     cloud_waiting: Option<CloudPending>,
     /// 本次云端采集是否真的送出过音频：忽略建连/热身阶段的空回合定稿。
     cloud_fed: bool,
+    /// 按住/点按模式（非 `cloud_live`）期间本地暂存的 16k PCM：松手后整句上送+补静音尾帧，
+    /// 避免说话中途停顿被云端服务端 VAD 提前切句并擅自发送。
+    cloud_ptt_buf: Vec<i16>,
     /// 云端按住/确认等待是否已要求旁听朗读让路（票 12）。云端路径不派发本地 `PressStart`，
     /// 状态机不会产出 `PauseListenTts`，由 actor 按 `cloud_capturing || cloud_pending` 自行收敛。
     listen_tts_yielded: bool,
@@ -2031,6 +2034,7 @@ impl Actor {
             cloud_pending: None,
             cloud_waiting: None,
             cloud_fed: false,
+            cloud_ptt_buf: Vec::new(),
             listen_tts_yielded: false,
             mic_ready_sent: false,
             toggle_start_ms: 0,
