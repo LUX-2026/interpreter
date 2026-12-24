@@ -69,51 +69,13 @@ async function mount(opts: {
 
 afterEach(cleanup);
 
-async function openDetail() {
-  await fireEvent.click(screen.getByTestId('checks-detail-trigger'));
-  await waitFor(() => expect(screen.getByTestId('capability-list')).toBeInTheDocument());
-}
-
-describe('三行能力卡片（原因、风险与就地开启）', () => {
-  it('顺序固定为 diarization → denoise → screen_share；展示原因/风险并支持就地开启', async () => {
-    const { q } = await mount({ tier: 'B' });
-    await openDetail();
-    const list = screen.getByTestId('capability-list');
-    const ids = Array.from(list.querySelectorAll('[data-testid^="capability-"][data-state]')).map((el) =>
-      el.getAttribute('data-testid'),
-    );
-    expect(ids).toEqual(['capability-diarization', 'capability-denoise', 'capability-screen_share']);
-    expect(screen.getByTestId('capability-status-diarization')).toHaveTextContent('已降级');
-    expect(screen.getByTestId('capability-status-denoise')).toHaveTextContent('已降级');
-    expect(screen.getByTestId('capability-status-screen_share')).toHaveTextContent('已启用');
-    expect(screen.queryByTestId('ux7-table')).toBeNull();
-    expect(screen.getByTestId('capability-reason-diarization')).toBeInTheDocument();
-    expect(screen.getByTestId('capability-risk-screen_share')).toBeInTheDocument();
-
-    await fireEvent.click(screen.getByTestId('capability-enable-diarization'));
-    expect(q.api.setConfig).toHaveBeenCalledWith({ perf: { diarization: 'high' } });
-
-    await fireEvent.click(screen.getByTestId('capability-enable-denoise'));
-    expect(q.api.setConfig).toHaveBeenCalledWith({ perf: { denoise: true } });
-  });
-
-  it('开启高精度说话人区分与降噪后卡片显示已启用且不再显示开启按钮', async () => {
-    await mount({ tier: 'B', perf: { diarization: 'high', denoise: true } });
-    await openDetail();
-    expect(screen.getByTestId('capability-status-diarization')).toHaveTextContent('已启用');
-    expect(screen.getByTestId('capability-status-denoise')).toHaveTextContent('已启用');
-    expect(screen.queryByTestId('capability-enable-diarization')).toBeNull();
-    expect(screen.queryByTestId('capability-enable-denoise')).toBeNull();
-  });
-});
-
-describe('读不到 ≠ 已降级（spec/ipc/05a:22）', () => {
-  it('档位读不到：说话人区分写「无法确认」，不把未知说成已降级', async () => {
-    await mount({ capability: null });
-    await openDetail();
-    const status = screen.getByTestId('capability-status-diarization');
-    expect(status).toHaveTextContent('无法确认');
-    expect(status).not.toHaveTextContent('已降级');
-    expect(screen.getByTestId('capability-diarization')).toHaveAttribute('data-state', 'unknown');
+describe('首页不再渲染「这台电脑能做什么」冗余能力列表', () => {
+  it('DeviceChecks 不渲染 capability-list，详情折叠与主诊断区正常工作', async () => {
+    await mount({ tier: 'B' });
+    expect(screen.queryByTestId('capability-list')).toBeNull();
+    await fireEvent.click(screen.getByTestId('checks-detail-trigger'));
+    await tick();
+    expect(screen.queryByTestId('capability-list')).toBeNull();
+    expect(screen.getByTestId('checks-detail')).toBeVisible();
   });
 });

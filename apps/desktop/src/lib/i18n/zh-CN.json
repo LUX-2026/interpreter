@@ -3416,7 +3416,6 @@
   "settings.sub.mic.steps_title": "安装步骤",
   "settings.sub.mic.steps_admin": "安装时需要管理员密码。",
   "settings.sub.mic.install_failed_next": "安装没走完的话，先重启电脑，再打开这一页重新检查。",
-  "device.cap.title": "这台电脑能做什么",
   "device.cap.on": "已启用",
   "device.cap.degraded": "已降级",
   "device.cap.enable": "开启",
