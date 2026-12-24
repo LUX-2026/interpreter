@@ -31,9 +31,10 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::ports::ListenVoice;
-use crate::speak::audio::render_for_sink;
+use crate::speak::audio::{Loudness, ProgressiveRenderer};
 use crate::speak::gate::EchoGate;
 use crate::speak::outputs::{decide, RehearsalState};
+use crate::speak::pacing::Pacer;
 use crate::speak::ports::{SinkKind, SpeakError, SpeechSynth, SynthReq, VirtualMicSink};
 
 /// 每次写入耳机缓冲的块长。
@@ -165,15 +166,6 @@ fn sink_err(e: &SpeakError) -> AppError {
         SpeakError::Sink(_, d) => {
             AppError::with_detail(ErrorCode::DeviceLost, format!("headphone: {d}"))
         }
-    }
-}
-
-/// 等到 `until`（相对起点）或被取消；返回 true = 被取消。
-async fn wait_or_cancel(start: Instant, until: Duration, cancel: &CancellationToken) -> bool {
-    let target = start + until;
-    tokio::select! {
-        () = tokio::time::sleep_until(target) => false,
-        () = cancel.cancelled() => true,
     }
 }
 
@@ -344,35 +336,47 @@ impl ListenVoice for EngineListenVoice {
             let frames_per_ms = u64::from(fmt.sample_rate) / 1000;
             let block_len = ((frames_per_ms * BLOCK_MS) as usize * ch).max(ch);
             let mut all_samples: Vec<f32> = Vec::new();
+            let mut renderer = ProgressiveRenderer::new(fmt, 0, Loudness::default());
+            let mut pending_pcm: Vec<f32> = Vec::new();
+            let mut pacer: Option<Pacer> = None;
             let mut start: Option<Instant> = None;
             let mut _gate_guard: Option<ListenGateGuard> = None;
-            let mut block_idx: u64 = 0;
+            let mut stream_eof = false;
+            let played =
+                |s: Instant| u64::try_from(s.elapsed().as_millis()).unwrap_or(u64::MAX);
 
             loop {
-                let chunk = tokio::select! {
-                    biased;
-                    () = cancel.cancelled() => {
-                        if let Some(s0) = start {
-                            let played = u64::try_from(s0.elapsed().as_millis()).unwrap_or(u64::MAX);
-                            cut_with_fade(&*sink, &all_samples, fmt, played);
+                let mut samples = if !stream_eof {
+                    let chunk = tokio::select! {
+                        biased;
+                        () = cancel.cancelled() => {
+                            if let Some(s0) = start {
+                                cut_with_fade(&*sink, &all_samples, fmt, played(s0));
+                            }
+                            return Ok(());
                         }
-                        return Ok(());
+                        c = crx.recv() => c,
+                    };
+                    match chunk {
+                        Some(chunk) => {
+                            if cancel.is_cancelled() {
+                                if let Some(s0) = start {
+                                    cut_with_fade(&*sink, &all_samples, fmt, played(s0));
+                                }
+                                return Ok(());
+                            }
+                            renderer.push(&chunk)
+                        }
+                        None => {
+                            stream_eof = true;
+                            renderer.finish()
+                        }
                     }
-                    c = crx.recv() => c,
-                };
-                let Some(chunk) = chunk else {
+                } else {
                     break;
                 };
-                if cancel.is_cancelled() {
-                    if let Some(s0) = start {
-                        let played = u64::try_from(s0.elapsed().as_millis()).unwrap_or(u64::MAX);
-                        cut_with_fade(&*sink, &all_samples, fmt, played);
-                    }
-                    return Ok(());
-                }
-                // lead_in_ms=0（P3-v2-03-d）：旁听朗读写的是已打开的自己耳机，不垫静音。
-                let mut samples = render_for_sink(&[chunk], fmt, 0);
-                // 追赶变速（U4b/N-030）：仅当未接入引擎（FakeSynth）时在播放端对整块 PCM 做时间拉伸。
+
+                // 追赶变速（U4b/N-030）：仅当未接入引擎（FakeSynth）时在播放端对块 PCM 做时间拉伸。
                 if !has_engine && rate > 1.005 && !samples.is_empty() {
                     let (rate_hz, channels) = (fmt.sample_rate, fmt.channels.max(1));
                     samples = crate::blocking::run_blocking(|| {
@@ -384,37 +388,23 @@ impl ListenVoice for EngineListenVoice {
                         *s = (*s * voice_volume).clamp(-1.0, 1.0);
                     }
                 }
-                if samples.is_empty() {
-                    continue;
+                if !samples.is_empty() {
+                    all_samples.extend_from_slice(&samples);
+                    pending_pcm.extend_from_slice(&samples);
                 }
-                let s0 = match start {
-                    Some(s0) => s0,
-                    None => {
-                        let s0 = Instant::now();
-                        start = Some(s0);
-                        _gate_guard = ListenGateGuard::begin(gate.as_ref());
-                        tracing::debug!(
-                            target: "ptt::latency",
-                            stage = "tts_first_audio",
-                            source = if cached_hit { "cached" } else { "synth" },
-                            ms = u64::try_from(speak_t0.elapsed().as_millis()).unwrap_or(u64::MAX),
-                            "latency"
-                        );
-                        s0
-                    }
-                };
-                all_samples.extend_from_slice(&samples);
-                let played =
-                    |s: Instant| u64::try_from(s.elapsed().as_millis()).unwrap_or(u64::MAX);
-                for block in samples.chunks(block_len) {
-                    let due_ms = (block_idx * BLOCK_MS).saturating_sub(LEAD_MS);
-                    block_idx += 1;
-                    if wait_or_cancel(s0, Duration::from_millis(due_ms), &cancel).await {
-                        cut_with_fade(&*sink, &all_samples, fmt, played(s0));
+
+                // 常规只写整块（100ms），避免小分片在设备端产生碎片抖动；仅在流结束时把余量一次写完。
+                while pending_pcm.len() >= block_len || (stream_eof && !pending_pcm.is_empty()) {
+                    let take = pending_pcm.len().min(block_len);
+                    let block: Vec<f32> = pending_pcm.drain(..take).collect();
+                    if cancel.is_cancelled() {
+                        if let Some(s0) = start {
+                            cut_with_fade(&*sink, &all_samples, fmt, played(s0));
+                        }
                         return Ok(());
                     }
                     // 首块会同步打开耳机输出（可能很慢）：让出 worker（见 `crate::blocking`）。
-                    if let Err(e) = crate::blocking::run_blocking(|| sink.write(block)) {
+                    if let Err(e) = crate::blocking::run_blocking(|| sink.write(&block)) {
                         sink.clear();
                         if matches!(e, SpeakError::Sink(SinkKind::OutputIsVirtual, _)) {
                             if !warned.swap(true, Ordering::SeqCst) {
@@ -427,6 +417,43 @@ impl ListenVoice for EngineListenVoice {
                         return Err(sink_err(&e));
                     }
                     warned.store(false, Ordering::SeqCst);
+
+                    // 在首次真正写入设备后启动 pacer 与起播计时，避免设备打开耗时挤占领先余量。
+                    let s0 = match start {
+                        Some(s0) => s0,
+                        None => {
+                            let s0 = Instant::now();
+                            start = Some(s0);
+                            _gate_guard = ListenGateGuard::begin(gate.as_ref());
+                            tracing::debug!(
+                                target: "ptt::latency",
+                                stage = "tts_first_audio",
+                                source = if cached_hit { "cached" } else { "synth" },
+                                ms = u64::try_from(speak_t0.elapsed().as_millis()).unwrap_or(u64::MAX),
+                                "latency"
+                            );
+                            s0
+                        }
+                    };
+                    let block_ms =
+                        (block.len() / ch) as u64 * 1000 / u64::from(fmt.sample_rate.max(1));
+                    let p = pacer.get_or_insert_with(|| Pacer::new(0, LEAD_MS));
+                    let nap = p.after_write(played(s0), block_ms);
+                    if nap > 0 {
+                        let timed_out = tokio::select! {
+                            biased;
+                            () = cancel.cancelled() => true,
+                            () = tokio::time::sleep(Duration::from_millis(nap)) => false,
+                        };
+                        if timed_out {
+                            cut_with_fade(&*sink, &all_samples, fmt, played(s0));
+                            return Ok(());
+                        }
+                    }
+                }
+
+                if stream_eof {
+                    break;
                 }
             }
 
@@ -443,16 +470,20 @@ impl ListenVoice for EngineListenVoice {
             if all_samples.is_empty() {
                 return Ok(());
             }
-            // `start` 在首个非空块设置，故非空 samples 必为 `Some`。
+            // `start` 在首个非空块写入设备后设置，故非空 samples 必为 `Some`。
             if let Some(s0) = start {
-                let total_ms =
-                    (all_samples.len() / ch) as u64 * 1000 / u64::from(fmt.sample_rate.max(1));
-                let played =
-                    |s: Instant| u64::try_from(s.elapsed().as_millis()).unwrap_or(u64::MAX);
                 sink.end_utterance();
                 // 等尾巴播完（句末不能提前返回，否则下一句会叠上来）。
-                if wait_or_cancel(s0, Duration::from_millis(total_ms), &cancel).await {
-                    cut_with_fade(&*sink, &all_samples, fmt, played(s0));
+                let rest = pacer.as_mut().map_or(0, |p| p.ahead_ms(played(s0)));
+                if rest > 0 {
+                    let cancelled = tokio::select! {
+                        biased;
+                        () = cancel.cancelled() => true,
+                        () = tokio::time::sleep(Duration::from_millis(rest)) => false,
+                    };
+                    if cancelled {
+                        cut_with_fade(&*sink, &all_samples, fmt, played(s0));
+                    }
                 }
             }
             Ok(())

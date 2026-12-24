@@ -1845,6 +1845,7 @@ fn voice_loop(
     let mut last_jitter_ms = initial_cfg.jitter_buffer_ms;
     let mut lead_ms = last_jitter_ms;
     let mut lead = (u64::from(out_rate) * lead_ms / 1000) as usize;
+    let mut clean_utts: u32 = 0;
     // 回声门控只服务「译音从扬声器出来、可能被采集回灌」的旁听方向；发言方向的译音直接进虚拟麦，
     // 不经过扬声器（发言人自己耳机也不播），系统采集不可能听到它，登记门控只会错误静音。
     let gate_enabled = shared.direction == Direction::Listen;
@@ -2067,6 +2068,9 @@ fn voice_loop(
                             }
                             front.samples.drain(..take);
                             *due += block_dur;
+                            if now.saturating_duration_since(*due) > block_dur * 2 {
+                                *due = now;
+                            }
                             blocks += 1;
                         } else {
                             // 设备写失败（票 06）：字幕/链路继续，只报一次降级提示并从本句缓冲丢掉这一块，
@@ -2084,11 +2088,23 @@ fn voice_loop(
                     && lead_ms < JITTER_LEAD_MAX_MS
                 {
                     // 播到一半欠载（网络抖动）：仅抬升后续新句起播缓冲，不把当前句重置回未起播而卡顿 350ms。
+                    clean_utts = 0;
                     lead_ms = JITTER_LEAD_MAX_MS;
                     lead = (u64::from(out_rate) * lead_ms / 1000) as usize;
                     next_write_at = None;
                 }
                 if front.samples.is_empty() && front.ended {
+                    let base_lead = audio_cfg.jitter_buffer_ms.max(JITTER_LEAD_MIN_MS);
+                    if lead_ms > base_lead {
+                        clean_utts += 1;
+                        if clean_utts >= 3 {
+                            clean_utts = 0;
+                            lead_ms = base_lead;
+                            lead = (u64::from(out_rate) * lead_ms / 1000) as usize;
+                        }
+                    } else {
+                        clean_utts = 0;
+                    }
                     let finished_utt = front.utt_id;
                     let played_pcm = std::mem::take(&mut front.played_pcm);
                     queue.pop_front();
@@ -2136,7 +2152,10 @@ fn append_voice_into(
     last_rs_utt: &mut Option<u64>,
     pending: &mut Vec<f32>,
 ) {
-    *last_rs_utt = frame.utt_id;
+    if *last_rs_utt != frame.utt_id {
+        *rs = None;
+        *last_rs_utt = frame.utt_id;
+    }
     let mut mono: Vec<f32> = frame
         .samples
         .iter()
@@ -2149,6 +2168,9 @@ fn append_voice_into(
         if let Some(r) = rs.as_mut() {
             let mut out = Vec::with_capacity(mono.len());
             r.process(&mono, &mut out);
+            if frame.is_last {
+                r.finish(&mut out);
+            }
             mono = out;
         }
     }
