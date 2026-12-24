@@ -2161,8 +2161,14 @@ impl Actor {
         let Some(utt_id) = utt_id.or(self.st.utt) else {
             return;
         };
-        if let Some(p) = &self.pending {
-            let dst = text_dst.unwrap_or_else(|| p.dst.clone());
+        if let Some(p) = self.pending.as_mut() {
+            let dst = text_dst
+                .filter(|t| !t.trim().is_empty())
+                .unwrap_or_else(|| p.dst.clone());
+            if p.dst != dst {
+                p.dst = dst.clone();
+                p.engine = None;
+            }
             let src = p.src.clone();
             self.dispatch(Event::ConfirmSend {
                 utt_id,
@@ -2899,9 +2905,9 @@ impl Actor {
                     .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                 self.mic_fail_ctx = None;
                 self.utt_override = None;
-                self.pending = Some(Pending {
+                self.pending = ctx.dst.as_ref().map(|d| Pending {
                     src: ctx.src.0.clone(),
-                    dst: ctx.dst.as_ref().map(|d| d.0.clone()).unwrap_or_default(),
+                    dst: d.0.clone(),
                     engine: None,
                 });
                 self.tr_src = ctx.src.0;
@@ -4436,6 +4442,7 @@ impl Actor {
                     }
                     return;
                 }
+                self.pending = None;
                 self.corr_pending = correction_prefix;
                 self.tr_src = text.clone();
                 self.tr_attempts = 0;

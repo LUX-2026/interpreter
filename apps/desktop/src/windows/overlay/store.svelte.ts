@@ -452,6 +452,10 @@ export class OverlayStore {
   confirmEnd(id: string, reason?: 'sent' | 'cancelled' | 'rerecord'): void {
     if (this.confirm !== null && this.confirm.id !== id) return;
     this.confirm = null;
+    if (reason === 'sent') {
+      this.mineModel.confirmSent(id);
+      this.mineRev += 1;
+    }
     if (reason === 'rerecord') this.setNotice(t('overlay.mine.superseded'));
     this.bump();
   }

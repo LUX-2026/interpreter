@@ -297,6 +297,8 @@ pub struct CloudRuntime {
     /// 供应商回报的 token 会话高水位（缺字段保持原值，不编造）。
     usage_in_tokens: u64,
     usage_out_tokens: u64,
+    /// 最近一次非静音云译音到达时间（ms），用于在 Gemini 省略 TurnComplete 时 600ms 后自动收尾 `trimmer.pending`。
+    last_voice_at: Option<u64>,
 }
 
 impl std::fmt::Debug for CloudRuntime {
@@ -420,6 +422,7 @@ impl CloudRuntime {
             uplink_samples: 0,
             usage_in_tokens: 0,
             usage_out_tokens: 0,
+            last_voice_at: None,
         }
     }
 
@@ -1122,13 +1125,14 @@ impl CloudRuntime {
         if !updates.is_empty() {
             self.last_text_at = None;
             self.apply_updates(updates, true);
-        } else if self.last_text_at.is_some() && gap >= crate::assembler::IDLE_FINALIZE_MS {
-            // Gemini 句末标点先定稿了文本但没发 TurnComplete 时，静音窗口到期也要收尾 trimmer.pending，
+        } else if self
+            .last_voice_at
+            .is_some_and(|at| now_ms.saturating_sub(at) >= 600)
+        {
+            // Gemini 句末标点先定稿了文本但没发 TurnComplete 时，译音停流 600ms 后收尾 trimmer.pending，
             // 否则最后一帧音频卡在 pending，导致 VoiceFrame(is_last=true) 永不发出、SpeakGate 永久卡住。
-            self.last_text_at = None;
             self.voice_utt = None;
-            let frames = self.trimmer.boundary(self.direction);
-            self.publish_frames(frames);
+            self.finish_voice();
         }
 
         // 5) 会话轮换：8 分钟（或服务端 goAway）预建下一会话。
@@ -1176,6 +1180,9 @@ impl CloudRuntime {
                     samples,
                     sample_rate,
                 } => {
+                    if samples.iter().any(|&s| s.abs() > 16) {
+                        self.last_voice_at = Some(now_ms);
+                    }
                     // 豆包恒 None（未设置），回退到到达时刻的 origin，行为与既有实现一致。
                     let utt_id = Some(
                         self.voice_utt
@@ -1688,12 +1695,15 @@ impl CloudRuntime {
             }
             // 保持原文本意：即使服务端先给了译文而原文暂缺，也不把译文回填到原文栏。
             let raw = source;
+            let saved_text_at = self.last_text_at;
             self.publish_final(origin, raw, translation, stable, interrupted);
             self.snapshot = TurnSnapshot::default();
             self.current_span = None;
             self.last_text_at = None;
             if end_voice {
                 self.finish_voice();
+            } else {
+                self.last_voice_at = self.last_voice_at.or(saved_text_at);
             }
         } else if let Some(origin) = cancel_origin {
             let stable = self.snapshot.stable_len;
@@ -1706,6 +1716,7 @@ impl CloudRuntime {
     }
 
     fn finish_voice(&mut self) {
+        self.last_voice_at = None;
         let frames = self.trimmer.boundary(self.direction);
         self.publish_frames(frames);
     }
