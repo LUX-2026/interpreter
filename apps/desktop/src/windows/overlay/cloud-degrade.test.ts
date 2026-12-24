@@ -50,7 +50,7 @@ describe('cloud-degrade：措辞与出路', () => {
     store.setCloudDegraded('E_LINK_AUTH');
     await tick();
     const line = screen.getByTestId('cloud-degrade-line');
-    expect(line).toHaveTextContent('云端同传已回本地');
+    expect(line).toHaveTextContent('云端失败，已自动降级为本地同传');
     // 点开前不显示原因/出路
     expect(screen.queryByTestId('cloud-degrade-reason')).toBeNull();
     await fireEvent.click(line);
