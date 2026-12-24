@@ -342,8 +342,7 @@ impl ListenVoice for EngineListenVoice {
             let mut start: Option<Instant> = None;
             let mut _gate_guard: Option<ListenGateGuard> = None;
             let mut stream_eof = false;
-            let played =
-                |s: Instant| u64::try_from(s.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let played = |s: Instant| u64::try_from(s.elapsed().as_millis()).unwrap_or(u64::MAX);
 
             loop {
                 let mut samples = if !stream_eof {

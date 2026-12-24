@@ -3746,6 +3746,8 @@
   "settings.cloud.doubao_cred_apikey": "API Key",
   "settings.cloud.doubao_cred_pair": "AppKey + AccessKey",
   "settings.ai.presets.label": "快速预设",
+  "settings.ai.presets.qwen": "通义千问",
+  "settings.ai.presets.zhipu": "智谱 GLM",
   "settings.cloud.mode": "模式",
   "settings.cloud.keepalive": "保活间隔",
   "settings.cloud.keepalive.desc": "毫秒；留空 = 15 秒。",

@@ -1924,7 +1924,9 @@ fn voice_loop(
             }
         }
         let wait_dur = match next_write_at {
-            Some(deadline) => deadline.saturating_duration_since(std::time::Instant::now()).min(block_dur),
+            Some(deadline) => deadline
+                .saturating_duration_since(std::time::Instant::now())
+                .min(block_dur),
             None => block_dur,
         };
         match rx.recv_timeout(wait_dur) {
@@ -2059,7 +2061,8 @@ fn voice_loop(
                     let mut blocks = 0_usize;
                     while now >= *due && !front.samples.is_empty() && blocks < 2 {
                         let take = front.samples.len().min(block);
-                        let scaled = scale_cloud_block(&front.samples[..take], front.norm_gain, audio_cfg);
+                        let scaled =
+                            scale_cloud_block(&front.samples[..take], front.norm_gain, audio_cfg);
                         if sink.write(&scaled).is_ok() {
                             // 写设备恢复：若上一轮报过 `E_LINK_AUDIO`，补当前 `link_state{cloud,live}` 收起提示。
                             shared.note_audio_ok();

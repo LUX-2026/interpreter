@@ -113,12 +113,12 @@
   const keyInput = $derived(draft.apiKey.trim() !== '');
   const showMask = $derived(hasSavedKey && !editingKey && !keyInput);
   const mixed = $derived(pickMixBackends(view));
-  const TEXT_PRESETS = [
+  const TEXT_PRESETS = $derived([
     { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1/', model: 'deepseek-chat' },
     { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1/', model: 'gpt-4o-mini' },
-    { id: 'qwen', label: '通义千问', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1/', model: 'qwen-plus' },
-    { id: 'zhipu', label: '智谱 GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4/', model: 'glm-4-flash' },
-  ] as const;
+    { id: 'qwen', label: t('settings.ai.presets.qwen'), baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1/', model: 'qwen-plus' },
+    { id: 'zhipu', label: t('settings.ai.presets.zhipu'), baseUrl: 'https://open.bigmodel.cn/api/paas/v4/', model: 'glm-4-flash' },
+  ] as const);
   const isPresetUrl = $derived(TEXT_PRESETS.some((p) => p.baseUrl === draft.baseUrl.trim()));
   const failureOptions = $derived([
     { value: 'single', label: t('settings.v3.fail.single'), disabled: false },

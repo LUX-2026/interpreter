@@ -267,7 +267,8 @@ impl Assembler {
             .sum();
         let is_snapshot = buf_chars >= 2
             && (normalized.starts_with(buf.as_str())
-                || (common_chars >= 3 && normalized.chars().count() >= buf_chars.saturating_sub(2)));
+                || (common_chars >= 3
+                    && normalized.chars().count() >= buf_chars.saturating_sub(2)));
         let stable_len = if is_snapshot {
             *buf = normalized;
             common_utf16
@@ -450,9 +451,9 @@ impl Assembler {
     fn text(&mut self, lane: Lane, chunk: &str, now_ms: u64) -> Vec<Update> {
         let mut out: Vec<Update> = self.append(lane, chunk, now_ms).into_iter().collect();
         // 标点判句是 Gemini 规则；豆包的 `*Response` 只是一片，带句号也不能定稿（票 25）。
-        // 必须原文已有内容且译文也已到句末标点时才凭标点定稿，避免原文先出句号把未说完的译文拆成两行。
+        // 必须原文与译文都已有内容时才凭标点定稿，避免译文先带句号到达时把原文空置、导致迟到的原文被拆到下一行。
         let both_ready =
-            !self.turn.source.trim().is_empty() && ends_sentence(&self.turn.translation);
+            !self.turn.source.trim().is_empty() && !self.turn.translation.trim().is_empty();
         if self.dialect == SentenceDialect::Gemini && ends_sentence(chunk) && both_ready {
             out.extend(self.turn_complete());
         }
@@ -729,7 +730,10 @@ mod tests {
             "原文未到时译文标点不得提前定稿"
         );
         assert_eq!(a.origin(), 0);
-        let d2 = a.on_event(&ServerEvent::InputTranscription("First sentence.".into()), 0);
+        let d2 = a.on_event(
+            &ServerEvent::InputTranscription("First sentence.".into()),
+            0,
+        );
         assert!(
             d2.iter().any(|u| matches!(u, Update::Final(_))),
             "原文到达后双路齐备，同一 origin 一起定稿"

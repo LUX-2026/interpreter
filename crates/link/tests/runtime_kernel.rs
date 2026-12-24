@@ -1870,18 +1870,15 @@ async fn voice_frames_keep_translation_utt_when_text_finalizes_before_audio() {
     rt.tick(0).await; // handshake → live
     assert_eq!(rt.phase(), LinkPhase::Live);
 
-    // 第一回合：译文分三片，末片带句号 → 定稿 origin 0 并推进到 1。
+    // 第一回合：双路到达后译文末片带句号 → 先于译音定稿 origin 0 并推进到 1。
+    script.push(input("Hello"));
     script.push(output("你好，"));
     script.push(output("世界，"));
     script.push(output("再见。"));
     rt.tick(1).await;
     assert_eq!(
         finals(&events),
-        vec![(
-            0,
-            "你好，世界，再见。".to_owned(),
-            Some("你好，世界，再见。".to_owned())
-        )],
+        vec![(0, "Hello".to_owned(), Some("你好，世界，再见。".to_owned()))],
         "译文按句末标点先定稿"
     );
 
@@ -1907,6 +1904,7 @@ async fn voice_frames_keep_translation_utt_when_text_finalizes_before_audio() {
     );
 
     // 第二回合：新的译文定稿推进 origin；其译音必须跟到新句，而不是沿用上一句。
+    script.push(input("Second sentence."));
     script.push(output("第二句。"));
     rt.tick(6).await;
     let second_utt = translated_final_utt(&events, "第二句。").expect("第二句应为译文定稿");
