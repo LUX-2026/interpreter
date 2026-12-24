@@ -233,7 +233,7 @@
     <ListenSource view={listenSource} {inputs} {roomLegFailed} onSetSource={onSetListenSource} onSetRoomMic={onSetRoomMic} />
   {/if}
   <div class="row" data-testid="panel-translate-row">
-    <span class="label">{translateOn ? t('panel.translate.close') : t('panel.translate.open')}</span>
+    <span class="label">{t('panel.translate.label')}</span>
     <Switch
       checked={translateOn}
       controlled
@@ -255,7 +255,7 @@
   {/if}
 
   <div class="row" data-testid="panel-subtitle-row">
-    <span class="label">{subtitleOn ? t('panel.subtitle.close') : t('panel.subtitle.open')}</span>
+    <span class="label">{t('panel.subtitle.label')}</span>
     <Switch
       checked={subtitleOn}
       controlled
@@ -265,7 +265,7 @@
   </div>
 
   <div class="row" data-testid="panel-listen-row">
-    <span class="label">{on ? t('panel.listen.close') : t('panel.listen.open')}</span>
+    <span class="label">{t('panel.listen.label')}</span>
     <Switch
       checked={on}
       controlled
