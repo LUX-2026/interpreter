@@ -170,6 +170,9 @@
   function startRetest(): void {
     if (selftest.running) return;
     void selftest.start('manual');
+    if (!speakOff && !vmicMissing) {
+      void runTestTone();
+    }
   }
 
   async function restartApp(): Promise<void> {
@@ -391,24 +394,17 @@
     contentTestId="checks-detail"
   >
     <div class="diag-toolbar">
-      <button
-        type="button"
-        class="action-btn"
-        data-testid="diag-recheck-all"
-        disabled={running}
-        onclick={startRetest}
-      >
-        {t('home.diag.recheck')}
-      </button>
-      <button
-        type="button"
-        class="action-btn"
-        data-testid="diag-test-tone"
-        disabled={toneBusy || running}
-        onclick={() => void runTestTone()}
-      >
-        {toneBusy ? t('home.diag.test_tone_running') : t('home.diag.test_tone')}
-      </button>
+      {#if readiness.mode !== 'ready'}
+        <button
+          type="button"
+          class="action-btn"
+          data-testid="diag-recheck-all"
+          disabled={running || toneBusy}
+          onclick={startRetest}
+        >
+          {toneBusy ? t('home.diag.test_tone_running') : t('home.ready.recheck')}
+        </button>
+      {/if}
       <span class="diag-tone-msg" data-testid="diag-test-tone-result" role="status" aria-live="polite">
         {toneMessage ?? t('home.diag.test_tone_hint')}
       </span>
