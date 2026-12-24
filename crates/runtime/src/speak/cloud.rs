@@ -101,6 +101,11 @@ impl Actor {
             g.set_capture(true);
         }
         self.notify(Notice::Capture(true));
+        self.notify(Notice::Phase(if self.cloud_live {
+            Phase::Locked
+        } else {
+            Phase::Capturing
+        }));
     }
 
     pub(super) fn stop_cloud_capture(&mut self) {
@@ -122,6 +127,7 @@ impl Actor {
             g.set_capture(false);
         }
         self.notify(Notice::Capture(false));
+        self.notify(Notice::Phase(self.st.phase));
     }
 
     /// 云端确认是否生效（票 79）：`speak.confirm` 只对单次路生效；live 按既有口径无确认窗口。

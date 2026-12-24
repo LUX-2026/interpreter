@@ -2002,7 +2002,12 @@ fn voice_loop(
                 }
             }
             if audio_cfg.skip_to_latest {
-                while queue.len() > 1 && !queue.front().is_some_and(|u| u.started) {
+                while queue.len() > 2
+                    && !queue.front().is_some_and(|u| u.started)
+                    && queue
+                        .front()
+                        .is_some_and(|u| u.enqueued_at.elapsed().as_millis() > 800)
+                {
                     queue.pop_front();
                 }
             }
@@ -2071,10 +2076,9 @@ fn voice_loop(
                     && front.samples.is_empty()
                     && lead_ms < JITTER_LEAD_MAX_MS
                 {
-                    // 播到一半欠载（网络抖动）：自适应抬升起播缓冲并重新积攒。
+                    // 播到一半欠载（网络抖动）：仅抬升后续新句起播缓冲，不把当前句重置回未起播而卡顿 350ms。
                     lead_ms = JITTER_LEAD_MAX_MS;
                     lead = (u64::from(out_rate) * lead_ms / 1000) as usize;
-                    front.started = false;
                     next_write_at = None;
                 }
                 if front.samples.is_empty() && front.ended {
@@ -2125,10 +2129,7 @@ fn append_voice_into(
     last_rs_utt: &mut Option<u64>,
     pending: &mut Vec<f32>,
 ) {
-    if *last_rs_utt != frame.utt_id {
-        *rs = None;
-        *last_rs_utt = frame.utt_id;
-    }
+    *last_rs_utt = frame.utt_id;
     let mut mono: Vec<f32> = frame
         .samples
         .iter()

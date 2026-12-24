@@ -630,7 +630,10 @@ impl CloudRuntime {
 
     /// 喂 16kHz mono `pcm_s16le`。只入队，不直接写 socket；由 `tick` 统一发送。
     pub fn feed_audio(&mut self, pcm_16k: &[i16]) {
-        if !matches!(self.phase, LinkPhase::Connecting | LinkPhase::Live) {
+        if !matches!(
+            self.phase,
+            LinkPhase::Connecting | LinkPhase::Live | LinkPhase::Reconnecting
+        ) {
             return;
         }
         self.buf.extend_from_slice(pcm_16k);
@@ -931,12 +934,11 @@ impl CloudRuntime {
             // 契约：voice_frame.seq 重连后从 0 重新计数（origin 相反，不清零）。
             self.trimmer.reset_seq();
             self.outbox.clear();
-        } else {
-            while let Some(chunk) = self.prebuf.pop_front() {
-                self.outbox.push_back(chunk);
-            }
-            self.prebuf_samples = 0;
         }
+        while let Some(chunk) = self.prebuf.pop_front() {
+            self.outbox.push_back(chunk);
+        }
+        self.prebuf_samples = 0;
         self.live_since = Some(now_ms);
         self.goaway = false;
         self.goaway_deadline_ms = None;
@@ -1667,13 +1669,8 @@ impl CloudRuntime {
                     Lane::Translation => translation = Some(final_update.text),
                 }
             }
-            // 译文通道可能先于原文定稿（Gemini 按句末标点先出译文、译音与原文随后才到）：
-            // 此时原文为空，定稿仍以译文兜底，避免前端出现一条没有文字的原文行。
-            let raw = if source.is_empty() {
-                translation.clone().unwrap_or_default()
-            } else {
-                source
-            };
+            // 保持原文本意：即使服务端先给了译文而原文暂缺，也不把译文回填到原文栏。
+            let raw = source;
             self.publish_final(origin, raw, translation, stable, interrupted);
             self.snapshot = TurnSnapshot::default();
             self.current_span = None;

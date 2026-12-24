@@ -18,7 +18,7 @@ use crate::protocol::ServerEvent;
 pub const SENTENCE_END_CHARS: &str = "。！？!?…；;.";
 
 /// 无标点时的静音判句阈值：距最后一条转写超过它就把在途回合定稿。
-pub const IDLE_FINALIZE_MS: u64 = 1_500;
+pub const IDLE_FINALIZE_MS: u64 = 2_200;
 
 /// 误打断恢复窗口（卡 20）：服务端报 `interrupted` 后，同一句的续推在这个窗口内接回原
 /// `(origin, utt_id)` 行；超过或遇到新的回合边界才认作新句。取 LiveKit
@@ -250,10 +250,19 @@ impl Assembler {
         let origin = self.origin;
         let buf = self.turn.lane_mut(lane);
         // 转写有两种投递形态（2026-11-26 实测）：translate 模型的 input/output 都是
-        // 增量 delta；通用 Live 模型的 inputTranscription 是「到目前为止的整段」快照。
-        // 判别：新片以上一整段为前缀且上一段够长 → 当快照整段替换，否则追加。
-        // 快照替换是幂等的：同一快照重复到达不会产生重复文本。
-        if buf.chars().count() >= SNAPSHOT_PREFIX_MIN && normalized.starts_with(buf.as_str()) {
+        // 增量 delta；通用 Live 模型的 inputTranscription 是「到目前为止的整段」快照（可能短于 6 字，也可能中途微调旧字）。
+        // 1) 若新片以上一整段为前缀（长度 >= 2），直接按快照整段替换；
+        // 2) 若共享 >= 4 字符公共前缀且新片不比旧缓冲短太多，按 ASR 自纠快照替换，避免整句重复拼接。
+        let buf_chars = buf.chars().count();
+        let common_chars = buf
+            .chars()
+            .zip(normalized.chars())
+            .take_while(|(a, b)| a == b)
+            .count();
+        if buf_chars >= 2
+            && (normalized.starts_with(buf.as_str())
+                || (common_chars >= 4 && normalized.chars().count() >= buf_chars.saturating_sub(2)))
+        {
             *buf = normalized;
         } else {
             buf.push_str(&normalized);
@@ -427,8 +436,9 @@ impl Assembler {
     fn text(&mut self, lane: Lane, chunk: &str, now_ms: u64) -> Vec<Update> {
         let mut out: Vec<Update> = self.append(lane, chunk, now_ms).into_iter().collect();
         // 标点判句是 Gemini 规则；豆包的 `*Response` 只是一片，带句号也不能定稿（票 25）。
-        // 仅当原文与译文都已有内容（或译文通道收句）时才凭标点定稿，避免原文先出句号把迟到译文拆到下一条。
-        let both_ready = lane == Lane::Translation || !self.turn.translation.trim().is_empty();
+        // 必须原文与译文都已有内容时才凭标点定稿，避免译文先带句号到达时把原文空置、导致迟到的原文被拆到下一行。
+        let both_ready =
+            !self.turn.source.trim().is_empty() && !self.turn.translation.trim().is_empty();
         if self.dialect == SentenceDialect::Gemini && ends_sentence(chunk) && both_ready {
             out.extend(self.turn_complete());
         }
@@ -681,6 +691,7 @@ mod tests {
     fn sentence_punctuation_finalizes_without_server_turn_event() {
         // 实测：translate 模式无 turnComplete / generationComplete（见模块文档）。
         let mut a = Assembler::with_identity();
+        a.on_event(&ServerEvent::InputTranscription("First sentence".into()), 0);
         let d = a.on_event(&ServerEvent::OutputTranscription("第一句。".into()), 0);
         assert!(matches!(d.first(), Some(Update::Draft(_))));
         assert!(
@@ -693,6 +704,23 @@ mod tests {
             .iter()
             .all(|u| matches!(u, Update::Draft(_))));
         assert_eq!(a.origin(), 1, "未到句末不推进 origin");
+    }
+
+    #[test]
+    fn output_punctuation_waits_for_source_before_finalizing() {
+        let mut a = Assembler::with_identity();
+        let d1 = a.on_event(&ServerEvent::OutputTranscription("第一句。".into()), 0);
+        assert!(
+            d1.iter().all(|u| matches!(u, Update::Draft(_))),
+            "原文未到时译文标点不得提前定稿"
+        );
+        assert_eq!(a.origin(), 0);
+        let d2 = a.on_event(&ServerEvent::InputTranscription("First sentence.".into()), 0);
+        assert!(
+            d2.iter().any(|u| matches!(u, Update::Final(_))),
+            "原文到达后双路齐备，同一 origin 一起定稿"
+        );
+        assert_eq!(a.origin(), 1);
     }
 
     #[test]
