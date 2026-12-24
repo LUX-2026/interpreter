@@ -65,6 +65,21 @@ fn rebuild_mics_for_override(s: ptt_platform::PlatformServices) -> ptt_platform:
     s
 }
 
+/// 虚拟麦回环检测专用临时采集器：避免与常驻 `services().mic`（直通/发言占用）冲突报 `capture already started`。
+pub fn loopback_mic() -> std::sync::Arc<dyn ptt_platform::MicCapture> {
+    let p = services();
+    #[cfg(target_os = "macos")]
+    {
+        std::sync::Arc::new(ptt_platform_macos::mic_capture(std::sync::Arc::clone(
+            &p.perms,
+        )))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        std::sync::Arc::clone(&p.mic)
+    }
+}
+
 /// 驱动安装/修复的管理员操作（唯一允许 `cfg(target_os)` 的工厂在此）。macOS 走 osascript 提权。
 pub fn driver_admin() -> std::sync::Arc<dyn ptt_platform::DriverAdmin> {
     #[cfg(target_os = "macos")]

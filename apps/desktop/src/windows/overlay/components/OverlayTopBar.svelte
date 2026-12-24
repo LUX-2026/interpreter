@@ -85,6 +85,7 @@
     show: SubtitleShow;
     fontSize: number;
     opacity: number;
+    voiceVolume?: number;
     quick?: OverlayQuick;
     minutesBadge: number | null;
     slots: TopSlot[];

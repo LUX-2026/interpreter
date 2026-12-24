@@ -56,7 +56,8 @@ pub async fn preflight_loopback(
         let p = crate::platform::services();
         let opener = crate::platform::vmic_opener();
         let hp = audible.then(|| crate::platform::headphone_opener(pref));
-        preflight::run_loopback(p, &*opener, hp.as_deref())
+        let mic = crate::platform::loopback_mic();
+        preflight::run_loopback_with_mic(p, &*mic, &*opener, hp.as_deref())
     })
     .await
     .map_err(|e| AppError::internal(format!("preflight_loopback_join:{e}")))?;

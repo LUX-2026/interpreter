@@ -61,6 +61,7 @@
     onRecheckCloud,
     section = null,
     onNavigate = undefined,
+    modelsEpoch = 0,
   }: {
     view: ConfigView | null;
     ready: boolean;
@@ -75,6 +76,7 @@
     /** 默认页锚点（票 19 PACK 深链）：`lang-pack` = 打开纯本地弹框并定位语言包行。 */
     section?: string | null;
     onNavigate?: (route: string) => void;
+    modelsEpoch?: number;
   } = $props();
 
   const disabled = $derived(!ready);
@@ -599,6 +601,9 @@
   bind:open={localOpen}
   initial={localInit}
   view={view}
+  {ready}
+  {patch}
+  {modelsEpoch}
   {services}
   langPair={pair}
   saving={localSaving}

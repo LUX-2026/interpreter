@@ -13,10 +13,11 @@
   import { providerById, showsEndpoint } from '../ai/providers';
   import { backendEntry } from '../ai/logic';
   import type { AiServices, LocalLlmProbe, TranslateResponseInfo } from '../ai/types';
-  import type { ConfigView } from '../types';
+  import type { ConfigView, PatchFn } from '../types';
   import type { LocalConfigDraft } from '../page/translateSettings';
   import { localProviderOptions, validateLocalDraft } from '../page/translateSettings';
   import ConfigDialog from './ConfigDialog.svelte';
+  import LocalSpeechSection from './LocalSpeechSection.svelte';
 
   // 票 09：纯本地配置弹框。所有编辑只改本地草稿；点保存才由父级组一个 llm 补丁提交。
   // 测试连接 / 接口响应读的是**已保存**的配置；有未保存改动时先禁用测试，避免测到旧配置还说通过。
@@ -24,6 +25,9 @@
     open = $bindable(false),
     initial,
     view,
+    ready = true,
+    patch = undefined,
+    modelsEpoch = 0,
     services = realAiServices,
     langPair = undefined,
     saving = false,
@@ -36,6 +40,9 @@
     open?: boolean;
     initial: LocalConfigDraft;
     view: ConfigView | null;
+    ready?: boolean;
+    patch?: PatchFn;
+    modelsEpoch?: number;
     services?: AiServices;
     langPair?: string;
     saving?: boolean;
@@ -315,6 +322,10 @@
         onchange={(v) => (draft.sysmtFallback = v)}
       />
     </SettingRow>
+  {/if}
+
+  {#if patch}
+    <LocalSpeechSection {view} {ready} {patch} {onOpenModels} {modelsEpoch} />
   {/if}
 
   {#if onOpenModels}

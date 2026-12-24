@@ -4,7 +4,6 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import MoreGroup from './MoreGroup.svelte';
 import type { ConfigView } from '../types';
 import type { VirtualMicStatusDto } from '$lib/bindings';
-import type { VoiceModelRow } from '$lib/panel/voice-slots';
 
 afterEach(cleanup);
 
@@ -118,18 +117,19 @@ describe('P1-4：性能两键标注下一场会议生效', () => {
   });
 });
 
-describe('票 23：更多 · 朗读小节', () => {
-  it('语速滑块：松手按两位小数写 voice.speed', async () => {
-    const { patch } = mount(cfg({ speed: 1 }));
+describe('票 23：更多 · 公用朗读与播放小节', () => {
+  it('听译文音量滑块：全渠道公用，松手按两位小数写 listen.voice_volume', async () => {
+    const { patch } = mount({ ...cfg(), listen: { voice_volume: 1 } });
     const section = screen.getByTestId('set-more-readaloud');
     expect(section).toHaveTextContent('朗读');
-    const row = within(section).getByTestId('set-voice-speed');
-    expect(row).toHaveTextContent('语速');
-    expect(row).toHaveTextContent('0.8–1.3 倍。');
-    expect(row).toHaveTextContent('1.00×');
+    const row = within(section).getByTestId('set-voice-volume');
+    expect(row).toHaveTextContent('100%');
     const thumb = within(row).getByRole('slider');
     await fireEvent.keyDown(thumb, { key: 'ArrowRight' });
-    await waitFor(() => expect(patch).toHaveBeenCalledWith('voice.speed', 1.05, 'set-voice-speed'));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('listen.voice_volume', 1.05, 'set-voice-volume'));
+    expect(screen.queryByTestId('set-voice-zh')).toBeNull();
+    expect(screen.queryByTestId('set-voice-speed')).toBeNull();
+    expect(screen.queryByTestId('set-more-response-speed')).toBeNull();
   });
 
   it('追赶倍率：合法值失焦写 voice.catchup.max_rate', async () => {
@@ -180,38 +180,6 @@ describe('票 23：更多 · 朗读小节', () => {
 });
 
 describe('设备文案与声音下拉 + 高级折叠区', () => {
-  const voiceModels = (): VoiceModelRow[] => [
-    {
-      id: 'tts_melo',
-      name: 'Melo',
-      status: 'ready',
-      engine: 'melo',
-      languages: ['zh', 'en'],
-      voice_slots: ['tts_zh', 'tts_en'],
-      in_use_slots: ['tts_zh'],
-      runnable: true,
-    },
-    {
-      id: 'tts_kokoro',
-      name: 'Kokoro',
-      status: 'ready',
-      engine: 'kokoro',
-      languages: ['zh', 'en'],
-      voice_slots: ['tts_zh', 'tts_en'],
-      in_use_slots: [],
-      runnable: true,
-    },
-    {
-      id: 'tts_vctk',
-      name: 'VCTK',
-      status: 'ready',
-      engine: 'vctk',
-      languages: ['en'],
-      voice_slots: ['tts_en'],
-      in_use_slots: ['tts_en'],
-      runnable: true,
-    },
-  ];
 
   it('设备行使用用户视角标题与说明', () => {
     mount(cfg());
@@ -223,141 +191,6 @@ describe('设备文案与声音下拉 + 高级折叠区', () => {
     expect(screen.getByTestId('set-device-tts-out')).toHaveTextContent('用来播放对方的译音和语音试听');
     expect(screen.getByTestId('set-more-mic')).toHaveTextContent('虚拟麦克风');
     expect(screen.getByTestId('set-more-mic')).toHaveTextContent('把你的译音送进腾讯会议、Zoom 等会议软件里');
-  });
-
-  it('朗读小节提供中文声音与英文声音触发器与试听按钮，弹窗切换时调用 modelsSetPreference 与 patch', async () => {
-    const patch = vi.fn(async () => undefined);
-    const modelsSetPreference = vi.fn(async () => voiceModels());
-    const voicePreview = vi.fn(async () => ({ status: 'ok' }));
-    const stopPlayback = vi.fn(async () => undefined);
-    render(MoreGroup, {
-      props: {
-        view: cfg({ zh_engine: 'melo', en_engine: 'vctk', vctk_sid: 259 }),
-        ready: true,
-        patch,
-        virtualMicStatus: async () => vmicDto(),
-        modelsStatus: async () => voiceModels(),
-        modelsSetPreference,
-        voicePreview,
-        stopPlayback,
-      },
-    });
-    const readaloud = screen.getByTestId('set-more-readaloud');
-    const zhTrigger = await within(readaloud).findByTestId('set-voice-zh-trigger');
-    const enTrigger = await within(readaloud).findByTestId('set-voice-en-trigger');
-    await waitFor(() => expect(zhTrigger).toHaveTextContent('女声 · 快'));
-    expect(zhTrigger).toHaveTextContent('Melo');
-    expect(enTrigger).toHaveTextContent('男声 · 中低音');
-    expect(enTrigger).toHaveTextContent('VCTK');
-
-    // 行内试听支持 Play / Stop
-    const zhPreview = within(readaloud).getByTestId('set-voice-zh-preview');
-    await fireEvent.click(zhPreview);
-    expect(voicePreview).toHaveBeenCalledWith({ lang: 'zh', engine: 'melo', voice: null });
-    await fireEvent.click(zhPreview);
-    expect(stopPlayback).toHaveBeenCalledTimes(1);
-
-    // 打开 VoicePicker 选择 Kokoro 82
-    await fireEvent.click(zhTrigger);
-    const picker = await screen.findByTestId('voice-picker-dialog');
-    await fireEvent.click(within(picker).getByTestId('voice-picker-select-tts_kokoro:kokoro-82'));
-    await waitFor(() => expect(modelsSetPreference).toHaveBeenCalledWith('tts_zh', 'tts_kokoro'));
-    expect(patch).toHaveBeenCalledWith('voice', { zh_engine: 'kokoro', zh_kokoro_voice: '82' }, 'set-voice-zh');
-  });
-
-  it('行内试听支持系统声音，且模型缺失时显示显式告警而非静默显示系统声音', async () => {
-    const voicePreview = vi.fn(async () => ({ status: 'ok' }));
-    render(MoreGroup, {
-      props: {
-        view: cfg({ zh_engine: 'kokoro', zh_kokoro_voice: '82', en_engine: 'system' }),
-        ready: true,
-        patch: vi.fn(async () => undefined),
-        virtualMicStatus: async () => vmicDto(),
-        modelsStatus: async () => [
-          {
-            id: 'tts_kokoro',
-            name: 'Kokoro',
-            status: 'missing',
-            engine: 'kokoro',
-            languages: ['zh', 'en'],
-            voice_slots: ['tts_zh', 'tts_en'],
-            in_use_slots: [],
-            runnable: true,
-          },
-        ],
-        voicePreview,
-      },
-    });
-    await waitFor(() => expect(screen.getByTestId('set-voice-zh-warning')).toHaveTextContent('还没下载'));
-    expect(screen.getByTestId('set-voice-zh-trigger')).toHaveTextContent('Kokoro');
-
-    await fireEvent.click(screen.getByTestId('set-voice-en-preview'));
-    expect(voicePreview).toHaveBeenCalledWith({ lang: 'en', engine: 'system', voice: null });
-  });
-
-  it('modelsEpoch 变化时重读 modelsStatus，且云端通道与 speak.mode=off 显示清晰提示', async () => {
-    const modelsStatus = vi
-      .fn<() => Promise<VoiceModelRow[]>>()
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce(voiceModels());
-    const view: ConfigView = {
-      ...cfg({ zh_engine: 'melo' }),
-      speak: { mode: 'off' },
-      link: { listen: { scheme: 'local' }, speak: { scheme: 'local' }, cloud: { provider: 'gemini' } },
-    };
-    const { rerender } = render(MoreGroup, {
-      props: {
-        view,
-        ready: true,
-        patch: vi.fn(async () => undefined),
-        virtualMicStatus: async () => vmicDto(),
-        modelsStatus,
-        modelsEpoch: 0,
-      },
-    });
-    await waitFor(() => expect(modelsStatus).toHaveBeenCalledTimes(1));
-    expect(screen.getByTestId('set-more-readaloud-speak-off')).toBeInTheDocument();
-
-    await rerender({
-      view: {
-        ...view,
-        speak: { mode: 'hold' },
-        link: { listen: { scheme: 'local' }, speak: { scheme: 'cloud' }, cloud: { provider: 'gemini' } },
-      },
-      ready: true,
-      patch: vi.fn(async () => undefined),
-      virtualMicStatus: async () => vmicDto(),
-      modelsStatus,
-      modelsEpoch: 1,
-    });
-    await waitFor(() => expect(modelsStatus).toHaveBeenCalledTimes(2));
-    expect(screen.getByTestId('set-more-readaloud-cloud-note')).toHaveTextContent('Gemini');
-  });
-
-  it('stopPlayback 失败时保留停止态并显示行内 previewError', async () => {
-    const voicePreview = vi.fn(async () => ({ status: 'ok' }));
-    const stopPlayback = vi.fn(async () => {
-      throw new Error('stop failed');
-    });
-    render(MoreGroup, {
-      props: {
-        view: cfg({ zh_engine: 'melo' }),
-        ready: true,
-        patch: vi.fn(async () => undefined),
-        virtualMicStatus: async () => vmicDto(),
-        modelsStatus: async () => voiceModels(),
-        voicePreview,
-        stopPlayback,
-      },
-    });
-    const zhPreview = await screen.findByTestId('set-voice-zh-preview');
-    await waitFor(() => expect(zhPreview).not.toBeDisabled());
-    await fireEvent.click(zhPreview);
-    expect(zhPreview).toHaveTextContent('停止试听');
-
-    await fireEvent.click(zhPreview);
-    await waitFor(() => expect(screen.getByTestId('set-voice-zh-preview-error')).toHaveTextContent('不能试听'));
-    expect(zhPreview).toHaveTextContent('停止试听');
   });
 
   it('设备区高级折叠块包含 trim_output_mic_channels、aec 与性能两键', () => {
@@ -373,47 +206,5 @@ describe('设备文案与声音下拉 + 高级折叠区', () => {
     const aecSwitch = within(aecRow).getByRole('switch');
     fireEvent.click(aecSwitch);
     expect(patch).toHaveBeenCalledWith('link.listen.aec', true, 'set-subtitle-aec');
-  });
-
-  it('响应速度与字幕密度分段控件可切换并带上对应 rowId 写入配置', () => {
-    const { patch } = mount({
-      ...cfg(),
-      listen: { vad: { response_speed: 'balanced', subtitle_density: 'dense' } },
-    });
-    const speedRow = screen.getByTestId('set-more-response-speed');
-    expect(speedRow).toHaveTextContent('响应速度');
-    fireEvent.click(within(speedRow).getByRole('radio', { name: '更快' }));
-    expect(patch).toHaveBeenCalledWith('listen.vad.response_speed', 'fast', 'set-more-response-speed');
-
-    const densityRow = screen.getByTestId('set-more-subtitle-density');
-    expect(densityRow).toHaveTextContent('字幕密度');
-    fireEvent.click(within(densityRow).getByRole('radio', { name: '宽松' }));
-    expect(patch).toHaveBeenCalledWith('listen.vad.subtitle_density', 'sparse', 'set-more-subtitle-density');
-  });
-
-  it('selectVoiceItem 在 patch 失败时回滚 modelsSetPreference', async () => {
-    const patch = vi.fn(async () => false);
-    const modelsSetPreference = vi.fn(async () => voiceModels());
-    render(MoreGroup, {
-      props: {
-        view: {
-          ...cfg({ zh_engine: 'melo', en_engine: 'vctk' }),
-          models: { preferences: { tts_zh: 'tts_melo' } },
-        },
-        ready: true,
-        patch,
-        virtualMicStatus: async () => vmicDto(),
-        modelsStatus: async () => voiceModels(),
-        modelsSetPreference,
-      },
-    });
-    const readaloud = screen.getByTestId('set-more-readaloud');
-    const zhTrigger = await within(readaloud).findByTestId('set-voice-zh-trigger');
-    await fireEvent.click(zhTrigger);
-    const picker = await screen.findByTestId('voice-picker-dialog');
-    await fireEvent.click(within(picker).getByTestId('voice-picker-select-tts_kokoro:kokoro-82'));
-
-    await waitFor(() => expect(modelsSetPreference).toHaveBeenCalledWith('tts_zh', 'tts_kokoro'));
-    await waitFor(() => expect(modelsSetPreference).toHaveBeenCalledWith('tts_zh', 'tts_melo'));
   });
 });
