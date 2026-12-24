@@ -557,6 +557,13 @@ impl Actor {
         }
         match res {
             Ok(r) => {
+                for fix in &r.fixes {
+                    if fix.action == ptt_translate::FixAction::Apply && !fix.from.is_empty() {
+                        if let Some(pos) = u.raw.find(&fix.from) {
+                            u.raw.replace_range(pos..pos + fix.from.len(), &fix.to);
+                        }
+                    }
+                }
                 u.dst = Some(r.text.clone());
                 // 旁听定稿同样做数字一致性校验：只记录条数（不写原文/译文），不改写译文正文。
                 if let Some((missing, extra)) = listen_numcheck(&u.raw, &r.text) {

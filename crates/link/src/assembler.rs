@@ -259,15 +259,29 @@ impl Assembler {
             .zip(normalized.chars())
             .take_while(|(a, b)| a == b)
             .count();
-        if buf_chars >= 2
+        let common_utf16: u32 = buf
+            .chars()
+            .zip(normalized.chars())
+            .take_while(|(a, b)| a == b)
+            .map(|(c, _)| c.len_utf16() as u32)
+            .sum();
+        let is_snapshot = buf_chars >= 2
             && (normalized.starts_with(buf.as_str())
-                || (common_chars >= 4 && normalized.chars().count() >= buf_chars.saturating_sub(2)))
-        {
+                || (common_chars >= 3 && normalized.chars().count() >= buf_chars.saturating_sub(2)));
+        let stable_len = if is_snapshot {
             *buf = normalized;
+            common_utf16
         } else {
             buf.push_str(&normalized);
-        }
-        Some(Update::Draft(self.draft(lane, origin)))
+            utf16_len(buf)
+        };
+        let text = buf.clone();
+        Some(Update::Draft(Draft {
+            lane,
+            origin,
+            stable_len,
+            text,
+        }))
     }
 
     fn draft(&self, lane: Lane, origin: u32) -> Draft {

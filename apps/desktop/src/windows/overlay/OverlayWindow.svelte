@@ -225,6 +225,16 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
     }
     return '';
   });
+  const collapsedTape = $derived.by(() => {
+    const parts: string[] = [];
+    for (let i = streamRows.length - 1; i >= 0 && parts.length < 5; i -= 1) {
+      const r = streamRows[i];
+      if (!r || r.unrecognized) continue;
+      const raw = (r.transText !== '' ? r.transText : r.rawText).replace(/\s+/g, ' ').trim();
+      if (raw !== '') parts.unshift(raw);
+    }
+    return parts.join('  ·  ');
+  });
 
   let prevDisplayOpen = false;
   $effect(() => {
@@ -505,11 +515,19 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
     const onSummaryLayout = () => { summaryRevision += 1; };
     shellEl?.addEventListener('summary-layout', onSummaryLayout);
     const ro = typeof ResizeObserver !== 'undefined' && shellEl ? new ResizeObserver((es) => {
-      width = measuredWidth(es[0]);
-      const box = Array.isArray(es[0]?.borderBoxSize) ? es[0].borderBoxSize[0] : es[0]?.borderBoxSize;
-      height = typeof box?.blockSize === 'number' ? box.blockSize : (es[0]?.contentRect?.height ?? 0);
+      for (const entry of es) {
+        if (!entry.target || entry.target === shellEl) {
+          width = measuredWidth(entry);
+          const box = Array.isArray(entry.borderBoxSize) ? entry.borderBoxSize[0] : entry.borderBoxSize;
+          height = typeof box?.blockSize === 'number' ? box.blockSize : (entry.contentRect?.height ?? 0);
+        } else if (entry.target === listEl && follow.following && listEl) {
+          const last = streamRows[streamRows.length - 1];
+          follow.pin(listEl, last?.stage === 'draft');
+        }
+      }
     }) : null;
     if (ro && shellEl) ro.observe(shellEl);
+    if (ro && listEl) ro.observe(listEl);
     return () => {
       store.announce = null; store.onNamesStale = null; disposed = true;
       detachQuick?.(); detachConfig?.(); detachOverlay?.(); detachPill?.(); detachReveal?.();
@@ -545,7 +563,7 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
     <TopBar text={latestText} tone={pill.state.tone} statusText={pill.state.text} copied={barCopied} fontSize={cfg.barFont} {hotkeys} oncopy={() => void copyBar()} onsettings={() => void quick?.controller.navigate('settings/overlay')} onhide={() => void hideOverlay()} />
   {:else}
     <OverlayTopBar
-      bind:chrome pillState={pill.state} announce={pill.announce} {collapsed} {latestText} {hotkeys}
+      bind:chrome pillState={pill.state} announce={pill.announce} {collapsed} latestText={collapsed ? collapsedTape : latestText} {hotkeys}
       {listenActive} {schemeLabel} phaseLine={store.phaseLine.text} {phaseWord}
       translateOn={translateEffective} voiceOn={!!quick && quick.settings.listenVoice} {minutesOn} {aiConfigured} recordOn={pill.rec}
       narrow={width > 0 && width < 620} switchesIdle={topbarIdle} statusTone={topTone}

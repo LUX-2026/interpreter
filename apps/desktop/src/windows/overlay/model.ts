@@ -67,6 +67,8 @@ export interface Utt {
   origin: number | null;
   /** 双同传票 07：译文稳定前缀长度（草稿位 K 歌边界）；null = 不做 K 歌。 */
   stableLen: number | null;
+  /** 前端阅读视野锁：草稿上屏 > 1.2s 后锁定已读前缀，避免大幅回改。 */
+  frozenLen: number;
   scheme: 'local' | 'cloud' | null;
   interrupted: boolean;
   /** 双同传票 07：首次上屏时刻，供新条目一次性淡入。 */
@@ -269,6 +271,10 @@ export class SubtitleModel {
     }
     if (e.origin !== undefined) u.origin = e.origin;
     if (e.stableLen !== undefined) u.stableLen = e.stableLen;
+    if (u.admittedAtMs !== null && now - u.admittedAtMs >= 1200 && u.translated) {
+      const candidate = u.stableLen !== null ? Math.min(u.stableLen, u.translated.length) : u.translated.length;
+      if (candidate > u.frozenLen) u.frozenLen = candidate;
+    }
     u.updatedAtMs = now;
     this.touchActivity(now);
     this.settle(now);
@@ -720,6 +726,7 @@ export class SubtitleModel {
         engine: null,
         origin: null,
         stableLen: null,
+        frozenLen: 0,
         scheme: null,
         interrupted: false,
         admittedAtMs: null,
@@ -917,9 +924,15 @@ export class SubtitleModel {
       : (pages[pageIndex]?.lines ?? []).join('\n');
     // K 歌只作用正在上屏的草稿位、且译文未分页（分页时整段按草稿色显示，不做高亮）；
     // 边界按完整译文（u.translated）计，组件用 fullTrans 切片，避免分页换行符错位。
+    const rawStable =
+      u.stableLen !== null && u.translated
+        ? Math.max(u.stableLen, u.frozenLen)
+        : u.frozenLen > 0 && u.translated
+          ? u.frozenLen
+          : null;
     const karaokeStable =
-      live && u.stage === 'draft' && pages.length <= 1 && u.stableLen !== null && u.translated
-        ? Math.max(0, Math.min(u.stableLen, u.translated.length))
+      live && u.stage === 'draft' && pages.length <= 1 && rawStable !== null && u.translated
+        ? Math.max(0, Math.min(rawStable, u.translated.length))
         : null;
     const fresh = live && u.admittedAtMs !== null && now - u.admittedAtMs <= NEW_ITEM_MS;
     return {

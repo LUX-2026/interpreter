@@ -218,7 +218,8 @@
         </div>
       {/if}
       {#each turns as turn (turn.key)}
-        {@const row = turn.segs[turn.segs.length - 1] as RowView}
+        {@const baseRow = turn.segs[turn.segs.length - 1] as RowView}
+        {@const row = { ...baseRow, fresh: turn.segs[0]?.fresh ?? false }}
         <SubtitleRow
           {row}
           segs={turn.segs}
@@ -265,7 +266,6 @@
     min-height: 0;
     overflow-y: auto;
     overflow-x: hidden;
-    scroll-behavior: smooth;
   }
   .subs:not(.review) {
     scrollbar-width: none;
