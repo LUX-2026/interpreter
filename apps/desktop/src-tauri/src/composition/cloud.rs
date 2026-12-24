@@ -3440,6 +3440,7 @@ impl super::pipeline::PipelineHandle for CloudLifecycle {
                 g.set_confirm(
                     cfg.get_bool(ptt_core::cfg_keys::SPEAK_CONFIRM)
                         .unwrap_or(true)
+                        && cfg.speak_mode() != ptt_core::SpeakMode::Auto
                         && trigger != "live",
                 );
             }

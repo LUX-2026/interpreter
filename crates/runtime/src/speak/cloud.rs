@@ -104,11 +104,19 @@ impl Actor {
     }
 
     pub(super) fn stop_cloud_capture(&mut self) {
+        let was_live = self.cloud_live;
         self.cloud_live = false;
         if !self.cloud_capturing {
             return;
         }
         self.cloud_capturing = false;
+        if !was_live && self.cloud_fed {
+            if let Some(leg) = self.deps.cloud.as_ref() {
+                // 松手后补 600ms 静音尾帧，让云端服务端 VAD 立即判定句末并触发译文/译音生成。
+                let silence = vec![0_i16; 9_600];
+                leg.feed_audio(&silence);
+            }
+        }
         if let Some(g) = self.deps.cloud_gate.as_ref() {
             // 译音还在播时 `active()` 仍为真，gate 自己维持忙直到本句播完。
             g.set_capture(false);
