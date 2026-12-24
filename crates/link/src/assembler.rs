@@ -265,9 +265,10 @@ impl Assembler {
             .take_while(|(a, b)| a == b)
             .map(|(c, _)| c.len_utf16() as u32)
             .sum();
-        let is_snapshot = buf_chars >= 2
+        let is_snapshot = lane == Lane::Source
+            && buf_chars >= SNAPSHOT_PREFIX_MIN
             && (normalized.starts_with(buf.as_str())
-                || (common_chars >= 3
+                || (common_chars >= 4
                     && normalized.chars().count() >= buf_chars.saturating_sub(2)));
         let stable_len = if is_snapshot {
             *buf = normalized;

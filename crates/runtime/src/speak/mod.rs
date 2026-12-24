@@ -2161,6 +2161,9 @@ impl Actor {
         let Some(utt_id) = utt_id.or(self.st.utt) else {
             return;
         };
+        if !matches!(self.st.phase, Phase::AwaitConfirm) || self.st.utt != Some(utt_id) {
+            return;
+        }
         if let Some(p) = self.pending.as_mut() {
             let dst = text_dst
                 .filter(|t| !t.trim().is_empty())

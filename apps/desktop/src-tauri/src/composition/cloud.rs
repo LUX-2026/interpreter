@@ -2085,16 +2085,14 @@ fn voice_loop(
                             break;
                         }
                     }
-                } else if front.started
-                    && !front.ended
-                    && front.samples.is_empty()
-                    && lead_ms < JITTER_LEAD_MAX_MS
-                {
-                    // 播到一半欠载（网络抖动）：仅抬升后续新句起播缓冲，不把当前句重置回未起播而卡顿 350ms。
-                    clean_utts = 0;
-                    lead_ms = JITTER_LEAD_MAX_MS;
-                    lead = (u64::from(out_rate) * lead_ms / 1000) as usize;
+                } else if front.started && !front.ended && front.samples.is_empty() {
+                    // 播到一半欠载（网络抖动）：清掉已过期节拍截止，并按需抬升后续新句起播缓冲。
                     next_write_at = None;
+                    if lead_ms < JITTER_LEAD_MAX_MS {
+                        clean_utts = 0;
+                        lead_ms = JITTER_LEAD_MAX_MS;
+                        lead = (u64::from(out_rate) * lead_ms / 1000) as usize;
+                    }
                 }
                 if front.samples.is_empty() && front.ended {
                     let base_lead = audio_cfg.jitter_buffer_ms.max(JITTER_LEAD_MIN_MS);
@@ -2111,9 +2109,7 @@ fn voice_loop(
                     let finished_utt = front.utt_id;
                     let played_pcm = std::mem::take(&mut front.played_pcm);
                     queue.pop_front();
-                    if queue.is_empty() {
-                        next_write_at = None;
-                    }
+                    next_write_at = None;
                     sink.end_utterance();
                     if shared.direction == Direction::Speak && !played_pcm.is_empty() {
                         if let Some(utt_id) = finished_utt {

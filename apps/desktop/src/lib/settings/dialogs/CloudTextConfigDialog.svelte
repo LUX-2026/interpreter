@@ -368,13 +368,33 @@
           disabled={locked}
           data-testid={`set-lang-preset-${preset.id}`}
           onclick={() => {
+            const originOf = (u: string) => {
+              try {
+                return new URL(u.trim()).origin;
+              } catch {
+                return u.trim();
+              }
+            };
+            const savedOpenAi = backendEntry(view, 'openai');
+            const keepKey =
+              draft.providerId === 'openai'
+                ? draft.hasKey && originOf(savedOpenAi?.baseUrl ?? draft.baseUrl) === originOf(preset.baseUrl)
+                : Boolean(savedOpenAi?.hasKey && savedOpenAi.baseUrl && originOf(savedOpenAi.baseUrl) === originOf(preset.baseUrl));
             draft = {
               ...draft,
               providerId: 'openai',
               baseUrl: preset.baseUrl,
               model: preset.model,
+              hasKey: keepKey,
+              apiKey: '',
             };
+            editingKey = !keepKey;
             localError = null;
+            testState = 'idle';
+            testResult = null;
+            verifyGen += 1;
+            keyState = 'saved';
+            keyReason = '';
           }}
         >
           {preset.label}

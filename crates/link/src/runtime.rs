@@ -1131,7 +1131,7 @@ impl CloudRuntime {
         {
             // Gemini 句末标点先定稿了文本但没发 TurnComplete 时，译音停流 600ms 后收尾 trimmer.pending，
             // 否则最后一帧音频卡在 pending，导致 VoiceFrame(is_last=true) 永不发出、SpeakGate 永久卡住。
-            self.voice_utt = None;
+            // 注意保留 self.voice_utt，确保同一句随后到达的迟到译音仍归属原 origin（spec/ipc/19-link-schemes.md:67）。
             self.finish_voice();
         }
 
@@ -1180,7 +1180,7 @@ impl CloudRuntime {
                     samples,
                     sample_rate,
                 } => {
-                    if samples.iter().any(|&s| s.abs() > 16) {
+                    if samples.iter().any(|&s| s.unsigned_abs() > 16) {
                         self.last_voice_at = Some(now_ms);
                     }
                     // 豆包恒 None（未设置），回退到到达时刻的 origin，行为与既有实现一致。

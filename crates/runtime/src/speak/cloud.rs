@@ -240,13 +240,16 @@ impl Actor {
             return;
         }
         if self.cloud_capturing && !self.cloud_live {
-            // 按住/点按模式：先本地暂存，松手后再整句上送，防止说话中途被服务端 VAD 提前切句发送。
+            // 按住/点按模式：先本地暂存，松手后再整句上送，防止说话中途被服务端 VAD 提前切句发送；
+            // 超过 60s 段上限时先冲刷前一段，避免丢弃后续录音（spec/audio-pipeline/01c-backpressure-speak.md:55）。
             const MAX_PTT_SAMPLES: usize = 16_000 * 60;
-            let remain = MAX_PTT_SAMPLES.saturating_sub(self.cloud_ptt_buf.len());
-            if remain > 0 {
-                let take = pcm.len().min(remain);
-                self.cloud_ptt_buf.extend_from_slice(&pcm[..take]);
+            if self.cloud_ptt_buf.len().saturating_add(pcm.len()) > MAX_PTT_SAMPLES
+                && !self.cloud_ptt_buf.is_empty()
+            {
+                let chunk = std::mem::take(&mut self.cloud_ptt_buf);
+                leg.feed_audio(&chunk);
             }
+            self.cloud_ptt_buf.extend_from_slice(&pcm);
             self.cloud_fed = true;
             return;
         }

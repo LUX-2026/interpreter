@@ -765,6 +765,10 @@ pub(crate) fn required_model_roles_missing_with_fallback(
     let plan = current_plan(config, roots)?;
     let listen_cloud = config.get_str(ptt_core::cfg_keys::LINK_LISTEN_SCHEME) == Some("cloud")
         && !listen_fallen_back_to_local;
+    let speak_on = config.speak_mode() != ptt_core::SpeakMode::Off;
+    let speak_cloud = config.get_str(ptt_core::cfg_keys::LINK_SPEAK_SCHEME) == Some("cloud")
+        && !speak_fallen_back_to_local;
+    let need_asr = !listen_cloud || (speak_on && !speak_cloud);
     let need_tts = tts_needed(
         config,
         listen_fallen_back_to_local,
@@ -776,7 +780,7 @@ pub(crate) fn required_model_roles_missing_with_fallback(
         if role == ModelRoleDto::Tts && !need_tts {
             continue;
         }
-        if role != ModelRoleDto::Tts && listen_cloud {
+        if role != ModelRoleDto::Tts && !need_asr {
             continue;
         }
         if !roles.contains(&role) {
@@ -1096,6 +1100,9 @@ pub(crate) async fn repair_required_models(
         return RepairOutcome::AlreadyReady;
     }
     let listen_cloud = cfg.get_str(ptt_core::cfg_keys::LINK_LISTEN_SCHEME) == Some("cloud");
+    let speak_on = cfg.speak_mode() != ptt_core::SpeakMode::Off;
+    let speak_cloud = cfg.get_str(ptt_core::cfg_keys::LINK_SPEAK_SCHEME) == Some("cloud");
+    let need_asr = !listen_cloud || (speak_on && !speak_cloud);
     let need_tts = tts_needed(&cfg, false, false);
     let selection =
         plan_svc::effective(&cfg, supply.manifest(), state.services().model_roots.pack).selection();
@@ -1110,7 +1117,7 @@ pub(crate) async fn repair_required_models(
             if role == ModelRoleDto::Tts && !need_tts {
                 return false;
             }
-            if role != ModelRoleDto::Tts && listen_cloud {
+            if role != ModelRoleDto::Tts && !need_asr {
                 return false;
             }
             rows.iter()
