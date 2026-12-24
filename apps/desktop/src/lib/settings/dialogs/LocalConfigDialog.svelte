@@ -29,6 +29,7 @@
     saving = false,
     saveError = null,
     locked = false,
+    onOpenModels = undefined,
     onsave,
     onclose,
   }: {
@@ -41,6 +42,7 @@
     saveError?: string | null;
     /** P2-15：会话中 llm.* 只读，保存禁用并说明「下次开始生效」。 */
     locked?: boolean;
+    onOpenModels?: () => void;
     onsave: (draft: LocalConfigDraft) => void;
     onclose: () => void;
   } = $props();
@@ -312,6 +314,21 @@
         disabled={locked}
         onchange={(v) => (draft.sysmtFallback = v)}
       />
+    </SettingRow>
+  {/if}
+
+  {#if onOpenModels}
+    <SettingRow
+      title={t('settings.v3.more.models')}
+      description={t('settings.v3.local.models_desc')}
+      testid="set-local-models-entry"
+    >
+      <Button
+        size="sm"
+        variant="secondary"
+        data-testid="set-local-models-btn"
+        onclick={onOpenModels}
+      >{t('settings.v3.local.models_open')}</Button>
     </SettingRow>
   {/if}
 </ConfigDialog>

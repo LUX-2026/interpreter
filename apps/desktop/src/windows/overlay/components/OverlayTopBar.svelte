@@ -35,6 +35,7 @@
     show,
     fontSize,
     opacity,
+    voiceVolume = 1,
     quick,
     minutesBadge,
     slots,
@@ -171,11 +172,13 @@
         {show}
         {fontSize}
         {opacity}
+        {voiceVolume}
         writable={!!quick}
         saveFailed={quick?.settings.saveFailed ?? false}
         onshow={onPickShow}
         onfont={(px) => void quick?.settings.setFontSize(px)}
         onopacity={(pct) => void quick?.settings.setOpacity(pct / 100)}
+        onvolume={(pct) => void quick?.settings.setVoiceVolume(pct / 100)}
         oncollapse={onCollapseDisplay}
         onresetpos={onResetPos}
         onresetsize={onResetSize}

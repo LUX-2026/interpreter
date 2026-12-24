@@ -2052,6 +2052,7 @@
   "hud.display.opacity": "不透明度",
   "hud.display.opacity_note": "不透明度最低 70%，保证文字看得清。",
   "hud.display.opacity_low": "太透明可能看不清（已限制最低 70%）",
+  "hud.display.voice_volume": "听译文音量",
   "hud.display.more": "更多字幕设置…",
   "hud.display.collapse": "收成小条",
   "hud.display.reset_pos": "回到默认位置",

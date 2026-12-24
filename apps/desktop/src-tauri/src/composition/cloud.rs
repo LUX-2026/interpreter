@@ -57,9 +57,9 @@ use crate::speak::ports::VirtualMicSink;
 
 /// 驱动任务节拍（毫秒）。
 const DRIVE_TICK_MS: u64 = 20;
-/// 译音自适应抖动缓冲起播（毫秒）：100ms 低延迟起播，发生欠载再抬升至 250ms。
-const JITTER_LEAD_MIN_MS: u64 = 100;
-const JITTER_LEAD_MAX_MS: u64 = 250;
+/// 译音自适应抖动缓冲起播（毫秒）：200ms 起播缓冲，发生欠载再抬升至 350ms。
+const JITTER_LEAD_MIN_MS: u64 = 200;
+const JITTER_LEAD_MAX_MS: u64 = 350;
 /// 译音写入块（毫秒）。
 const VOICE_BLOCK_MS: u64 = 20;
 /// 票 16：同一失败指纹的告警日志退避窗口。失败后**每次**配置分发仍会重试建腿，
@@ -399,7 +399,7 @@ impl CloudAudioCfg {
             Direction::Listen => cfg
                 .get_f64(ptt_core::cfg_keys::LISTEN_VOICE_VOLUME)
                 .filter(|v| v.is_finite())
-                .map_or(1.0, |v| v.clamp(0.0, 1.0)) as f32,
+                .map_or(1.0, |v| v.clamp(0.0, 1.5)) as f32,
             Direction::Speak => 1.0,
         };
         Self {
@@ -1679,6 +1679,7 @@ struct BufferedUtt {
     enqueued_at: std::time::Instant,
     ended: bool,
     started: bool,
+    norm_gain: f32,
     decision: UttDecision,
 }
 
@@ -1751,6 +1752,7 @@ fn push_voice_packet(
             enqueued_at: std::time::Instant::now(),
             ended: frame.is_last,
             started: false,
+            norm_gain: 1.0,
             decision,
         });
     }
@@ -1767,47 +1769,39 @@ fn voice_silent(shared: &CloudShared) -> bool {
         || shared.tts_yield.load(Ordering::SeqCst)
 }
 
-fn apply_cloud_audio_processing(
+fn compute_cloud_norm_gain(samples: &[f32], cfg: CloudAudioCfg) -> f32 {
+    if !cfg.apply_loudness || samples.is_empty() {
+        return 1.0;
+    }
+    let mut acc = 0.0_f64;
+    let mut n = 0_usize;
+    for &s in samples {
+        if s.abs() >= 0.003_162 {
+            acc += f64::from(s) * f64::from(s);
+            n += 1;
+        }
+    }
+    if n == 0 {
+        return 1.0;
+    }
+    let rms_db = 10.0 * ((acc / n as f64).max(1e-12) as f32).log10();
+    10f32.powf((cfg.target_dbfs - rms_db).clamp(-12.0, 12.0) / 20.0)
+}
+
+fn prepare_cloud_start(
     samples: &mut Vec<f32>,
     out_rate: u32,
     cfg: CloudAudioCfg,
     stretch: bool,
     prepend_lead_in: bool,
-) {
+) -> f32 {
     if samples.is_empty() {
-        return;
+        return 1.0;
     }
     if stretch && cfg.max_rate > 1.0 {
         *samples = ptt_tts::stretch::time_stretch_interleaved(samples, out_rate, 1, cfg.max_rate);
     }
-    let mut gain = cfg.voice_volume;
-    if cfg.apply_loudness {
-        let mut acc = 0.0_f64;
-        let mut n = 0_usize;
-        for &s in samples.iter() {
-            if s.abs() >= 0.003_162 {
-                acc += f64::from(s) * f64::from(s);
-                n += 1;
-            }
-        }
-        if n > 0 {
-            let rms_db = 10.0 * ((acc / n as f64).max(1e-12) as f32).log10();
-            let norm = 10f32.powf((cfg.target_dbfs - rms_db).clamp(-12.0, 12.0) / 20.0);
-            gain *= norm;
-        }
-        let peak_lin = 10f32.powf(cfg.peak_limit_dbfs / 20.0);
-        let max_sample = samples
-            .iter()
-            .fold(0.0_f32, |m, &s| m.max((s * gain).abs()));
-        if max_sample > peak_lin && max_sample > 0.0 {
-            gain *= peak_lin / max_sample;
-        }
-    }
-    if (gain - 1.0).abs() > 1e-4 {
-        for s in samples.iter_mut() {
-            *s *= gain;
-        }
-    }
+    let norm_gain = compute_cloud_norm_gain(samples, cfg);
     if prepend_lead_in && cfg.lead_in_ms > 0 {
         let pad = (u64::from(out_rate) * u64::from(cfg.lead_in_ms) / 1000) as usize;
         if pad > 0 {
@@ -1816,6 +1810,20 @@ fn apply_cloud_audio_processing(
             *samples = out;
         }
     }
+    norm_gain
+}
+
+fn scale_cloud_block(samples: &[f32], norm_gain: f32, cfg: CloudAudioCfg) -> Vec<f32> {
+    let gain = norm_gain * cfg.voice_volume;
+    let peak_lin = if cfg.apply_loudness {
+        10f32.powf(cfg.peak_limit_dbfs / 20.0).min(1.0)
+    } else {
+        1.0
+    };
+    samples
+        .iter()
+        .map(|&s| (s * gain).clamp(-peak_lin, peak_lin))
+        .collect()
 }
 
 fn voice_loop(
@@ -1846,9 +1854,12 @@ fn voice_loop(
     let hold_cap = (u64::from(out_rate) * 30) as usize;
     // 当前是否已向 EchoGate 登记本次旁听播放（仅自环风险下生效，须配对结束）。
     let mut gated = false;
+    let mut next_write_at: Option<std::time::Instant> = None;
+    let block_dur = Duration::from_millis(VOICE_BLOCK_MS);
     while alive.load(Ordering::SeqCst) {
         // `listen.voice` 关 / 一键全停 / 发言让路：不出声、丢弃到达的译音帧（队列清了才不滞后）。
         if voice_silent(&shared) {
+            next_write_at = None;
             if queue.iter().any(|u| u.started) {
                 sink.clear(); // 硬停：丢掉已写进耳机缓冲但还没播的部分
             }
@@ -1899,6 +1910,7 @@ fn voice_loop(
                     sink.clear();
                 }
                 queue.clear();
+                next_write_at = None;
                 g.set_voice(false);
                 if gated {
                     shared.gate.end_listen_playback(shared.clock.now_ms());
@@ -1906,7 +1918,11 @@ fn voice_loop(
                 }
             }
         }
-        match rx.recv_timeout(Duration::from_millis(VOICE_BLOCK_MS)) {
+        let wait_dur = match next_write_at {
+            Some(deadline) => deadline.saturating_duration_since(std::time::Instant::now()).min(block_dur),
+            None => block_dur,
+        };
+        match rx.recv_timeout(wait_dur) {
             Ok(pkt) => {
                 push_voice_packet(
                     pkt,
@@ -1917,6 +1933,17 @@ fn voice_loop(
                     &mut last_rs_utt,
                     &mut queue,
                 );
+                while let Ok(more) = rx.try_recv() {
+                    push_voice_packet(
+                        more,
+                        last_epoch,
+                        gate.as_ref(),
+                        out_rate,
+                        &mut rs,
+                        &mut last_rs_utt,
+                        &mut queue,
+                    );
+                }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -1992,13 +2019,16 @@ fn voice_loop(
                     let stretch = shared.direction == Direction::Listen
                         && audio_cfg.catchup_enabled
                         && queue_depth > 1;
-                    apply_cloud_audio_processing(
+                    front.norm_gain = prepare_cloud_start(
                         &mut front.samples,
                         out_rate,
                         audio_cfg,
                         stretch,
                         true,
                     );
+                    if next_write_at.is_none() {
+                        next_write_at = Some(std::time::Instant::now());
+                    }
                 }
                 if front.started && !front.samples.is_empty() {
                     // 循环开头的检查之后还要等 `recv_timeout`（最长一个块，线程被饿住时更久）。让路/静音/全停
@@ -2011,35 +2041,49 @@ fn voice_loop(
                         // 与本地听译文路径同一套：出声期间登记回声门控（自环风险下才生效），采音侧据此置零。
                         gated = shared.gate.begin_listen_playback();
                     }
-                    let take = front.samples.len().min(block);
-                    if sink.write(&front.samples[..take]).is_ok() {
-                        // 写设备恢复：若上一轮报过 `E_LINK_AUDIO`，补当前 `link_state{cloud,live}` 收起提示。
-                        shared.note_audio_ok();
-                        if shared.direction == Direction::Speak {
-                            front.played_pcm.extend_from_slice(&front.samples[..take]);
+                    let now = std::time::Instant::now();
+                    let due = next_write_at.get_or_insert(now);
+                    let mut blocks = 0_usize;
+                    while now >= *due && !front.samples.is_empty() && blocks < 2 {
+                        let take = front.samples.len().min(block);
+                        let scaled = scale_cloud_block(&front.samples[..take], front.norm_gain, audio_cfg);
+                        if sink.write(&scaled).is_ok() {
+                            // 写设备恢复：若上一轮报过 `E_LINK_AUDIO`，补当前 `link_state{cloud,live}` 收起提示。
+                            shared.note_audio_ok();
+                            if shared.direction == Direction::Speak {
+                                front.played_pcm.extend_from_slice(&scaled);
+                            }
+                            front.samples.drain(..take);
+                            *due += block_dur;
+                            blocks += 1;
+                        } else {
+                            // 设备写失败（票 06）：字幕/链路继续，只报一次降级提示并从本句缓冲丢掉这一块，
+                            // 避免同一块每 20ms 重试、把后面到达的译音永远堵在队列里。
+                            shared.note_audio_fault();
+                            front.samples.drain(..take);
+                            front.started = false;
+                            next_write_at = None;
+                            break;
                         }
-                        front.samples.drain(..take);
-                    } else {
-                        // 设备写失败（票 06）：字幕/链路继续，只报一次降级提示并从本句缓冲丢掉这一块，
-                        // 避免同一块每 20ms 重试、把后面到达的译音永远堵在队列里。
-                        shared.note_audio_fault();
-                        front.samples.drain(..take);
-                        front.started = false;
                     }
                 } else if front.started
                     && !front.ended
                     && front.samples.is_empty()
                     && lead_ms < JITTER_LEAD_MAX_MS
                 {
-                    // 播到一半欠载（网络抖动）：自适应抬升起播缓冲至 250ms 并重新积攒。
+                    // 播到一半欠载（网络抖动）：自适应抬升起播缓冲并重新积攒。
                     lead_ms = JITTER_LEAD_MAX_MS;
                     lead = (u64::from(out_rate) * lead_ms / 1000) as usize;
                     front.started = false;
+                    next_write_at = None;
                 }
                 if front.samples.is_empty() && front.ended {
                     let finished_utt = front.utt_id;
                     let played_pcm = std::mem::take(&mut front.played_pcm);
                     queue.pop_front();
+                    if queue.is_empty() {
+                        next_write_at = None;
+                    }
                     sink.end_utterance();
                     if shared.direction == Direction::Speak && !played_pcm.is_empty() {
                         if let Some(utt_id) = finished_utt {

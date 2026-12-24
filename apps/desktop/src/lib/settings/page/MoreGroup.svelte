@@ -814,27 +814,6 @@
         </div>
       </SettingRow>
 
-      <SettingRow title={t('settings.voice.volume.row')} help={t('settings.voice.volume.desc')} testid="set-voice-volume" path="listen.voice_volume" applies="next">
-        <div class="flex w-full min-w-[200px] max-w-xs items-center gap-3">
-          <Slider
-            label={t('settings.voice.volume.row')}
-            hideLabel
-            min={0}
-            max={1.5}
-            step={0.05}
-            value={volumeShown}
-            format={(v: number) => `${Math.round(v * 100)}%`}
-            disabled={disabled}
-            onchange={(v: number) => (volumeDraft = v)}
-            oncommit={(v: number) => {
-              volumeDraft = null;
-              void patch('listen.voice_volume', Math.round(v * 100) / 100, 'set-voice-volume');
-            }}
-            data-testid="set-voice-volume-slider"
-          />
-        </div>
-      </SettingRow>
-
       <SettingRow
         title={t('settings.voice.catchup.row')}
         help={t('settings.voice.catchup.desc')}
@@ -974,6 +953,27 @@
 
   <!-- 票 A6：只翻译这些应用（按应用采集系统声音）；平台不支持时整行不显示。 -->
   <AppScopeRow {view} {ready} {patch} />
+
+  <SettingRow title={t('settings.voice.volume.row')} help={t('settings.voice.volume.desc')} testid="set-voice-volume" path="listen.voice_volume">
+    <div class="flex w-full min-w-[200px] max-w-xs items-center gap-3">
+      <Slider
+        label={t('settings.voice.volume.row')}
+        hideLabel
+        min={0}
+        max={1.5}
+        step={0.05}
+        value={volumeShown}
+        format={(v: number) => `${Math.round(v * 100)}%`}
+        disabled={disabled}
+        onchange={(v: number) => (volumeDraft = v)}
+        oncommit={(v: number) => {
+          volumeDraft = null;
+          void patch('listen.voice_volume', Math.round(v * 100) / 100, 'set-voice-volume');
+        }}
+        data-testid="set-voice-volume-slider"
+      />
+    </div>
+  </SettingRow>
 
   {#if bothCloud || (!showLocalTts && fallbackLocal)}
     <div class="border-t border-[var(--line)] pt-1" data-testid="set-more-local-pipeline-wrap">

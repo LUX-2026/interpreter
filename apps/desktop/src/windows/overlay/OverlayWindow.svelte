@@ -550,7 +550,7 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
       translateOn={translateEffective} voiceOn={!!quick && quick.settings.listenVoice} {minutesOn} {aiConfigured} recordOn={pill.rec}
       narrow={width > 0 && width < 620} switchesIdle={topbarIdle} statusTone={topTone}
       sceneName={qs?.sceneName ?? null} sceneFlash={qs?.flashScene ?? false} {displayOpen}
-      unreadCount={store.unread.count} {show} fontSize={cfg.fontSize} opacity={cfg.opacity} {quick}
+      unreadCount={store.unread.count} {show} fontSize={cfg.fontSize} opacity={cfg.opacity} voiceVolume={quick?.settings.voiceVolume ?? 1} {quick}
       minutesBadge={!minutesOn && listenState !== 'off' && !(narrowForBadge || (midForBadge && pill.rec)) ? store.minutesBadge : null}
       slots={topSlots} failedCount={mine.failedRows.length}
       onHide={() => void hideOverlay()} onExpand={() => void quick?.settings.setCollapsed(false)}

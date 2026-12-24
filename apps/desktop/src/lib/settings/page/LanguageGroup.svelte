@@ -60,6 +60,7 @@
     cloudStatus = null,
     onRecheckCloud,
     section = null,
+    onNavigate = undefined,
   }: {
     view: ConfigView | null;
     ready: boolean;
@@ -73,6 +74,7 @@
     onRecheckCloud?: () => void | Promise<void>;
     /** 默认页锚点（票 19 PACK 深链）：`lang-pack` = 打开纯本地弹框并定位语言包行。 */
     section?: string | null;
+    onNavigate?: (route: string) => void;
   } = $props();
 
   const disabled = $derived(!ready);
@@ -602,6 +604,7 @@
   saving={localSaving}
   saveError={localError}
   locked={localLocked}
+  onOpenModels={onNavigate ? () => { localOpen = false; localError = null; onNavigate('settings?modal=models'); } : undefined}
   onsave={saveLocal}
   onclose={() => (localError = null)}
 />

@@ -46,6 +46,7 @@ export class OverlaySettings {
   saveFailed = $derived(this.failed !== null);
   private listenEnabledOverride = $state<boolean | null>(null);
   private listenVoiceOverride = $state<boolean | null>(null);
+  private voiceVolumeOverride = $state<number | null>(null);
   private minutesEnabledOverride = $state<boolean | null>(null);
   private speakConfirmOverride = $state<boolean | null>(null);
 
@@ -69,6 +70,13 @@ export class OverlaySettings {
     const c = this.activeConfig;
     const listen = c && typeof c === 'object' ? (c as { listen?: unknown }).listen : null;
     return !!(listen && typeof listen === 'object' && (listen as { voice?: unknown }).voice === true);
+  });
+  voiceVolume = $derived.by(() => {
+    if (this.voiceVolumeOverride !== null) return this.voiceVolumeOverride;
+    const c = this.activeConfig;
+    const listen = c && typeof c === 'object' ? (c as { listen?: unknown }).listen : null;
+    const v = listen && typeof listen === 'object' ? (listen as { voice_volume?: unknown }).voice_volume : undefined;
+    return typeof v === 'number' && Number.isFinite(v) ? Math.min(1.5, Math.max(0, v)) : 1.0;
   });
   minutesEnabled = $derived.by(() => {
     if (this.minutesEnabledOverride !== null) return this.minutesEnabledOverride;
@@ -148,6 +156,13 @@ export class OverlaySettings {
   async setListenVoice(on: boolean): Promise<void> {
     this.listenVoiceOverride = on;
     await this.topWrite({ listen: { voice: on } }, () => (this.listenVoiceOverride = null));
+  }
+
+  /** 字幕弹层「听译文音量」：写 `listen.voice_volume`（0.0–1.5），本地与云端全渠道实时生效。 */
+  async setVoiceVolume(volume: number): Promise<void> {
+    const clamped = Math.round(Math.min(1.5, Math.max(0, volume)) * 100) / 100;
+    this.voiceVolumeOverride = clamped;
+    await this.topWrite({ listen: { voice_volume: clamped } }, () => (this.voiceVolumeOverride = null));
   }
 
   /** 顶栏「总结」：写 `llm.tasks.minutes.enabled`；打开时翻译字幕按强制打开显示。 */
