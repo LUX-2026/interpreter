@@ -151,6 +151,26 @@
 </script>
 
 <SettingsGroupSection title={t('settings.v3.group.speak')} testid="settings-group-speak">
+  <SettingRow
+    title={t('settings.v3.row.speak_mode')}
+    description={mode === 'hold' ? tf('settings.v3.hold.key', { key: holdKey }) : mode === 'auto' ? t('home.speak.auto_reason') : ''}
+    testid="set-speak-mode"
+    path="speak.mode"
+    applies="next"
+  >
+    <Segmented
+      label={t('settings.v3.row.speak_mode')}
+      value={mode as 'off' | 'hold' | 'auto'}
+      options={[...modeOptions]}
+      data-testid="set-speak-mode-seg"
+      disabled={disabled}
+      onchange={(v) => setMode(v)}
+    />
+  </SettingRow>
+  {#if speakModeBlocked}
+    <VmicMissingNotice testid="set-speak-mode-blocked" onInstall={installVirtualMic} />
+  {/if}
+
   <SettingRow title={t('settings.v3.row.baseline')} description={t('settings.v3.row.baseline_desc')} testid="set-speak-baseline" />
 
   <!-- 票 23：发言直通（speak.passthrough）三态，各写一句后果；auto 缺省与后端一致。 -->
@@ -172,26 +192,12 @@
   </SettingRow>
 
   <SettingRow
-    title={t('settings.v3.row.speak_mode')}
-    description={mode === 'hold' ? tf('settings.v3.hold.key', { key: holdKey }) : mode === 'auto' ? t('home.speak.auto_reason') : ''}
-    testid="set-speak-mode"
-    path="speak.mode"
+    title={t('settings.v3.row.confirm')}
+    description={!speakActive ? t('settings.v3.speak.inactive_note') : ''}
+    testid="set-speak-confirm"
+    path="speak.confirm"
     applies="next"
   >
-    <Segmented
-      label={t('settings.v3.row.speak_mode')}
-      value={mode as 'off' | 'hold' | 'auto'}
-      options={[...modeOptions]}
-      data-testid="set-speak-mode-seg"
-      disabled={disabled}
-      onchange={(v) => setMode(v)}
-    />
-  </SettingRow>
-  {#if speakModeBlocked}
-    <VmicMissingNotice testid="set-speak-mode-blocked" onInstall={installVirtualMic} />
-  {/if}
-
-  <SettingRow title={t('settings.v3.row.confirm')} testid="set-speak-confirm" path="speak.confirm" applies="next">
     <Switch
       label={t('settings.v3.row.confirm')}
       controlled
@@ -202,25 +208,14 @@
     />
   </SettingRow>
 
-  <!-- 票 23：自我监听（speak.self_monitor）进「说话方式」；外放/无耳机输出时置灰并写原因。 -->
-  <SettingRow title={t('settings.voice.monitor.row')} help={t('settings.voice.monitor.desc')} testid="set-speak-self-monitor" path="speak.self_monitor">
-    {#snippet descriptionSnippet()}
-      {#if monitorNote}
-        <span class="block" data-testid="set-speak-self-monitor-note">{monitorNote}</span>
-      {/if}
-    {/snippet}
-    <Switch
-      label={t('settings.voice.monitor.row')}
-      controlled
-      checked={selfMonitorOn}
-      disabled={disabled || !monitorAllowed}
-      data-testid="set-speak-self-monitor-switch"
-      onchange={(v) => void patch('speak.self_monitor', v, 'set-speak-self-monitor')}
-    />
-  </SettingRow>
-
-  <SettingRow title={t('settings.v3.row.guard')} testid="set-speak-guard" path="speak.auto_send_guard" applies="next">
-    <div class="flex flex-col items-end gap-2">
+  <SettingRow
+    title={t('settings.v3.row.guard')}
+    description={!speakActive ? t('settings.v3.speak.inactive_note') : confirmOn ? t('settings.v3.speak.guard_overridden') : ''}
+    testid="set-speak-guard"
+    path="speak.auto_send_guard"
+    applies="next"
+  >
+    <div class="flex flex-col items-end gap-2" class:opacity-60={!speakActive || confirmOn}>
       <Switch
         label={t('settings.v3.row.guard')}
         controlled
@@ -245,6 +240,25 @@
         {/each}
       </div>
     </div>
+  </SettingRow>
+
+  <!-- 票 23：自我监听（speak.self_monitor）进「说话方式」；外放/无耳机输出时置灰并写原因。 -->
+  <SettingRow title={t('settings.voice.monitor.row')} help={t('settings.voice.monitor.desc')} testid="set-speak-self-monitor" path="speak.self_monitor">
+    {#snippet descriptionSnippet()}
+      {#if monitorNote}
+        <span class="block" data-testid="set-speak-self-monitor-note">{monitorNote}</span>
+      {:else if !speakActive}
+        <span class="block">{t('settings.v3.speak.inactive_note')}</span>
+      {/if}
+    {/snippet}
+    <Switch
+      label={t('settings.voice.monitor.row')}
+      controlled
+      checked={selfMonitorOn}
+      disabled={disabled || !monitorAllowed}
+      data-testid="set-speak-self-monitor-switch"
+      onchange={(v) => void patch('speak.self_monitor', v, 'set-speak-self-monitor')}
+    />
   </SettingRow>
 
   {#if speakActive}

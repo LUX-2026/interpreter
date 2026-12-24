@@ -118,6 +118,13 @@
       onchange={(v) => void patch('subtitle.enabled', v, 'set-subtitle-enabled')}
     />
   </SettingRow>
+  {#if !flag('subtitle.enabled', true)}
+    <p class="m-0 pb-2 text-small" style="color: var(--ink-2)" role="status" data-testid="set-subtitle-disabled-note">
+      {t('settings.sub.disabled_note')}
+    </p>
+  {/if}
+
+  <div class:opacity-60={!flag('subtitle.enabled', true)}>
 
   <SettingRow title={t('settings.sub.show.row')} help={t('settings.sub.show.desc')} testid="set-subtitle-show-mode" path="subtitle.show">
     <Segmented
@@ -247,6 +254,9 @@
       <span class="adv-chev inline-flex text-[var(--ink-2)]" aria-hidden="true"><ChevronRight size={15} /></span>
     </summary>
     <div class="pb-1">
+      <div class="border-b border-[var(--line)] pb-1 pt-2 text-small font-medium" style="color: var(--ink-2)">
+        {t('settings.sub.adv.rhythm_group')}
+      </div>
       <SettingRow title={t('settings.sub.rhythm.row')} help={t('settings.sub.rhythm.desc')} testid="set-subtitle-rhythm" path="subtitle.rhythm.listen,subtitle.rhythm.speak">
         <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
           <label class="flex items-center gap-2 text-small" style="color: var(--ink-2)">
@@ -282,6 +292,52 @@
         </div>
       </SettingRow>
 
+      <SettingRow title={t('settings.sub.draft.row')} description={t('settings.sub.draft.short')} help={t('settings.sub.draft.desc')} testid="set-subtitle-draft" path="listen.draft_asr">
+        <Segmented
+          label={t('settings.sub.draft.row')}
+          options={[
+            { value: 'auto', label: t('settings.sub.draft.auto') },
+            { value: 'on', label: t('settings.sub.draft.on') },
+            { value: 'off', label: t('settings.sub.draft.off') },
+          ]}
+          value={draftMode}
+          onchange={(v) => void patch('listen.draft_asr', v, 'set-subtitle-draft')}
+          {...{ 'data-testid': 'draft-mode', disabled }}
+        />
+      </SettingRow>
+
+      <SettingRow title={t('settings.sub.stream.row')} description={t('settings.sub.stream.short')} help={t('settings.sub.stream.desc')} testid="set-subtitle-stream" path="subtitle.trans_stream">
+        <Switch label={t('settings.sub.stream.row')} checked={flag('subtitle.trans_stream', true)} controlled {disabled} onchange={(v) => void patch('subtitle.trans_stream', v, 'set-subtitle-stream')} />
+      </SettingRow>
+
+      <SettingRow title={t('settings.sub.cps.row')} help={t('settings.sub.cps.desc')} testid="set-subtitle-cps" path="subtitle.read_cps_zh,subtitle.read_cps_en">
+        <Segmented
+          label={t('settings.sub.cps.row')}
+          options={[
+            { value: 'slow', label: t('settings.sub.cps.slow') },
+            { value: 'normal', label: t('settings.sub.cps.normal') },
+            { value: 'fast', label: t('settings.sub.cps.fast') },
+          ]}
+          value={cpsSeg}
+          onchange={(v) => void patch('subtitle', { read_cps_zh: CPS[v as keyof typeof CPS][0], read_cps_en: CPS[v as keyof typeof CPS][1] }, 'set-subtitle-cps')}
+          {...{ 'data-testid': 'set-subtitle-cps-seg', disabled }}
+        />
+      </SettingRow>
+
+      <div class="border-b border-[var(--line)] pb-1 pt-3 text-small font-medium" style="color: var(--ink-2)">
+        {t('settings.sub.adv.layout_group')}
+      </div>
+      <SettingRow title={t('settings.sub.lines.row')} help={t('settings.sub.lines.desc')} testid="set-subtitle-max-lines" path="subtitle.max_lines">
+        <SelectField
+          class="w-24"
+          aria-labelledby="lbl-set-subtitle-max-lines"
+          {disabled}
+          value={String(num('subtitle.max_lines', 2))}
+          options={[2, 3, 4].map((n) => ({ value: String(n), label: String(n) }))}
+          onchange={(e) => void patch('subtitle.max_lines', Number(e.currentTarget.value), 'set-subtitle-max-lines')}
+        />
+      </SettingRow>
+
       {#if showMode === 'both'}
         <SettingRow title={t('settings.sub.raw_lines.row')} help={t('settings.sub.raw_lines.desc')} testid="set-subtitle-raw-lines" path="subtitle.show_raw_lines">
           <SelectField
@@ -294,6 +350,32 @@
           />
         </SettingRow>
       {/if}
+
+      {#if showMode !== 'trans'}
+        <SettingRow title={t('settings.sub.raw_size.row')} help={t('settings.sub.raw_size.desc')} testid="set-subtitle-raw-size" path="subtitle.font_size_raw">
+          <NumberField
+            value={rawSize}
+            min={SUBTITLE_RANGES.fontSizeRaw.minimum}
+            max={SUBTITLE_RANGES.fontSizeRaw.maximum}
+            testid="set-subtitle-raw-size-input"
+            ariaLabelledby="lbl-set-subtitle-raw-size"
+            {disabled}
+            onSave={(n) => void patch('subtitle.font_size_raw', n, 'set-subtitle-raw-size')}
+          />
+        </SettingRow>
+      {/if}
+
+      <SettingRow title={t('settings.sub.cpl.row')} help={t('settings.sub.cpl.desc')} testid="set-subtitle-cpl" path="subtitle.max_cpl">
+        <NumberField
+          value={num('subtitle.max_cpl', 26)}
+          min={SUBTITLE_RANGES.maxCpl.minimum}
+          max={SUBTITLE_RANGES.maxCpl.maximum}
+          testid="set-subtitle-cpl-input"
+          ariaLabelledby="lbl-set-subtitle-cpl"
+          {disabled}
+          onSave={(n) => void patch('subtitle.max_cpl', n, 'set-subtitle-cpl')}
+        />
+      </SettingRow>
 
       <SettingRow title={t('settings.sub.bar_font.row')} help={t('settings.sub.bar_font.desc')} testid="set-subtitle-bar-font" path="subtitle.bar.font">
         <NumberField
@@ -312,35 +394,13 @@
         <Switch label={t('settings.sub.blur.row')} checked={flag('subtitle.blur', true)} controlled {disabled} onchange={(v) => void patch('subtitle.blur', v, 'set-subtitle-blur')} />
       </SettingRow>
 
-      <SettingRow title={t('settings.sub.cps.row')} help={t('settings.sub.cps.desc')} testid="set-subtitle-cps" path="subtitle.read_cps_zh,subtitle.read_cps_en">
-        <Segmented
-          label={t('settings.sub.cps.row')}
-          options={[
-            { value: 'slow', label: t('settings.sub.cps.slow') },
-            { value: 'normal', label: t('settings.sub.cps.normal') },
-            { value: 'fast', label: t('settings.sub.cps.fast') },
-          ]}
-          value={cpsSeg}
-          onchange={(v) => void patch('subtitle', { read_cps_zh: CPS[v as keyof typeof CPS][0], read_cps_en: CPS[v as keyof typeof CPS][1] }, 'set-subtitle-cps')}
-          {...{ 'data-testid': 'set-subtitle-cps-seg', disabled }}
-        />
-      </SettingRow>
-
-      <SettingRow title={t('settings.sub.lines.row')} help={t('settings.sub.lines.desc')} testid="set-subtitle-max-lines" path="subtitle.max_lines">
-        <SelectField
-          class="w-24"
-          aria-labelledby="lbl-set-subtitle-max-lines"
-          {disabled}
-          value={String(num('subtitle.max_lines', 2))}
-          options={[2, 3, 4].map((n) => ({ value: String(n), label: String(n) }))}
-          onchange={(e) => void patch('subtitle.max_lines', Number(e.currentTarget.value), 'set-subtitle-max-lines')}
-        />
-      </SettingRow>
-
       <SettingRow title={t('settings.sub.fade.row')} help={t('settings.sub.fade.desc')} testid="set-subtitle-fade" path="subtitle.auto_fade">
         <Switch label={t('settings.sub.fade.row')} checked={flag('subtitle.auto_fade', false)} controlled {disabled} onchange={(v) => void patch('subtitle.auto_fade', v, 'set-subtitle-fade')} />
       </SettingRow>
 
+      <div class="border-b border-[var(--line)] pb-1 pt-3 text-small font-medium" style="color: var(--ink-2)">
+        {t('settings.sub.adv.speaker_group')}
+      </div>
       <SettingRow title={t('settings.sub.color.row')} help={t('settings.sub.color.desc')} testid="set-subtitle-speaker-colors" path="subtitle.speaker_colors">
         <Segmented
           label={t('settings.sub.color.row')}
@@ -374,50 +434,9 @@
           onchange={(v) => void patch('ui.announce_subtitles', v, 'set-subtitle-announce')}
         />
       </SettingRow>
-
-      <SettingRow title={t('settings.sub.draft.row')} description={t('settings.sub.draft.short')} help={t('settings.sub.draft.desc')} testid="set-subtitle-draft" path="listen.draft_asr">
-        <Segmented
-          label={t('settings.sub.draft.row')}
-          options={[
-            { value: 'auto', label: t('settings.sub.draft.auto') },
-            { value: 'on', label: t('settings.sub.draft.on') },
-            { value: 'off', label: t('settings.sub.draft.off') },
-          ]}
-          value={draftMode}
-          onchange={(v) => void patch('listen.draft_asr', v, 'set-subtitle-draft')}
-          {...{ 'data-testid': 'draft-mode', disabled }}
-        />
-      </SettingRow>
-
-      <SettingRow title={t('settings.sub.stream.row')} description={t('settings.sub.stream.short')} help={t('settings.sub.stream.desc')} testid="set-subtitle-stream" path="subtitle.trans_stream">
-        <Switch label={t('settings.sub.stream.row')} checked={flag('subtitle.trans_stream', true)} controlled {disabled} onchange={(v) => void patch('subtitle.trans_stream', v, 'set-subtitle-stream')} />
-      </SettingRow>
-
-      <SettingRow title={t('settings.sub.raw_size.row')} help={t('settings.sub.raw_size.desc')} testid="set-subtitle-raw-size" path="subtitle.font_size_raw">
-        <NumberField
-          value={rawSize}
-          min={SUBTITLE_RANGES.fontSizeRaw.minimum}
-          max={SUBTITLE_RANGES.fontSizeRaw.maximum}
-          testid="set-subtitle-raw-size-input"
-          ariaLabelledby="lbl-set-subtitle-raw-size"
-          {disabled}
-          onSave={(n) => void patch('subtitle.font_size_raw', n, 'set-subtitle-raw-size')}
-        />
-      </SettingRow>
-
-      <SettingRow title={t('settings.sub.cpl.row')} help={t('settings.sub.cpl.desc')} testid="set-subtitle-cpl" path="subtitle.max_cpl">
-        <NumberField
-          value={num('subtitle.max_cpl', 26)}
-          min={SUBTITLE_RANGES.maxCpl.minimum}
-          max={SUBTITLE_RANGES.maxCpl.maximum}
-          testid="set-subtitle-cpl-input"
-          ariaLabelledby="lbl-set-subtitle-cpl"
-          {disabled}
-          onSave={(n) => void patch('subtitle.max_cpl', n, 'set-subtitle-cpl')}
-        />
-      </SettingRow>
     </div>
   </details>
+  </div>
 </SettingsGroupSection>
 
 <style>

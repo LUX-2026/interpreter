@@ -19,7 +19,8 @@
   import Segmented from '$lib/components/Segmented.svelte';
   import { useSaveStates } from '../saveState.svelte';
   import { sessionLock } from '../lock';
-  import type { Direction } from '$lib/link/scheme';
+  import { providerLabel, type Direction } from '$lib/link/scheme';
+  import { providerForDisplay } from '../ai/logic';
   import { peerDisplay, peerLangCode, peerLangPatch, swapLangPatch } from '$lib/lang/swap';
   import { cloudStatusKnown } from '$lib/link/readiness';
   import {
@@ -206,16 +207,35 @@
     cloudOpen = true;
   });
 
+  let hintMethod = $state<TranslateMethod | null>(null);
+  function configSummary(m: TranslateMethod): string | null {
+    if (!view) return null;
+    if (m === 'local') {
+      const id = getString(view, 'llm.local.primary');
+      return id ? providerForDisplay(view, id).display : null;
+    }
+    if (m === 'text') {
+      if (!configured.text) return null;
+      const id = getString(view, 'llm.tasks.translate.primary');
+      return id ? providerForDisplay(view, id).display : null;
+    }
+    if (!configured.cloud) return null;
+    const prov = getString(view, 'link.cloud.provider') === 'doubao' ? 'doubao' : 'gemini';
+    return providerLabel(prov);
+  }
   function noteDisabled(method: TranslateMethod): void {
     if (!ready) {
       hint = t('common.not_ready');
+      hintMethod = null;
       return;
     }
     if (method === 'cloud' && cloudUnknown) {
       hint = t('scheme.cloud.unknown');
+      hintMethod = null;
       return;
     }
     hint = tf('settings.v3.methods.need_config', { name: t(CONFIG_LABEL[method]) });
+    hintMethod = method;
   }
 
   async function chooseMethod(direction: Direction, next: TranslateMethod): Promise<void> {
@@ -504,6 +524,9 @@
         >
           <Settings2 size={15} aria-hidden="true" />
           <span class="config-name">{t(CONFIG_LABEL[m])}</span>
+          {#if configSummary(m)}
+            <span class="text-small" style="color: var(--ink-2)" data-testid={`set-lang-config-${m}-summary`}>· {configSummary(m)}</span>
+          {/if}
           <span
             class="dot"
             class:on={dotState(m) === 'configured'}
@@ -519,9 +542,14 @@
     </div>
 
     {#if hint}
-      <p class="m-0 mt-2 text-small" style="color: var(--ink-2)" role="status" data-testid="set-lang-method-hint">
-        {hint}
-      </p>
+      <div class="mt-2 flex flex-wrap items-center gap-2 text-small" style="color: var(--ink-2)" role="status" data-testid="set-lang-method-hint">
+        <span>{hint}</span>
+        {#if hintMethod}
+          <button type="button" class="cloud-retry" data-testid="set-lang-method-hint-open" onclick={() => hintMethod && openConfig(hintMethod)}>
+            {t('settings.v3.methods.open_config_now')}
+          </button>
+        {/if}
+      </div>
     {/if}
     {#if applyHint && (listenMethod !== applyHint || speakMethod !== applyHint)}
       <div

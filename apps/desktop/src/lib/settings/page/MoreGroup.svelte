@@ -459,7 +459,9 @@
         <div class="flex flex-col gap-2 pt-1">
           {#if installed && !showMicConfirm}
             <p class="m-0 text-small" style="color: var(--ink-2)" data-testid="set-more-mic-pick-hint">
-              {tf('vmic.pick_in_meeting', { name: micStatus.device_name || micStatus.display_name })}
+              {tf(autoDefaultInputOn ? 'vmic.pick_in_meeting_auto' : 'vmic.pick_in_meeting', {
+                name: micStatus.device_name || micStatus.display_name,
+              })}
             </p>
           {/if}
           {#if micStatus.selected_target_missing}
@@ -492,6 +494,23 @@
       {/if}
     {/snippet}
   </SettingRow>
+
+  <SettingRow
+    title={t('home.device.auto_default_input')}
+    description={roomBlocked ? t('home.device.auto_default_input_room') : autoDefaultInputOn ? t('home.device.auto_default_input_auto') : t('home.device.auto_default_input_manual')}
+    help={t('home.device.auto_default_input_desc')}
+    testid="set-device-auto-default-input"
+    path="devices.auto_default_input"
+  >
+    <Switch
+      label={t('home.device.auto_default_input')}
+      controlled
+      checked={autoDefaultInputOn}
+      disabled={disabled || roomBlocked}
+      data-testid="set-device-auto-default-input-switch"
+      onchange={(on) => void patch('devices.auto_default_input', on, 'set-device-auto-default-input')}
+    />
+  </SettingRow>
 {/snippet}
 <SettingsGroupSection title={t('settings.v3.group.devices')} testid="settings-group-devices" id="sec-more">
   <div data-testid="set-more-devices">
@@ -511,23 +530,6 @@
       </SelectField>
     </SettingRow>
 
-    <SettingRow
-      title={t('home.device.auto_default_input')}
-      description={roomBlocked ? t('home.device.auto_default_input_room') : ''}
-      help={t('home.device.auto_default_input_desc')}
-      testid="set-device-auto-default-input"
-      path="devices.auto_default_input"
-    >
-      <Switch
-        label={t('home.device.auto_default_input')}
-        controlled
-        checked={autoDefaultInputOn}
-        disabled={disabled || roomBlocked}
-        data-testid="set-device-auto-default-input-switch"
-        onchange={(on) => void patch('devices.auto_default_input', on, 'set-device-auto-default-input')}
-      />
-    </SettingRow>
-
     <SettingRow title={t('home.device.output')} description={outputDefaultDesc} help={t('home.device.output_desc')} testid="set-device-tts-out" path="devices.tts_out,devices.tts_out_uid">
       <SelectField
         class="w-64 max-w-full"
@@ -543,10 +545,18 @@
         {/each}
       </SelectField>
     </SettingRow>
+
+    <!-- 票 A6：只翻译这些应用（按应用采集系统声音）；平台不支持时整行不显示。 -->
+    <AppScopeRow {view} {ready} {patch} />
   </div>
 
   {#if speakActive}
-    {@render vmicRow()}
+    <div data-testid="set-more-vmic-group">
+      <div class="flex items-center justify-between border-b border-[var(--line)] pb-1 pt-3 text-small font-medium" style="color: var(--ink-2)">
+        <span>{t('settings.v3.devices.vmic_section')}</span>
+      </div>
+      {@render vmicRow()}
+    </div>
   {:else}
     <details class="adv-fold border-t border-[var(--line)]" data-testid="set-more-mic-fold">
       <summary class="adv-summary flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 py-2 text-small font-medium text-[var(--ink-2)]">
@@ -558,9 +568,6 @@
       </div>
     </details>
   {/if}
-
-  <!-- 票 A6：只翻译这些应用（按应用采集系统声音）；平台不支持时整行不显示。 -->
-  <AppScopeRow {view} {ready} {patch} />
 
   <!-- 共享播放策略：听译文音量、追赶倍率、跳过旧句（本地与云端全渠道共用） -->
   <div data-testid="set-more-readaloud">
