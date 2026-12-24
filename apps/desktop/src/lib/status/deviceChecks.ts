@@ -86,12 +86,8 @@ export interface CheckRow {
   conclusion: string;
   /** 行内只读事实（次要样式，不抢状态词）：翻译服务行的「现在用」三态，或权限被拒时的重启提示。 */
   fact: string | null;
-  action: 'fix' | 'retest' | 'recheck' | 'restart' | null;
+  action: 'fix' | 'recheck' | 'restart' | null;
   fix: SelftestAction | null;
-  retest: boolean;
-  retestLabel: string;
-  /** 未安装或不可测时禁用行内重测（点了没反应的按钮等于骗人）。 */
-  retestEnabled: boolean;
   /** 同传箱麦克风已安装时的固定确认指引。 */
   guidance: string | null;
   /** 权限行的展开子行（仅在缺权限时出现）。 */
@@ -217,29 +213,22 @@ function micRow(
   ) {
     if (devices.inputs.length === 0) {
       return baseRow('mic', 'needs', text('device.conclusion.mic.silent'), {
-        action: item?.fix ? 'fix' : 'retest',
+        action: item?.fix ? 'fix' : 'recheck',
         fix: item?.fix ?? null,
-        retest: true,
-        retestEnabled: true,
         itemIds: ['env.mic_path'],
       });
     }
     if (item && item.state !== 'pass' && (item.reason === 'no_device' || item.reason === 'device_missing')) {
       return baseRow('mic', 'ok', text('device.conclusion.mic.ok'), {
-        action: 'retest',
-        retest: true,
-        retestEnabled: true,
         itemIds: ['env.mic_path'],
       });
     }
   }
   if (!item) {
     return running
-      ? baseRow('mic', 'waiting', '', { retest: true, retestEnabled: false, itemIds: ['env.mic_path'] })
+      ? baseRow('mic', 'waiting', '', { itemIds: ['env.mic_path'] })
       : baseRow('mic', 'unknown', text('device.conclusion.permission.unknown'), {
-          action: 'retest',
-          retest: true,
-          retestEnabled: true,
+          action: 'recheck',
           itemIds: ['env.mic_path'],
         });
   }
@@ -252,7 +241,7 @@ function micRow(
       state = 'ok';
       conclusion = text('device.conclusion.mic.ok');
     } else if (running) {
-      return baseRow('mic', 'waiting', '', { retest: true, retestEnabled: true, itemIds: ['env.mic_path'] });
+      return baseRow('mic', 'waiting', '', { itemIds: ['env.mic_path'] });
     } else {
       conclusion = text('device.conclusion.mic.ok');
       state = 'ok';
@@ -263,10 +252,8 @@ function micRow(
     conclusion = text('device.conclusion.mic.silent');
   }
   return baseRow('mic', state, conclusion, {
-    action: item.fix ? 'fix' : 'retest',
-    fix: item.fix ?? null,
-    retest: true,
-    retestEnabled: true,
+    action: state === 'ok' ? null : item.fix ? 'fix' : 'recheck',
+    fix: state === 'ok' ? null : (item.fix ?? null),
     itemIds: ['env.mic_path'],
   });
 }
@@ -287,10 +274,8 @@ function systemRow(
     const hasOutput = devices.outputs.length > 0 || devices.auto_selected_output !== null;
     if (!hasOutput) {
       return baseRow('system', 'needs', text('device.conclusion.system.silent'), {
-        action: item?.fix ? 'fix' : 'retest',
+        action: item?.fix ? 'fix' : 'recheck',
         fix: item?.fix ?? null,
-        retest: true,
-        retestEnabled: true,
         itemIds: ['env.capture_path', 'env.output_device'],
       });
     }
@@ -300,9 +285,6 @@ function systemRow(
       (item.reason === 'no_output' || item.reason === 'no_device' || item.reason === 'device_missing')
     ) {
       return baseRow('system', 'ok', text('device.conclusion.system.ok'), {
-        action: 'retest',
-        retest: true,
-        retestEnabled: true,
         itemIds: ['env.capture_path', 'env.output_device'],
       });
     }
@@ -310,14 +292,10 @@ function systemRow(
   if (!item) {
     return running
       ? baseRow('system', 'waiting', '', {
-          retest: true,
-          retestEnabled: false,
           itemIds: ['env.capture_path', 'env.output_device'],
         })
       : baseRow('system', 'unknown', text('device.conclusion.permission.unknown'), {
-          action: 'retest',
-          retest: true,
-          retestEnabled: true,
+          action: 'recheck',
           itemIds: ['env.capture_path', 'env.output_device'],
         });
   }
@@ -332,10 +310,8 @@ function systemRow(
     conclusion = text('device.conclusion.system.silent');
   }
   return baseRow('system', state, conclusion, {
-    action: item.fix ? 'fix' : 'retest',
-    fix: item.fix ?? null,
-    retest: true,
-    retestEnabled: true,
+    action: state === 'ok' ? null : item.fix ? 'fix' : 'recheck',
+    fix: state === 'ok' ? null : (item.fix ?? null),
     itemIds: ['env.capture_path', 'env.output_device'],
   });
 }
@@ -360,8 +336,7 @@ function vmicRow(
   const path = find(items, 'env.vmic_path');
   if (speakOff) {
     return baseRow('vmic', 'ok', text('device.conclusion.vmic.off'), {
-      retest: false,
-      retestEnabled: false,
+      fact: text('device.fact.vmic.speak_off'),
       guidance: null,
       itemIds: ['env.vmic_driver', 'env.vmic_path'],
     });
@@ -374,11 +349,7 @@ function vmicRow(
     const pathIssue = !!path && path.state !== 'pass' && path.state !== 'na';
     if (vmicStatus.state === 'ready' && !pathIssue) {
       return baseRow('vmic', 'ok', text('device.conclusion.vmic.installed'), {
-        action: 'retest',
-        fix: null,
-        retest: true,
-        retestLabel: 'device.action.send_test_tone',
-        retestEnabled: true,
+        fact: text('device.fact.vmic.ready'),
         guidance: text('device.vmic.guidance'),
         itemIds: ['env.vmic_driver', 'env.vmic_path'],
       });
@@ -386,21 +357,17 @@ function vmicRow(
     if (vmicStatus.state === 'not_installed') {
       return baseRow('vmic', 'needs', text('device.conclusion.vmic.missing'), {
         action: 'fix',
-        fix: driver?.fix ?? { label: text('conclusion.fix'), action: 'driver_install' },
-        retest: true,
-        retestLabel: 'device.action.send_test_tone',
-        retestEnabled: false,
+        fact: text('device.fact.vmic.missing'),
+        fix: driver?.fix ?? { label: text('home.todo.action.install_driver'), action: 'driver_install' },
         guidance: null,
         itemIds: ['env.vmic_driver', 'env.vmic_path'],
       });
     }
     if (vmicStatus.state === 'driver_on_disk_not_visible') {
       return baseRow('vmic', 'needs', text('device.conclusion.vmic.restart'), {
-        action: driver?.fix ? 'fix' : 'retest',
+        action: driver?.fix ? 'fix' : 'recheck',
+        fact: text('device.fact.vmic.restart'),
         fix: driver?.fix ?? null,
-        retest: true,
-        retestLabel: 'device.action.send_test_tone',
-        retestEnabled: false,
         guidance: null,
         itemIds: ['env.vmic_driver', 'env.vmic_path'],
       });
@@ -409,37 +376,36 @@ function vmicRow(
   if (!driver || driver.reason === 'speak_off') {
     return running
       ? baseRow('vmic', 'waiting', '', {
-          retest: true,
-          retestEnabled: false,
-          retestLabel: 'device.action.send_test_tone',
           itemIds: ['env.vmic_driver', 'env.vmic_path'],
         })
       : baseRow('vmic', 'unknown', text('device.conclusion.vmic.unknown'), {
-          action: 'retest',
-          retest: true,
-          retestEnabled: true,
-          retestLabel: 'device.action.retest',
+          action: 'recheck',
+          fact: text('device.fact.vmic.unknown'),
           itemIds: ['env.vmic_driver', 'env.vmic_path'],
         });
   }
-  const installed = driver.state === 'pass';
   let state: Exclude<CheckRowState, 'checking' | 'waiting'>;
   let conclusion: string;
+  let fact: string | null;
   if (driver.state === 'pass') {
     // 已装驱动但路径没写 = 需处理；与首页去重共用同一条判据。
     const pathIssue = vmicCheckShowsIssue(items);
     state = pathIssue ? 'needs' : 'ok';
     conclusion = pathIssue ? text('device.conclusion.vmic.not_written') : text('device.conclusion.vmic.installed');
-  } else if (driver.reason === 'driver_restart') {
+    fact = pathIssue ? text('device.fact.vmic.not_written') : text('device.fact.vmic.ready');
+  } else if (driver.reason === 'driver_restart' || driver.reason === 'need_restart_app') {
     state = 'needs';
     conclusion = text('device.conclusion.vmic.restart');
+    fact = text('device.fact.vmic.restart');
   } else if (driver.state === 'na') {
     // spec/ipc/04a:14：读失败 → 可重试，不冒充未安装。
     state = 'unknown';
     conclusion = text('device.conclusion.vmic.unknown');
+    fact = text('device.fact.vmic.unknown');
   } else {
     state = 'needs';
     conclusion = text('device.conclusion.vmic.missing');
+    fact = text('device.fact.vmic.missing');
   }
   const fix =
     driver.reason === 'driver_restart'
@@ -449,13 +415,21 @@ function vmicRow(
         : path?.state === 'fail'
           ? path.fix
           : null;
+  const action =
+    state === 'ok'
+      ? null
+      : driver.reason === 'need_restart_app'
+        ? 'restart'
+        : state === 'unknown'
+          ? 'recheck'
+          : fix
+            ? 'fix'
+            : 'recheck';
   return baseRow('vmic', state, conclusion, {
-    action: state === 'unknown' ? 'retest' : !installed && fix ? 'fix' : path?.state === 'fail' && fix ? 'fix' : 'retest',
-    fix,
-    retest: true,
-    retestLabel: state === 'unknown' ? 'device.action.retest' : 'device.action.send_test_tone',
-    retestEnabled: state === 'unknown' || (installed && path?.state !== 'fail'),
-    guidance: installed ? text('device.vmic.guidance') : null,
+    action,
+    fact,
+    fix: state === 'ok' ? null : fix,
+    guidance: state === 'ok' ? text('device.vmic.guidance') : null,
     itemIds: ['env.vmic_driver', 'env.vmic_path'],
   });
 }
@@ -506,17 +480,11 @@ function modelsRow(
   if (!localModelsRequired) {
     return baseRow('models', 'ok', '', {
       fact: text('device.fact.models.cloud'),
-      action: 'retest',
-      retest: true,
-      retestEnabled: true,
       itemIds: ['env.models'],
     });
   }
   if (downloadingLive) {
     return baseRow('models', 'progress', text('device.conclusion.models.downloading'), {
-      action: null,
-      retest: false,
-      retestEnabled: false,
       itemIds: ['env.models'],
     });
   }
@@ -530,19 +498,14 @@ function modelsRow(
     item?.reason !== 'load_failed'
   ) {
     return baseRow('models', 'ok', text('device.conclusion.models.ok'), {
-      action: 'retest',
-      retest: true,
-      retestEnabled: true,
       itemIds: ['env.models'],
     });
   }
   if (!item) {
     return running
-      ? baseRow('models', 'waiting', '', { retest: true, retestEnabled: false, itemIds: ['env.models'] })
+      ? baseRow('models', 'waiting', '', { itemIds: ['env.models'] })
       : baseRow('models', 'unknown', text('device.conclusion.models.unknown'), {
-          action: 'retest',
-          retest: true,
-          retestEnabled: true,
+          action: 'recheck',
           itemIds: ['env.models'],
         });
   }
@@ -572,7 +535,7 @@ function modelsRow(
       break;
     default:
       if (running) {
-        return baseRow('models', 'waiting', '', { retest: true, retestEnabled: true, itemIds: ['env.models'] });
+        return baseRow('models', 'waiting', '', { itemIds: ['env.models'] });
       }
       state = 'unknown';
       conclusion = text('device.conclusion.models.unknown');
@@ -581,10 +544,8 @@ function modelsRow(
   const noRetest = item.reason === 'downloading';
   return baseRow('models', state, conclusion, {
     // 下载中只报进度：这一行不给修复/重测动作，取消在模型页（spec/ipc/04:18）。
-    action: noRetest ? null : item.fix ? 'fix' : 'retest',
-    fix: noRetest ? null : (item.fix ?? null),
-    retest: !noRetest,
-    retestEnabled: true,
+    action: state === 'ok' || noRetest ? null : item.fix ? 'fix' : 'recheck',
+    fix: state === 'ok' || noRetest ? null : (item.fix ?? null),
     components: state === 'ok' ? [] : components,
     itemIds: ['env.models'],
   });
@@ -598,22 +559,16 @@ function translateRow(items: readonly CheckItem[], running: boolean): CheckRow {
     return baseRow('translate', 'needs', text('translate.service.unconfigured'), {
       action: 'fix',
       fix: item?.fix ?? setup?.fix ?? { label: text('conclusion.fix'), action: TRANSLATE_FIX_ACTION },
-      retest: false,
-      retestEnabled: false,
       itemIds: ['env.translate', 'setup.translate'],
     });
   }
   if (!item) {
     return running
       ? baseRow('translate', 'waiting', '', {
-          retest: true,
-          retestEnabled: false,
           itemIds: ['env.translate', 'setup.translate'],
         })
       : baseRow('translate', 'unknown', text('device.conclusion.translate.unknown'), {
-          action: 'retest',
-          retest: true,
-          retestEnabled: true,
+          action: 'recheck',
           itemIds: ['env.translate', 'setup.translate'],
         });
   }
@@ -624,22 +579,16 @@ function translateRow(items: readonly CheckItem[], running: boolean): CheckRow {
   } else if (state === 'unknown') {
     if (item.reason === 'cloud_untested') {
       return baseRow('translate', 'ok', text('device.conclusion.translate.ok'), {
-        retest: false,
-        retestEnabled: false,
         itemIds: ['env.translate', 'setup.translate'],
       });
     }
     if (running) {
       return baseRow('translate', 'waiting', '', {
-        retest: true,
-        retestEnabled: true,
         itemIds: ['env.translate', 'setup.translate'],
       });
     }
     return baseRow('translate', 'unknown', text('device.conclusion.translate.unknown'), {
-      action: 'retest',
-      retest: true,
-      retestEnabled: true,
+      action: 'recheck',
       itemIds: ['env.translate', 'setup.translate'],
     });
   } else if (item.reason === 'net_down') {
@@ -648,10 +597,8 @@ function translateRow(items: readonly CheckItem[], running: boolean): CheckRow {
     conclusion = text('device.conclusion.translate.bad');
   }
   return baseRow('translate', state, conclusion, {
-    action: item.fix ? 'fix' : 'retest',
-    fix: item.fix ?? null,
-    retest: true,
-    retestEnabled: true,
+    action: state === 'ok' ? null : item.fix ? 'fix' : 'recheck',
+    fix: state === 'ok' ? null : (item.fix ?? null),
     itemIds: ['env.translate', 'setup.translate'],
   });
 }
@@ -701,8 +648,6 @@ function permissionRow(items: readonly CheckItem[]): CheckRow {
     action,
     fact,
     fix,
-    retest: false,
-    retestEnabled: false,
     subrows,
     itemIds: [...permissionIds],
   });
@@ -723,9 +668,6 @@ function baseRow(
     fact: null,
     action: null,
     fix: null,
-    retest: false,
-    retestLabel: 'device.action.retest',
-    retestEnabled: false,
     guidance: null,
     subrows: [],
     components: [],
@@ -819,8 +761,6 @@ export function deriveDeviceChecks(input: DeviceChecksInput): CheckRow[] {
           conclusion: missingKeyText,
           action: 'fix',
           fix: row.fix ?? { label: text('conclusion.fix'), action: TRANSLATE_FIX_ACTION },
-          retest: false,
-          retestEnabled: false,
           fact: input.translateInline ?? missingKeyText,
         };
       } else if (row.state === 'ok' && isUnusable) {
@@ -831,21 +771,15 @@ export function deriveDeviceChecks(input: DeviceChecksInput): CheckRow[] {
           conclusion: text('device.conclusion.translate.bad'),
           action: 'fix',
           fix: row.fix ?? { label: text('conclusion.fix'), action: TRANSLATE_FIX_ACTION },
-          retest: true,
-          retestEnabled: true,
           fact: input.translateInline ?? unusableText,
         };
       } else if (wasNoKey && input.translateKind === 'in_use') {
         withFact = running
           ? baseRow('translate', 'waiting', '', {
-              retest: true,
-              retestEnabled: true,
               fact: input.translateInline ?? null,
               itemIds: ['env.translate', 'setup.translate'],
             })
           : baseRow('translate', 'ok', text('device.conclusion.translate.ok'), {
-              retest: true,
-              retestEnabled: true,
               fact: input.translateInline ?? null,
               itemIds: ['env.translate', 'setup.translate'],
             });
@@ -931,9 +865,6 @@ function todoAction(
     if (translateReason === 'local_unset' || translateReason === 'local_incomplete' || translateReason === 'cloud_text_incomplete') {
       return { actionLabel: text('home.todo.action.setup_ai'), actionKind: 'ai', route: 'settings/ai' };
     }
-    if (row.action === 'retest') {
-      return { actionLabel: text('home.todo.action.verify'), actionKind: 'retest', route: null };
-    }
     return { actionLabel: text('home.todo.action.fill_key'), actionKind: 'ai', route: 'settings/ai' };
   }
   if (row.key === 'models') {
@@ -942,9 +873,6 @@ function todoAction(
       actionKind: 'models',
       route: `settings?modal=models&focus=${modelsFocusTarget(models)}`,
     };
-  }
-  if (row.action === 'retest') {
-    return { actionLabel: text('home.todo.action.verify'), actionKind: 'retest', route: null };
   }
   if (row.key === 'vmic') {
     return {
@@ -983,8 +911,6 @@ export function deriveHomeReadiness(
   if (input.configState === 'failed' && !input.config) {
     const errRow = baseRow('translate', 'needs', text('device.conclusion.config_failed'), {
       action: 'recheck',
-      retest: true,
-      retestEnabled: true,
     });
     return {
       mode: 'todos',
@@ -1110,6 +1036,4 @@ export function deriveHomeReadiness(
 }
 
 /** 行内「重测」的文案：同传箱麦克风会出声，按 GF-1 叫「送出测试音」；其余叫「重测」。 */
-export function retestLabel(row: CheckRow): string {
-  return t(row.retestLabel as MessageKey);
-}
+export { };

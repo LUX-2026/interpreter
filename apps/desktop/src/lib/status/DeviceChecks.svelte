@@ -19,7 +19,6 @@
     deriveDeviceWarnings,
     deriveHomeReadiness,
     modelsFocusTarget,
-    retestLabel,
     type CheckRow,
     type HomeTodoItem,
   } from './deviceChecks';
@@ -169,8 +168,10 @@
 
   function startRetest(): void {
     if (selftest.running) return;
+    toneMessage = null;
+    toneShowGuide = false;
     void selftest.start('manual');
-    if (!speakOff && !vmicMissing) {
+    if (home?.config != null && !speakOff && !vmicMissing) {
       void runTestTone();
     }
   }
@@ -305,12 +306,15 @@
           type="button"
           class="action-btn"
           data-testid="home-ready-retest"
-          disabled={running}
+          disabled={running || toneBusy}
           onclick={startRetest}
         >
-          {t('home.ready.recheck')}
+          {running || toneBusy ? t('home.diag.test_tone_running') : t('home.ready.recheck')}
         </button>
       </div>
+      {#if toneMessage && !detailOpen}
+        <p class="diag-tone-msg m-0 mb-2" data-testid="home-ready-tone-msg" role="status" aria-live="polite">{toneMessage}</p>
+      {/if}
       <div class="ready-grid">
         <div class="ready-cell">
           <span class="cell-label">{t('home.ready.cell.audio')}</span>
@@ -393,32 +397,36 @@
     triggerTestId="checks-detail-trigger"
     contentTestId="checks-detail"
   >
-    <div class="diag-toolbar">
-      {#if readiness.mode !== 'ready'}
-        <button
-          type="button"
-          class="action-btn"
-          data-testid="diag-recheck-all"
-          disabled={running || toneBusy}
-          onclick={startRetest}
-        >
-          {toneBusy ? t('home.diag.test_tone_running') : t('home.ready.recheck')}
-        </button>
-      {/if}
-      <span class="diag-tone-msg" data-testid="diag-test-tone-result" role="status" aria-live="polite">
-        {toneMessage ?? t('home.diag.test_tone_hint')}
-      </span>
-      {#if toneShowGuide && navigate}
-        <button
-          type="button"
-          class="link"
-          data-testid="diag-test-tone-guide"
-          onclick={() => navigate('settings?section=more&focus=vmic')}
-        >
-          {t('home.diag.test_tone_guide')}
-        </button>
-      {/if}
-    </div>
+    {#if readiness.mode !== 'ready' || toneBusy || toneMessage !== null}
+      <div class="diag-toolbar">
+        {#if readiness.mode !== 'ready'}
+          <button
+            type="button"
+            class="action-btn"
+            data-testid="diag-recheck-all"
+            disabled={running || toneBusy}
+            onclick={startRetest}
+          >
+            {toneBusy ? t('home.diag.test_tone_running') : t('home.ready.recheck')}
+          </button>
+        {/if}
+        {#if toneBusy || toneMessage !== null}
+          <span class="diag-tone-msg" data-testid="diag-test-tone-result" role="status" aria-live="polite">
+            {toneMessage ?? t('home.diag.test_tone_running')}
+          </span>
+        {/if}
+        {#if toneShowGuide && navigate}
+          <button
+            type="button"
+            class="link"
+            data-testid="diag-test-tone-guide"
+            onclick={() => navigate('settings?section=more&focus=vmic')}
+          >
+            {t('home.diag.test_tone_guide')}
+          </button>
+        {/if}
+      </div>
+    {/if}
 
     <div class="mic-meter" data-testid="diag-mic-meter">
       <div class="mic-meter-head">
@@ -464,7 +472,7 @@
               <span class="status" data-testid="check-status-{row.key}">{row.status}</span>
             </span>
             <span class="action-cell">
-              {#if row.key === 'vmic' && row.state !== 'checking' && row.state !== 'waiting'}
+              {#if row.key === 'vmic' && row.state !== 'ok' && row.state !== 'checking' && row.state !== 'waiting'}
                 <button
                   type="button"
                   class="link"
@@ -502,21 +510,11 @@
                   disabled={running || selftest.busy !== null}
                   onclick={(e) => rowFix(row, e.currentTarget)}
                 >
-                  {t('conclusion.fix')}
+                  {row.fix?.label || t('conclusion.fix')}
                 </button>
               {:else if row.action === 'recheck'}
                 <button type="button" class="link" data-testid="check-recheck-{row.key}" disabled={running} onclick={startRetest}>
                   {t('conclusion.recheck')}
-                </button>
-              {:else if row.action === 'retest'}
-                <button
-                  type="button"
-                  class="link"
-                  data-testid="check-retest-{row.key}"
-                  disabled={running || !row.retestEnabled}
-                  onclick={startRetest}
-                >
-                  {retestLabel(row)}
                 </button>
               {/if}
             </span>

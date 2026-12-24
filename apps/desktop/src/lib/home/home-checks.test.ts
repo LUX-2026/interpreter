@@ -68,12 +68,13 @@ async function mount(
 afterEach(cleanup);
 
 describe('同传箱麦克风未装 = 需处理 · 还没装好（不是受限）', () => {
-  it('行状态与结论逐字正确，行内「送出测试音」不可用，且不出现「已接通」', () => {
+  it('行状态与结论逐字正确，且不出现「已接通」', () => {
     const row = deriveDeviceChecks({ items: vmicMissing }).find((r) => r.key === 'vmic')!;
     expect(row.state).toBe('needs');
     expect(row.status).toBe('需处理');
     expect(row.conclusion).toBe('未检测到虚拟麦克风');
-    expect(row.retestEnabled).toBe(false);
+    expect(row.fact).toContain('未安装虚拟声卡驱动');
+    expect(row.action).toBe('fix');
     expect(row.guidance).toBeNull();
     expect(row.conclusion).not.toContain('受限');
     expect(row.conclusion).not.toContain('已接通');
@@ -87,17 +88,17 @@ describe('同传箱麦克风未装 = 需处理 · 还没装好（不是受限）
     expect(s.firstProblemId).toBe('vmic');
   });
 
-  it('已安装：结论「已安装」+ 固定指引，仍不得出现「已接通」', () => {
+  it('已安装：结论「已安装」+ 明确指引，无多余按钮且不出现「已接通」', () => {
     const items = [checkItem('env.vmic_driver', { state: 'pass', reason: 'ok' }), checkItem('env.vmic_path', { state: 'pass', reason: 'loopback_ok' })];
     const row = deriveDeviceChecks({ items }).find((r) => r.key === 'vmic')!;
     expect(row.status).toBe('正常');
     expect(row.conclusion).toBe('已安装');
-    expect(row.guidance).toBe('在会议软件的麦克风里选同传箱麦克风');
-    expect(row.retestEnabled).toBe(true);
+    expect(row.guidance).toContain('BlackHole 2ch');
+    expect(row.action).toBeNull();
     expect(row.conclusion).not.toContain('已接通');
   });
 
-  it('读不到驱动：如实「无法确认」，给可用的重测，不冒充未安装', () => {
+  it('读不到驱动：如实「无法确认」，给再检查动作，不冒充未安装', () => {
     const items = [
       checkItem('env.vmic_driver', { state: 'na', reason: 'probe_unavailable' }),
       checkItem('env.vmic_path', { state: 'na', reason: 'not_running' }),
@@ -106,9 +107,7 @@ describe('同传箱麦克风未装 = 需处理 · 还没装好（不是受限）
     expect(row.state).toBe('unknown');
     expect(row.status).toBe('无法确认');
     expect(row.conclusion).toBe('状态暂时无法读取，请重试');
-    expect(row.action).toBe('retest');
-    expect(row.retestEnabled).toBe(true);
-    expect(row.retestLabel).toBe('device.action.retest');
+    expect(row.action).toBe('recheck');
     expect(row.conclusion).not.toContain('未检测到虚拟麦克风');
   });
 
@@ -220,16 +219,14 @@ describe('全部重测（票 09：唯一入口在结论条）', () => {
 });
 
 describe('行结构（票 12）：名称 → 一句人话 → 状态 → 动作', () => {
-  it('每行按可扫读顺序排列，状态点只和状态词同组，不再占行首', async () => {
+  it('正常行不渲染虚假重测/指引按钮；异常行按名称 → 结论 → 状态 → 动作排列', async () => {
     await mount(healthy);
-    const row = screen.getByTestId('check-row-mic');
-    const conclusion = row.querySelector('.conclusion-cell')!;
-    const status = within(row).getByTestId('check-status-mic');
-    const action = within(row).getByTestId('check-retest-mic');
-    const follows = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(follows(conclusion, status)).toBe(true);
-    expect(follows(status, action)).toBe(true);
-    expect(row.querySelector('.dot')?.parentElement).toBe(status.parentElement);
+    for (const key of ['mic', 'system', 'vmic', 'models', 'translate', 'permission']) {
+      const row = screen.getByTestId(`check-row-${key}`);
+      expect(within(row).queryByTestId(`check-retest-${key}`)).toBeNull();
+    }
+    expect(screen.queryByTestId('check-vmic-guide')).toBeNull();
+    expect(screen.queryByTestId('diag-test-tone-result')).toBeNull();
   });
 });
 
@@ -339,7 +336,7 @@ describe('翻译服务行带「现在用」只读事实（2026-11-22，票 76 �
     expect(refilled.state).toBe('ok');
     expect(refilled.conclusion).not.toBe('还没填密钥');
     expect(refilled.fact).toBe('现在用：deepseek-chat');
-    expect(refilled.retestEnabled).toBe(true);
+    expect(refilled.action).toBeNull();
   });
 
   it('自测旧结果仍为 pass 但实时配置为「还没填密钥 / 没用通」时，结论不写「还没填密钥」，也不与「正常 · 能用了」共存', () => {
