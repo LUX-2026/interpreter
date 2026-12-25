@@ -327,6 +327,18 @@ export class OverlayStore {
     this.bump();
   }
   final(e: FinalEvent): void {
+    // 云端预定稿 SubtitleFinal 与 SpeakActor 的 ConfirmRequest 异步并发到达：
+    // 若当前句已在确认窗等待用户处理，不得让随后到达的 SubtitleFinal 清空 confirm 或把未发送句提前移出固定区。
+    if (e.chain === 'speak' && this.confirm !== null && this.confirm.id === e.id) {
+      this.mineModel.confirm(
+        e.id,
+        e.raw || this.confirm.raw,
+        e.translated ?? this.confirm.translated,
+      );
+      this.mineRev += 1;
+      this.bump();
+      return;
+    }
     this.model.final(e, this.clock());
     this.mineModel.final(e);
     if (e.chain === 'listen') this.onNamesStale?.();

@@ -618,8 +618,8 @@ async fn dual_lane_drafts_finals_and_interrupt_share_origin_per_turn() {
     let script = Script::new(vec![
         setup_complete(),
         input("你好"),
-        output("Hello"),
         input("，世界。"),
+        output("Hello."),
         input("半句"),
         output("half"),
         interrupted(),
@@ -669,7 +669,7 @@ async fn dual_lane_drafts_finals_and_interrupt_share_origin_per_turn() {
             (
                 0,
                 "你好，世界。".to_owned(),
-                Some("Hello".to_owned()),
+                Some("Hello.".to_owned()),
                 false
             ),
             // 卡 20：打断时在途句照常定稿并标 interrupted，不整句丢弃。
@@ -1050,12 +1050,13 @@ async fn rotation_waits_for_sentence_boundary_and_covers_all_speech_once() {
     let first = Script::new(vec![
         setup_complete(),
         input("前半句"),
-        output("first half"),
+        output("first"),
         go_away(),
         Step::Pending,
         input("继续"),
         Step::Pending,
         input("。"),
+        output(" half."),
         Step::Pending,
         Step::Pending,
         Step::Pending,
@@ -1067,8 +1068,8 @@ async fn rotation_waits_for_sentence_boundary_and_covers_all_speech_once() {
         Step::Pending,
         Step::Pending,
         input("后半句"),
-        output("second half"),
         input("。"),
+        output("second half."),
         Step::Pending,
         Step::Pending,
         Step::Pending,
@@ -1088,7 +1089,7 @@ async fn rotation_waits_for_sentence_boundary_and_covers_all_speech_once() {
     rt.tick(3).await; // 旧会话句末定稿；同 tick 的空闲点才切换
     assert_eq!(
         finals(&events),
-        vec![(0, "前半句继续。".to_owned(), Some("first half".to_owned()))],
+        vec![(0, "前半句继续。".to_owned(), Some("first half.".to_owned()))],
         "切换必须发生在旧段定稿之后，而不是句中"
     );
 
@@ -1099,8 +1100,8 @@ async fn rotation_waits_for_sentence_boundary_and_covers_all_speech_once() {
     assert_eq!(
         finals(&events),
         vec![
-            (0, "前半句继续。".to_owned(), Some("first half".to_owned())),
-            (1, "后半句。".to_owned(), Some("second half".to_owned())),
+            (0, "前半句继续。".to_owned(), Some("first half.".to_owned())),
+            (1, "后半句。".to_owned(), Some("second half.".to_owned())),
         ],
         "两段字幕必须合起来覆盖全部语音，无缺无重"
     );
@@ -1751,8 +1752,8 @@ async fn forced_switch_keeps_reading_the_old_tail_so_the_sentence_is_not_split()
         Step::Pending,
         Step::Pending,
         input("新句"),
-        output("new"),
         input("。"),
+        output("new."),
         Step::Pending,
         Step::Pending,
         Step::Pending,
@@ -1784,7 +1785,7 @@ async fn forced_switch_keeps_reading_the_old_tail_so_the_sentence_is_not_split()
         finals(&events),
         vec![
             (0, "话续尾字。".to_owned(), None),
-            (1, "新句。".to_owned(), Some("new".to_owned())),
+            (1, "新句。".to_owned(), Some("new.".to_owned())),
         ],
         "新旧段不得重号、不得丢字"
     );

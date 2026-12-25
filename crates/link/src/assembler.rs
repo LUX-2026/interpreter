@@ -452,9 +452,12 @@ impl Assembler {
     fn text(&mut self, lane: Lane, chunk: &str, now_ms: u64) -> Vec<Update> {
         let mut out: Vec<Update> = self.append(lane, chunk, now_ms).into_iter().collect();
         // 标点判句是 Gemini 规则；豆包的 `*Response` 只是一片，带句号也不能定稿（票 25）。
-        // 必须原文与译文都已有内容时才凭标点定稿，避免译文先带句号到达时把原文空置、导致迟到的原文被拆到下一行。
-        let both_ready =
-            !self.turn.source.trim().is_empty() && !self.turn.translation.trim().is_empty();
+        // 必须原文与译文都已有内容且译文已收句时才凭标点定稿：
+        // 1) 避免译文先带句号到达时把原文空置、导致迟到原文被拆到下一行；
+        // 2) 避免原文先带句号到达时把才吐到一半的译文拦腰截断、后半句译文落到空白原文的新行。
+        let both_ready = !self.turn.source.trim().is_empty()
+            && !self.turn.translation.trim().is_empty()
+            && ends_sentence(&self.turn.translation);
         if self.dialect == SentenceDialect::Gemini && ends_sentence(chunk) && both_ready {
             out.extend(self.turn_complete());
         }
@@ -739,6 +742,44 @@ mod tests {
             d2.iter().any(|u| matches!(u, Update::Final(_))),
             "原文到达后双路齐备，同一 origin 一起定稿"
         );
+        assert_eq!(a.origin(), 1);
+    }
+
+    #[test]
+    fn source_punctuation_waits_for_translation_sentence_end_before_finalizing() {
+        let mut a = Assembler::with_identity();
+        let d1 = a.on_event(
+            &ServerEvent::OutputTranscription(
+                "You're healthy, you can wear a single sleeve".into(),
+            ),
+            0,
+        );
+        assert!(d1.iter().all(|u| matches!(u, Update::Draft(_))));
+        let d2 = a.on_event(
+            &ServerEvent::InputTranscription("身体好,穿单袖都不能。".into()),
+            0,
+        );
+        assert!(
+            d2.iter().all(|u| matches!(u, Update::Draft(_))),
+            "译文尚未收句时原文标点不得提前截断定稿"
+        );
+        assert_eq!(a.origin(), 0);
+        let d3 = a.on_event(
+            &ServerEvent::OutputTranscription(" and still not be able to.".into()),
+            0,
+        );
+        let finals: Vec<_> = d3
+            .iter()
+            .filter_map(|u| match u {
+                Update::Final(f) => Some((f.lane, f.text.as_str())),
+                _ => None,
+            })
+            .collect();
+        assert!(finals.contains(&(Lane::Source, "身体好,穿单袖都不能。")));
+        assert!(finals.contains(&(
+            Lane::Translation,
+            "You're healthy, you can wear a single sleeve and still not be able to."
+        )));
         assert_eq!(a.origin(), 1);
     }
 
