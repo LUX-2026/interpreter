@@ -431,12 +431,12 @@
     await openMainRoute();
   }
 
-  async function configureLink(): Promise<void> {
-    if (link.listenScheme === 'cloud' || link.speakScheme === 'cloud') {
+  async function configureLink(method?: 'cloud' | 'text' | 'local'): Promise<void> {
+    if (method === 'cloud' || (!method && (link.listenScheme === 'cloud' || link.speakScheme === 'cloud'))) {
       if (await runQuickCmd('cmd.window.cloud')) close();
       return;
     }
-    if (link.listenScheme === 'text' || link.speakScheme === 'text') {
+    if (method === 'text' || (!method && (link.listenScheme === 'text' || link.speakScheme === 'text'))) {
       await openMainRoute('settings/ai');
       return;
     }
@@ -666,7 +666,7 @@
   onSetLinkProvider={(next) => void setLinkProvider(next)}
   onSetLinkMode={(next) => void setLinkMode(next)}
   onConfirmLinkConsent={(direction, provider, scheme) => void confirmLinkConsent(direction, provider, scheme)}
-  onConfigureLink={() => void configureLink()}
+  onConfigureLink={(method) => void configureLink(method)}
   {listenSource}
   onSetListenSource={(next) => void setListenSource(next)}
   onSetRoomMic={(uid) => void setRoomMic(uid)}

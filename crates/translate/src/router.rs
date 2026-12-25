@@ -1138,6 +1138,10 @@ impl Translator for RoutedTranslator {
     fn warm(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move { self.router.warm(self.task).await })
     }
+
+    fn handles_retries(&self) -> bool {
+        true
+    }
 }
 
 /// 流式调用上下文（`None` = 普通非流式）。

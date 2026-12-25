@@ -1332,15 +1332,14 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
         listen.clone(),
     ];
     let mut speak_pipeline: Option<Arc<SpeakPipeline>> = None;
-    // 票 10：两个方向始终挂生命周期（空槽也挂），运行中切云端才可能按需建腿。
+    // 票 10：两个方向始终挂生命周期（空槽也挂），运行中切云端才可能按需建腿；
+    // 在下方 `bind_with` 完成前暂不 `configure(&cfg)`，避免首条 `Live`/`Degraded` 丢失。
     let cloud_listen = Arc::new(CloudLifecycle::new(Arc::clone(&cloud), Direction::Listen));
-    cloud_listen.configure(&cfg);
-    handles.push(cloud_listen as Arc<dyn PipelineHandle>);
+    handles.push(Arc::clone(&cloud_listen) as Arc<dyn PipelineHandle>);
     // 15b：发言方向独立会话。`CloudLifecycle` 按 `link.speak.scheme` + 告知独立启停，
     // 停止旁听不影响它，反之亦然。
     let cloud_speak = Arc::new(CloudLifecycle::new(Arc::clone(&cloud), Direction::Speak));
-    cloud_speak.configure(&cfg);
-    handles.push(cloud_speak as Arc<dyn PipelineHandle>);
+    handles.push(Arc::clone(&cloud_speak) as Arc<dyn PipelineHandle>);
     handles.push(pass_life);
     handles.push(Arc::clone(&self_rec) as Arc<dyn PipelineHandle>);
     handles
@@ -1461,6 +1460,9 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
         .listen
         .bind_with(Arc::clone(&cloud_bindings) as Arc<dyn CloudSlotBinder>);
     cloud.speak.bind_with(cloud_bindings);
+    // 出口就绪后再按首份配置启停云腿，确保首条 Live/Degraded 必达订阅者。
+    cloud_listen.configure(&cfg);
+    cloud_speak.configure(&cfg);
     // 「重试云端」（票 06）/ 发言降级行的「重试」：命令层经槽取**当前**腿。
     let _ = state.services().cloud.set(Arc::clone(&cloud.listen));
     let _ = state.services().cloud_speak.set(Arc::clone(&cloud.speak));

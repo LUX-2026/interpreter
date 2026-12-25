@@ -2429,6 +2429,7 @@ impl Actor {
         self.room_events = None;
         self.room_gen = self.room_gen.wrapping_add(1);
         self.recent_system.clear();
+        self.cloud_ingest.reset();
         self.held_room.clear();
         self.released_room.clear();
         self.last_system_voice_at_ms = None;
@@ -2617,6 +2618,7 @@ impl Actor {
         self.active_aec = false;
         self.active_trim_mic = false;
         self.recent_system.clear();
+        self.cloud_ingest.reset();
         self.held_room.clear();
         self.released_room.clear();
         self.last_system_voice_at_ms = None;
@@ -5695,6 +5697,7 @@ impl Actor {
         self.held_room.clear();
         self.released_room.clear();
         self.recent_system.clear();
+        self.cloud_ingest.reset();
         self.last_system_voice_at_ms = None;
         self.room_hold_gen = self.room_hold_gen.wrapping_add(1);
         self.clear_spill();

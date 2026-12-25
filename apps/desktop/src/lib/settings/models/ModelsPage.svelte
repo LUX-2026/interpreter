@@ -304,7 +304,9 @@
     }
     checkFeedback = { ...checkFeedback, [row.id]: 'checking' };
     const ok = await run(() => onCheck(row.id));
-    if (ok) {
+    await tick();
+    const latest = groups.flatMap((g) => g.rows).find((r) => r.id === row.id);
+    if (ok && latest?.status === 'ready') {
       checkFeedback = { ...checkFeedback, [row.id]: 'ok' };
       announce(tf('settings.models.check_ok', { name: row.name }));
     } else {

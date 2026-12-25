@@ -179,7 +179,7 @@
     onSetLinkMode?: (next: string) => void;
     /** 首次告知确认（provider 记账；scheme=cloud 时同时切该方向）。 */
     onConfirmLinkConsent?: (direction: 'listen' | 'speak', provider: Provider, scheme: Scheme | null) => void;
-    onConfigureLink?: () => void;
+    onConfigureLink?: (method?: 'cloud' | 'text' | 'local') => void;
     onSetSpeakMode: (mode: 'off' | 'hold' | 'auto') => void;
     /** 票 76：打开常用语列表（设置二级页）。 */
     onOpenPhrases?: () => void;

@@ -194,9 +194,8 @@ impl ListenVoice for EngineListenVoice {
             lang: lang.clone(),
             speed: Some(voice_speed),
         };
-        let is_system =
-            synth.pipeline_engine(&probe_req) == Some(ptt_tts::engine::EngineId::System);
-        let req_speed = if is_system && rate > 1.005 {
+        let has_engine = synth.pipeline_engine(&probe_req).is_some();
+        let req_speed = if has_engine && rate > 1.005 {
             (voice_speed * rate).clamp(0.5, 2.5)
         } else {
             voice_speed

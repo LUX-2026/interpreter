@@ -998,6 +998,7 @@ export function deriveHomeReadiness(
         (m) => isRequiredPlanModel(m, ttsNeeded) && m.status !== 'ready' && !isModelDownloading(m) && !!m.job?.failure,
       );
       if (failedRow?.job?.failure) {
+        const isReinstallOnly = failedRow.job.failure.kind === 'reinstall';
         todos.push({
           key,
           row,
@@ -1007,13 +1008,13 @@ export function deriveHomeReadiness(
             reason: failedRow.job.failure.message,
           }),
           whyMatters: text('home.todo.why.models_failed'),
-          actionLabel: text('home.todo.action.retry'),
+          actionLabel: text(isReinstallOnly ? 'home.todo.action.models_page' : 'home.todo.action.retry'),
           actionKind: 'models',
           route: `settings?modal=models&focus=model-${failedRow.id}`,
-          secondaryLabel: text('home.todo.action.models_page'),
-          secondaryKind: 'models_page',
-          secondaryRoute: `settings?modal=models&focus=model-${failedRow.id}`,
-          failedModelId: failedRow.id,
+          secondaryLabel: isReinstallOnly ? null : text('home.todo.action.models_page'),
+          secondaryKind: isReinstallOnly ? null : 'models_page',
+          secondaryRoute: isReinstallOnly ? null : `settings?modal=models&focus=model-${failedRow.id}`,
+          failedModelId: isReinstallOnly ? null : failedRow.id,
           progressPercent: null,
         });
         continue;

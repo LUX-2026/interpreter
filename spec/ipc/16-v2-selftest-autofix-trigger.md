@@ -7,7 +7,7 @@
 | `selftest_fix.id` | 触发 | 动作 | 结果表达 |
 |---|---|---|---|
 | `listen_resume` | 旁听被**系统/故障**暂停 | `listen_resume`（`SessionCore.listen_paused_by_system`） | `done:true`，「旁听已自动继续」，进 `selftest_done.fixes[]` |
-| `models_repair` | 语音模型缺失/损坏（`models_broken` 前） | `ipc_models::repair_required_models`：重新备齐当前档位必需模型，**后台下载、不等完成**；无应用数据目录（全内存装配）= 不修、不碰网络 | 已开始 → `done:false`「正在自动重新下载语音模型」，阶段④记 `warn`（准备中，还差一步），**不进 `fixes[]`**；没能开始（磁盘不够…）→ 仍报 `models_broken` |
+| `models_repair` | **仅手动/引导触发**下语音模型缺失/损坏（`models_broken` 前）；自动触发跳过修复、直接报 `models_broken` | `ipc_models::repair_required_models`：重新备齐当前档位必需模型，**后台下载、不等完成**；无应用数据目录（全内存装配）= 不修、不碰网络 | 已开始 → `done:false`「正在自动重新下载语音模型」，阶段④记 `warn`（准备中，还差一步），**不进 `fixes[]`**；没能开始（磁盘不够…）→ 仍报 `models_broken` |
 | `net_retry` | 翻译联通失败（仅 `Down`；`E_TR_AUTH`/`E_TR_QUOTA` 不是网络问题，不重试） | 最多 3 次：`translate_route_reset` → 间隔 1 秒 → 翻译往返；受整体 30 秒时限约束 | 成功 → `done:true`「网络已自动重连」；3 次都失败 → `net_down` |
 | `device_fallback_notice` | 所选（固定）麦克风被拔掉、应用已回落到别的设备 | 只**通知**（`DeviceManager::mic_fallback()` 的只读事实）；**不由自测主动切换设备** | `done:true`「已自动改用 {device}（原来的「{old}」被拔掉了）」；原设备回来后**不自动改回**，`can_revert:true` 给 [改回] |
 

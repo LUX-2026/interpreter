@@ -71,7 +71,8 @@
   onMount(() => {
     void loadModels(true);
     let disposed = false;
-    let unlisten: (() => void) | null = null;
+    let unlistenPlayback: (() => void) | null = null;
+    let unlistenSpeakFailed: (() => void) | null = null;
     if (events.playback?.listen) {
       void events.playback
         .listen((e) => {
@@ -82,13 +83,28 @@
         })
         .then((fn) => {
           if (disposed) fn();
-          else unlisten = fn;
+          else unlistenPlayback = fn;
+        })
+        .catch(() => {});
+    }
+    if (events.speakFailed?.listen) {
+      void events.speakFailed
+        .listen((e) => {
+          const data = e.payload?.data;
+          if (playingKey !== null && (data?.utt_id === 999999999 || data?.utt_id === undefined)) {
+            playingKey = null;
+          }
+        })
+        .then((fn) => {
+          if (disposed) fn();
+          else unlistenSpeakFailed = fn;
         })
         .catch(() => {});
     }
     return () => {
       disposed = true;
-      unlisten?.();
+      unlistenPlayback?.();
+      unlistenSpeakFailed?.();
     };
   });
 

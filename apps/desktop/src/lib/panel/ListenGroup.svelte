@@ -71,7 +71,7 @@
     onSetLinkProvider?: (next: Provider) => void;
     onSetLinkMode?: (next: string) => void;
     onConfirmLinkConsent?: (provider: Provider, scheme: Scheme | null) => void;
-    onConfigureLink?: () => void;
+    onConfigureLink?: (method?: MethodScheme) => void;
     /** 会话进行中（票 10）：方案类控件（`link.*`）照常可切，写「切换在下一句生效」；只有 `perf.*` 仍需重开应用。 */
     sessionRunning?: boolean;
     /** 听源（ADR-0023 / 票 A4）：与首页同一份 `link.listen.*`；null = 独立测试壳不渲染。 */
@@ -221,7 +221,7 @@
       onProvider={(next) => onSetLinkProvider?.(next)}
       onMode={(next) => onSetLinkMode?.(next)}
       onConfirm={(provider, scheme) => onConfirmLinkConsent?.(provider, scheme)}
-      onConfigure={() => onConfigureLink?.()}
+      onConfigure={(method) => onConfigureLink?.(method)}
       onRetryStatus={onRetryCloudStatus}
       {sessionRunning}
       compact

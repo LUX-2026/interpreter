@@ -232,7 +232,7 @@
         return;
       }
       if (todo.failedModelId) {
-        void commands.modelsDownload([todo.failedModelId], null).catch((e) => {
+        void commands.modelsDownload([todo.failedModelId], null).then(unwrap).catch((e) => {
           home?.reportError(e);
         });
         return;

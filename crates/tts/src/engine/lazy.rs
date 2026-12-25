@@ -26,10 +26,8 @@ pub type LangCheck = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 struct State {
     engine: Option<Arc<dyn TtsEngine>>,
     last_used: Option<Instant>,
-    /// 最近一次加载失败的原因与时刻（T2）：让 `health()` 如实区分“还没加载”与“加载失败”。
-    /// 超过 [`RETRY_WINDOW`] 后重新回到“可重试”（`NotLoaded`），下次合成会再尝试加载。
-    /// 加载成功后清空；失败不是永久降级。
     last_failure: Option<(UnavailReason, Instant)>,
+    gen: u64,
 }
 
 /// 加载失败后 `health()` 报失败的窗口；到期允许路由器再次尝试（与 `RouterConfig::recover_after_ms`
@@ -56,6 +54,7 @@ impl LazyEngine {
                 engine: None,
                 last_used: None,
                 last_failure: None,
+                gen: 0,
             }),
             load_lock: Mutex::new(()),
         }
@@ -76,6 +75,7 @@ impl LazyEngine {
     /// 丢弃已加载模型（参考音等配置变化后调用：下次使用按新配置重载）。
     pub fn invalidate(&self) {
         let mut st = lock(&self.state);
+        st.gen = st.gen.wrapping_add(1);
         st.engine = None;
         st.last_failure = None;
     }
@@ -106,27 +106,35 @@ impl LazyEngine {
             .load_lock
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        {
+        for _ in 0..2 {
+            let load_gen = {
+                let mut st = lock(&self.state);
+                if let Some(e) = st.engine.clone() {
+                    st.last_used = Some(Instant::now());
+                    return Ok(e);
+                }
+                st.gen
+            };
+            let res = (self.loader)();
             let mut st = lock(&self.state);
-            if let Some(e) = st.engine.clone() {
-                st.last_used = Some(Instant::now());
-                return Ok(e);
+            if st.gen != load_gen {
+                // 加载期间发生 invalidate()：丢弃过期引擎/失败态，按新代际重试一次。
+                continue;
             }
+            return match res {
+                Ok(e) => {
+                    st.engine = Some(Arc::clone(&e));
+                    st.last_used = Some(Instant::now());
+                    st.last_failure = None;
+                    Ok(e)
+                }
+                Err(err) => {
+                    st.last_failure = Some((err.reason(), Instant::now()));
+                    Err(err)
+                }
+            };
         }
-        let res = (self.loader)();
-        let mut st = lock(&self.state);
-        match res {
-            Ok(e) => {
-                st.engine = Some(Arc::clone(&e));
-                st.last_used = Some(Instant::now());
-                st.last_failure = None;
-                Ok(e)
-            }
-            Err(err) => {
-                st.last_failure = Some((err.reason(), Instant::now()));
-                Err(err)
-            }
-        }
+        (self.loader)()
     }
 }
 

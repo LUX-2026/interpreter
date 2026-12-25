@@ -57,6 +57,7 @@
   const clone = (v: LocalConfigDraft): LocalConfigDraft => ({ ...v });
   // 初值只作占位；打开时由 `$effect` 从 `initial` 播种，避免把父级快照固定成组件初值。
   let draft = $state<LocalConfigDraft>({ providerId: 'ollama', baseUrl: '', model: '', sysmtFallback: true });
+  let stagedPatches = $state<Array<{ path: string; value: unknown; rowId?: string }>>([]);
   let localError = $state<MessageKey | null>(null);
   let response = $state<TranslateResponseInfo | null>(null);
   let testState = $state<'idle' | 'running' | 'ok' | 'fail'>('idle');
@@ -87,6 +88,7 @@
     wasOpen = true;
     lastInitialKey = key;
     draft = clone(initial);
+    stagedPatches = [];
     localError = null;
     testState = 'idle';
     testReason = '';
@@ -96,7 +98,33 @@
 
   const provider = $derived(providerById(draft.providerId) ?? null);
   const entry = $derived(backendEntry(view, draft.providerId));
-  const dirty = $derived(JSON.stringify(draft) !== JSON.stringify(initial));
+  const dirty = $derived(
+    JSON.stringify(draft) !== JSON.stringify(initial) || stagedPatches.length > 0,
+  );
+  const stagedView = $derived.by((): ConfigView | null => {
+    if (!view) return view;
+    let next: Record<string, unknown> = { ...(view as Record<string, unknown>) };
+    for (const item of stagedPatches) {
+      const voice = (next.voice && typeof next.voice === 'object' ? next.voice : {}) as Record<string, unknown>;
+      const listen = (next.listen && typeof next.listen === 'object' ? next.listen : {}) as Record<string, unknown>;
+      const vad = (listen.vad && typeof listen.vad === 'object' ? listen.vad : {}) as Record<string, unknown>;
+      if (item.path === 'voice' && item.value && typeof item.value === 'object') {
+        next = { ...next, voice: { ...voice, ...(item.value as Record<string, unknown>) } };
+      } else if (item.path === 'voice.speed' && typeof item.value === 'number') {
+        next = { ...next, voice: { ...voice, speed: item.value } };
+      } else if (item.path === 'listen.vad.response_speed' && typeof item.value === 'string') {
+        next = { ...next, listen: { ...listen, vad: { ...vad, response_speed: item.value } } };
+      } else if (item.path === 'listen.vad.subtitle_density' && typeof item.value === 'string') {
+        next = { ...next, listen: { ...listen, vad: { ...vad, subtitle_density: item.value } } };
+      }
+    }
+    return next as ConfigView;
+  });
+
+  async function stageSpeechPatch(path: string, value: unknown, rowId?: string): Promise<boolean> {
+    stagedPatches = [...stagedPatches.filter((p) => p.path !== path), { path, value, rowId }];
+    return true;
+  }
   const canProbe = $derived(provider?.local === true);
   const canPickModel = $derived(provider !== null && modelListKind(provider.kind) !== null);
   const responseText = $derived.by(() => {
@@ -159,10 +187,18 @@
     }
   }
 
-  function save() {
+  async function save() {
     const problem = validateLocalDraft(draft);
     localError = problem;
     if (problem) return;
+    if (patch && stagedPatches.length > 0) {
+      const pending = [...stagedPatches];
+      for (const item of pending) {
+        const ok = await patch(item.path, item.value, item.rowId);
+        if (ok === false) return;
+      }
+      stagedPatches = [];
+    }
     onsave(clone(draft));
   }
 
@@ -325,7 +361,7 @@
   {/if}
 
   {#if patch}
-    <LocalSpeechSection {view} {ready} {patch} {onOpenModels} {modelsEpoch} />
+    <LocalSpeechSection view={stagedView} {ready} patch={stageSpeechPatch} {onOpenModels} {modelsEpoch} />
   {/if}
 
   {#if onOpenModels}

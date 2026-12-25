@@ -22,6 +22,13 @@ pub(super) struct CloudIngest {
     preroll: std::collections::VecDeque<f32>,
 }
 
+impl CloudIngest {
+    pub(super) fn reset(&mut self) {
+        self.preroll.clear();
+        self.active_until_ms = None;
+    }
+}
+
 const SILENCE_PEAK_THRESHOLD: f32 = 0.002;
 const SILENCE_HANGOVER_MS: u64 = 3_000;
 const PREROLL_SAMPLES: usize = 3_200;

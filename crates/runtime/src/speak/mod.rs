@@ -4445,8 +4445,8 @@ impl Actor {
                     }
                     return;
                 }
-                self.pending = None;
-                self.corr_pending = correction_prefix;
+                let had_pending = self.pending.take().is_some();
+                self.corr_pending = correction_prefix || had_pending;
                 self.tr_src = text.clone();
                 self.tr_attempts = 0;
                 self.same_lang_utt = None;
@@ -4911,7 +4911,7 @@ impl Actor {
             Some(b) => (b.tr_attempts, b.dst.is_some()),
             None => (self.tr_attempts, self.pending.is_some()),
         };
-        let reset_first = attempts > 0 || has_pending;
+        let reset_first = attempts > 0 || has_pending || self.corr_pending;
         tokio::spawn(async move {
             let t0 = tokio::time::Instant::now();
             let sink = ActorSink {
