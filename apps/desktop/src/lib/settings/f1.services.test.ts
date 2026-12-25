@@ -19,6 +19,7 @@ describe('normRow', () => {
       languages: [],
       voice_slots: [],
       in_use_slots: [],
+      has_alt_mirror: false,
       ...base,
     });
     expect(normRow({ id: 'x', name: 'n', size_bytes: 1, status: 'weird' as never, note: '', ...base }).status).toBe('missing');

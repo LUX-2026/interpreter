@@ -1993,6 +1993,8 @@ export type ModelRowDto = {
 	voice_slots?: string[],
 	/**  当前实际生效的声音槽（该模型在用）。 */
 	in_use_slots?: string[],
+	/**  是否有多个可用下载镜像（决定失败时是否提示“换镜像”）。 */
+	has_alt_mirror?: boolean,
 };
 
 /**  模型从哪来：已在数据目录 / 随包资源里有（复制即可）/ 需要下载。 */

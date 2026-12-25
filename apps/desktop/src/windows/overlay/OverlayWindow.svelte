@@ -56,9 +56,21 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
   const PHASE_LABEL = { idle: 'status.idle', listening: 'status.listening', translating: 'status.translating', speaking: 'status.speaking' } as const;
   const phaseWord = $derived(t(PHASE_LABEL[qs?.tray?.phase ?? 'idle']));
   const defaultInput = $derived(qs?.tray?.default_input ?? null);
-  const modelBanner = $derived.by(() => { const b = qs?.tray?.banner; return b?.kind === 'model' ? b : null; });
   const linkView = $derived(quick ? quick.settings.link : link);
   let liveLink = $state<RuntimeLinkState>({});
+  const fallbackLocal = $derived(quick ? quick.settings.fallbackLocal : true);
+  const cloudDegrades = $derived(store.cloudDegradeList);
+  const modelBanner = $derived.by(() => {
+    const b = qs?.tray?.banner;
+    if (b?.kind !== 'model') return null;
+    if (linkView.listenScheme === 'cloud') {
+      const listenDegradedToLocal =
+        (liveLink.listen?.phase === 'degraded' && fallbackLocal) ||
+        (cloudDegrades.some((d) => d.direction === 'listen') && fallbackLocal);
+      if (!listenDegradedToLocal) return null;
+    }
+    return b;
+  });
   $effect(() => {
     const init = (qs?.tray as { link_states?: RuntimeLinkState } | null)?.link_states ?? (quick as { initialLiveLink?: RuntimeLinkState } | undefined)?.initialLiveLink;
     if (!init) return;
@@ -119,8 +131,6 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
   const rowShow = (want: SubtitleShow, thisRow: 'listen' | 'speak') => (translateBroken && thisRow === 'listen' ? 'orig' : want);
   const finalCount = $derived(store.streamRows.filter((r) => r.stage === 'final').length);
 
-  const cloudDegrades = $derived(store.cloudDegradeList);
-  const fallbackLocal = $derived(quick ? quick.settings.fallbackLocal : true);
   const geminiAuth = $derived(quick?.settings.geminiAuth ?? 'adc');
   const provider = $derived(quick ? quick.settings.link.provider : 'gemini');
   const view = $derived(store.view);
@@ -215,6 +225,16 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
     }
     return '';
   });
+  const collapsedTape = $derived.by(() => {
+    const parts: string[] = [];
+    for (let i = streamRows.length - 1; i >= 0 && parts.length < 5; i -= 1) {
+      const r = streamRows[i];
+      if (!r || r.unrecognized) continue;
+      const raw = (r.transText !== '' ? r.transText : r.rawText).replace(/\s+/g, ' ').trim();
+      if (raw !== '') parts.unshift(raw);
+    }
+    return parts.join('  ·  ');
+  });
 
   let prevDisplayOpen = false;
   $effect(() => {
@@ -256,16 +276,74 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
   $effect(() => { untrack(() => reveal.reset()); });
   let popoverOpen = $state(false);
   const collapsedSpeak = $derived(collapsed && !barMode && (store.confirm !== null || mine.utt !== null || chains.speak !== 'idle'));
+  interface CollapsedBlocker {
+    kind: 'perm' | 'cloud' | 'model' | 'degraded';
+    text: string;
+    actionLabel: string;
+    run: () => void;
+  }
+  const collapsedBlocker = $derived.by((): CollapsedBlocker | null => {
+    if (!collapsed || barMode) return null;
+    if (permRestricted) {
+      const label = t(
+        restrictedAction === 'capture_failed'
+          ? 'quick.health.btn.recheck'
+          : restrictedAction === 'stale_perm'
+            ? 'perm.restart_action'
+            : 'overlay.restricted.action',
+      );
+      return {
+        kind: 'perm',
+        text: t(restrictedLineKey),
+        actionLabel: label,
+        run: () => {
+          if (restrictedAction === 'capture_failed') run('cmd.listen.recheck');
+          else if (restrictedAction === 'stale_perm') {
+            void commands.appRestart().catch((e) => {
+              quick?.controller.toasts.push(errorText(e as AppErrorDto), { tone: 'warn' });
+            });
+          } else {
+            void quick?.controller.openPermSettings(restrictedAction);
+          }
+        },
+      };
+    }
+    if (cloudDegrades.length > 0) {
+      return {
+        kind: 'cloud',
+        text: t('overlay.collapsed.blocker_cloud'),
+        actionLabel: t('overlay.collapsed.blocker_cloud_action'),
+        run: () => void commands.quickOpenMain('settings?section=link-cloud'),
+      };
+    }
+    if (modelBanner) {
+      return {
+        kind: 'model',
+        text: t('overlay.empty.model_missing'),
+        actionLabel: modelBanner.action.label,
+        run: () => run(modelBanner.action.cmd),
+      };
+    }
+    if (degraded) {
+      return {
+        kind: 'degraded',
+        text: degraded,
+        actionLabel: t('common.retry'),
+        run: () => void retryConnect(),
+      };
+    }
+    return null;
+  });
 
   $effect(() => { const c = modelCfg; untrack(() => store.setCfg(c)); });
   $effect(() => {
     const c = collapsed;
     if (barMode) return;
-    // 收起态出现发言控件时按内容高度撑开窗口，避免被 72px 固定高度裁掉。
-    void collapsedSpeak; void store.notice; void store.busy; void store.undoWindow; void store.mine; void store.confirm;
+    // 收起态出现发言控件或阻断提示条时按内容高度撑开窗口，避免被 72px 固定高度裁掉。
+    void collapsedSpeak; void collapsedBlocker; void store.notice; void store.busy; void store.undoWindow; void store.mine; void store.confirm;
     untrack(() => void svelteTick().then(() => {
       let h: number | undefined;
-      if (c && collapsedSpeak && shellEl) {
+      if (c && (collapsedSpeak || collapsedBlocker !== null) && shellEl) {
         const measured = Math.ceil(shellEl.scrollHeight);
         if (measured > 0) h = measured;
       }
@@ -437,11 +515,19 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
     const onSummaryLayout = () => { summaryRevision += 1; };
     shellEl?.addEventListener('summary-layout', onSummaryLayout);
     const ro = typeof ResizeObserver !== 'undefined' && shellEl ? new ResizeObserver((es) => {
-      width = measuredWidth(es[0]);
-      const box = Array.isArray(es[0]?.borderBoxSize) ? es[0].borderBoxSize[0] : es[0]?.borderBoxSize;
-      height = typeof box?.blockSize === 'number' ? box.blockSize : (es[0]?.contentRect?.height ?? 0);
+      for (const entry of es) {
+        if (!entry.target || entry.target === shellEl) {
+          width = measuredWidth(entry);
+          const box = Array.isArray(entry.borderBoxSize) ? entry.borderBoxSize[0] : entry.borderBoxSize;
+          height = typeof box?.blockSize === 'number' ? box.blockSize : (entry.contentRect?.height ?? 0);
+        } else if (entry.target === listEl && follow.following && listEl) {
+          const last = streamRows[streamRows.length - 1];
+          follow.pin(listEl, last?.stage === 'draft');
+        }
+      }
     }) : null;
     if (ro && shellEl) ro.observe(shellEl);
+    if (ro && listEl) ro.observe(listEl);
     return () => {
       store.announce = null; store.onNamesStale = null; disposed = true;
       detachQuick?.(); detachConfig?.(); detachOverlay?.(); detachPill?.(); detachReveal?.();
@@ -477,12 +563,12 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
     <TopBar text={latestText} tone={pill.state.tone} statusText={pill.state.text} copied={barCopied} fontSize={cfg.barFont} {hotkeys} oncopy={() => void copyBar()} onsettings={() => void quick?.controller.navigate('settings/overlay')} onhide={() => void hideOverlay()} />
   {:else}
     <OverlayTopBar
-      bind:chrome pillState={pill.state} announce={pill.announce} {collapsed} {latestText} {hotkeys}
+      bind:chrome pillState={pill.state} announce={pill.announce} {collapsed} latestText={collapsed ? collapsedTape : latestText} {hotkeys}
       {listenActive} {schemeLabel} phaseLine={store.phaseLine.text} {phaseWord}
       translateOn={translateEffective} voiceOn={!!quick && quick.settings.listenVoice} {minutesOn} {aiConfigured} recordOn={pill.rec}
       narrow={width > 0 && width < 620} switchesIdle={topbarIdle} statusTone={topTone}
       sceneName={qs?.sceneName ?? null} sceneFlash={qs?.flashScene ?? false} {displayOpen}
-      unreadCount={store.unread.count} {show} fontSize={cfg.fontSize} opacity={cfg.opacity} {quick}
+      unreadCount={store.unread.count} {show} fontSize={cfg.fontSize} opacity={cfg.opacity} voiceVolume={quick?.settings.voiceVolume ?? 1} {quick}
       minutesBadge={!minutesOn && listenState !== 'off' && !(narrowForBadge || (midForBadge && pill.rec)) ? store.minutesBadge : null}
       slots={topSlots} failedCount={mine.failedRows.length}
       onHide={() => void hideOverlay()} onExpand={() => void quick?.settings.setCollapsed(false)}
@@ -572,6 +658,18 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
       {/if}
     </div>
   {/if}
+  {#if collapsed && !barMode && collapsedBlocker}
+    <div class="collapsed-blocker" data-testid="collapsed-blocker" data-kind={collapsedBlocker.kind} role="status">
+      <span class="collapsed-blocker-dot" aria-hidden="true"></span>
+      <span class="collapsed-blocker-text" data-testid="collapsed-blocker-text">{collapsedBlocker.text}</span>
+      <button
+        type="button"
+        class="collapsed-blocker-action"
+        data-testid="collapsed-blocker-action"
+        onclick={collapsedBlocker.run}
+      >{collapsedBlocker.actionLabel}</button>
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -579,4 +677,43 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
   .shell.compact { padding-top: 6px; padding-bottom: 6px; gap: 4px; }
   .shell.collapsed, .shell.bar { padding-top: 4px; padding-bottom: 4px; }
   .collapsed-speak { display: flex; flex-direction: column; gap: 4px; }
+  .collapsed-blocker {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    margin-top: 4px;
+    border-radius: var(--hud-r-sm);
+    background: var(--hud-warn-soft);
+    border: 1px solid var(--hud-line);
+    color: var(--hud-ink);
+    font-size: var(--hud-fs-2xs);
+    min-width: 0;
+  }
+  .collapsed-blocker-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--hud-warn);
+    flex: none;
+  }
+  .collapsed-blocker-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .collapsed-blocker-action {
+    flex: none;
+    border: 1px solid var(--hud-line);
+    border-radius: var(--hud-r-sm);
+    background: var(--hud-fill-faint);
+    color: var(--hud-ink);
+    font-size: var(--hud-fs-2xs);
+    padding: 2px 8px;
+    cursor: pointer;
+  }
+  .collapsed-blocker-action:hover { background: var(--hud-hover); }
+  .collapsed-blocker-action:active { background: var(--hud-active); }
 </style>

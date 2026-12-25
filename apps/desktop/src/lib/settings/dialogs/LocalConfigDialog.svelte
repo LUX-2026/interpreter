@@ -13,10 +13,11 @@
   import { providerById, showsEndpoint } from '../ai/providers';
   import { backendEntry } from '../ai/logic';
   import type { AiServices, LocalLlmProbe, TranslateResponseInfo } from '../ai/types';
-  import type { ConfigView } from '../types';
+  import type { ConfigView, PatchFn } from '../types';
   import type { LocalConfigDraft } from '../page/translateSettings';
   import { localProviderOptions, validateLocalDraft } from '../page/translateSettings';
   import ConfigDialog from './ConfigDialog.svelte';
+  import LocalSpeechSection from './LocalSpeechSection.svelte';
 
   // 票 09：纯本地配置弹框。所有编辑只改本地草稿；点保存才由父级组一个 llm 补丁提交。
   // 测试连接 / 接口响应读的是**已保存**的配置；有未保存改动时先禁用测试，避免测到旧配置还说通过。
@@ -24,23 +25,31 @@
     open = $bindable(false),
     initial,
     view,
+    ready = true,
+    patch = undefined,
+    modelsEpoch = 0,
     services = realAiServices,
     langPair = undefined,
     saving = false,
     saveError = null,
     locked = false,
+    onOpenModels = undefined,
     onsave,
     onclose,
   }: {
     open?: boolean;
     initial: LocalConfigDraft;
     view: ConfigView | null;
+    ready?: boolean;
+    patch?: PatchFn;
+    modelsEpoch?: number;
     services?: AiServices;
     langPair?: string;
     saving?: boolean;
     saveError?: string | null;
     /** P2-15：会话中 llm.* 只读，保存禁用并说明「下次开始生效」。 */
     locked?: boolean;
+    onOpenModels?: () => void;
     onsave: (draft: LocalConfigDraft) => void;
     onclose: () => void;
   } = $props();
@@ -48,6 +57,7 @@
   const clone = (v: LocalConfigDraft): LocalConfigDraft => ({ ...v });
   // 初值只作占位；打开时由 `$effect` 从 `initial` 播种，避免把父级快照固定成组件初值。
   let draft = $state<LocalConfigDraft>({ providerId: 'ollama', baseUrl: '', model: '', sysmtFallback: true });
+  let stagedPatches = $state<Array<{ path: string; value: unknown; rowId?: string }>>([]);
   let localError = $state<MessageKey | null>(null);
   let response = $state<TranslateResponseInfo | null>(null);
   let testState = $state<'idle' | 'running' | 'ok' | 'fail'>('idle');
@@ -78,6 +88,7 @@
     wasOpen = true;
     lastInitialKey = key;
     draft = clone(initial);
+    stagedPatches = [];
     localError = null;
     testState = 'idle';
     testReason = '';
@@ -87,7 +98,33 @@
 
   const provider = $derived(providerById(draft.providerId) ?? null);
   const entry = $derived(backendEntry(view, draft.providerId));
-  const dirty = $derived(JSON.stringify(draft) !== JSON.stringify(initial));
+  const dirty = $derived(
+    JSON.stringify(draft) !== JSON.stringify(initial) || stagedPatches.length > 0,
+  );
+  const stagedView = $derived.by((): ConfigView | null => {
+    if (!view) return view;
+    let next: Record<string, unknown> = { ...(view as Record<string, unknown>) };
+    for (const item of stagedPatches) {
+      const voice = (next.voice && typeof next.voice === 'object' ? next.voice : {}) as Record<string, unknown>;
+      const listen = (next.listen && typeof next.listen === 'object' ? next.listen : {}) as Record<string, unknown>;
+      const vad = (listen.vad && typeof listen.vad === 'object' ? listen.vad : {}) as Record<string, unknown>;
+      if (item.path === 'voice' && item.value && typeof item.value === 'object') {
+        next = { ...next, voice: { ...voice, ...(item.value as Record<string, unknown>) } };
+      } else if (item.path === 'voice.speed' && typeof item.value === 'number') {
+        next = { ...next, voice: { ...voice, speed: item.value } };
+      } else if (item.path === 'listen.vad.response_speed' && typeof item.value === 'string') {
+        next = { ...next, listen: { ...listen, vad: { ...vad, response_speed: item.value } } };
+      } else if (item.path === 'listen.vad.subtitle_density' && typeof item.value === 'string') {
+        next = { ...next, listen: { ...listen, vad: { ...vad, subtitle_density: item.value } } };
+      }
+    }
+    return next as ConfigView;
+  });
+
+  async function stageSpeechPatch(path: string, value: unknown, rowId?: string): Promise<boolean> {
+    stagedPatches = [...stagedPatches.filter((p) => p.path !== path), { path, value, rowId }];
+    return true;
+  }
   const canProbe = $derived(provider?.local === true);
   const canPickModel = $derived(provider !== null && modelListKind(provider.kind) !== null);
   const responseText = $derived.by(() => {
@@ -150,10 +187,18 @@
     }
   }
 
-  function save() {
+  async function save() {
     const problem = validateLocalDraft(draft);
     localError = problem;
     if (problem) return;
+    if (patch && stagedPatches.length > 0) {
+      const pending = [...stagedPatches];
+      for (const item of pending) {
+        const ok = await patch(item.path, item.value, item.rowId);
+        if (ok === false) return;
+      }
+      stagedPatches = [];
+    }
     onsave(clone(draft));
   }
 
@@ -293,25 +338,44 @@
         onclick={runTest}
       >{t('settings.v3.row.test')}</Button>
     </SettingRow>
+
+    <SettingRow title={t('settings.v3.row.response')} testid="set-lang-response">
+      {#snippet descriptionSnippet()}
+        <span data-testid="set-lang-response-value">{responseText}</span>
+      {/snippet}
+    </SettingRow>
+
+    <SettingRow
+      title={t('settings.tr.sysmt_fallback.row')}
+      description={t('settings.tr.sysmt_fallback.desc')}
+      testid="set-translate-sysmt-fallback"
+      path="llm.local.system_mt_fallback"
+    >
+      <Switch
+        label={t('settings.tr.sysmt_fallback.row')}
+        checked={draft.sysmtFallback}
+        disabled={locked}
+        onchange={(v) => (draft.sysmtFallback = v)}
+      />
+    </SettingRow>
   {/if}
 
-  <SettingRow title={t('settings.v3.row.response')} testid="set-lang-response">
-    {#snippet descriptionSnippet()}
-      <span data-testid="set-lang-response-value">{responseText}</span>
-    {/snippet}
-  </SettingRow>
+  {#if patch}
+    <LocalSpeechSection view={stagedView} {ready} patch={stageSpeechPatch} {onOpenModels} {modelsEpoch} />
+  {/if}
 
-  <SettingRow
-    title={t('settings.tr.sysmt_fallback.row')}
-    description={t('settings.tr.sysmt_fallback.desc')}
-    testid="set-translate-sysmt-fallback"
-    path="llm.local.system_mt_fallback"
-  >
-    <Switch
-      label={t('settings.tr.sysmt_fallback.row')}
-      checked={draft.sysmtFallback}
-      disabled={locked}
-      onchange={(v) => (draft.sysmtFallback = v)}
-    />
-  </SettingRow>
+  {#if onOpenModels}
+    <SettingRow
+      title={t('settings.v3.more.models')}
+      description={t('settings.v3.local.models_desc')}
+      testid="set-local-models-entry"
+    >
+      <Button
+        size="sm"
+        variant="secondary"
+        data-testid="set-local-models-btn"
+        onclick={onOpenModels}
+      >{t('settings.v3.local.models_open')}</Button>
+    </SettingRow>
+  {/if}
 </ConfigDialog>

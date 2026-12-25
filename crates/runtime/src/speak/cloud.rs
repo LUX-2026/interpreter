@@ -95,25 +95,46 @@ impl Actor {
         self.cloud_capturing = true;
         self.mic_ready_sent = false;
         self.cloud_fed = false;
+        self.cloud_ptt_buf.clear();
         self.cloud_waiting = None;
         // P1-2：采集一开始就置「发言忙」，直通立即让路——不等 1s 按键守卫过期。
         if let Some(g) = self.deps.cloud_gate.as_ref() {
             g.set_capture(true);
         }
         self.notify(Notice::Capture(true));
+        self.notify(Notice::Phase(if self.cloud_live {
+            Phase::Locked
+        } else {
+            Phase::Capturing
+        }));
     }
 
     pub(super) fn stop_cloud_capture(&mut self) {
+        let was_live = self.cloud_live;
         self.cloud_live = false;
         if !self.cloud_capturing {
             return;
         }
         self.cloud_capturing = false;
+        let buffered = std::mem::take(&mut self.cloud_ptt_buf);
+        if !was_live {
+            if buffered.len() >= 1_600 {
+                if let Some(leg) = self.deps.cloud.as_ref() {
+                    leg.feed_audio(&buffered);
+                    // 松手后补 1200ms 静音尾帧，让云端服务端 VAD 稳定判定句末并触发译文/译音生成。
+                    let silence = vec![0_i16; 19_200];
+                    leg.feed_audio(&silence);
+                }
+            } else {
+                self.cloud_fed = false;
+            }
+        }
         if let Some(g) = self.deps.cloud_gate.as_ref() {
             // 译音还在播时 `active()` 仍为真，gate 自己维持忙直到本句播完。
             g.set_capture(false);
         }
         self.notify(Notice::Capture(false));
+        self.notify(Notice::Phase(self.st.phase));
     }
 
     /// 云端确认是否生效（票 79）：`speak.confirm` 只对单次路生效；live 按既有口径无确认窗口。
@@ -200,6 +221,7 @@ impl Actor {
 
     /// 停止云端采集并把这一轮所有暂存/确认状态清掉（静音、全停、会话结束用）。
     pub(super) fn abort_cloud_speak(&mut self) {
+        self.cloud_ptt_buf.clear();
         self.stop_cloud_capture();
         self.discard_cloud_voice();
     }
@@ -214,13 +236,24 @@ impl Actor {
             .iter()
             .map(|s| (s.clamp(-1.0, 1.0) * 32_767.0).round() as i16)
             .collect();
-        if !pcm.is_empty() {
-            leg.feed_audio(&pcm);
-            // 票 79：真的送出过音频才认这一轮定稿；建连/热身阶段的空回合不弹确认。
-            if self.cloud_capturing {
-                self.cloud_fed = true;
-            }
+        if pcm.is_empty() {
+            return;
         }
+        if self.cloud_capturing && !self.cloud_live {
+            // 按住/点按模式：先本地暂存，松手后再整句上送，防止说话中途被服务端 VAD 提前切句发送；
+            // 超过 60s 段上限时先冲刷前一段，避免丢弃后续录音（spec/audio-pipeline/01c-backpressure-speak.md:55）。
+            const MAX_PTT_SAMPLES: usize = 16_000 * 60;
+            if self.cloud_ptt_buf.len().saturating_add(pcm.len()) > MAX_PTT_SAMPLES
+                && !self.cloud_ptt_buf.is_empty()
+            {
+                let chunk = std::mem::take(&mut self.cloud_ptt_buf);
+                leg.feed_audio(&chunk);
+            }
+            self.cloud_ptt_buf.extend_from_slice(&pcm);
+            self.cloud_fed = true;
+            return;
+        }
+        leg.feed_audio(&pcm);
     }
 
     /// 云端一句定稿（由运行时桥从云腿 `subtitle_final{speak}` 转入）。

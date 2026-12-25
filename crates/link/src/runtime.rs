@@ -297,6 +297,8 @@ pub struct CloudRuntime {
     /// 供应商回报的 token 会话高水位（缺字段保持原值，不编造）。
     usage_in_tokens: u64,
     usage_out_tokens: u64,
+    /// 最近一次非静音云译音到达时间（ms），用于在 Gemini 省略 TurnComplete 时 600ms 后自动收尾 `trimmer.pending`。
+    last_voice_at: Option<u64>,
 }
 
 impl std::fmt::Debug for CloudRuntime {
@@ -420,6 +422,7 @@ impl CloudRuntime {
             uplink_samples: 0,
             usage_in_tokens: 0,
             usage_out_tokens: 0,
+            last_voice_at: None,
         }
     }
 
@@ -569,7 +572,11 @@ impl CloudRuntime {
             return;
         }
         if let Some(mut session) = self.session.take() {
-            let _ = session.send_audio_end().await;
+            let _ = tokio::time::timeout(
+                std::time::Duration::from_millis(400),
+                session.send_audio_end(),
+            )
+            .await;
         }
         self.abort_in_flight();
         self.prebuild = None;
@@ -630,7 +637,10 @@ impl CloudRuntime {
 
     /// 喂 16kHz mono `pcm_s16le`。只入队，不直接写 socket；由 `tick` 统一发送。
     pub fn feed_audio(&mut self, pcm_16k: &[i16]) {
-        if !matches!(self.phase, LinkPhase::Connecting | LinkPhase::Live) {
+        if !matches!(
+            self.phase,
+            LinkPhase::Connecting | LinkPhase::Live | LinkPhase::Reconnecting
+        ) {
             return;
         }
         self.buf.extend_from_slice(pcm_16k);
@@ -931,17 +941,19 @@ impl CloudRuntime {
             // 契约：voice_frame.seq 重连后从 0 重新计数（origin 相反，不清零）。
             self.trimmer.reset_seq();
             self.outbox.clear();
-        } else {
-            while let Some(chunk) = self.prebuf.pop_front() {
-                self.outbox.push_back(chunk);
-            }
-            self.prebuf_samples = 0;
         }
+        while let Some(chunk) = self.prebuf.pop_front() {
+            self.outbox.push_back(chunk);
+        }
+        self.prebuf_samples = 0;
         self.live_since = Some(now_ms);
         self.goaway = false;
         self.goaway_deadline_ms = None;
         self.connecting_since = None;
         self.last_audio_sent_at = None;
+        self.voice_utt = None;
+        let frames = self.trimmer.boundary(self.direction);
+        self.publish_frames(frames);
         self.reset_heartbeat(now_ms);
         self.set_phase(LinkPhase::Live, None);
         // fix-04：断线后的自动重建成功——在 `link_state{cloud,live}` 之后补一条恢复事实，
@@ -1113,6 +1125,14 @@ impl CloudRuntime {
         if !updates.is_empty() {
             self.last_text_at = None;
             self.apply_updates(updates, true);
+        } else if self
+            .last_voice_at
+            .is_some_and(|at| now_ms.saturating_sub(at) >= 600)
+        {
+            // Gemini 句末标点先定稿了文本但没发 TurnComplete 时，译音停流 600ms 后收尾 trimmer.pending，
+            // 否则最后一帧音频卡在 pending，导致 VoiceFrame(is_last=true) 永不发出、SpeakGate 永久卡住。
+            // 注意保留 self.voice_utt，确保同一句随后到达的迟到译音仍归属原 origin（spec/ipc/19-link-schemes.md:67）。
+            self.finish_voice();
         }
 
         // 5) 会话轮换：8 分钟（或服务端 goAway）预建下一会话。
@@ -1160,6 +1180,9 @@ impl CloudRuntime {
                     samples,
                     sample_rate,
                 } => {
+                    if samples.iter().any(|&s| s.unsigned_abs() > 16) {
+                        self.last_voice_at = Some(now_ms);
+                    }
                     // 豆包恒 None（未设置），回退到到达时刻的 origin，行为与既有实现一致。
                     let utt_id = Some(
                         self.voice_utt
@@ -1545,6 +1568,9 @@ impl CloudRuntime {
         self.prebuild_next_ping_at_ms = 0;
         // 新会话没收到旧会话在途的那块音频；在途草稿保留，由 1.5s 静音判句收尾。
         self.last_audio_sent_at = None;
+        self.voice_utt = None;
+        let frames = self.trimmer.boundary(self.direction);
+        self.publish_frames(frames);
         self.reset_heartbeat(now_ms);
     }
 
@@ -1589,11 +1615,11 @@ impl CloudRuntime {
                 samples,
                 sample_rate,
             } => {
-                // 与主会话同口径：Gemini 优先用当前译文的句标识，未设置时回退到切换时的在途 origin。
+                // 优先用旧会话切换时绑定的 forward_origin，避免新会话开口后把旧会话尾音错挂到新句 utt_id 上。
                 let utt_id = if self.dialect == SentenceDialect::Gemini {
-                    self.voice_utt
+                    tail.forward_origin
                         .map(u64::from)
-                        .or_else(|| tail.forward_origin.map(u64::from))
+                        .or_else(|| self.voice_utt.map(u64::from))
                 } else {
                     tail.forward_origin.map(u64::from)
                 };
@@ -1667,19 +1693,17 @@ impl CloudRuntime {
                     Lane::Translation => translation = Some(final_update.text),
                 }
             }
-            // 译文通道可能先于原文定稿（Gemini 按句末标点先出译文、译音与原文随后才到）：
-            // 此时原文为空，定稿仍以译文兜底，避免前端出现一条没有文字的原文行。
-            let raw = if source.is_empty() {
-                translation.clone().unwrap_or_default()
-            } else {
-                source
-            };
+            // 保持原文本意：即使服务端先给了译文而原文暂缺，也不把译文回填到原文栏。
+            let raw = source;
+            let saved_text_at = self.last_text_at;
             self.publish_final(origin, raw, translation, stable, interrupted);
             self.snapshot = TurnSnapshot::default();
             self.current_span = None;
             self.last_text_at = None;
             if end_voice {
                 self.finish_voice();
+            } else {
+                self.last_voice_at = self.last_voice_at.or(saved_text_at);
             }
         } else if let Some(origin) = cancel_origin {
             let stable = self.snapshot.stable_len;
@@ -1692,6 +1716,7 @@ impl CloudRuntime {
     }
 
     fn finish_voice(&mut self) {
+        self.last_voice_at = None;
         let frames = self.trimmer.boundary(self.direction);
         self.publish_frames(frames);
     }

@@ -19,13 +19,10 @@
     deriveDeviceWarnings,
     deriveHomeReadiness,
     modelsFocusTarget,
-    retestLabel,
     type CheckRow,
     type HomeTodoItem,
   } from './deviceChecks';
-  import { capabilityInput, deriveCapabilities } from './capabilities';
   import { deriveTranslateRealtime } from '$lib/settings/ai/logic';
-  import CapabilityCard from './CapabilityCard.svelte';
   import CloudUsage from './CloudUsage.svelte';
   import MicRoutingFacts from './MicRoutingFacts.svelte';
 
@@ -49,17 +46,10 @@
     onRetryMicRoutes?: (() => void) | undefined;
   } = $props();
 
-  const capRows = $derived(
-    deriveCapabilities(
-      capabilityInput(home?.capability ?? null, home?.config ?? null, selftest.result?.items ?? null),
-    ),
-  );
-  const stutter = $derived(home?.stutter ?? false);
-
   // 仅供 dev 截图脚本：?detail=open 把详情直接摆出来；生产构建里 DEV=false，不生效。
   const devParams = import.meta.env.DEV && typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
   let detailOpen = $state(devParams?.get('detail') === 'open');
-
+  const stutter = $derived(home?.stutter ?? false);
   function goPerf(): void {
     navigate?.('settings?section=more');
   }
@@ -123,9 +113,27 @@
 
   let toneBusy = $state(false);
   let toneMessage = $state<string | null>(null);
+  let toneShowGuide = $state(false);
+
+  const speakOff = $derived(
+    (home?.config as { speak?: { mode?: unknown } } | null | undefined)?.speak?.mode === 'off',
+  );
+  const vmicMissing = $derived(
+    home?.vmicStatus !== null && home?.vmicStatus !== undefined && home.vmicStatus.state !== 'ready',
+  );
 
   async function runTestTone(): Promise<void> {
     if (toneBusy) return;
+    toneShowGuide = false;
+    if (speakOff) {
+      toneMessage = t('home.diag.test_tone_speak_off');
+      return;
+    }
+    if (vmicMissing) {
+      toneMessage = t('home.diag.test_tone_no_device');
+      toneShowGuide = true;
+      return;
+    }
     toneBusy = true;
     toneMessage = null;
     try {
@@ -136,11 +144,14 @@
         toneMessage = tf('home.diag.test_tone_ok', { db: String(Math.round(r.peak_dbfs ?? -20)) });
       } else if (r.result === 'silent') {
         toneMessage = t('home.diag.test_tone_silent');
+        toneShowGuide = true;
       } else {
         toneMessage = t('home.diag.test_tone_no_device');
+        toneShowGuide = true;
       }
     } catch {
       toneMessage = t('home.diag.test_tone_fail');
+      toneShowGuide = true;
     } finally {
       toneBusy = false;
     }
@@ -148,7 +159,12 @@
 
   function startRetest(): void {
     if (selftest.running) return;
+    toneMessage = null;
+    toneShowGuide = false;
     void selftest.start('manual');
+    if (home?.config != null && !speakOff && !vmicMissing) {
+      void runTestTone();
+    }
   }
 
   async function restartApp(): Promise<void> {
@@ -182,6 +198,17 @@
     }
   }
 
+  function runTodoSecondary(todo: HomeTodoItem): void {
+    if (todo.secondaryKind === 'cancel_download') {
+      void commands.modelsCancel().catch((e) => {
+        home?.reportError(e);
+      });
+      return;
+    }
+    if (todo.secondaryRoute && navigate) {
+      navigate(todo.secondaryRoute);
+    }
+  }
   function rowFix(row: CheckRow, trigger: HTMLElement | null): void {
     void runFix(row.fix, `${row.key}:fix`, trigger);
   }
@@ -200,6 +227,16 @@
       return;
     }
     if (todo.actionKind === 'models') {
+      if (todo.row.state === 'progress' && todo.route && navigate) {
+        navigate(todo.route);
+        return;
+      }
+      if (todo.failedModelId) {
+        void commands.modelsDownload([todo.failedModelId], null).then(unwrap).catch((e) => {
+          home?.reportError(e);
+        });
+        return;
+      }
       if (todo.row.fix) {
         void runFix(todo.row.fix, `${todo.key}:fix`, trigger);
       } else if (todo.route && navigate) {
@@ -238,7 +275,7 @@
     </ul>
   {/if}
 
-  {#if readiness.mode === 'checking' && warnings.length === 0}
+  {#if readiness.mode === 'checking' && selftest.result === null && warnings.length === 0}
     <div class="ready-card" data-testid="home-checking-card">
       <div class="ready-head">
         <div class="ready-status">
@@ -247,25 +284,54 @@
         </div>
       </div>
     </div>
-  {:else if readiness.mode === 'ready' && warnings.length === 0}
+  {:else if (readiness.mode === 'ready' || (readiness.mode === 'checking' && selftest.result !== null)) && warnings.length === 0}
     <div class="ready-card" data-testid="home-ready-card">
       <div class="ready-head">
         <div class="ready-status">
-          <span class="ready-dot" aria-hidden="true"></span>
+          <span
+            class={running || toneBusy ? 'dot' : 'ready-dot'}
+            data-state={running || toneBusy ? 'checking' : undefined}
+            aria-hidden="true"
+          ></span>
           <span class="ready-title" data-testid="home-ready-title">
-            {runOn ? t('home.ready.title') : t('home.ready.title_paused')}
+            {running || toneBusy
+              ? t('device.progress.checking')
+              : runOn
+                ? t('home.ready.title')
+                : t('home.ready.title_paused')}
           </span>
         </div>
         <button
           type="button"
           class="action-btn"
           data-testid="home-ready-retest"
-          disabled={running}
+          disabled={running || toneBusy}
           onclick={startRetest}
         >
-          {t('home.ready.recheck')}
+          {running || toneBusy ? t('home.diag.test_tone_running') : t('home.ready.recheck')}
         </button>
       </div>
+      {#if toneMessage}
+        <div class="diag-toolbar mb-2">
+          <span
+            class="diag-tone-msg"
+            style:color={toneShowGuide ? 'var(--bad)' : undefined}
+            data-testid="home-ready-tone-msg"
+            role="status"
+            aria-live="polite"
+          >{toneMessage}</span>
+          {#if toneShowGuide && navigate}
+            <button
+              type="button"
+              class="link"
+              data-testid="diag-test-tone-guide"
+              onclick={() => navigate('settings?section=more&focus=vmic')}
+            >
+              {t('home.diag.test_tone_guide')}
+            </button>
+          {/if}
+        </div>
+      {/if}
       <div class="ready-grid">
         <div class="ready-cell">
           <span class="cell-label">{t('home.ready.cell.audio')}</span>
@@ -282,6 +348,36 @@
       </div>
     </div>
   {:else if readiness.todos.length > 0}
+    <div class="diag-toolbar mb-2">
+      <button
+        type="button"
+        class="action-btn"
+        data-testid="diag-recheck-all"
+        disabled={running || toneBusy}
+        onclick={startRetest}
+      >
+        {running || toneBusy ? t('home.diag.test_tone_running') : t('home.ready.recheck')}
+      </button>
+      {#if toneMessage}
+        <span
+          class="diag-tone-msg"
+          style:color={toneShowGuide ? 'var(--bad)' : undefined}
+          data-testid="diag-test-tone-result"
+          role="status"
+          aria-live="polite"
+        >{toneMessage}</span>
+      {/if}
+      {#if toneShowGuide && navigate}
+        <button
+          type="button"
+          class="link"
+          data-testid="diag-test-tone-guide"
+          onclick={() => navigate('settings?section=more&focus=vmic')}
+        >
+          {t('home.diag.test_tone_guide')}
+        </button>
+      {/if}
+    </div>
     <ul class="todo-list" data-testid="home-todo-list">
       {#each readiness.todos as todo (todo.key)}
         <li
@@ -314,7 +410,18 @@
               {/if}
             </div>
           </div>
-          {#if todo.row.state !== 'progress'}
+          <div class="todo-actions">
+            {#if todo.secondaryLabel}
+              <button
+                type="button"
+                class="action-btn"
+                data-testid="home-todo-secondary-{todo.key}"
+                disabled={running || selftest.busy !== null}
+                onclick={() => runTodoSecondary(todo)}
+              >
+                {todo.secondaryLabel}
+              </button>
+            {/if}
             <button
               type="button"
               class="action-btn primary-action"
@@ -324,10 +431,43 @@
             >
               {todo.actionLabel}
             </button>
-          {/if}
+          </div>
         </li>
       {/each}
     </ul>
+  {/if}
+
+  <div class="mic-meter" data-testid="diag-mic-meter">
+    <div class="mic-meter-head">
+      <span class="mic-meter-label">{t('home.diag.mic_level')}</span>
+      <span class="mic-meter-val">
+        {home?.voicedRecent ? t('home.diag.mic_voiced') : t('home.diag.mic_idle')}
+        {#if home?.micLevelDb != null}
+          · {Math.round(home.micLevelDb)} dBFS
+        {/if}
+      </span>
+    </div>
+    <div class="mic-meter-track" aria-hidden="true">
+      <div class="mic-meter-fill" style:width="{micPercent}%"></div>
+    </div>
+  </div>
+
+  <div class="diagnostics" data-testid="home-diagnostics">
+    <MicRoutingFacts
+      facts={home?.micRoutes ?? null}
+      loading={micRoutesLoading}
+      failed={micRoutesFailed}
+      onRetry={onRetryMicRoutes}
+    />
+    <LatencyCard config={home?.config ?? null} />
+  </div>
+
+  <CloudUsage />
+
+  {#if stutter}
+    <button type="button" class="link stutter" data-testid="stutter-hint" onclick={goPerf}>
+      {t('device.cap.stutter')}
+    </button>
   {/if}
 
   <CollapsibleSection
@@ -337,44 +477,6 @@
     triggerTestId="checks-detail-trigger"
     contentTestId="checks-detail"
   >
-    <div class="diag-toolbar">
-      <button
-        type="button"
-        class="action-btn"
-        data-testid="diag-recheck-all"
-        disabled={running}
-        onclick={startRetest}
-      >
-        {t('home.diag.recheck')}
-      </button>
-      <button
-        type="button"
-        class="action-btn"
-        data-testid="diag-test-tone"
-        disabled={toneBusy || running}
-        onclick={() => void runTestTone()}
-      >
-        {toneBusy ? t('home.diag.test_tone_running') : t('home.diag.test_tone')}
-      </button>
-      <span class="diag-tone-msg" data-testid="diag-test-tone-result" role="status" aria-live="polite">
-        {toneMessage ?? ''}
-      </span>
-    </div>
-
-    <div class="mic-meter" data-testid="diag-mic-meter">
-      <div class="mic-meter-head">
-        <span class="mic-meter-label">{t('home.diag.mic_level')}</span>
-        <span class="mic-meter-val">
-          {home?.voicedRecent ? t('home.diag.mic_voiced') : t('home.diag.mic_idle')}
-          {#if home?.micLevelDb != null}
-            · {Math.round(home.micLevelDb)} dBFS
-          {/if}
-        </span>
-      </div>
-      <div class="mic-meter-track" aria-hidden="true">
-        <div class="mic-meter-fill" style:width="{micPercent}%"></div>
-      </div>
-    </div>
 
     <ul class="rows">
       {#each rows as row (row.key)}
@@ -392,7 +494,9 @@
             </span>
             <span class="conclusion-cell">
               {#if row.state !== 'checking' && row.state !== 'waiting'}
-                <span class="conclusion" data-testid="check-conclusion-{row.key}">{row.conclusion}</span>
+                {#if row.state !== 'ok'}
+                  <span class="conclusion" data-testid="check-conclusion-{row.key}">{row.conclusion}</span>
+                {/if}
                 {#if row.components.length > 0}
                   <span class="components" data-testid="check-components-{row.key}">{row.components.join(' / ')}</span>
                 {/if}
@@ -403,7 +507,7 @@
               <span class="status" data-testid="check-status-{row.key}">{row.status}</span>
             </span>
             <span class="action-cell">
-              {#if row.key === 'vmic' && row.state !== 'checking' && row.state !== 'waiting'}
+              {#if row.key === 'vmic' && row.state !== 'ok' && row.state !== 'checking' && row.state !== 'waiting'}
                 <button
                   type="button"
                   class="link"
@@ -441,21 +545,11 @@
                   disabled={running || selftest.busy !== null}
                   onclick={(e) => rowFix(row, e.currentTarget)}
                 >
-                  {t('conclusion.fix')}
+                  {row.fix?.label || t('conclusion.fix')}
                 </button>
               {:else if row.action === 'recheck'}
                 <button type="button" class="link" data-testid="check-recheck-{row.key}" disabled={running} onclick={startRetest}>
                   {t('conclusion.recheck')}
-                </button>
-              {:else if row.action === 'retest'}
-                <button
-                  type="button"
-                  class="link"
-                  data-testid="check-retest-{row.key}"
-                  disabled={running || !row.retestEnabled}
-                  onclick={startRetest}
-                >
-                  {retestLabel(row)}
                 </button>
               {/if}
             </span>
@@ -499,35 +593,6 @@
         </li>
       {/each}
     </ul>
-
-    <div class="diagnostics" data-testid="home-diagnostics">
-      <MicRoutingFacts
-        facts={home?.micRoutes ?? null}
-        loading={micRoutesLoading}
-        failed={micRoutesFailed}
-        onRetry={onRetryMicRoutes}
-      />
-      <LatencyCard config={home?.config ?? null} />
-    </div>
-
-    <section class="cap" data-testid="capability-list" aria-labelledby="capability-title">
-      <h3 id="capability-title" class="sub-title">{t('device.cap.title')}</h3>
-      <ul class="caps">
-        {#each capRows as cap (cap.id)}
-          <li class="cap-item">
-            <CapabilityCard {cap} onEnable={home ? (patch) => void home.patchConfig(patch) : undefined} />
-          </li>
-        {/each}
-      </ul>
-    </section>
-
-    {#if stutter}
-      <button type="button" class="link stutter" data-testid="stutter-hint" onclick={goPerf}>
-        {t('device.cap.stutter')}
-      </button>
-    {/if}
-
-    <CloudUsage />
   </CollapsibleSection>
 </section>
 
@@ -705,6 +770,12 @@
   .action-btn:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
+  }
+  .todo-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
   }
   .action-btn.primary-action {
     border-color: var(--accent-primary);
@@ -954,31 +1025,6 @@
     margin-top: 2px;
     border-top: 1px solid var(--hairline);
     padding-top: 6px;
-  }
-  .cap {
-    margin-top: 12px;
-  }
-  .sub-title {
-    margin: 0 0 8px;
-    font-size: var(--fs-body);
-    font-weight: 600;
-    color: var(--ink-2);
-  }
-  .caps {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .cap-item {
-    min-width: 0;
-    padding: 6px 0;
-    border-top: 1px solid var(--hairline);
-  }
-  .cap-item:first-child {
-    border-top: none;
-    padding-top: 0;
   }
   .stutter {
     margin-top: 8px;

@@ -11,25 +11,12 @@
   import Slider from '$lib/components/Slider.svelte';
   import { VOICE_RANGES } from '../ranges';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
-  import ChevronDown from '@lucide/svelte/icons/chevron-down';
-  import Play from '@lucide/svelte/icons/play';
-  import Square from '@lucide/svelte/icons/square';
-  import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
   import { getPath, getString } from '../logic';
   import { commands, events, type AudioDevicesDto, type TapCapsDto } from '$lib/bindings';
   import { tauriQuickEvents } from '$lib/quick/api';
   import { unwrap } from '$lib/ipc';
   import { friendlyMessage } from '$lib/privacy/logic';
-  import {
-    preferenceArgs,
-    previewArgs,
-    resolveVoiceSlot,
-    voicePatch,
-    type VoiceItem,
-    type VoiceModelRow,
-    type VoiceSlotState,
-  } from '$lib/panel/voice-slots';
-  import VoicePicker from './VoicePicker.svelte';
+  import type { VoiceModelRow } from '$lib/panel/voice-slots';
   import {
     deviceLabel,
     deviceValue,
@@ -42,14 +29,12 @@
   import { realSubpageServices, type VmicStatusView } from '../subpages/services';
   import type { ConfigView, PatchFn } from '../types';
   import SettingRow from '../SettingRow.svelte';
-  import CollapsibleSection from '$lib/components/CollapsibleSection.svelte';
   import AutoOverrideField from '$lib/components/AutoOverrideField.svelte';
   import { effectiveTier, perfOverride, perfPatch, tierDefault, type PerfKey } from '../perf/logic';
   import { realAutoServices } from '../perf/services';
   import type { AutoTier, TierLetter } from '../perf/types';
   import { capabilitiesFor } from '$lib/link/capabilities';
   import { modeOf, readLinkConfig } from '$lib/link/scheme';
-  import { useSaveStates } from '../saveState.svelte';
   import LanCaptionsSettingsRow from '$lib/lan-captions/LanCaptionsSettingsRow.svelte';
   import AppScopeRow from './AppScopeRow.svelte';
   import SettingsGroupSection from './SettingsGroupSection.svelte';
@@ -68,13 +53,7 @@
     audioDevices = async () => unwrap(await commands.audioDevicesList()) ?? null,
     sharedDevices = undefined,
     modelsStatus = async () => unwrap(await commands.modelsStatus()) ?? [],
-    modelsSetPreference = async (slot: string, model: string) => unwrap(await commands.modelsSetPreference(slot, model)),
     modelsEpoch = 0,
-    voicePreview = async (args: { lang: 'zh' | 'en'; engine: string; voice: string | null }) =>
-      await commands.voicePreview(args.lang, args.engine, args.voice, null),
-    stopPlayback = async () => {
-      unwrap(await commands.stopPlayback());
-    },
   }: {
     part?: 'all' | 'devices' | 'tools' | 'about';
     view: ConfigView | null;
@@ -90,14 +69,10 @@
     audioDevices?: () => Promise<AudioDevicesDto | null>;
     sharedDevices?: AudioDevicesDto | null;
     modelsStatus?: () => Promise<VoiceModelRow[]>;
-    modelsSetPreference?: (slot: string, model: string) => Promise<VoiceModelRow[]>;
     modelsEpoch?: number;
-    voicePreview?: (args: { lang: 'zh' | 'en'; engine: string; voice: string | null }) => Promise<{ status: string; error?: { user_message?: string } } | void>;
-    stopPlayback?: () => Promise<void>;
   } = $props();
 
   const disabled = $derived(!ready);
-  const saves = useSaveStates();
   const TOOL_ENTRIES = [
     { id: 'models', title: 'settings.v3.more.models', route: 'settings?modal=models' },
     { id: 'shortcuts', title: 'settings.v3.more.shortcuts', route: 'settings?modal=keys' },
@@ -143,25 +118,6 @@
   const speakScheme = $derived(linkView.speakScheme);
   const speakMode = $derived(getString(view, 'speak.mode', 'off'));
   const speakActive = $derived(speakMode !== 'off');
-  const fallbackLocal = $derived(getPath(view, 'link.cloud.fallback_local') !== false);
-  const listenUsesTts = $derived(listenScheme === 'local' || listenScheme === 'text');
-  const speakUsesTts = $derived((speakScheme === 'local' || speakScheme === 'text') && speakActive);
-  const showLocalTts = $derived(listenUsesTts || speakUsesTts);
-  const ttsScopeBadge = $derived(
-    listenUsesTts && speakUsesTts
-      ? t('settings.scope.both_tts')
-      : listenUsesTts
-        ? t('settings.scope.listen_tts')
-        : speakUsesTts
-          ? t('settings.scope.speak_tts')
-          : undefined,
-  );
-  const showListenAsrTuning = $derived(listenScheme === 'local' || listenScheme === 'text' || fallbackLocal);
-  const listenAsrBadge = $derived(t('settings.scope.listen_only'));
-  const bothCloud = $derived(listenScheme === 'cloud' && speakScheme === 'cloud');
-  const hasCloudChannel = $derived(listenScheme === 'cloud' || (speakScheme === 'cloud' && speakActive));
-  const cloudProviderLabel = $derived(linkView.provider === 'doubao' ? t('scheme.provider.doubao') : t('scheme.provider.gemini'));
-  let localPipelineOpen = $state(false);
 
   // ---- 说话人区分精度（perf.diarization，主归属第 1 组「设备与声音」） ----
   let autoTierState = $state<AutoTier | null>(null);
@@ -241,7 +197,6 @@
   }
 
   let modelRows = $state<VoiceModelRow[]>([]);
-  let modelsPhase = $state<'loading' | 'ready' | 'failed'>('loading');
   let modelsSeq = 0;
   let modelsMounted = false;
   /** 活跃下载进度覆写：防止在途 `loadModels()` 返回陈旧快照把进度条冲回下载前状态。 */
@@ -256,17 +211,14 @@
     });
   }
 
-  async function loadModels(showLoading = false): Promise<void> {
+  async function loadModels(): Promise<void> {
     const seq = ++modelsSeq;
-    if (showLoading) modelsPhase = 'loading';
     try {
       const rows = await modelsStatus();
       if (seq !== modelsSeq) return;
       modelRows = applyProgressOverrides(rows ?? []);
-      modelsPhase = 'ready';
     } catch {
       if (seq !== modelsSeq) return;
-      modelsPhase = 'failed';
     }
   }
 
@@ -291,7 +243,7 @@
     }
     if (fp !== lastVoicePrefFingerprint) {
       lastVoicePrefFingerprint = fp;
-      void loadModels(false);
+      void loadModels();
     }
   });
 
@@ -309,7 +261,7 @@
           fetchedDevices = null;
         });
     }
-    void loadModels(true);
+    void loadModels();
     void probeTapCaps();
     void realAutoServices
       .autoTier()
@@ -346,7 +298,7 @@
             const rest = { ...progressOverrides };
             delete rest[data.model];
             progressOverrides = rest;
-            void loadModels(false);
+            void loadModels();
             return;
           }
           const nextState = data.state === 'verifying' ? 'verifying' : 'downloading';
@@ -368,36 +320,7 @@
         tauriQuickEvents.configChanged((p) => {
           const paths = p?.paths ?? [];
           if (paths.some((x) => x.startsWith('models.preferences') || x.startsWith('voice.'))) {
-            void loadModels(false);
-          }
-        }),
-      );
-    }
-    if (events.playback?.listen) {
-      bind(
-        events.playback.listen((e) => {
-          const data = e.payload?.data;
-          if (data?.utt_id === 999999999 && (data.state === 'end' || data.state === 'stopped')) {
-            playingKey = null;
-          }
-        }),
-      );
-    }
-    if (events.speakFailed?.listen) {
-      bind(
-        events.speakFailed.listen((e) => {
-          const data = e.payload?.data;
-          if (data?.utt_id !== 999999999) return;
-          const activeKey = playingKey;
-          playingKey = null;
-          if (activeKey) {
-            previewError = {
-              key: activeKey,
-              message:
-                data.code === 'E_DEVICE_LOST' || data.code === 'E_DEVICE_SAME'
-                  ? t('settings.voice.preview.failed')
-                  : t('voice.slot.preview_failed'),
-            };
+            void loadModels();
           }
         }),
       );
@@ -462,124 +385,7 @@
     }
   }
 
-  // ---- 朗读（票 23 / Item 264）：中文/英文声音选择器 + 试听 + 语速 / 追赶倍率 / 跳过旧句 ----
-  const zhSlot = $derived(resolveVoiceSlot({ lang: 'zh', config: view, rows: modelRows, phase: modelsPhase }));
-  const enSlot = $derived(resolveVoiceSlot({ lang: 'en', config: view, rows: modelRows, phase: modelsPhase }));
-
-  let pickerLang = $state<'zh' | 'en' | null>(null);
-  let pickerBusy = $state(false);
-  let pickerSlotError = $state<string | null>(null);
-  let playingKey = $state<string | null>(null);
-  let previewError = $state<{ key: string; message: string } | null>(null);
-
-  function openPicker(lang: 'zh' | 'en'): void {
-    pickerLang = lang;
-    pickerSlotError = null;
-    previewError = null;
-  }
-
-  async function selectVoiceItem(lang: 'zh' | 'en', item: VoiceItem | 'system'): Promise<void> {
-    const rowId = lang === 'zh' ? 'set-voice-zh' : 'set-voice-en';
-    pickerBusy = true;
-    pickerSlotError = null;
-    try {
-      if (item === 'system') {
-        const engineKey = lang === 'zh' ? 'zh_engine' : 'en_engine';
-        const ok = await patch('voice', { [engineKey]: 'system' }, rowId);
-        if (ok === false) {
-          pickerSlotError = t('voice.slot.save_failed');
-          return;
-        }
-        pickerLang = null;
-        return;
-      }
-      const row = modelRows.find((r) => r.id === item.model);
-      if (!row) {
-        pickerSlotError = t('voice.slot.save_failed');
-        return;
-      }
-      const args = preferenceArgs(lang, row);
-      const prevPref = getString(view, `models.preferences.${args.slot}`);
-      const prevRows = modelRows;
-      const runPref = async () => {
-        const updated = await modelsSetPreference(args.slot, args.model);
-        if (Array.isArray(updated)) {
-          modelRows = updated;
-          modelsPhase = 'ready';
-        }
-      };
-      if (saves) {
-        await saves.run(runPref, (e) => friendlyMessage(e), rowId);
-      } else {
-        await runPref();
-      }
-      const vp = voicePatch(lang, item);
-      let ok = false;
-      try {
-        ok = (await patch('voice', vp.voice as Record<string, unknown>, rowId)) !== false;
-      } catch (e) {
-        if (prevPref) {
-          try {
-            await modelsSetPreference(args.slot, prevPref);
-          } catch {
-            // best-effort rollback
-          }
-        }
-        modelRows = prevRows;
-        throw e;
-      }
-      if (!ok) {
-        if (prevPref) {
-          try {
-            await modelsSetPreference(args.slot, prevPref);
-          } catch {
-            // best-effort rollback
-          }
-        }
-        modelRows = prevRows;
-        pickerSlotError = t('voice.slot.save_failed');
-        return;
-      }
-      pickerLang = null;
-    } catch (e) {
-      pickerSlotError = friendlyMessage(e) || t('voice.slot.save_failed');
-    } finally {
-      pickerBusy = false;
-    }
-  }
-
-  async function startVoicePreview(
-    key: string,
-    target: { lang: 'zh' | 'en'; engine: string; voice: string | null },
-  ): Promise<void> {
-    previewError = null;
-    playingKey = key;
-    try {
-      const res = await voicePreview(target);
-      if (res && res.status === 'error') {
-        playingKey = null;
-        previewError = { key, message: res.error?.user_message ?? t('voice.slot.preview_failed') };
-      }
-    } catch {
-      playingKey = null;
-      previewError = { key, message: t('voice.slot.preview_failed') };
-    }
-  }
-
-  async function stopVoicePreview(): Promise<void> {
-    const key = playingKey;
-    try {
-      await stopPlayback();
-      playingKey = null;
-    } catch {
-      if (key) previewError = { key, message: t('voice.slot.preview_failed') };
-    }
-  }
-
-  function inlinePreviewKey(lang: 'zh' | 'en'): string {
-    return `inline:${lang}`;
-  }
-
+  // ---- 播放音量 / 追赶倍率 / 跳过旧句（全渠道公用） ----
   function flag(path: string, fallback = false): boolean {
     const v = getPath(view, path);
     return typeof v === 'boolean' ? v : fallback;
@@ -588,16 +394,10 @@
     const v = getPath(view, path);
     return typeof v === 'number' ? v : fallback;
   }
-  // 语速界面 0.8–1.3、步长 0.05；库里超出区间的旧值夹进区间显示，拖动中只改草稿、松手才写盘。
-  const speed = $derived(Math.min(1.3, Math.max(0.8, num('voice.speed', 1))));
-  let speedDraft = $state<number | null>(null);
-  const speedShown = $derived(speedDraft ?? speed);
   const volume = $derived(Math.min(1.5, Math.max(0, num('listen.voice_volume', 1))));
   let volumeDraft = $state<number | null>(null);
   const volumeShown = $derived(volumeDraft ?? volume);
   const skipOld = $derived(getPath(view, 'voice.catchup.skip_to_latest') !== false);
-  const responseSpeed = $derived((getPath(view, 'listen.vad.response_speed') as string) ?? 'balanced');
-  const subtitleDensity = $derived((getPath(view, 'listen.vad.subtitle_density') as string) ?? 'dense');
 
   // ---- 性能（票面口径：1 行，含两项设置 + 恢复推荐）----
   const share = $derived((getPath(view, 'perf.asr_share') as string) ?? 'auto');
@@ -659,7 +459,9 @@
         <div class="flex flex-col gap-2 pt-1">
           {#if installed && !showMicConfirm}
             <p class="m-0 text-small" style="color: var(--ink-2)" data-testid="set-more-mic-pick-hint">
-              {tf('vmic.pick_in_meeting', { name: micStatus.device_name || micStatus.display_name })}
+              {tf(autoDefaultInputOn ? 'vmic.pick_in_meeting_auto' : 'vmic.pick_in_meeting', {
+                name: micStatus.device_name || micStatus.display_name,
+              })}
             </p>
           {/if}
           {#if micStatus.selected_target_missing}
@@ -692,219 +494,23 @@
       {/if}
     {/snippet}
   </SettingRow>
-{/snippet}
-<!-- 票 23：朗读与旁听识别小节（按通道显隐 + 作用域角标；双 cloud 时收起并保留 [展开配置]） -->
-{#snippet localPipelineContent(forceShow: boolean)}
-  {#if forceShow || showLocalTts}
-    <div data-testid="set-more-readaloud">
-      <div class="flex items-center justify-between border-b border-[var(--line)] pb-1 pt-3 text-small font-medium" style="color: var(--ink-2)">
-        <span>{t('settings.v3.more.readaloud')}</span>
-        {#if onNavigate}
-          <Button size="sm" variant="ghost" data-testid="set-more-models-shortcut" onclick={() => onNavigate?.('settings?modal=models')}>
-            {t('settings.v3.devices.models_shortcut')}
-          </Button>
-        {/if}
-      </div>
 
-      {#if hasCloudChannel && !bothCloud}
-        <div class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--line)] bg-[var(--raised)] px-3 py-2 text-small text-[var(--ink-2)]" role="status" data-testid="set-more-readaloud-cloud-note">
-          <span>{tf('voice.picker.cloud_note', { provider: cloudProviderLabel })}</span>
-          {#if onNavigate}
-            <Button size="sm" variant="ghost" data-testid="set-more-readaloud-cloud-link" onclick={() => onNavigate?.('settings?section=link-cloud')}>
-              {t('voice.picker.cloud_link')}
-            </Button>
-          {/if}
-        </div>
-      {/if}
-
-      {#if !speakActive && (speakScheme === 'local' || speakScheme === 'text')}
-        <p class="m-0 pt-2 text-small text-[var(--ink-2)]" role="status" data-testid="set-more-readaloud-speak-off">
-          {t('voice.picker.speak_off_note')}
-        </p>
-      {/if}
-
-      {#snippet voiceSlotRow(lang: 'zh' | 'en', slot: VoiceSlotState, testid: string, path: string)}
-        {@const rowPreviewKey = inlinePreviewKey(lang)}
-        {@const isPlaying = playingKey === rowPreviewKey}
-        <SettingRow title={lang === 'zh' ? t('voice.slot.zh') : t('voice.slot.en')} scopeBadge={ttsScopeBadge} {testid} {path}>
-          <div class="flex flex-wrap items-center justify-end gap-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              {disabled}
-              class={slot.warning ? 'border-[var(--warn)]' : ''}
-              data-testid="{testid}-trigger"
-              onclick={() => openPicker(lang)}
-            >
-              {#if slot.warning}
-                <AlertTriangle size={13} class="text-[var(--warn)]" aria-hidden="true" />
-              {/if}
-              <span>{slot.label}</span>
-              <span class="text-[var(--ink-2)]">· {slot.engineLabel}</span>
-              <ChevronDown size={13} class="text-[var(--ink-2)]" aria-hidden="true" />
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              class="min-h-7 min-w-7 px-2"
-              disabled={disabled || !slot.canPreview || !slot.previewTarget}
-              aria-label={isPlaying ? t('voice.picker.stop_preview') : t('voice.slot.preview')}
-              data-testid="{testid}-preview"
-              onclick={() =>
-                void (isPlaying
-                  ? stopVoicePreview()
-                  : slot.previewTarget && startVoicePreview(rowPreviewKey, slot.previewTarget))}
-            >
-              {#if isPlaying}
-                <Square size={13} aria-hidden="true" />
-                <span>{t('voice.picker.stop_preview')}</span>
-              {:else}
-                <Play size={13} aria-hidden="true" />
-                <span>{t('voice.slot.preview')}</span>
-              {/if}
-            </Button>
-          </div>
-          {#snippet below()}
-            {#if slot.warning || previewError?.key === rowPreviewKey}
-              <div class="flex flex-col gap-1 pt-1">
-                {#if slot.warning}
-                  <div class="flex flex-wrap items-center gap-2 text-small text-[var(--warn)]" role="status" data-testid="{testid}-warning">
-                    <span>{slot.warning}</span>
-                    {#if slot.kind === 'failed'}
-                      <Button size="sm" variant="ghost" onclick={() => void loadModels(true)}>{t('voice.slot.retry')}</Button>
-                    {:else if onNavigate && (slot.kind === 'missing' || slot.kind === 'corrupt')}
-                      <Button size="sm" variant="ghost" onclick={() => onNavigate?.('settings?modal=models&focus=models-speak')}>
-                        {t('voice.slot.download')}
-                      </Button>
-                    {/if}
-                  </div>
-                {/if}
-                {#if previewError?.key === rowPreviewKey}
-                  <p class="m-0 text-small text-[var(--bad)]" role="alert" data-testid="{testid}-preview-error">
-                    {previewError.message}
-                  </p>
-                {/if}
-              </div>
-            {/if}
-          {/snippet}
-        </SettingRow>
-      {/snippet}
-
-      {@render voiceSlotRow('zh', zhSlot, 'set-voice-zh', 'voice.zh_engine,voice.zh_kokoro_voice')}
-      {@render voiceSlotRow('en', enSlot, 'set-voice-en', 'voice.en_engine,voice.en_kokoro_voice,voice.vctk_sid')}
-
-      <SettingRow title={t('settings.voice.speed.row')} scopeBadge={ttsScopeBadge} help={t('settings.voice.speed.desc')} testid="set-voice-speed" path="voice.speed" applies="next">
-        <div class="flex w-full min-w-[200px] max-w-xs items-center gap-3">
-          <Slider
-            label={t('settings.voice.speed.row')}
-            hideLabel
-            min={0.8}
-            max={1.3}
-            step={0.05}
-            value={speedShown}
-            format={(v: number) => `${v.toFixed(2)}×`}
-            disabled={disabled}
-            onchange={(v: number) => (speedDraft = v)}
-            oncommit={(v: number) => {
-              speedDraft = null;
-              void patch('voice.speed', Math.round(v * 100) / 100, 'set-voice-speed');
-            }}
-            data-testid="set-voice-speed-slider"
-          />
-        </div>
-      </SettingRow>
-
-      <SettingRow title={t('settings.voice.volume.row')} help={t('settings.voice.volume.desc')} testid="set-voice-volume" path="listen.voice_volume" applies="next">
-        <div class="flex w-full min-w-[200px] max-w-xs items-center gap-3">
-          <Slider
-            label={t('settings.voice.volume.row')}
-            hideLabel
-            min={0}
-            max={1.5}
-            step={0.05}
-            value={volumeShown}
-            format={(v: number) => `${Math.round(v * 100)}%`}
-            disabled={disabled}
-            onchange={(v: number) => (volumeDraft = v)}
-            oncommit={(v: number) => {
-              volumeDraft = null;
-              void patch('listen.voice_volume', Math.round(v * 100) / 100, 'set-voice-volume');
-            }}
-            data-testid="set-voice-volume-slider"
-          />
-        </div>
-      </SettingRow>
-
-      <SettingRow
-        title={t('settings.voice.catchup.row')}
-        help={t('settings.voice.catchup.desc')}
-        testid="set-voice-catchup-rate"
-        path="voice.catchup.max_rate"
-        applies="next"
-      >
-        <NumberField
-          value={num('voice.catchup.max_rate', 1.3)}
-          min={VOICE_RANGES.catchupMaxRate.minimum}
-          max={VOICE_RANGES.catchupMaxRate.maximum}
-          step={0.05}
-          integer={false}
-          testid="set-voice-catchup-rate-input"
-          ariaLabelledby="lbl-set-voice-catchup-rate"
-          {disabled}
-          onSave={(n) => (n === null || n === num('voice.catchup.max_rate', 1.3) ? undefined : patch('voice.catchup.max_rate', n, 'set-voice-catchup-rate'))}
-        />
-      </SettingRow>
-
-      <SettingRow title={t('settings.v3.row.skip_old')} testid="set-more-skip-old" path="voice.catchup.skip_to_latest" applies="next">
-        <Switch
-          label={t('settings.v3.row.skip_old')}
-          controlled
-          checked={skipOld}
-          {disabled}
-          data-testid="set-more-skip-old-switch"
-          onchange={(v) => void patch('voice.catchup.skip_to_latest', v, 'set-more-skip-old')}
-        />
-      </SettingRow>
-
-      {#if forceShow || showListenAsrTuning}
-        <SettingRow
-          title={t('settings.v3.row.response_speed')}
-          scopeBadge={listenAsrBadge}
-          help={t('settings.v3.row.response_speed_desc')}
-          testid="set-more-response-speed"
-          path="listen.vad.response_speed"
-          applies="next"
-        >
-          <Segmented
-            label={t('settings.v3.row.response_speed')}
-            options={[
-              { value: 'fast', label: t('settings.v3.response_speed.fast') },
-              { value: 'balanced', label: t('settings.v3.response_speed.balanced') },
-              { value: 'accurate', label: t('settings.v3.response_speed.accurate') },
-            ]}
-            value={responseSpeed}
-            controlled
-            onchange={(v) => void patch('listen.vad.response_speed', v, 'set-more-response-speed')}
-            {...{ 'data-testid': 'set-more-response-speed-seg', disabled }}
-          />
-        </SettingRow>
-
-        <SettingRow title={t('settings.v3.row.subtitle_density')} scopeBadge={listenAsrBadge} help={t('settings.v3.row.subtitle_density_desc')} testid="set-more-subtitle-density" path="listen.vad.subtitle_density" applies="next">
-          <Segmented
-            label={t('settings.v3.row.subtitle_density')}
-            options={[
-              { value: 'dense', label: t('settings.v3.subtitle_density.dense') },
-              { value: 'sparse', label: t('settings.v3.subtitle_density.sparse') },
-            ]}
-            value={subtitleDensity}
-            controlled
-            onchange={(v) => void patch('listen.vad.subtitle_density', v, 'set-more-subtitle-density')}
-            {...{ 'data-testid': 'set-more-subtitle-density-seg', disabled }}
-          />
-        </SettingRow>
-      {/if}
-    </div>
-  {/if}
+  <SettingRow
+    title={t('home.device.auto_default_input')}
+    description={roomBlocked ? t('home.device.auto_default_input_room') : autoDefaultInputOn ? t('home.device.auto_default_input_auto') : t('home.device.auto_default_input_manual')}
+    help={t('home.device.auto_default_input_desc')}
+    testid="set-device-auto-default-input"
+    path="devices.auto_default_input"
+  >
+    <Switch
+      label={t('home.device.auto_default_input')}
+      controlled
+      checked={autoDefaultInputOn}
+      disabled={disabled || roomBlocked}
+      data-testid="set-device-auto-default-input-switch"
+      onchange={(on) => void patch('devices.auto_default_input', on, 'set-device-auto-default-input')}
+    />
+  </SettingRow>
 {/snippet}
 <SettingsGroupSection title={t('settings.v3.group.devices')} testid="settings-group-devices" id="sec-more">
   <div data-testid="set-more-devices">
@@ -924,23 +530,6 @@
       </SelectField>
     </SettingRow>
 
-    <SettingRow
-      title={t('home.device.auto_default_input')}
-      description={roomBlocked ? t('home.device.auto_default_input_room') : ''}
-      help={t('home.device.auto_default_input_desc')}
-      testid="set-device-auto-default-input"
-      path="devices.auto_default_input"
-    >
-      <Switch
-        label={t('home.device.auto_default_input')}
-        controlled
-        checked={autoDefaultInputOn}
-        disabled={disabled || roomBlocked}
-        data-testid="set-device-auto-default-input-switch"
-        onchange={(on) => void patch('devices.auto_default_input', on, 'set-device-auto-default-input')}
-      />
-    </SettingRow>
-
     <SettingRow title={t('home.device.output')} description={outputDefaultDesc} help={t('home.device.output_desc')} testid="set-device-tts-out" path="devices.tts_out,devices.tts_out_uid">
       <SelectField
         class="w-64 max-w-full"
@@ -956,10 +545,18 @@
         {/each}
       </SelectField>
     </SettingRow>
+
+    <!-- 票 A6：只翻译这些应用（按应用采集系统声音）；平台不支持时整行不显示。 -->
+    <AppScopeRow {view} {ready} {patch} />
   </div>
 
   {#if speakActive}
-    {@render vmicRow()}
+    <div data-testid="set-more-vmic-group">
+      <div class="flex items-center justify-between border-b border-[var(--line)] pb-1 pt-3 text-small font-medium" style="color: var(--ink-2)">
+        <span>{t('settings.v3.devices.vmic_section')}</span>
+      </div>
+      {@render vmicRow()}
+    </div>
   {:else}
     <details class="adv-fold border-t border-[var(--line)]" data-testid="set-more-mic-fold">
       <summary class="adv-summary flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 py-2 text-small font-medium text-[var(--ink-2)]">
@@ -972,76 +569,64 @@
     </details>
   {/if}
 
-  <!-- 票 A6：只翻译这些应用（按应用采集系统声音）；平台不支持时整行不显示。 -->
-  <AppScopeRow {view} {ready} {patch} />
-
-  {#if bothCloud || (!showLocalTts && fallbackLocal)}
-    <div class="border-t border-[var(--line)] pt-1" data-testid="set-more-local-pipeline-wrap">
-      <CollapsibleSection
-        bind:open={localPipelineOpen}
-        title={t('settings.v3.devices.local_pipeline')}
-        triggerTestId="set-more-local-pipeline-toggle"
-        contentTestId="set-more-local-pipeline"
-      >
-        {#snippet summaryExtra()}
-          <span class="rounded-[var(--radius-pill)] border border-[var(--hairline)] bg-[var(--raised)] px-2 py-0.5 text-small text-[var(--ink-2)]" data-testid="set-more-local-pipeline-expand">
-            {t('settings.v3.devices.expand_config')}
-          </span>
-        {/snippet}
-        <p class="m-0 px-2 py-1 text-small" style="color: var(--ink-2)" data-testid="set-more-local-pipeline-note">
-          {fallbackLocal ? t('settings.v3.devices.local_fallback_note') : t('settings.v3.devices.local_inactive_note')}
-        </p>
-        {@render localPipelineContent(true)}
-      </CollapsibleSection>
+  <!-- 共享播放策略：听译文音量、追赶倍率、跳过旧句（本地与云端全渠道共用） -->
+  <div data-testid="set-more-readaloud">
+    <div class="flex items-center justify-between border-b border-[var(--line)] pb-1 pt-3 text-small font-medium" style="color: var(--ink-2)">
+      <span>{t('settings.v3.more.readaloud')}</span>
     </div>
-  {:else}
-    {@render localPipelineContent(false)}
-    {#if !showLocalTts && showListenAsrTuning}
-      <div data-testid="set-more-listen-asr">
-        <SettingRow
-          title={t('settings.v3.row.response_speed')}
-          scopeBadge={listenAsrBadge}
-          help={t('settings.v3.row.response_speed_desc')}
-          testid="set-more-response-speed"
-          path="listen.vad.response_speed"
-          applies="next"
-        >
-          <Segmented
-            label={t('settings.v3.row.response_speed')}
-            options={[
-              { value: 'fast', label: t('settings.v3.response_speed.fast') },
-              { value: 'balanced', label: t('settings.v3.response_speed.balanced') },
-              { value: 'accurate', label: t('settings.v3.response_speed.accurate') },
-            ]}
-            value={responseSpeed}
-            controlled
-            onchange={(v) => void patch('listen.vad.response_speed', v, 'set-more-response-speed')}
-            {...{ 'data-testid': 'set-more-response-speed-seg', disabled }}
-          />
-        </SettingRow>
-        <SettingRow
-          title={t('settings.v3.row.subtitle_density')}
-          scopeBadge={listenAsrBadge}
-          help={t('settings.v3.row.subtitle_density_desc')}
-          testid="set-more-subtitle-density"
-          path="listen.vad.subtitle_density"
-          applies="next"
-        >
-          <Segmented
-            label={t('settings.v3.row.subtitle_density')}
-            options={[
-              { value: 'dense', label: t('settings.v3.subtitle_density.dense') },
-              { value: 'sparse', label: t('settings.v3.subtitle_density.sparse') },
-            ]}
-            value={subtitleDensity}
-            controlled
-            onchange={(v) => void patch('listen.vad.subtitle_density', v, 'set-more-subtitle-density')}
-            {...{ 'data-testid': 'set-more-subtitle-density-seg', disabled }}
-          />
-        </SettingRow>
+
+    <SettingRow title={t('settings.voice.volume.row')} help={t('settings.voice.volume.desc')} testid="set-voice-volume" path="listen.voice_volume">
+      <div class="flex w-full min-w-[200px] max-w-xs items-center gap-3">
+        <Slider
+          label={t('settings.voice.volume.row')}
+          hideLabel
+          min={0}
+          max={1.5}
+          step={0.05}
+          value={volumeShown}
+          format={(v: number) => `${Math.round(v * 100)}%`}
+          disabled={disabled}
+          onchange={(v: number) => (volumeDraft = v)}
+          oncommit={(v: number) => {
+            volumeDraft = null;
+            void patch('listen.voice_volume', Math.round(v * 100) / 100, 'set-voice-volume');
+          }}
+          data-testid="set-voice-volume-slider"
+        />
       </div>
-    {/if}
-  {/if}
+    </SettingRow>
+
+    <SettingRow
+      title={t('settings.voice.catchup.row')}
+      help={t('settings.voice.catchup.desc')}
+      testid="set-voice-catchup-rate"
+      path="voice.catchup.max_rate"
+      applies="next"
+    >
+      <NumberField
+        value={num('voice.catchup.max_rate', 1.3)}
+        min={VOICE_RANGES.catchupMaxRate.minimum}
+        max={VOICE_RANGES.catchupMaxRate.maximum}
+        step={0.05}
+        integer={false}
+        testid="set-voice-catchup-rate-input"
+        ariaLabelledby="lbl-set-voice-catchup-rate"
+        {disabled}
+        onSave={(n) => (n === null || n === num('voice.catchup.max_rate', 1.3) ? undefined : patch('voice.catchup.max_rate', n, 'set-voice-catchup-rate'))}
+      />
+    </SettingRow>
+
+    <SettingRow title={t('settings.v3.row.skip_old')} testid="set-more-skip-old" path="voice.catchup.skip_to_latest" applies="next">
+      <Switch
+        label={t('settings.v3.row.skip_old')}
+        controlled
+        checked={skipOld}
+        {disabled}
+        data-testid="set-more-skip-old-switch"
+        onchange={(v) => void patch('voice.catchup.skip_to_latest', v, 'set-more-skip-old')}
+      />
+    </SettingRow>
+  </div>
 
   <details class="adv-fold border-t border-[var(--line)]" data-testid="set-more-devices-advanced">
     <summary class="adv-summary flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 py-2 text-title-sm font-medium text-[var(--ink-2)]">
@@ -1171,30 +756,6 @@
       </ol>
     </Dialog.Content>
   </Dialog.Root>
-{/if}
-
-{#if pickerLang !== null}
-  {@const activeSlot = pickerLang === 'zh' ? zhSlot : enSlot}
-  <VoicePicker
-    open={true}
-    lang={pickerLang}
-    selectedKey={activeSlot.key}
-    rows={modelRows}
-    phase={modelsPhase}
-    busy={pickerBusy}
-    {playingKey}
-    {previewError}
-    slotError={pickerSlotError}
-    onClose={() => (pickerLang = null)}
-    onSelect={(item) => selectVoiceItem(pickerLang!, item)}
-    onPreview={(item) =>
-      item === 'system'
-        ? startVoicePreview('system', previewArgs(pickerLang!, { engine: 'system' }))
-        : startVoicePreview(item.key, previewArgs(pickerLang!, item))}
-    onStopPreview={() => stopVoicePreview()}
-    onRetryModels={() => void loadModels(true)}
-    onOpenModels={onNavigate}
-  />
 {/if}
 {/if}
 

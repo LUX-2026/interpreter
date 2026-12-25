@@ -49,6 +49,8 @@ export interface ModelRow {
   voice_slots?: string[];
   /** 当前实际在用哪些声音槽；没有为空。 */
   in_use_slots?: string[];
+  /** 是否有多个可用下载镜像。 */
+  has_alt_mirror?: boolean;
 }
 
 /** 事件 `download_progress` 的载荷（global，gen 恒 0）。 */

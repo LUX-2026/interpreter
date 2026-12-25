@@ -1850,6 +1850,9 @@ struct Actor {
     cloud_waiting: Option<CloudPending>,
     /// 本次云端采集是否真的送出过音频：忽略建连/热身阶段的空回合定稿。
     cloud_fed: bool,
+    /// 按住/点按模式（非 `cloud_live`）期间本地暂存的 16k PCM：松手后整句上送+补静音尾帧，
+    /// 避免说话中途停顿被云端服务端 VAD 提前切句并擅自发送。
+    cloud_ptt_buf: Vec<i16>,
     /// 云端按住/确认等待是否已要求旁听朗读让路（票 12）。云端路径不派发本地 `PressStart`，
     /// 状态机不会产出 `PauseListenTts`，由 actor 按 `cloud_capturing || cloud_pending` 自行收敛。
     listen_tts_yielded: bool,
@@ -2031,6 +2034,7 @@ impl Actor {
             cloud_pending: None,
             cloud_waiting: None,
             cloud_fed: false,
+            cloud_ptt_buf: Vec::new(),
             listen_tts_yielded: false,
             mic_ready_sent: false,
             toggle_start_ms: 0,
@@ -2157,8 +2161,17 @@ impl Actor {
         let Some(utt_id) = utt_id.or(self.st.utt) else {
             return;
         };
-        if let Some(p) = &self.pending {
-            let dst = text_dst.unwrap_or_else(|| p.dst.clone());
+        if !matches!(self.st.phase, Phase::AwaitConfirm) || self.st.utt != Some(utt_id) {
+            return;
+        }
+        if let Some(p) = self.pending.as_mut() {
+            let dst = text_dst
+                .filter(|t| !t.trim().is_empty())
+                .unwrap_or_else(|| p.dst.clone());
+            if p.dst != dst {
+                p.dst = dst.clone();
+                p.engine = None;
+            }
             let src = p.src.clone();
             self.dispatch(Event::ConfirmSend {
                 utt_id,
@@ -2895,9 +2908,9 @@ impl Actor {
                     .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                 self.mic_fail_ctx = None;
                 self.utt_override = None;
-                self.pending = Some(Pending {
+                self.pending = ctx.dst.as_ref().map(|d| Pending {
                     src: ctx.src.0.clone(),
-                    dst: ctx.dst.as_ref().map(|d| d.0.clone()).unwrap_or_default(),
+                    dst: d.0.clone(),
                     engine: None,
                 });
                 self.tr_src = ctx.src.0;
@@ -2943,6 +2956,9 @@ impl Actor {
                 self.dispatch(Event::Cancel);
             }
             Input::StopPlayback => {
+                // `voice_preview` / `speak_preview` 不占状态机相位（Idle/AwaitConfirm 等均可试听），
+                // 必须无条件作废在途试听，不能等 `Event::StopPlayback`（仅 `Outputting` 才受理）。
+                self.cancel_preview();
                 self.dispatch(Event::StopPlayback);
             }
             Input::PanicStop => {
@@ -4429,7 +4445,8 @@ impl Actor {
                     }
                     return;
                 }
-                self.corr_pending = correction_prefix;
+                let had_pending = self.pending.take().is_some();
+                self.corr_pending = correction_prefix || had_pending;
                 self.tr_src = text.clone();
                 self.tr_attempts = 0;
                 self.same_lang_utt = None;
@@ -4894,7 +4911,7 @@ impl Actor {
             Some(b) => (b.tr_attempts, b.dst.is_some()),
             None => (self.tr_attempts, self.pending.is_some()),
         };
-        let reset_first = attempts > 0 || has_pending;
+        let reset_first = attempts > 0 || has_pending || self.corr_pending;
         tokio::spawn(async move {
             let t0 = tokio::time::Instant::now();
             let sink = ActorSink {
@@ -5050,7 +5067,7 @@ impl Actor {
             },
         );
         while self.live_retry.len() > 32 {
-            self.live_retry.pop_last();
+            self.live_retry.pop_first();
         }
     }
 

@@ -557,6 +557,22 @@ impl Actor {
         }
         match res {
             Ok(r) => {
+                let orig_raw = u.raw.clone();
+                let mut edits: Vec<(usize, usize, &str)> = Vec::new();
+                for fix in &r.fixes {
+                    if fix.action == ptt_translate::FixAction::Apply && !fix.from.is_empty() {
+                        if let Some(pos) = orig_raw.find(&fix.from) {
+                            let end = pos + fix.from.len();
+                            if !edits.iter().any(|&(s, e, _)| pos < e && end > s) {
+                                edits.push((pos, end, fix.to.as_str()));
+                            }
+                        }
+                    }
+                }
+                edits.sort_unstable_by_key(|a| std::cmp::Reverse(a.0));
+                for (start, end, to) in edits {
+                    u.raw.replace_range(start..end, to);
+                }
                 u.dst = Some(r.text.clone());
                 // 旁听定稿同样做数字一致性校验：只记录条数（不写原文/译文），不改写译文正文。
                 if let Some((missing, extra)) = listen_numcheck(&u.raw, &r.text) {
@@ -609,7 +625,9 @@ impl Actor {
                 // 重试只留一层：流式路径 `translate_speak` 已把「重试后仍失败」标成终局（budget），
                 // 不再叠加；Bad/系统翻译不可用按各自独立上限（全链 1 次），其余仍受 max_retries。
                 let cap = e.kind_retry_cap().unwrap_or(self.cfg.max_retries);
-                let will_retry = e.is_retryable()
+                // 非流式下若后端已内置路由器重试则不叠加二次重试；绕过路由器的单次翻译器（如 SystemMt）保留重试。
+                let will_retry = (self.cfg.trans_stream || !self.d.translator.handles_retries())
+                    && e.is_retryable()
                     && !ptt_translate::stream::is_final_speak_error(&e)
                     && u.attempts <= cap;
                 if !will_retry

@@ -117,6 +117,14 @@ export class MineModel {
     if (translated !== '') this.cur.translated = translated;
   }
 
+  /** 云端确认发送后清理当前句（不依赖二次 subtitle_final）：标已送出并移出固定区。 */
+  confirmSent(id: string): void {
+    this.markSent(id);
+    if (this.cur !== null && this.cur.id === id) {
+      this.cur = null;
+    }
+  }
+
   /** 点红点重发：失败句回到固定区（状态由相位显示为发送中）。 */
   retrying(id: string): void {
     const f =

@@ -163,8 +163,10 @@ impl<T: Transport> Session<T> {
             return Ok(());
         }
         if !self.setup_sent {
-            self.transport.send_frame(self.wire.setup_frame()).await?;
+            // 先置位：WsTransport::send_frame 在 writer_tx 入队后 await ack_rx（首轮必 Pending），
+            // 外层 now_or_never() 丢弃 Future 后若未置位，会每 20ms 重复下发 setup 且永不进 recv_frame。
             self.setup_sent = true;
+            self.transport.send_frame(self.wire.setup_frame()).await?;
         }
         let deadline = *self.deadline.get_or_insert_with(|| {
             tokio::time::Instant::now() + tokio::time::Duration::from_millis(HANDSHAKE_TIMEOUT_MS)
@@ -578,5 +580,43 @@ mod tests {
             events.first(),
             Some(ServerEvent::InputTranscription(_)) | Some(ServerEvent::OutputTranscription(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn handshake_now_or_never_with_pending_send_sends_setup_once() {
+        use futures_util::FutureExt;
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+
+        struct PendingSendTransport {
+            sends: Arc<AtomicUsize>,
+            ready_frame: Option<WireFrame>,
+        }
+        impl Transport for PendingSendTransport {
+            fn send_frame(&mut self, _frame: WireFrame) -> BoxFuture<'_, Result<(), LinkFailure>> {
+                self.sends.fetch_add(1, Ordering::SeqCst);
+                Box::pin(futures_util::future::pending())
+            }
+            fn recv_frame(&mut self) -> BoxFuture<'_, Result<Option<WireFrame>, LinkFailure>> {
+                let frame = self.ready_frame.take();
+                Box::pin(async move { Ok(frame) })
+            }
+        }
+
+        let sends = Arc::new(AtomicUsize::new(0));
+        let mut s = Session::new(
+            PendingSendTransport {
+                sends: Arc::clone(&sends),
+                ready_frame: Some(WireFrame::Text(r#"{"setupComplete":{}}"#.to_owned())),
+            },
+            "{}".to_owned(),
+        );
+        assert!(s.handshake().now_or_never().is_none());
+        assert_eq!(sends.load(Ordering::SeqCst), 1);
+        assert_eq!(s.handshake().now_or_never(), Some(Ok(())));
+        assert_eq!(sends.load(Ordering::SeqCst), 1, "setup 只能发一次");
+        assert!(s.ready());
     }
 }

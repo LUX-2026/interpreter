@@ -14,11 +14,13 @@
     show,
     fontSize,
     opacity,
+    voiceVolume = 1,
     writable,
     saveFailed = false,
     onshow,
     onfont,
     onopacity,
+    onvolume,
     oncollapse,
     onresetpos,
     onresetsize,
@@ -29,12 +31,16 @@
     fontSize: number;
     /** 0.7–1。 */
     opacity: number;
+    /** 0–1.5（听译文音量）。 */
+    voiceVolume?: number;
     writable: boolean;
     saveFailed?: boolean;
     onshow: (m: SubtitleShow) => void;
     onfont: (px: number) => void;
     /** 不透明度百分比（70–100）。 */
     onopacity: (pct: number) => void;
+    /** 听译文音量百分比（0–150）。 */
+    onvolume?: (pct: number) => void;
     oncollapse?: () => void;
     onresetpos?: () => void;
     onresetsize?: () => void;
@@ -92,12 +98,42 @@
   let timer: ReturnType<typeof setTimeout> | null = null;
   let latest = 0;
 
+  const clampVolPct = (v: number) => Math.round(Math.min(1.5, Math.max(0, v)) * 100);
+  let volPct = $state(untrack(() => clampVolPct(voiceVolume)));
+  let volDragging = false;
+  let volTimer: ReturnType<typeof setTimeout> | null = null;
+  let latestVol = 0;
+
   $effect(() => {
     const ext = clampPct(opacity);
     if (!dragging && timer === null) {
       pct = ext;
     }
   });
+  $effect(() => {
+    const ext = clampVolPct(voiceVolume);
+    if (!volDragging && volTimer === null) {
+      volPct = ext;
+    }
+  });
+
+  function queueVol(v: number) {
+    volDragging = true;
+    latestVol = v;
+    if (volTimer) return;
+    volTimer = setTimeout(() => {
+      volTimer = null;
+      volDragging = false;
+      onvolume?.(latestVol);
+    }, THROTTLE_MS);
+  }
+  function commitVol(v: number) {
+    volDragging = false;
+    if (volTimer) clearTimeout(volTimer);
+    volTimer = null;
+    volPct = v;
+    onvolume?.(v);
+  }
 
   function queue(v: number) {
     dragging = true;
@@ -127,6 +163,11 @@
       clearTimeout(timer);
       timer = null;
       onopacity(latest);
+    }
+    if (volTimer) {
+      clearTimeout(volTimer);
+      volTimer = null;
+      onvolume?.(latestVol);
     }
   });
 </script>
@@ -165,6 +206,18 @@
       oncommit={commit}
     />
     <p class="note" class:low={pct < 75} data-testid="display-opacity-note">{pct < 75 ? t('hud.display.opacity_low') : t('hud.display.opacity_note')}</p>
+    {#if onvolume}
+      <Slider
+        label={t('hud.display.voice_volume')}
+        min={0}
+        max={150}
+        step={5}
+        bind:value={volPct}
+        format={(v: number) => `${v}%`}
+        onchange={queueVol}
+        oncommit={commitVol}
+      />
+    {/if}
   {/if}
   {#if saveFailed}
     <div class="fail" role="status" data-testid="display-save-failed">

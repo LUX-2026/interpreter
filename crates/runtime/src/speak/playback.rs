@@ -122,6 +122,7 @@ impl Actor {
     pub(super) fn cancel_preview(&mut self) {
         if let Some(t) = self.preview.take() {
             t.cancel();
+            self.deps.preview.clear();
             self.preview_local_listen = false;
             self.preview_seq = self.preview_seq.wrapping_add(1);
             self.notify(Notice::PreviewTtsPaused(false));
@@ -372,22 +373,22 @@ impl Actor {
                     let arrive_ms =
                         u32::try_from(last_arrive.elapsed().as_millis()).unwrap_or(u32::MAX);
                     last_arrive = tokio::time::Instant::now();
-                    if !first && !in_gap {
-                        in_gap = true;
-                        if pacing::starves_device(ahead, waited) {
-                            underruns += 1;
-                            let boosted = jitter
-                                .lock()
-                                .map(|mut j| j.on_underrun(underruns))
-                                .unwrap_or(false);
-                            tracing::info!(target: "ptt::speak", stage = "tts_underrun", utt, count = underruns, kind = if boosted { "boosted" } else { "underrun" }, ahead_ms = ahead, waited_ms = waited, "underrun");
-                        } else {
-                            internal_waits += 1;
-                            tracing::info!(target: "ptt::speak", stage = "tts_internal_wait", utt, count = internal_waits, ahead_ms = ahead, waited_ms = waited, "internal wait");
-                        }
-                    }
                     let out = match next {
                         Some(c) => {
+                            if !first && !in_gap {
+                                in_gap = true;
+                                if pacing::starves_device(ahead, waited) {
+                                    underruns += 1;
+                                    let boosted = jitter
+                                        .lock()
+                                        .map(|mut j| j.on_underrun(underruns))
+                                        .unwrap_or(false);
+                                    tracing::info!(target: "ptt::speak", stage = "tts_underrun", utt, count = underruns, kind = if boosted { "boosted" } else { "underrun" }, ahead_ms = ahead, waited_ms = waited, "underrun");
+                                } else {
+                                    internal_waits += 1;
+                                    tracing::info!(target: "ptt::speak", stage = "tts_internal_wait", utt, count = internal_waits, ahead_ms = ahead, waited_ms = waited, "internal wait");
+                                }
+                            }
                             chunks += 1;
                             // 每块到达间隔（含合成耗时）与到达时的领先量：核对块长非增是否真的不欠载（N-1062）。
                             tracing::info!(target: "ptt::speak", stage = "tts_chunk_arrive", utt, count = chunks, ms = arrive_ms, ahead_ms = ahead, "chunk arrive");

@@ -288,6 +288,15 @@ pub fn run_loopback(
     vmic_opener: &dyn VirtualMicOpener,
     headphone_opener: Option<&dyn VirtualMicOpener>,
 ) -> Loop {
+    run_loopback_with_mic(p, &*p.mic, vmic_opener, headphone_opener)
+}
+
+pub fn run_loopback_with_mic(
+    p: &PlatformServices,
+    mic: &dyn ptt_platform::MicCapture,
+    vmic_opener: &dyn VirtualMicOpener,
+    headphone_opener: Option<&dyn VirtualMicOpener>,
+) -> Loop {
     use ptt_capability::wizard_steps::LoopbackResult as R;
     // 先放耳机（尽力而为：打不开不影响回环结论）
     if let Some(h) = headphone_opener {
@@ -296,7 +305,7 @@ pub fn run_loopback(
             let _ = w.flush();
         }
     }
-    let r = match crate::ipc_wizard::run_loopback(&*p.vmic, &*p.mic, vmic_opener) {
+    let r = match crate::ipc_wizard::run_loopback(&*p.vmic, mic, vmic_opener) {
         R::Level(db) => Loop::Level(db),
         R::Silent => Loop::Silent,
         R::NoDevice => Loop::NoDevice,

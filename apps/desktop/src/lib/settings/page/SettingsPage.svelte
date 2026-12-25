@@ -76,7 +76,7 @@
     <p class="m-0 px-1 text-small" style="color: var(--ink-2)" role="status" data-testid="settings-session-note">{t('settings.lock.hot_switch')}</p>
   {/if}
   <MoreGroup part="devices" {view} {ready} {patch} {onNavigate} {modelsEpoch} {sharedDevices} />
-  <LanguageGroup {view} {ready} {patch} {languages} {sessionRunning} {cloudStatus} {onRecheckCloud} {section} />
+  <LanguageGroup {view} {ready} {patch} {languages} {sessionRunning} {cloudStatus} {onRecheckCloud} {section} {onNavigate} {modelsEpoch} />
   <SubtitleGroup {view} {ready} {patch} {controller} {onNavigate} />
   <SpeakGroup {view} {ready} {patch} {onSpeakMode} {speakModeBlocked} {sharedDevices} />
   <MoreGroup part="tools" {view} {ready} {patch} {onNavigate} />

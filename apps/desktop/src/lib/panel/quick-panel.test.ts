@@ -187,9 +187,9 @@ describe('听组两个可见性开关各写对键（票 05 / D4）', () => {
     render(PanelBody, props({ translateOn: false, subtitleOn: true, onToggleTranslate, onToggleSubtitle }));
 
     const translateRow = screen.getByTestId('panel-translate-row');
-    expect(translateRow).toHaveTextContent(zh['panel.translate.open']);
+    expect(translateRow).toHaveTextContent(zh['panel.translate.label']);
     const subtitleRow = screen.getByTestId('panel-subtitle-row');
-    expect(subtitleRow).toHaveTextContent(zh['panel.subtitle.close']);
+    expect(subtitleRow).toHaveTextContent(zh['panel.subtitle.label']);
 
     await fireEvent.click(within(translateRow).getByRole('switch'));
     expect(onToggleTranslate).toHaveBeenCalledWith(true);
@@ -545,13 +545,13 @@ describe('设备组（B3-1：只保留输入/输出设备选择，移除 VoiceSl
 });
 
 describe('听、说、记', () => {
-  it('听组行名随状态切换，开关只通知自己的回调', async () => {
+  it('听组行名固定为功能名词，开关只通知自己的回调', async () => {
     const onToggleSubtitle = vi.fn();
     const onToggleListenVoice = vi.fn();
     render(PanelBody, props({ onToggleSubtitle, onToggleListenVoice }));
     expect(screen.getByTestId('panel-translate-row')).toHaveTextContent('翻译对方说话');
-    expect(screen.getByTestId('panel-subtitle-row')).toHaveTextContent('显示字幕窗');
-    expect(screen.getByTestId('panel-listen-row')).toHaveTextContent('打开听译文');
+    expect(screen.getByTestId('panel-subtitle-row')).toHaveTextContent('字幕窗');
+    expect(screen.getByTestId('panel-listen-row')).toHaveTextContent('听译文');
     await fireEvent.click(screen.getByRole('switch', { name: zh['panel.subtitle.switch_aria'] }));
     expect(onToggleSubtitle).toHaveBeenCalledWith(true);
     await fireEvent.click(screen.getByRole('switch', { name: '听译文开关' }));
@@ -602,13 +602,13 @@ describe('听、说、记', () => {
     expect(onOpenPhrases).toHaveBeenCalledTimes(1);
   });
 
-  it('记组：记录中写「停止记录 / 正在记录」，及时总结独立开关', async () => {
+  it('记组：记录中写「会议记录 / 正在记录」，及时总结独立开关', async () => {
     const onToggleRecord = vi.fn();
     const onToggleMinutes = vi.fn();
     render(PanelBody, props({ recording: true, minutesOn: true, onToggleRecord, onToggleMinutes }));
-    expect(screen.getByTestId('panel-record-row')).toHaveTextContent('停止记录');
+    expect(screen.getByTestId('panel-record-row')).toHaveTextContent('会议记录');
     expect(screen.getByTestId('panel-record-status')).toHaveTextContent('正在记录');
-    expect(screen.getByTestId('panel-minutes-row')).toHaveTextContent('关闭及时总结');
+    expect(screen.getByTestId('panel-minutes-row')).toHaveTextContent('及时总结');
     await fireEvent.click(screen.getByRole('switch', { name: '记录开关' }));
     expect(onToggleRecord).toHaveBeenCalledWith(false);
     await fireEvent.click(screen.getByRole('switch', { name: '及时总结开关' }));
@@ -788,7 +788,7 @@ describe('滚动区淡出与记录定位（票 21）', () => {
     expect(screen.queryByTestId('panel-scroll-fade')).toBeNull();
   });
 
-  it('记录中打开面板：把记录组带入视野，保证「停止记录」首屏可见', async () => {
+  it('记录中打开面板：把记录组带入视野，保证「会议记录」首屏可见', async () => {
     const scroll = vi.fn();
     const orig = Element.prototype.scrollIntoView;
     Element.prototype.scrollIntoView = scroll;
@@ -797,7 +797,7 @@ describe('滚动区淡出与记录定位（票 21）', () => {
       await tick();
       await tick();
       const group = screen.getByTestId('panel-record-group');
-      expect(screen.getByTestId('panel-record-row')).toHaveTextContent('停止记录');
+      expect(screen.getByTestId('panel-record-row')).toHaveTextContent('会议记录');
       expect(scroll.mock.contexts[0]).toBe(group);
       expect(scroll).toHaveBeenCalledWith({ block: 'start' });
     } finally {

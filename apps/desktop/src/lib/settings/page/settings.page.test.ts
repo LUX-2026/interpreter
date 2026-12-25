@@ -167,7 +167,7 @@ describe('设置单页六组', () => {
       devices.querySelectorAll('[data-setting-row]').length +
       tools.querySelectorAll('[data-setting-row]').length +
       about.querySelectorAll('[data-setting-row]').length;
-    expect(totalRows).toBe(24);
+    expect(totalRows).toBe(19);
     for (const id of ['models', 'shortcuts', 'scenes', 'terms', 'phrases', 'advanced']) {
       expect(within(tools).getByTestId(`set-more-entry-${id}`)).toBeInTheDocument();
     }
@@ -180,9 +180,11 @@ describe('设置单页六组', () => {
     // 票 23：朗读小节收拢语速 / 追赶倍率 / 跳过旧句。
     const readaloud = within(devices).getByTestId('set-more-readaloud');
     expect(readaloud).toHaveTextContent('朗读');
-    for (const id of ['set-voice-speed', 'set-voice-catchup-rate', 'set-more-skip-old']) {
+    for (const id of ['set-voice-volume', 'set-voice-catchup-rate', 'set-more-skip-old']) {
       expect(within(readaloud).getByTestId(id)).toBeInTheDocument();
     }
+    expect(within(devices).queryByTestId('set-voice-zh')).toBeNull();
+    expect(within(devices).queryByTestId('set-voice-speed')).toBeNull();
     // 票 09：同网络看字幕就地开关，默认关（后端状态读不到也不误报已开）。
     expect(within(about).getByTestId('set-more-lan')).toHaveTextContent('同网络看字幕');
     expect(within(about).getByTestId('set-more-lan-switch')).toBeInTheDocument();
@@ -353,7 +355,8 @@ describe('票 20：更多组行尾动作', () => {
         cloudStatus: { providers: { gemini: { available: true, reason: null }, doubao: { available: false, reason: 'key_missing' } } },
       },
     });
-    expect(screen.getByTestId('set-more-local-pipeline-expand')).toHaveTextContent('展开配置');
+    expect(screen.getByTestId('set-more-readaloud')).toBeInTheDocument();
+    expect(screen.queryByTestId('set-voice-zh')).toBeNull();
     expect(screen.queryByTestId('set-more-mic-fold')).toBeNull();
     expect(screen.queryByTestId('set-speak-denoise')).toBeNull();
     expect(screen.getByTestId('cap-pill-set-more-entry-terms')).toHaveTextContent('当前云端模式不生效');

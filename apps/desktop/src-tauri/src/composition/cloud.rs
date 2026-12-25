@@ -57,9 +57,9 @@ use crate::speak::ports::VirtualMicSink;
 
 /// 驱动任务节拍（毫秒）。
 const DRIVE_TICK_MS: u64 = 20;
-/// 译音自适应抖动缓冲起播（毫秒）：100ms 低延迟起播，发生欠载再抬升至 250ms。
-const JITTER_LEAD_MIN_MS: u64 = 100;
-const JITTER_LEAD_MAX_MS: u64 = 250;
+/// 译音自适应抖动缓冲起播（毫秒）：200ms 起播缓冲，发生欠载再抬升至 350ms。
+const JITTER_LEAD_MIN_MS: u64 = 200;
+const JITTER_LEAD_MAX_MS: u64 = 350;
 /// 译音写入块（毫秒）。
 const VOICE_BLOCK_MS: u64 = 20;
 /// 票 16：同一失败指纹的告警日志退避窗口。失败后**每次**配置分发仍会重试建腿，
@@ -399,7 +399,7 @@ impl CloudAudioCfg {
             Direction::Listen => cfg
                 .get_f64(ptt_core::cfg_keys::LISTEN_VOICE_VOLUME)
                 .filter(|v| v.is_finite())
-                .map_or(1.0, |v| v.clamp(0.0, 1.0)) as f32,
+                .map_or(1.0, |v| v.clamp(0.0, 1.5)) as f32,
             Direction::Speak => 1.0,
         };
         Self {
@@ -528,20 +528,30 @@ impl CloudShared {
     /// 方案切换（降级回本地）按 `spec/ipc/19` 让该链路过期事件失效：`gen +1`。
     /// 快照在 `AppState` 晚绑定后才有；未绑定时是 no-op（不改端口事件）。
     fn bump_gen(&self) {
-        let out = self.out.read().unwrap_or_else(PoisonError::into_inner);
-        if let Some(o) = out.as_ref() {
-            o.state.bump_gen(chain_of(self.direction));
+        let state = self
+            .out
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|o| o.state.clone());
+        if let Some(state) = state {
+            state.bump_gen(chain_of(self.direction));
         }
     }
 
     /// 云端用量写入端（票 17 的表，票 07 补真实计数）：每次**建连成功**建一行（次数=真实建连次数），
     /// 句末与断连时由内核回调把累计的 `audio_ms`/token 刷进同一行（[`Self::record_usage`]）。
     fn record_cloud_call(&self, provider: Option<&'static str>, mode: Option<&'static str>) {
-        let out = self.out.read().unwrap_or_else(PoisonError::into_inner);
-        let Some(o) = out.as_ref() else {
+        let state = self
+            .out
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|o| o.state.clone());
+        let Some(state) = state else {
             return;
         };
-        let svc = o.state.services();
+        let svc = state.services();
         let sid = svc.session_marker.load(Ordering::Relaxed);
         let session_id = (sid != 0).then(|| i64::try_from(sid).unwrap_or(0));
         let ts = wall_ms();
@@ -580,11 +590,16 @@ impl CloudShared {
         let Some(id) = row else {
             return;
         };
-        let out = self.out.read().unwrap_or_else(PoisonError::into_inner);
-        let Some(o) = out.as_ref() else {
+        let state = self
+            .out
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|o| o.state.clone());
+        let Some(state) = state else {
             return;
         };
-        let svc = o.state.services();
+        let svc = state.services();
         let mut store = svc.store.lock().unwrap_or_else(PoisonError::into_inner);
         let clamp = |v: u64| i64::try_from(v).unwrap_or(i64::MAX);
         if store
@@ -639,11 +654,16 @@ impl CloudShared {
     /// 菜单栏/托盘状态同步（06）：`run.enabled` 之外的「云端同传不可用」事实。
     /// 只在晚绑定后生效；变化时触发一次 `tray_state`/图标重建。不改配置、不落库。
     fn set_cloud_degraded(&self, broken: bool) {
-        let out = self.out.read().unwrap_or_else(PoisonError::into_inner);
-        let Some(o) = out.as_ref() else {
+        let state = self
+            .out
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|o| o.state.clone());
+        let Some(state) = state else {
             return;
         };
-        let svc = o.state.services();
+        let svc = state.services();
         // 按方向分槽：旁听恢复不得清掉发言仍在降级的标记（票 06）。
         let prev = svc.cloud_degraded.any();
         svc.cloud_degraded.store(self.direction, broken);
@@ -875,6 +895,15 @@ impl EventSink for CloudSink {
         let event = match event {
             InterpreterEvent::Degraded(mut d) => {
                 d.to = degraded_to(d.code, self.shared.fallback_local.load(Ordering::SeqCst));
+                tracing::warn!(
+                    target: "ptt::link",
+                    direction = self.shared.direction.as_str(),
+                    code = d.code.as_str(),
+                    scheme = ?d.to,
+                    reason = ?d.reason,
+                    count = ?d.attempt,
+                    "cloud link degraded"
+                );
                 InterpreterEvent::Degraded(d)
             }
             InterpreterEvent::SubtitleDraft(mut d) => {
@@ -896,11 +925,13 @@ impl EventSink for CloudSink {
             other => other,
         };
         if let InterpreterEvent::VoiceFrame(v) = &event {
-            let epoch = self.shared.speak_gate.as_ref().map_or(0, |g| g.epoch());
-            let _ = self.voice.send(VoicePacket {
-                epoch,
-                frame: v.clone(),
-            });
+            if !self.shared.voice_muted.load(Ordering::SeqCst) {
+                let epoch = self.shared.speak_gate.as_ref().map_or(0, |g| g.epoch());
+                let _ = self.voice.send(VoicePacket {
+                    epoch,
+                    frame: v.clone(),
+                });
+            }
         }
         let mut prev_phase = None;
         if let InterpreterEvent::LinkState(s) = &event {
@@ -911,6 +942,29 @@ impl EventSink for CloudSink {
                 .unwrap_or_else(PoisonError::into_inner);
             prev_phase = Some(guard.phase);
             *guard = s.clone();
+            drop(guard);
+            if prev_phase != Some(s.phase) {
+                tracing::info!(
+                    target: "ptt::link",
+                    direction = self.shared.direction.as_str(),
+                    scheme = ?s.scheme,
+                    provider = ?s.provider,
+                    stage = ?prev_phase,
+                    state = ?s.phase,
+                    code = s.error.map(|e| e.as_str()),
+                    "cloud link phase changed"
+                );
+            }
+            if s.phase == LinkPhase::Degraded {
+                tracing::warn!(
+                    target: "ptt::link",
+                    direction = self.shared.direction.as_str(),
+                    scheme = ?s.scheme,
+                    provider = ?s.provider,
+                    code = s.error.map(|e| e.as_str()),
+                    "cloud link state degraded"
+                );
+            }
             // 三态（P1-1）：只有云端真正接管时才 `LEG_CLOUD`；降级时按 `fallback_local`
             // 决定「已回本地」（本地腿继续）还是「挂起」（不静默换源）。
             let next = if s.scheme == Scheme::Cloud {
@@ -1023,11 +1077,16 @@ impl CloudPersistSink {
         {
             return;
         }
-        let out = shared.out.read().unwrap_or_else(PoisonError::into_inner);
-        let Some(out) = out.as_ref() else {
+        let state = shared
+            .out
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|o| o.state.clone());
+        let Some(state) = state else {
             return;
         };
-        let svc = out.state.services();
+        let svc = state.services();
         let sid = svc.session_marker.load(Ordering::Relaxed);
         if sid == 0 {
             return;
@@ -1106,15 +1165,16 @@ impl ListenSink for CloudPersistSink {
                     .as_ref()
                     .is_some_and(|t| !t.0.trim().is_empty()))
         {
-            if let Some(out) = self
+            let state = self
                 .leg
                 .shared
                 .out
                 .read()
                 .unwrap_or_else(PoisonError::into_inner)
                 .as_ref()
-            {
-                (self.leg.shared.note_speech_activity)(&out.state);
+                .map(|out| out.state.clone());
+            if let Some(state) = state {
+                (self.leg.shared.note_speech_activity)(&state);
             }
         }
         self.persist_final(&e);
@@ -1621,6 +1681,8 @@ struct BufferedUtt {
     enqueued_at: std::time::Instant,
     ended: bool,
     started: bool,
+    prepared: bool,
+    norm_gain: f32,
     decision: UttDecision,
 }
 
@@ -1693,6 +1755,8 @@ fn push_voice_packet(
             enqueued_at: std::time::Instant::now(),
             ended: frame.is_last,
             started: false,
+            prepared: false,
+            norm_gain: 1.0,
             decision,
         });
     }
@@ -1709,47 +1773,39 @@ fn voice_silent(shared: &CloudShared) -> bool {
         || shared.tts_yield.load(Ordering::SeqCst)
 }
 
-fn apply_cloud_audio_processing(
+fn compute_cloud_norm_gain(samples: &[f32], cfg: CloudAudioCfg) -> f32 {
+    if !cfg.apply_loudness || samples.is_empty() {
+        return 1.0;
+    }
+    let mut acc = 0.0_f64;
+    let mut n = 0_usize;
+    for &s in samples {
+        if s.abs() >= 0.003_162 {
+            acc += f64::from(s) * f64::from(s);
+            n += 1;
+        }
+    }
+    if n == 0 {
+        return 1.0;
+    }
+    let rms_db = 10.0 * ((acc / n as f64).max(1e-12) as f32).log10();
+    10f32.powf((cfg.target_dbfs - rms_db).clamp(-12.0, 12.0) / 20.0)
+}
+
+fn prepare_cloud_start(
     samples: &mut Vec<f32>,
     out_rate: u32,
     cfg: CloudAudioCfg,
     stretch: bool,
     prepend_lead_in: bool,
-) {
+) -> f32 {
     if samples.is_empty() {
-        return;
+        return 1.0;
     }
     if stretch && cfg.max_rate > 1.0 {
         *samples = ptt_tts::stretch::time_stretch_interleaved(samples, out_rate, 1, cfg.max_rate);
     }
-    let mut gain = cfg.voice_volume;
-    if cfg.apply_loudness {
-        let mut acc = 0.0_f64;
-        let mut n = 0_usize;
-        for &s in samples.iter() {
-            if s.abs() >= 0.003_162 {
-                acc += f64::from(s) * f64::from(s);
-                n += 1;
-            }
-        }
-        if n > 0 {
-            let rms_db = 10.0 * ((acc / n as f64).max(1e-12) as f32).log10();
-            let norm = 10f32.powf((cfg.target_dbfs - rms_db).clamp(-12.0, 12.0) / 20.0);
-            gain *= norm;
-        }
-        let peak_lin = 10f32.powf(cfg.peak_limit_dbfs / 20.0);
-        let max_sample = samples
-            .iter()
-            .fold(0.0_f32, |m, &s| m.max((s * gain).abs()));
-        if max_sample > peak_lin && max_sample > 0.0 {
-            gain *= peak_lin / max_sample;
-        }
-    }
-    if (gain - 1.0).abs() > 1e-4 {
-        for s in samples.iter_mut() {
-            *s *= gain;
-        }
-    }
+    let norm_gain = compute_cloud_norm_gain(samples, cfg);
     if prepend_lead_in && cfg.lead_in_ms > 0 {
         let pad = (u64::from(out_rate) * u64::from(cfg.lead_in_ms) / 1000) as usize;
         if pad > 0 {
@@ -1758,6 +1814,20 @@ fn apply_cloud_audio_processing(
             *samples = out;
         }
     }
+    norm_gain
+}
+
+fn scale_cloud_block(samples: &[f32], norm_gain: f32, cfg: CloudAudioCfg) -> Vec<f32> {
+    let gain = norm_gain * cfg.voice_volume;
+    let peak_lin = if cfg.apply_loudness {
+        10f32.powf(cfg.peak_limit_dbfs / 20.0).min(1.0)
+    } else {
+        1.0
+    };
+    samples
+        .iter()
+        .map(|&s| (s * gain).clamp(-peak_lin, peak_lin))
+        .collect()
 }
 
 fn voice_loop(
@@ -1775,6 +1845,7 @@ fn voice_loop(
     let mut last_jitter_ms = initial_cfg.jitter_buffer_ms;
     let mut lead_ms = last_jitter_ms;
     let mut lead = (u64::from(out_rate) * lead_ms / 1000) as usize;
+    let mut clean_utts: u32 = 0;
     // 回声门控只服务「译音从扬声器出来、可能被采集回灌」的旁听方向；发言方向的译音直接进虚拟麦，
     // 不经过扬声器（发言人自己耳机也不播），系统采集不可能听到它，登记门控只会错误静音。
     let gate_enabled = shared.direction == Direction::Listen;
@@ -1788,9 +1859,12 @@ fn voice_loop(
     let hold_cap = (u64::from(out_rate) * 30) as usize;
     // 当前是否已向 EchoGate 登记本次旁听播放（仅自环风险下生效，须配对结束）。
     let mut gated = false;
+    let mut next_write_at: Option<std::time::Instant> = None;
+    let block_dur = Duration::from_millis(VOICE_BLOCK_MS);
     while alive.load(Ordering::SeqCst) {
         // `listen.voice` 关 / 一键全停 / 发言让路：不出声、丢弃到达的译音帧（队列清了才不滞后）。
         if voice_silent(&shared) {
+            next_write_at = None;
             if queue.iter().any(|u| u.started) {
                 sink.clear(); // 硬停：丢掉已写进耳机缓冲但还没播的部分
             }
@@ -1841,6 +1915,7 @@ fn voice_loop(
                     sink.clear();
                 }
                 queue.clear();
+                next_write_at = None;
                 g.set_voice(false);
                 if gated {
                     shared.gate.end_listen_playback(shared.clock.now_ms());
@@ -1848,7 +1923,13 @@ fn voice_loop(
                 }
             }
         }
-        match rx.recv_timeout(Duration::from_millis(VOICE_BLOCK_MS)) {
+        let wait_dur = match next_write_at {
+            Some(deadline) => deadline
+                .saturating_duration_since(std::time::Instant::now())
+                .min(block_dur),
+            None => block_dur,
+        };
+        match rx.recv_timeout(wait_dur) {
             Ok(pkt) => {
                 push_voice_packet(
                     pkt,
@@ -1859,6 +1940,17 @@ fn voice_loop(
                     &mut last_rs_utt,
                     &mut queue,
                 );
+                while let Ok(more) = rx.try_recv() {
+                    push_voice_packet(
+                        more,
+                        last_epoch,
+                        gate.as_ref(),
+                        out_rate,
+                        &mut rs,
+                        &mut last_rs_utt,
+                        &mut queue,
+                    );
+                }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -1917,7 +2009,12 @@ fn voice_loop(
                 }
             }
             if audio_cfg.skip_to_latest {
-                while queue.len() > 1 && !queue.front().is_some_and(|u| u.started) {
+                while queue.len() > 2
+                    && !queue.front().is_some_and(|u| u.started)
+                    && queue
+                        .front()
+                        .is_some_and(|u| u.enqueued_at.elapsed().as_millis() > 800)
+                {
                     queue.pop_front();
                 }
             }
@@ -1931,16 +2028,22 @@ fn voice_loop(
                     && (front.samples.len() >= lead || front.ended)
                 {
                     front.started = true;
-                    let stretch = shared.direction == Direction::Listen
-                        && audio_cfg.catchup_enabled
-                        && queue_depth > 1;
-                    apply_cloud_audio_processing(
-                        &mut front.samples,
-                        out_rate,
-                        audio_cfg,
-                        stretch,
-                        true,
-                    );
+                    if !front.prepared {
+                        front.prepared = true;
+                        let stretch = shared.direction == Direction::Listen
+                            && audio_cfg.catchup_enabled
+                            && queue_depth > 1;
+                        front.norm_gain = prepare_cloud_start(
+                            &mut front.samples,
+                            out_rate,
+                            audio_cfg,
+                            stretch,
+                            true,
+                        );
+                    }
+                    if next_write_at.is_none() {
+                        next_write_at = Some(std::time::Instant::now());
+                    }
                 }
                 if front.started && !front.samples.is_empty() {
                     // 循环开头的检查之后还要等 `recv_timeout`（最长一个块，线程被饿住时更久）。让路/静音/全停
@@ -1953,44 +2056,70 @@ fn voice_loop(
                         // 与本地听译文路径同一套：出声期间登记回声门控（自环风险下才生效），采音侧据此置零。
                         gated = shared.gate.begin_listen_playback();
                     }
-                    let take = front.samples.len().min(block);
-                    if sink.write(&front.samples[..take]).is_ok() {
-                        // 写设备恢复：若上一轮报过 `E_LINK_AUDIO`，补当前 `link_state{cloud,live}` 收起提示。
-                        shared.note_audio_ok();
-                        if shared.direction == Direction::Speak {
-                            front.played_pcm.extend_from_slice(&front.samples[..take]);
+                    let now = std::time::Instant::now();
+                    let due = next_write_at.get_or_insert(now);
+                    let mut blocks = 0_usize;
+                    while now >= *due && !front.samples.is_empty() && blocks < 2 {
+                        let take = front.samples.len().min(block);
+                        let scaled =
+                            scale_cloud_block(&front.samples[..take], front.norm_gain, audio_cfg);
+                        if sink.write(&scaled).is_ok() {
+                            // 写设备恢复：若上一轮报过 `E_LINK_AUDIO`，补当前 `link_state{cloud,live}` 收起提示。
+                            shared.note_audio_ok();
+                            if shared.direction == Direction::Speak {
+                                front.played_pcm.extend_from_slice(&scaled);
+                            }
+                            front.samples.drain(..take);
+                            *due += block_dur;
+                            if now.saturating_duration_since(*due) > block_dur * 2 {
+                                *due = now;
+                            }
+                            blocks += 1;
+                        } else {
+                            // 设备写失败（票 06）：字幕/链路继续，只报一次降级提示并从本句缓冲丢掉这一块，
+                            // 避免同一块每 20ms 重试、把后面到达的译音永远堵在队列里。
+                            shared.note_audio_fault();
+                            front.samples.drain(..take);
+                            front.started = false;
+                            next_write_at = None;
+                            break;
                         }
-                        front.samples.drain(..take);
-                    } else {
-                        // 设备写失败（票 06）：字幕/链路继续，只报一次降级提示并从本句缓冲丢掉这一块，
-                        // 避免同一块每 20ms 重试、把后面到达的译音永远堵在队列里。
-                        shared.note_audio_fault();
-                        front.samples.drain(..take);
-                        front.started = false;
                     }
-                } else if front.started
-                    && !front.ended
-                    && front.samples.is_empty()
-                    && lead_ms < JITTER_LEAD_MAX_MS
-                {
-                    // 播到一半欠载（网络抖动）：自适应抬升起播缓冲至 250ms 并重新积攒。
-                    lead_ms = JITTER_LEAD_MAX_MS;
-                    lead = (u64::from(out_rate) * lead_ms / 1000) as usize;
-                    front.started = false;
+                } else if front.started && !front.ended && front.samples.is_empty() {
+                    // 播到一半欠载（网络抖动）：清掉已过期节拍截止，并按需抬升后续新句起播缓冲。
+                    next_write_at = None;
+                    if lead_ms < JITTER_LEAD_MAX_MS {
+                        clean_utts = 0;
+                        lead_ms = JITTER_LEAD_MAX_MS;
+                        lead = (u64::from(out_rate) * lead_ms / 1000) as usize;
+                    }
                 }
                 if front.samples.is_empty() && front.ended {
+                    let base_lead = audio_cfg.jitter_buffer_ms.max(JITTER_LEAD_MIN_MS);
+                    if lead_ms > base_lead {
+                        clean_utts += 1;
+                        if clean_utts >= 3 {
+                            clean_utts = 0;
+                            lead_ms = base_lead;
+                            lead = (u64::from(out_rate) * lead_ms / 1000) as usize;
+                        }
+                    } else {
+                        clean_utts = 0;
+                    }
                     let finished_utt = front.utt_id;
                     let played_pcm = std::mem::take(&mut front.played_pcm);
                     queue.pop_front();
+                    next_write_at = None;
                     sink.end_utterance();
                     if shared.direction == Direction::Speak && !played_pcm.is_empty() {
                         if let Some(utt_id) = finished_utt {
-                            if let Some(hook) = shared
+                            let hook = shared
                                 .replay_hook
                                 .read()
                                 .unwrap_or_else(PoisonError::into_inner)
                                 .as_ref()
-                            {
+                                .map(Arc::clone);
+                            if let Some(hook) = hook {
                                 hook(utt_id, played_pcm);
                             }
                         }
@@ -2038,6 +2167,9 @@ fn append_voice_into(
         if let Some(r) = rs.as_mut() {
             let mut out = Vec::with_capacity(mono.len());
             r.process(&mono, &mut out);
+            if frame.is_last {
+                r.finish(&mut out);
+            }
             mono = out;
         }
     }
@@ -2468,6 +2600,7 @@ impl CloudWiring {
         let confirm = cfg
             .get_bool(ptt_core::cfg_keys::SPEAK_CONFIRM)
             .unwrap_or(true)
+            && cfg.speak_mode() != ptt_core::SpeakMode::Auto
             && cfg
                 .get_str(ptt_core::cfg_keys::SPEAK_TRIGGER)
                 .unwrap_or("hold")
@@ -3099,8 +3232,17 @@ impl Connector for DoubaoConnector {
                 ptt_link::doubao::DoubaoConfigError::MissingCredential => LinkFailure::Unconfigured,
                 _ => LinkFailure::Config,
             })?;
-            let transport = ws::connect_with_headers(doubao::ENDPOINT, &headers).await?;
-            Ok(Box::new(transport) as Box<dyn Transport>)
+            tracing::info!(target: "ptt::link", provider = "doubao", "cloud ws connecting");
+            match ws::connect_with_headers(doubao::ENDPOINT, &headers).await {
+                Ok(transport) => {
+                    tracing::info!(target: "ptt::link", provider = "doubao", "cloud ws connected");
+                    Ok(Box::new(transport) as Box<dyn Transport>)
+                }
+                Err(err) => {
+                    tracing::warn!(target: "ptt::link", provider = "doubao", err = ?err, "cloud ws connect failed");
+                    Err(err)
+                }
+            }
         })
     }
 }
@@ -3115,14 +3257,26 @@ struct GeminiConnector {
 impl Connector for GeminiConnector {
     fn connect(&mut self, _now_ms: u64) -> BoxFuture<'_, Result<Box<dyn Transport>, LinkFailure>> {
         Box::pin(async move {
-            let token = self.provider.token().await?;
-            let transport = ws::connect_with_project(
+            let token = self.provider.token().await.inspect_err(|err| {
+                tracing::warn!(target: "ptt::link", provider = "gemini", location = %self.location, err = ?err, "cloud token fetch failed");
+            })?;
+            tracing::info!(target: "ptt::link", provider = "gemini", location = %self.location, "cloud ws connecting");
+            match ws::connect_with_project(
                 &self.location,
                 WsCredential::Bearer(&token),
                 Some(&self.project),
             )
-            .await?;
-            Ok(Box::new(transport) as Box<dyn Transport>)
+            .await
+            {
+                Ok(transport) => {
+                    tracing::info!(target: "ptt::link", provider = "gemini", location = %self.location, "cloud ws connected");
+                    Ok(Box::new(transport) as Box<dyn Transport>)
+                }
+                Err(err) => {
+                    tracing::warn!(target: "ptt::link", provider = "gemini", location = %self.location, err = ?err, "cloud ws connect failed");
+                    Err(err)
+                }
+            }
         })
     }
 }
@@ -3316,6 +3470,7 @@ impl super::pipeline::PipelineHandle for CloudLifecycle {
                 g.set_confirm(
                     cfg.get_bool(ptt_core::cfg_keys::SPEAK_CONFIRM)
                         .unwrap_or(true)
+                        && cfg.speak_mode() != ptt_core::SpeakMode::Auto
                         && trigger != "live",
                 );
             }
@@ -3354,9 +3509,21 @@ impl super::pipeline::PipelineHandle for CloudLifecycle {
         let was = self.started.load(Ordering::SeqCst);
         if want && !was {
             self.started.store(true, Ordering::SeqCst);
+            tracing::info!(
+                target: "ptt::link",
+                direction = self.direction.as_str(),
+                provider = provider.as_str(),
+                "cloud lifecycle starting"
+            );
             slot.start();
         } else if !want && was {
             self.started.store(false, Ordering::SeqCst);
+            tracing::info!(
+                target: "ptt::link",
+                direction = self.direction.as_str(),
+                provider = provider.as_str(),
+                "cloud lifecycle stopping"
+            );
             slot.stop();
         }
         if run && cloud && !consent {
@@ -4836,5 +5003,60 @@ mod tests {
             }
             other => panic!("unexpected ev2: {other:?}"),
         }
+    }
+
+    struct NoopListenSink;
+    impl ListenSink for NoopListenSink {
+        fn subtitle_draft(&self, _: SubtitleDraft) {}
+        fn subtitle_final(&self, _: SubtitleFinal) {}
+        fn subtitle_patch(&self, _: SubtitlePatch) {}
+        fn backlog_level(&self, _: BacklogEvent) {}
+        fn lang_hint(&self, _: LangHintEvent) {}
+        fn listen_health(&self, _: ListenHealthEvent) {}
+        fn subtitle_unread(&self, _: UnreadEvent) {}
+        fn save_paused(&self, _: bool) {}
+        fn tts_skipped(&self, _: u64, _: &'static str) {}
+        fn playback_backlog(&self, _: usize, _: f32, _: Vec<u64>) {}
+        fn diar_degraded(&self, _: &'static str) {}
+    }
+
+    #[test]
+    fn cloud_sink_publish_degraded_does_not_deadlock_on_reentrant_link_state() {
+        let shared = test_voice_shared(Arc::new(SpeakGate::new(false)));
+        let state = AppState::new();
+        let observed_phase = Arc::new(Mutex::new(None));
+        let observed_cb = Arc::clone(&observed_phase);
+        let shared_cb = Arc::clone(&shared);
+        state.services().quick.set_on_change(Arc::new(move || {
+            let st = shared_cb.link_state();
+            *observed_cb.lock().unwrap_or_else(PoisonError::into_inner) = Some(st.phase);
+        }));
+        *shared.out.write().unwrap_or_else(PoisonError::into_inner) = Some(CloudOut {
+            state,
+            send: Arc::new(|_| {}),
+            app_sink: Arc::new(NoopListenSink),
+        });
+
+        let (tx, _rx) = mpsc::channel();
+        let mut sink = CloudSink {
+            shared: Arc::clone(&shared),
+            voice: tx,
+        };
+        sink.publish(InterpreterEvent::LinkState(LinkState {
+            direction: Direction::Listen,
+            scheme: Scheme::Cloud,
+            provider: Some(Provider::Gemini),
+            mode: Some(LinkMode::Translate),
+            phase: LinkPhase::Degraded,
+            error: Some(LinkError::Auth),
+        }));
+
+        assert_eq!(
+            *observed_phase
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+            Some(LinkPhase::Degraded),
+            "on_change 回调重入读取 link_state 不得死锁且应读到 Degraded"
+        );
     }
 }

@@ -44,7 +44,7 @@ describe('模型行缺项按 models_status.role 归因（V4 / U-20）', () => {
       m('tts_vctk', 'tts'),
     ]);
     expect(r.state).toBe('needs');
-    expect(r.conclusion).toBe('还缺模型');
+    expect(r.conclusion).toBe('缺少所需本地模型');
     expect(r.components).toEqual(['合成', '标点', '说话人']);
   });
 
@@ -68,7 +68,7 @@ describe('模型行缺项按 models_status.role 归因（V4 / U-20）', () => {
       m('tts_melo', 'tts'),
       m('tts_vctk', 'tts'),
     ]);
-    expect(r.conclusion).toBe('还缺模型');
+    expect(r.conclusion).toBe('缺少所需本地模型');
     expect(r.components).toEqual(['识别']);
   });
 
@@ -77,7 +77,7 @@ describe('模型行缺项按 models_status.role 归因（V4 / U-20）', () => {
       [m('asr', 'asr'), m('tts_melo', 'tts', 'missing')],
       'load_failed',
     );
-    expect(r.conclusion).toBe('加载不起来');
+    expect(r.conclusion).toBe('本地模型加载失败');
     expect(r.components).toEqual(['识别']);
   });
 
@@ -187,5 +187,98 @@ describe('模型行缺项按 models_status.role 归因（V4 / U-20）', () => {
     expect(modelsFocusTarget([m('driver', 'other', 'missing')])).toBe('models-helper');
     expect(modelsFocusTarget([m('vad', 'asr'), m('tts_fixed', 'tts', 'missing', false)])).toBe('models-listen');
     expect(modelsFocusTarget(null)).toBe('models-listen');
+  });
+
+  it('双方向云端实时（即使 fallback_local=true）：modelsRow 为 ok 且带云端事实，不阻塞 Home 就绪', () => {
+    const cfg = {
+      speak: { mode: 'hold' },
+      listen: { voice: true },
+      link: {
+        listen: { scheme: 'cloud' },
+        speak: { scheme: 'cloud' },
+        cloud: { provider: 'gemini', fallback_local: true },
+      },
+    };
+    const items = [checkItem('env.models', { state: 'fail', reason: 'missing' })];
+    const rows = deriveDeviceChecks({
+      items,
+      models: [m('vad', 'asr', 'missing'), m('tts_melo', 'tts', 'missing')],
+      config: cfg,
+    });
+    const mr = rows.find((r) => r.key === 'models')!;
+    expect(mr.state).toBe('ok');
+    expect(mr.fact).toBe('云端实时 · 无需本地模型');
+    const readiness = deriveHomeReadiness({ hasResult: true, config: cfg }, rows);
+    expect(readiness.todos.some((t) => t.key === 'models')).toBe(false);
+  });
+
+  it('HomeTodo：下载中卡片显示模型名+字节进度与 [查看下载]/[取消]；失败卡片显示模型名+原因与 [重试]/[前往本机模型]', () => {
+    const downloadingRows = deriveDeviceChecks({
+      items: [checkItem('env.models', { state: 'need_you', reason: 'downloading' })],
+      models: [
+        m('vad', 'asr'),
+        m('asr', 'asr', 'missing', true, {
+          state: 'running',
+          done_bytes: 58 * 1024 * 1024,
+          total_bytes: 159 * 1024 * 1024,
+          mirror: null,
+          failure: null,
+        }),
+      ],
+      downloadProgress: {
+        model: 'asr',
+        file: 'model.onnx',
+        doneBytes: 58 * 1024 * 1024,
+        totalBytes: 159 * 1024 * 1024,
+        percent: 36,
+      },
+    });
+    const dlReadiness = deriveHomeReadiness(
+      {
+        hasResult: true,
+        models: [
+          m('vad', 'asr'),
+          m('asr', 'asr', 'missing', true, {
+            state: 'running',
+            done_bytes: 58 * 1024 * 1024,
+            total_bytes: 159 * 1024 * 1024,
+            mirror: null,
+            failure: null,
+          }),
+        ],
+        downloadProgress: {
+          model: 'asr',
+          file: 'model.onnx',
+          doneBytes: 58 * 1024 * 1024,
+          totalBytes: 159 * 1024 * 1024,
+          percent: 36,
+        },
+      },
+      downloadingRows,
+    );
+    const dlTodo = dlReadiness.todos.find((t) => t.key === 'models')!;
+    expect(dlTodo.whatMissing).toBe('asr · 58 MB / 159 MB');
+    expect(dlTodo.actionLabel).toBe('查看下载');
+    expect(dlTodo.secondaryLabel).toBe('取消');
+
+    const failedModels = [
+      m('vad', 'asr'),
+      m('asr', 'asr', 'missing', true, {
+        state: 'failed',
+        done_bytes: 0,
+        total_bytes: 0,
+        mirror: null,
+        failure: { kind: 'download', short_bytes: null, message: '网络超时' },
+      }),
+    ];
+    const failedRows = deriveDeviceChecks({
+      items: [checkItem('env.models', { state: 'fail', reason: 'missing' })],
+      models: failedModels,
+    });
+    const failReadiness = deriveHomeReadiness({ hasResult: true, models: failedModels }, failedRows);
+    const failTodo = failReadiness.todos.find((t) => t.key === 'models')!;
+    expect(failTodo.whatMissing).toBe('asr：网络超时');
+    expect(failTodo.actionLabel).toBe('重试');
+    expect(failTodo.secondaryLabel).toBe('前往本机模型');
   });
 });

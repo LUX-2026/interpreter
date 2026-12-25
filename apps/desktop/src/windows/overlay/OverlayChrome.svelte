@@ -54,19 +54,68 @@
   /** ⌃⌥F 取到键后为 true：此时弹层关闭不自动归还键盘。 */
   let handleMode = false;
   let blurTimer: ReturnType<typeof setTimeout> | null = null;
+  let scrollRaf: number | null = null;
+  let lastScrollTs = 0;
+
+  function stopScrollLoop() {
+    if (scrollRaf !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(scrollRaf);
+    }
+    scrollRaf = null;
+    lastScrollTs = 0;
+  }
+
+  function stepScroll(ts: number) {
+    if (!collapsed || !miniTextEl) {
+      stopScrollLoop();
+      return;
+    }
+    const maxScroll = miniTextEl.scrollWidth - miniTextEl.clientWidth;
+    if (maxScroll <= 2) {
+      miniOverflow = 0;
+      stopScrollLoop();
+      return;
+    }
+    miniOverflow = Math.ceil(maxScroll);
+    const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      miniTextEl.scrollLeft = maxScroll;
+      stopScrollLoop();
+      return;
+    }
+    if (lastScrollTs === 0) lastScrollTs = ts;
+    const dt = Math.min(0.1, Math.max(0, (ts - lastScrollTs) / 1000));
+    lastScrollTs = ts;
+    const dist = maxScroll - miniTextEl.scrollLeft;
+    if (dist > 0.5) {
+      // 持续平滑向右滚动到最新词尾：滞后较大时适度加速追赶，平时按阅读速度 ~42px/s 推进，不回弹闪烁。
+      const speed = Math.max(42, dist * 2.2);
+      miniTextEl.scrollLeft = Math.min(maxScroll, miniTextEl.scrollLeft + speed * dt);
+    }
+    scrollRaf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(stepScroll) : null;
+  }
 
   function updateMiniOverflow() {
     if (!collapsed || !miniTextEl) {
       miniOverflow = 0;
+      stopScrollLoop();
       return;
     }
     const diff = Math.ceil(miniTextEl.scrollWidth - miniTextEl.clientWidth);
     miniOverflow = diff > 2 ? diff : 0;
+    if (miniOverflow > 0 && scrollRaf === null && typeof requestAnimationFrame === 'function') {
+      scrollRaf = requestAnimationFrame(stepScroll);
+    } else if (miniOverflow === 0) {
+      stopScrollLoop();
+    }
   }
   $effect(() => {
     void collapsed;
     void latestText;
     void tick().then(updateMiniOverflow);
+    return () => {
+      if (!collapsed) stopScrollLoop();
+    };
   });
 
   const clearBlur = () => {
@@ -191,8 +240,6 @@
         data-mini-text
         data-testid="collapsed-text"
         data-tauri-drag-region=""
-        style:--mini-shift={miniOverflow > 0 ? `-${miniOverflow}px` : '0px'}
-        style:--mini-dur={miniOverflow > 0 ? `${Math.max(4, Math.round(miniOverflow / 28) + 2)}s` : '0s'}
       ><span class="mini-text-inner" data-mini-text data-tauri-drag-region="">{latestText}</span></span>
       <IconButton icon={Maximize2} label={t('hud.expand')} data-handle-item data-testid="collapsed-expand" onclick={onexpand} />
       <IconButton icon={X} label={withKey('hud.hide', hotkeys.toggle_overlay)} data-handle-item data-testid="overlay-hide" onclick={onhide} />
@@ -249,23 +296,7 @@
     display: inline-block;
     white-space: nowrap;
   }
-  .mini-text.marquee .mini-text-inner {
-    animation: mini-marquee var(--mini-dur, 6s) linear infinite alternate;
-  }
-  @keyframes mini-marquee {
-    0%,
-    15% {
-      transform: translateX(0);
-    }
-    85%,
-    100% {
-      transform: translateX(var(--mini-shift, 0px));
-    }
-  }
   @media (prefers-reduced-motion: reduce) {
-    .mini-text.marquee .mini-text-inner {
-      animation: none;
-    }
     .mini-text {
       text-overflow: ellipsis;
     }

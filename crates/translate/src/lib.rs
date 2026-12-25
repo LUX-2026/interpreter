@@ -176,6 +176,11 @@ pub trait Translator: Send + Sync {
     fn sync_fast_model(&self, active: bool) {
         self.set_fast_model(active);
     }
+
+    /// 非流式路径是否已由内部路由器执行过重试（避免调用方再叠加整轮重试）。
+    fn handles_retries(&self) -> bool {
+        false
+    }
 }
 
 /// 睡眠注入（测试里记录而不真睡）。

@@ -283,7 +283,7 @@ describe('首页就绪卡与设置页结论条（Home 不重复渲染 StatusBar�
     const action = screen.getByTestId('checks-detail-trigger');
     await fireEvent.click(action);
     await tick();
-    const retest = screen.getByTestId('diag-recheck-all');
+    const retest = screen.queryByTestId('home-ready-retest') ?? screen.getByTestId('diag-recheck-all');
     await fireEvent.click(retest);
     await waitFor(() => expect(st.api.start).toHaveBeenCalledWith('manual'));
   });

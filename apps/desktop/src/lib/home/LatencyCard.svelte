@@ -28,6 +28,12 @@
         speak: t('scheme.badge.dir_local'),
       });
     }
+    if (scheme === 'text') {
+      return tf('home.latency.scope_pair', {
+        listen: t('scheme.badge.dir_text'),
+        speak: t('scheme.badge.dir_text'),
+      });
+    }
     if (!config) return t('home.latency.scope');
     const link = readLinkConfig(config);
     return tf('home.latency.scope_pair', {

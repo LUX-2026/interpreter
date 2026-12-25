@@ -1681,7 +1681,9 @@ impl Actor {
             Msg::ManualResume => {
                 self.tts_gate.set(TtsPauseReason::Yield, false);
                 self.tts_gate.set(TtsPauseReason::Unread, false);
+                self.unread.clear();
                 self.unread_dirty = true;
+                self.flush_unread(true);
                 self.pump_tts();
             }
             Msg::EditContext { raw, text } => {
@@ -2427,6 +2429,7 @@ impl Actor {
         self.room_events = None;
         self.room_gen = self.room_gen.wrapping_add(1);
         self.recent_system.clear();
+        self.cloud_ingest.reset();
         self.held_room.clear();
         self.released_room.clear();
         self.last_system_voice_at_ms = None;
@@ -2615,6 +2618,7 @@ impl Actor {
         self.active_aec = false;
         self.active_trim_mic = false;
         self.recent_system.clear();
+        self.cloud_ingest.reset();
         self.held_room.clear();
         self.released_room.clear();
         self.last_system_voice_at_ms = None;
@@ -3853,9 +3857,7 @@ impl Actor {
         d.shown = true;
         d.text.clone_from(&text);
         d.last_terminator_s = terminator_s;
-        if !boundaries.is_empty() {
-            d.cut.observe_precomputed(&text, fed_s, boundaries);
-        }
+        d.cut.observe_precomputed(&text, fed_s, boundaries);
         let stable_len = u32::try_from(d.stable.committed_text().chars().count())
             .ok()
             .filter(|&n| n > 0);
@@ -5695,6 +5697,7 @@ impl Actor {
         self.held_room.clear();
         self.released_room.clear();
         self.recent_system.clear();
+        self.cloud_ingest.reset();
         self.last_system_voice_at_ms = None;
         self.room_hold_gen = self.room_hold_gen.wrapping_add(1);
         self.clear_spill();

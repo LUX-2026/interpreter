@@ -255,6 +255,21 @@ fn lk<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+fn validate_backend_transport(s: &BackendSpec) -> Result<(), RouterConfigError> {
+    if s.is_local() && !is_loopback(&s.base_url) {
+        return Err(RouterConfigError::NonLoopbackLocal(s.name.clone()));
+    }
+    let url = s.base_url.trim();
+    if !s.is_local()
+        && !url.is_empty()
+        && !url.to_ascii_lowercase().starts_with("https://")
+        && !is_loopback(url)
+    {
+        return Err(RouterConfigError::InsecureCloud(s.name.clone()));
+    }
+    Ok(())
+}
+
 impl LlmRouter {
     pub fn new(
         cfg: RouterConfig,
@@ -277,17 +292,7 @@ impl LlmRouter {
             .values()
             .filter(|s| referenced.contains(s.name.as_str()))
         {
-            if s.is_local() && !is_loopback(&s.base_url) {
-                return Err(RouterConfigError::NonLoopbackLocal(s.name.clone()));
-            }
-            let url = s.base_url.trim();
-            if !s.is_local()
-                && !url.is_empty()
-                && !url.to_ascii_lowercase().starts_with("https://")
-                && !is_loopback(url)
-            {
-                return Err(RouterConfigError::InsecureCloud(s.name.clone()));
-            }
+            validate_backend_transport(s)?;
         }
         let get = |n: &str| -> Result<&BackendSpec, RouterConfigError> {
             match (specs.get(n), backends.contains_key(n)) {
@@ -744,6 +749,9 @@ impl LlmRouter {
                         SwitchReason::Failures
                     };
                     self.set_active(task, Active::Fallback, why, r);
+                    if let Some((sink, _)) = st {
+                        sink.reset();
+                    }
                     return self.call(task, fb, req, st).await;
                 }
                 // 严格本地：本地主后端持续故障且被禁止回落云 → E_TR_LOCAL_DOWN。
@@ -865,6 +873,16 @@ impl LlmRouter {
     }
 
     fn translator_of(&self, backend: &str) -> Result<&Arc<dyn Translator>, TranslateError> {
+        if let Some(spec) = self.specs.get(backend) {
+            validate_backend_transport(spec).map_err(|e| {
+                let reason = match e {
+                    RouterConfigError::NonLoopbackLocal(_) => "reason=non_loopback_local",
+                    RouterConfigError::InsecureCloud(_) => "reason=insecure_cloud",
+                    _ => "reason=invalid_transport",
+                };
+                TranslateError::new(TrKind::Bad).with_detail(reason)
+            })?;
+        }
         self.backends
             .get(backend)
             .ok_or_else(|| TranslateError::new(TrKind::Unconfigured))
@@ -966,6 +984,9 @@ impl LlmRouter {
             let path_changed = lk(&self.net).generation != gen_before;
             if let Err(e) = &res {
                 if path_changed && !resent && matches!(e.kind, TrKind::Net | TrKind::Timeout) {
+                    if let Some((sink, _)) = st {
+                        sink.reset();
+                    }
                     resent = true;
                     continue;
                 }
@@ -1116,6 +1137,10 @@ impl Translator for RoutedTranslator {
 
     fn warm(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move { self.router.warm(self.task).await })
+    }
+
+    fn handles_retries(&self) -> bool {
+        true
     }
 }
 

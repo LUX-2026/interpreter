@@ -108,20 +108,26 @@ fn timeout(phase: &str) -> TranslateError {
     TranslateError::new(TrKind::Timeout).with_detail(format!("phase={phase}"))
 }
 
-/// 观察增量进度的包装：记最近一次增量时刻，供首 token / 停滞计时。
+/// 观察增量进度的包装：记最近一次增量时刻与本轮起点，供首 token / 停滞计时。
 struct Watch<'a> {
     inner: &'a dyn StreamSink,
     got: AtomicBool,
+    start: Mutex<Instant>,
     last: Mutex<Instant>,
 }
 
 impl<'a> Watch<'a> {
     fn new(inner: &'a dyn StreamSink) -> Self {
+        let now = Instant::now();
         Self {
             inner,
             got: AtomicBool::new(false),
-            last: Mutex::new(Instant::now()),
+            start: Mutex::new(now),
+            last: Mutex::new(now),
         }
+    }
+    fn start(&self) -> Instant {
+        *self.start.lock().unwrap_or_else(|e| e.into_inner())
     }
     fn last(&self) -> Instant {
         *self.last.lock().unwrap_or_else(|e| e.into_inner())
@@ -135,6 +141,9 @@ impl StreamSink for Watch<'_> {
         self.inner.delta(text);
     }
     fn reset(&self) {
+        let now = Instant::now();
+        *self.start.lock().unwrap_or_else(|e| e.into_inner()) = now;
+        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = now;
         self.got.store(false, Ordering::SeqCst);
         self.inner.reset();
     }
@@ -147,7 +156,6 @@ async fn attempt_stream(
     watch: &Watch<'_>,
     pol: &SpeakStreamPolicy,
 ) -> Result<TranslateResponse, TranslateError> {
-    let start = Instant::now();
     let fut = tr.translate_stream(req, watch, pol.opts());
     tokio::pin!(fut);
     loop {
@@ -155,18 +163,18 @@ async fn attempt_stream(
             (watch.last() + Duration::from_millis(pol.stall_ms), "stall")
         } else {
             (
-                start + Duration::from_millis(pol.first_token_ms),
+                watch.start() + Duration::from_millis(pol.first_token_ms),
                 "first_token",
             )
         };
         tokio::select! {
             r = &mut fut => return r,
             () = tokio::time::sleep_until(deadline) => {
-                // 睡醒后重新判定：期间若来了增量，截止点已后移，继续等。
+                // 睡醒后重新判定：期间若来了增量或重启流，截止点已后移，继续等。
                 let still = if watch.got.load(Ordering::SeqCst) {
                     watch.last() + Duration::from_millis(pol.stall_ms)
                 } else {
-                    start + Duration::from_millis(pol.first_token_ms)
+                    watch.start() + Duration::from_millis(pol.first_token_ms)
                 };
                 if Instant::now() >= still {
                     return Err(timeout(phase));

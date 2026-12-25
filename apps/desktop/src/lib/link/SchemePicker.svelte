@@ -65,7 +65,7 @@
     onMode: (next: string) => void;
     /** 告知卡确认：provider = 要记账的服务商；scheme=cloud 时同时把本方向切到云端。 */
     onConfirm: (provider: Provider, scheme: Scheme | null) => void;
-    onConfigure: () => void;
+    onConfigure: (method?: MethodScheme) => void;
     /** 票 13：`cloud_status` 还没读到 / 读失败 / 超时——统一 unknown，就地重试。 */
     onRetryStatus?: () => void;
     compact?: boolean;
@@ -237,7 +237,7 @@
       <p class="note compact-unconfigured" data-testid={`scheme-${direction}-compact-unconfigured`}>
         <span>{t('scheme.unconfigured')}</span>
         <span aria-hidden="true">·</span>
-        <button type="button" class="link" data-testid={`scheme-${direction}-configure`} onclick={onConfigure}>
+        <button type="button" class="link" data-testid={`scheme-${direction}-configure`} onclick={() => onConfigure(showTextUnavailable ? 'text' : 'cloud')}>
           {t('scheme.rebuild.go')}
         </button>
       </p>
@@ -287,7 +287,7 @@
     {:else if showTextUnavailable}
       <p class="note" data-testid={`scheme-${direction}-text-unconfigured`}>
         <span class="badge" data-testid={`scheme-${direction}-unconfigured`}>{t('scheme.unconfigured')}</span>
-        <button type="button" class="link" data-testid={`scheme-${direction}-configure`} onclick={onConfigure}>
+        <button type="button" class="link" data-testid={`scheme-${direction}-configure`} onclick={() => onConfigure('text')}>
           {t('scheme.configure')}
         </button>
       </p>
@@ -298,7 +298,7 @@
         {/if}
         <span>{reason}</span>
         {#if showConfigure}
-          <button type="button" class="link" data-testid={`scheme-${direction}-configure`} onclick={onConfigure}>
+          <button type="button" class="link" data-testid={`scheme-${direction}-configure`} onclick={() => onConfigure('cloud')}>
             {t('scheme.configure')}
           </button>
         {/if}

@@ -272,8 +272,8 @@
         "copyright": "Copyright (c) 2024 MyShell.ai",
         "notice": "MeloTTS © MyShell.ai（MIT）"
       },
-      "size_bytes": 167006755,
-      "sha256": "e58351ed7149f290a54534538badd4077cdbe6fddc964b24d0bee870415d1514",
+      "size_bytes": 167218472,
+      "sha256": "826530766943389dad1512371db97997f51676922039268178105d79b5db8217",
       "urls": {
         "modelscope": null,
         "huggingface": null,

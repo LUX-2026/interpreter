@@ -431,9 +431,16 @@
     await openMainRoute();
   }
 
-  async function configureLink(): Promise<void> {
-    // 票 22：云端组的可寻址落点（与首页「去配置」、字幕窗「去填写 Key」同一深链），不再只开设置首页。
-    if (await runQuickCmd('cmd.window.cloud')) close();
+  async function configureLink(method?: 'cloud' | 'text' | 'local'): Promise<void> {
+    if (method === 'cloud' || (!method && (link.listenScheme === 'cloud' || link.speakScheme === 'cloud'))) {
+      if (await runQuickCmd('cmd.window.cloud')) close();
+      return;
+    }
+    if (method === 'text' || (!method && (link.listenScheme === 'text' || link.speakScheme === 'text'))) {
+      await openMainRoute('settings/ai');
+      return;
+    }
+    await openMainRoute('settings/models');
   }
 
   async function setListenSource(next: ListenSource): Promise<void> {
@@ -659,7 +666,7 @@
   onSetLinkProvider={(next) => void setLinkProvider(next)}
   onSetLinkMode={(next) => void setLinkMode(next)}
   onConfirmLinkConsent={(direction, provider, scheme) => void confirmLinkConsent(direction, provider, scheme)}
-  onConfigureLink={() => void configureLink()}
+  onConfigureLink={(method) => void configureLink(method)}
   {listenSource}
   onSetListenSource={(next) => void setListenSource(next)}
   onSetRoomMic={(uid) => void setRoomMic(uid)}

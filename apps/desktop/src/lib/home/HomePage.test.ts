@@ -110,14 +110,14 @@ describe('首页收敛为纯状态 + 检查 + 诊断', () => {
       selfTestItems: [checkItem('auth.microphone', { state: 'pass' }), checkItem('audio.vmic', { state: 'pass' })],
     });
     expect(screen.getByTestId('device-checks')).toBeInTheDocument();
-    // 诊断详情默认收在折叠区里；展开后可见 MicRoutingFacts 与 LatencyCard
+    // 诊断面板（谁在用麦克风 + 本场延迟）直接展示在首屏，不锁进折叠详情；6 项基线明细默认收起。
+    expect(screen.getByTestId('home-diagnostics')).toBeVisible();
+    expect(screen.getByTestId('mic-routes')).toBeInTheDocument();
+    expect(screen.getByTestId('latency-card')).toBeInTheDocument();
     expect(screen.getByTestId('checks-detail')).not.toBeVisible();
     await fireEvent.click(screen.getByTestId('checks-detail-trigger'));
     await tick();
     expect(screen.getByTestId('checks-detail')).toBeVisible();
-    expect(screen.getByTestId('home-diagnostics')).toBeInTheDocument();
-    expect(screen.getByTestId('mic-routes')).toBeInTheDocument();
-    expect(screen.getByTestId('latency-card')).toBeInTheDocument();
 
     expect(screen.queryByTestId('home-groups-details')).toBeNull();
     expect(screen.queryByTestId('group-run')).toBeNull();

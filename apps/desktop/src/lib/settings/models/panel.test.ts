@@ -73,11 +73,20 @@ describe('ModelsPanel（语音模型页接线）', () => {
 
   it('后端报告失败的行：显示白话与 [重试]/[换镜像]；[换镜像] → download([id], true)', async () => {
     const job = { state: 'failed', done_bytes: 0, total_bytes: 0, mirror: null, failure: { kind: 'download', short_bytes: null, message: '下载没成功，请检查网络。' } };
-    const s = services([wire('a', { job })]);
+    const s = services([wire('a', { job, has_alt_mirror: true })]);
     render(ModelsPanel, { services: s });
     expect(await screen.findByTestId('md-fail-a')).toHaveTextContent('下载没成功');
     await fireEvent.click(screen.getByTestId('md-fail-switch_mirror-a'));
     await waitFor(() => expect(s.download).toHaveBeenCalledWith(['a'], true));
+  });
+
+  it('单镜像模型失败时不显示 [换镜像]', async () => {
+    const job = { state: 'failed', done_bytes: 0, total_bytes: 0, mirror: null, failure: { kind: 'download', short_bytes: null, message: '下载没成功，请检查网络。' } };
+    const s = services([wire('a', { job, has_alt_mirror: false })]);
+    render(ModelsPanel, { services: s });
+    expect(await screen.findByTestId('md-fail-a')).toHaveTextContent('下载没成功');
+    expect(screen.queryByTestId('md-fail-switch_mirror-a')).toBeNull();
+    expect(screen.getByTestId('md-fail-retry-a')).toBeInTheDocument();
   });
 
   it('完成事件后重读清单，行变已就绪', async () => {

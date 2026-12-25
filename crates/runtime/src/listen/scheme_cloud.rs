@@ -9,12 +9,29 @@ use super::ports::CloudAudioSink;
 use crate::speak::audio::{downmix_mono, StreamResampler};
 use crate::speak::gate::GatePath;
 
-/// 云腿专用重采样器与缓冲（ADR-0020 卡 04b）：与本地 `rs` 分离，云腿不依赖本地 VAD 就绪。
+/// 云腿专用重采样器与静音省流门控（ADR-0020 卡 04b）：
+/// 系统连续静音超过 [`SILENCE_HANGOVER_MS`] 后暂停上行静音帧（0 音频 Token 消耗），
+/// 有声音瞬间补发 [`PREROLL_SAMPLES`] 前导缓冲防吞字。
 #[derive(Default)]
 pub(super) struct CloudIngest {
     rs: Option<StreamResampler>,
     buf: Vec<f32>,
+    /// 最近一帧有声音（或回声门控放行前有声音）后的保持截止时间（ms）。
+    active_until_ms: Option<u64>,
+    /// 静音暂停期间保留的最近 200ms（3200 @ 16kHz）前导缓冲。
+    preroll: std::collections::VecDeque<f32>,
 }
+
+impl CloudIngest {
+    pub(super) fn reset(&mut self) {
+        self.preroll.clear();
+        self.active_until_ms = None;
+    }
+}
+
+const SILENCE_PEAK_THRESHOLD: f32 = 0.002;
+const SILENCE_HANGOVER_MS: u64 = 3_000;
+const PREROLL_SAMPLES: usize = 3_200;
 
 impl Actor {
     /// 云端正在接管（`connecting`/`live`/`reconnecting`）或采音挂起（`suspended`）：
@@ -63,6 +80,32 @@ impl Actor {
         self.d
             .gate
             .gate_samples(GatePath::System, &mut self.cloud_ingest.buf, now);
-        self.d.cloud.feed_16k(&self.cloud_ingest.buf);
+        let peak = self
+            .cloud_ingest
+            .buf
+            .iter()
+            .fold(0.0_f32, |acc, &s| acc.max(s.abs()));
+        if peak > SILENCE_PEAK_THRESHOLD {
+            self.cloud_ingest.active_until_ms = Some(now.saturating_add(SILENCE_HANGOVER_MS));
+            if !self.cloud_ingest.preroll.is_empty() {
+                let pre: Vec<f32> = self.cloud_ingest.preroll.drain(..).collect();
+                self.d.cloud.feed_16k(&pre);
+            }
+            self.d.cloud.feed_16k(&self.cloud_ingest.buf);
+        } else if self
+            .cloud_ingest
+            .active_until_ms
+            .is_some_and(|until| now <= until)
+        {
+            self.d.cloud.feed_16k(&self.cloud_ingest.buf);
+        } else {
+            self.cloud_ingest.active_until_ms = None;
+            self.cloud_ingest
+                .preroll
+                .extend(self.cloud_ingest.buf.iter().copied());
+            while self.cloud_ingest.preroll.len() > PREROLL_SAMPLES {
+                self.cloud_ingest.preroll.pop_front();
+            }
+        }
     }
 }

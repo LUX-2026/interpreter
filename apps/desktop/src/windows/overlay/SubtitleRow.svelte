@@ -110,7 +110,7 @@
   aria-hidden={row.stage === 'draft' && row.asr !== 'failed' ? 'true' : undefined}
   class="row"
   class:mine
-  class:latest={!row.old && row.stage === 'final'}
+  class:latest={!row.old}
   class:fresh={row.fresh}
   class:grouped={grouped && !row.backfill && !sent && !failed}
   style:--slot={row.slotLines}
@@ -180,15 +180,7 @@
             {#each renderedTransSegs as seg, idx (seg.id)}
               {#if seg.transText !== ''}
                 <span data-utt={seg.id} class:seg-join={idx > 0} class:seg-draft={seg.stage === 'draft'}>
-                  {#if seg.karaokeStable !== null}
-                    <span class="karaoke" data-testid="karaoke"
-                      ><span class="karaoke-stable">{seg.fullTrans.slice(0, seg.karaokeStable)}</span><span
-                        class="karaoke-rest">{seg.fullTrans.slice(seg.karaokeStable)}</span
-                      ></span
-                    >
-                  {:else}
-                    <DiffText text={seg.transText} />
-                  {/if}
+                  <DiffText text={seg.karaokeStable !== null ? seg.fullTrans : seg.transText} stableLen={seg.karaokeStable} />
                 </span>
               {:else}
                 <span data-utt={seg.id} class:seg-join={idx > 0} class="failed-mark" data-testid="failed-mark">{t('overlay.trans_failed')}</span>
@@ -202,16 +194,7 @@
               ></span>
             {/if}
           {:else if row.transText !== ''}
-            {#if row.karaokeStable !== null}
-              <!-- 草稿位 K 歌（字幕窗 §5.8）：稳定前缀用译文本色，未稳定部分压暗；只作用草稿、单页。 -->
-              <span class="karaoke" data-testid="karaoke"
-                ><span class="karaoke-stable">{row.fullTrans.slice(0, row.karaokeStable)}</span><span
-                  class="karaoke-rest">{row.fullTrans.slice(row.karaokeStable)}</span
-                ></span
-              >
-            {:else}
-              <DiffText text={row.transText} />
-            {/if}
+            <DiffText text={row.karaokeStable !== null ? row.fullTrans : row.transText} stableLen={row.karaokeStable} />
           {:else if row.transState === 'failed'}
             <!-- 失败句：原文保留、译文位只写一行「这句没翻成」；不写原因、不给重试 -->
             <span class="failed-mark" data-testid="failed-mark">{t('overlay.trans_failed')}</span>
@@ -412,17 +395,16 @@
     overflow-wrap: anywhere;
     /* 预留行数 × 行高：占位与定稿同高 */
     min-height: calc(var(--slot) * 1.4em);
-    transition: color 150ms var(--ease), opacity 150ms var(--ease), min-height 150ms var(--ease);
+    transition: color 150ms var(--ease), opacity 150ms var(--ease);
   }
-  /* 草稿位 K 歌：稳定前缀保持译文本色，未稳定部分压成次级色（只作用草稿位）。 */
-  .karaoke {
+  :global(.karaoke) {
     white-space: pre-line;
   }
-  .karaoke-stable {
+  :global(.karaoke-stable) {
     color: var(--hud-tr);
     transition: color 150ms var(--ease);
   }
-  .karaoke-rest {
+  :global(.karaoke-rest) {
     color: var(--hud-ink-2);
     transition: color 150ms var(--ease);
   }
@@ -431,8 +413,8 @@
     .source-text.draft,
     .seg-draft,
     .target-text,
-    .karaoke-stable,
-    .karaoke-rest {
+    :global(.karaoke-stable),
+    :global(.karaoke-rest) {
       transition: none;
     }
   }

@@ -22,7 +22,7 @@
 
 <Group id="record" title={t('panel.record.title')}>
   <div class="row" data-testid="panel-record-row">
-    <span class="label">{recording ? t('panel.record.stop') : t('panel.record.start')}</span>
+    <span class="label">{t('panel.record.label')}</span>
     <span class="tail">
       {#if recording}
         <span class="status" data-testid="panel-record-status">{t('panel.record.status')}</span>
@@ -37,7 +37,7 @@
   </div>
 
   <div class="row" data-testid="panel-minutes-row">
-    <span class="label">{minutesOn ? t('panel.minutes.close') : t('panel.minutes.open')}</span>
+    <span class="label">{t('panel.minutes.label')}</span>
     <Switch
       checked={minutesOn}
       controlled
