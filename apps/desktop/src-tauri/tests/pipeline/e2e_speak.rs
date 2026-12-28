@@ -291,6 +291,7 @@ mod rehearsal_gate {
                 cutter: None,
                 cloud: None,
                 cloud_gate: None,
+                cloud_speech: None,
             },
             SpeakCfg::new("zh", "en"),
         );

@@ -32,16 +32,30 @@ export interface LocalConfigDraft {
   sysmtFallback: boolean;
 }
 
+export type AsrModeOverride = 'auto' | 'transcriptions' | 'chat_audio' | 'off';
+
+export function normalizeAsrMode(raw: string | undefined): AsrModeOverride {
+  const s = (raw ?? '').trim().toLowerCase();
+  if (s === 'transcriptions' || s === 'chat_audio' || s === 'off') return s;
+  return 'auto';
+}
+
 export interface TextConfigDraft {
   providerId: string;
   baseUrl: string;
   model: string;
+  /** 云端听音协议覆盖（`auto` / `transcriptions` / `chat_audio` / `off`）。 */
+  asrMode: AsrModeOverride;
+  /** 云端听音模型名覆盖（留空按服务商默认）。 */
+  asrModel: string;
   /** 配置里已有 Key（只知有无，读不到内容）。 */
   hasKey: boolean;
   /** 用户这次新填的 Key；空 = 不改。 */
   apiKey: string;
   failure: FailureStrategy;
   sysmtFallback: boolean;
+  /** `speak.cloud_asr`：发言用「云端模型」时优先直传云端听音（失败自动降级本地）。 */
+  speakCloudAsr: boolean;
 }
 
 export interface GeminiDraft {
@@ -204,14 +218,18 @@ export function textDraft(view: ConfigView | null | undefined): TextConfigDraft 
   const providerId = defaultTextId(view);
   const form = backendEntry(view, providerId);
   const provider = providerForDisplay(view, providerId);
+  const rawAsrMode = normalizeAsrMode(form?.asrMode);
   return {
     providerId,
     baseUrl: form?.baseUrl ?? provider.baseUrl,
     model: form?.model ?? provider.model,
+    asrMode: rawAsrMode === 'off' ? 'auto' : rawAsrMode,
+    asrModel: form?.asrModel ?? '',
     hasKey: form?.hasKey ?? false,
     apiKey: '',
     failure: failureStrategyOf(view),
     sysmtFallback: getPath(view, 'llm.fallback.system_mt') !== false,
+    speakCloudAsr: getPath(view, 'speak.cloud_asr') !== false && rawAsrMode !== 'off',
   };
 }
 
@@ -354,6 +372,8 @@ export function textSavePatch(
     kind: p.kind,
     base_url: draft.baseUrl.trim(),
     model: draft.model.trim(),
+    asr_mode: normalizeAsrMode(draft.asrMode),
+    asr_model: draft.asrModel.trim(),
   };
   const key = sanitizeApiKey(draft.apiKey);
   if (key !== '') entry.api_key = key;

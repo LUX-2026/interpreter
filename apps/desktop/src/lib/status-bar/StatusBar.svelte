@@ -9,20 +9,14 @@
     state,
     onFix,
     onRecheck,
-    retestAll = null,
   }: {
     state: StatusBarState;
     /** 「去修」/「还有 N 项」：去设备状态页并聚焦第一处问题行。 */
     onFix?: (firstProblemId: string | null) => void;
     /** 权限「无法确认」：就地重读授权（WD-15）。 */
     onRecheck?: () => void;
-    /** 设备状态页的页面级动作「全部重测」（票 09）：只在首页传入；其它页不渲染。 */
-    retestAll?: { disabled?: boolean; run: () => void } | null;
   } = $props();
 
-  // 票 20（L4-02）：设备状态页受限时，「去修」是页面主行动作，「全部重测」降为次级文字动作；
-  // 其余情况维持原层级（正常态「全部重测」是唯一页面级动作）。
-  const primaryFix = $derived(retestAll !== null && state.level === 'restricted' && state.action === 'fix');
   const expanded = $derived(
     (state.level !== 'ready' && state.level !== 'checking') ||
       state.action !== null ||
@@ -58,41 +52,16 @@
         {t('conclusion.recheck')}
       </Button>
     {/if}
-    {#if state.extraCount > 0 || retestAll}
+    {#if state.extraCount > 0}
       <span class="ml-auto flex items-center gap-3">
-        {#if state.extraCount > 0}
-          <button
-            type="button"
-            class="bar-link cursor-pointer border-0 bg-transparent p-0 text-small text-[var(--ink-2)] underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-            data-testid="status-bar-extra"
-            onclick={() => onFix?.(state.firstProblemId)}
-          >
-            {extraCountText(state.extraCount)}
-          </button>
-        {/if}
-        {#if retestAll}
-          {#if primaryFix}
-            <button
-              type="button"
-              class="bar-link cursor-pointer border-0 bg-transparent p-0 text-small text-[var(--ink-2)] underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:pointer-events-none disabled:opacity-50"
-              data-testid="status-bar-retest-all"
-              disabled={retestAll.disabled ?? false}
-              onclick={() => retestAll.run()}
-            >
-              {t('device.action.retest_all')}
-            </button>
-          {:else}
-            <Button
-              variant="secondary"
-              size="sm"
-              data-testid="status-bar-retest-all"
-              disabled={retestAll.disabled ?? false}
-              onclick={() => retestAll.run()}
-            >
-              {t('device.action.retest_all')}
-            </Button>
-          {/if}
-        {/if}
+        <button
+          type="button"
+          class="bar-link cursor-pointer border-0 bg-transparent p-0 text-small text-[var(--ink-2)] underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+          data-testid="status-bar-extra"
+          onclick={() => onFix?.(state.firstProblemId)}
+        >
+          {extraCountText(state.extraCount)}
+        </button>
       </span>
     {/if}
   </div>

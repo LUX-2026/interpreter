@@ -7,6 +7,10 @@
   import { useSaveStates } from './saveState.svelte';
   import { useDefaultsScope } from './defaultsScope.svelte';
 
+  type DescriptionProps =
+    | { description?: string; descriptionSnippet?: never }
+    | { description?: never; descriptionSnippet?: Snippet };
+
   // 设置行（03 §0.2 / §0.5）：左列标题+说明（最小宽 160），右列控件右对齐；窄宽时控件换到下一行。
   // 控件的读屏名用 `aria-labelledby="lbl-<testid>"` 指向本行标题。
   let {
@@ -23,9 +27,6 @@
     below,
   }: {
     title: string;
-    description?: string;
-    /** 状态类说明（带颜色 / 掩码 / 多段）：优先于 `description` 渲染在中间列，动作仍留在行尾。 */
-    descriptionSnippet?: Snippet;
     /** 行的 data-testid（约定 `set-<tab>-<键>`）；标题 id = `lbl-<testid>`。 */
     testid: string;
     /** 本行写的配置键（点号路径；多键用逗号分隔）。只做标注与测试断言：写入时各标签把本行的 testid 作为 patch 的 rowId 传回外壳（N-413）。 */
@@ -41,7 +42,7 @@
     children?: Snippet;
     /** 行标题与控件之下就地展开的整行内容（票 09「同网络看字幕」开态详情）。 */
     below?: Snippet;
-  } = $props();
+  } & DescriptionProps = $props();
   const saves = useSaveStates();
   const st = $derived(saves?.map[testid]);
   // 03 §0.4：保存快于 300ms 时不显示“保存中”（pending 不渲染），避免闪一下。

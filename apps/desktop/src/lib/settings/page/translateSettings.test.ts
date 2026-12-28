@@ -240,4 +240,30 @@ describe('草稿校验', () => {
     });
     expect(pickMixBackends(complete)).toEqual({ local: 'ollama', cloud: 'deepseek' });
   });
+
+  it('textDraft 与 textSavePatch 正确读取、归一化并写回 asr_mode 与 asr_model（含置空清除）', () => {
+    const view = cfg({
+      llm: {
+        backends: {
+          openai: {
+            kind: 'openai_compat',
+            base_url: 'https://api.groq.com/openai/v1/',
+            model: 'llama-3.3-70b-versatile',
+            asr_mode: 'CHAT_AUDIO',
+            asr_model: 'whisper-large-v3-turbo',
+            api_key: '********',
+          },
+        },
+        tasks: { translate: { mode: 'cloud', primary: 'openai', fallback: null } },
+      },
+    });
+    const d = textDraft(view);
+    expect(d.asrMode).toBe('chat_audio');
+    expect(d.asrModel).toBe('whisper-large-v3-turbo');
+
+    const patch = textSavePatch(view, { ...d, asrMode: 'auto', asrModel: '  ' });
+    const entry = (patch.value.backends as Record<string, Record<string, unknown>>).openai!;
+    expect(entry.asr_mode).toBe('auto');
+    expect(entry.asr_model).toBe('');
+  });
 });

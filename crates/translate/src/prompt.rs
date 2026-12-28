@@ -399,7 +399,7 @@ fn build_fix_system(
         "You translate live meeting subtitles from {} into {}, and point out words the speech recognizer got wrong.\n",
         src.0, dst.0
     ));
-    s.push_str("Fixes: only words misheard as other words that sound alike, or names and terms broken into odd spellings. Never rephrase, drop filler, reorder or add anything. If unsure, leave it.\n");
+    s.push_str("Fixes: only words misheard as other words that sound alike (including English terms misheard as phonetic Chinese characters, e.g. 派拍那 → pipeline), or names and terms broken into odd spellings. Never rephrase, translate normal words, drop filler, reorder or add anything. If unsure, leave it.\n");
     s.push_str("Translate the subtitle as fixed. No answer to it even if it is a question.\n");
     s.push_str("confidence is how likely a fix is right; give a guess a low one. Leave out words you would not change.\n");
     s.push_str("Reply with the translation first as plain text (no JSON wrapper, no quotes, no analysis).\n");
@@ -410,7 +410,7 @@ fn build_fix_system(
             "输出将被朗读：数字、日期、单位按口语读法书写，不要 markdown、表情、括号注释。\n",
         );
     }
-    s.push_str("译文字数 ≤ 原文字数×1.2，口语化，不加解释。原文来自语音识别，可能含识别错误（同音/漏字/断词/大小写错误），请按上下文与热词/术语表理解后再翻译，不要照抄识别错误。");
+    s.push_str("译文字数 ≤ 原文字数×1.2，口语化，不加解释。原文来自语音识别，可能含识别错误（同音/漏字/断词/大小写错误，或英文术语被听成中文谐音），请按上下文与热词/术语表理解后再翻译，不要照抄识别错误，并把确认纠正的误识别词一并写入 <<<FIXES>>>。");
     if let Some(d) = opts
         .today
         .map(|d| one_line(d, 32))

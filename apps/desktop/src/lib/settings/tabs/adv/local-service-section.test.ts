@@ -206,9 +206,9 @@ describe('能力等级（perf.tier_override）与 rowId', () => {
     await waitFor(() => expect(calls[0]).toEqual(['perf', { tier_override: 'auto' }, 'set-adv-cap-tier']));
   });
 
-  it('启动时才读的项统一给“重启生效”说明', async () => {
+  it('启动时才读的项统一给“下次启动生效”说明', async () => {
     renderLocal();
-    expect(screen.getByTestId('auto-next-start')).toHaveTextContent('重启');
+    expect(screen.getByTestId('applies-set-adv-cap-tier')).toHaveTextContent('下次启动生效');
   });
 
   it('档位是手动指定的（source=override）：自动值未知，不把覆盖当自动', async () => {

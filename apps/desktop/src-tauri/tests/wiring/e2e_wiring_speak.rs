@@ -865,3 +865,56 @@ async fn e2e_wiring_mic_ready_event_follows_first_mic_block() {
     assert!(r.mock.hotkey.release(HK_HOLD, 0));
     r.shutdown();
 }
+
+/// 发言选云端文字且 `speak.cloud_asr=true`（真实装配）：按住说话直传云端听音，成功时跳过本机 ASR 并入翻译确认。
+#[tokio::test]
+async fn e2e_wiring_cloud_text_speech_routes_audio_before_local_asr() {
+    use std::sync::atomic::AtomicUsize;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, ResponseTemplate};
+
+    struct CountAsr(Arc<AtomicUsize>);
+    struct CountEngine(Arc<AtomicUsize>);
+    impl ListenAsr for CountEngine {
+        fn transcribe(&mut self, _: &[f32], _: u32) -> Result<AsrOut, ptt_asr::AsrError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(AsrOut {
+                text: "local fallback".into(),
+                lang: Some("zh".into()),
+            })
+        }
+    }
+    impl AsrFactory for CountAsr {
+        fn create(&self) -> Result<Box<dyn ListenAsr>, ptt_asr::AsrError> {
+            Ok(Box::new(CountEngine(Arc::clone(&self.0))))
+        }
+    }
+
+    let local_calls = Arc::new(AtomicUsize::new(0));
+    let r = rig(Opts {
+        asr: Some(Arc::new(CountAsr(Arc::clone(&local_calls)))),
+        patch: json!({"speak": {"cloud_asr": true, "confirm": true}}),
+        ..Opts::default()
+    })
+    .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/audio/transcriptions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"text": "你好，云端听音"})))
+        .mount(&r.srv)
+        .await;
+
+    r.hold_and_speak(600).await;
+    assert!(
+        wait_until(8, || !r.confirm_requests().is_empty()).await,
+        "云端听音并翻译后应进确认面板"
+    );
+    let cr = r.confirm_requests().remove(0);
+    assert_eq!(cr.data.raw, "你好，云端听音");
+    assert_eq!(cr.data.translated, "Translated text");
+    assert_eq!(
+        local_calls.load(Ordering::SeqCst),
+        0,
+        "云端听音成功时不触碰本机 ASR"
+    );
+    r.shutdown();
+}

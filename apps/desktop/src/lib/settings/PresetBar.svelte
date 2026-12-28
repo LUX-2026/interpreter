@@ -94,6 +94,6 @@
     {/if}
   </div>
   {#if error}
-    <p role="alert" style="color: var(--ink)" data-testid="preset-error">{error}</p>
+    <p role="alert" style="color: var(--bad)" data-testid="preset-error">{error}</p>
   {/if}
 </div>

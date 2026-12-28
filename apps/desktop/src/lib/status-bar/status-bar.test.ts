@@ -279,32 +279,6 @@ describe('StatusBar 组件', () => {
     expect(body).toMatch(/min-height:\s*28px/);
   });
 
-  // 票 20：受限时「去修」为主按钮，「全部重测」降为次级文字动作（主次不再倒挂）。
-  it('受限 + 设备状态页：「去修」为主按钮，「全部重测」为文字动作', async () => {
-    const onFix = vi.fn();
-    const run = vi.fn();
-    render(StatusBar, { state: state(), onFix, retestAll: { run } });
-    const fix = screen.getByTestId('status-bar-fix');
-    expect(fix.className).toContain('bg-primary');
-    expect(fix.className).toContain('h-7');
-    const retest = screen.getByTestId('status-bar-retest-all');
-    expect(retest.className).toContain('bar-link');
-    await fireEvent.click(fix);
-    expect(onFix).toHaveBeenCalledWith('auth.microphone');
-    await fireEvent.click(retest);
-    expect(run).toHaveBeenCalled();
-  });
-
-  it('正常 + 设备状态页：「全部重测」仍是页面级描边按钮（不是文字动作）', () => {
-    render(StatusBar, {
-      state: state({ level: 'ready', text: '可以开会了', action: null, firstProblemId: null }),
-      retestAll: { run: vi.fn() },
-    });
-    const retest = screen.getByTestId('status-bar-retest-all');
-    expect(retest.className).toContain('border-[var(--line-strong)]');
-    expect(retest.className).not.toContain('bar-link');
-  });
-
   it('「还有 N 项」显示在结论行尾，点它进设备状态页', async () => {
     const onFix = vi.fn();
     render(StatusBar, { state: state({ extraCount: 2 }), onFix });

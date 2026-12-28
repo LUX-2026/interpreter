@@ -97,10 +97,10 @@ describe('设置二级页·术语表（§4.6.1）', () => {
 
     expect(within(mine).getByTestId('terms-table-g1')).toHaveTextContent('产品术语');
     expect(within(mine).getByTestId('terms-table-g1')).toHaveTextContent('2 个词');
-    expect(within(mine).getByTestId('terms-table-g1')).toHaveTextContent('已启用');
-    expect(within(mine).getByTestId('terms-table-g2')).toHaveTextContent('已启用');
+    expect(within(mine).getByTestId('terms-switch-g1')).toHaveAttribute('aria-label', '已启用');
+    expect(within(mine).getByTestId('terms-switch-g2')).toHaveAttribute('aria-label', '已启用');
     expect(within(peer).queryByTestId('terms-table-g1')).not.toBeInTheDocument();
-    expect(within(peer).getByTestId('terms-table-g3')).toHaveTextContent('未启用');
+    expect(within(peer).getByTestId('terms-switch-g3')).toHaveAttribute('aria-label', '未启用');
     // “两边”的表在两栏都显示
     expect(screen.getAllByTestId('terms-table-g4')).toHaveLength(2);
   });
@@ -112,8 +112,8 @@ describe('设置二级页·术语表（§4.6.1）', () => {
 
     await fireEvent.click(screen.getByTestId('terms-switch-g1'));
     await waitFor(() => expect(svc.setEnabled).toHaveBeenCalledWith('g1', false));
-    await waitFor(() => expect(screen.getByTestId('terms-table-g1')).toHaveTextContent('未启用'));
-    expect(screen.getByTestId('terms-table-g2')).toHaveTextContent('已启用');
+    await waitFor(() => expect(screen.getByTestId('terms-switch-g1')).toHaveAttribute('aria-label', '未启用'));
+    expect(screen.getByTestId('terms-switch-g2')).toHaveAttribute('aria-label', '已启用');
     expect(screen.getByTestId('terms-saved')).toHaveTextContent('已保存 ✓');
   });
 

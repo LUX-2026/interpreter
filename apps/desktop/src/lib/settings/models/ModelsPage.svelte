@@ -480,6 +480,7 @@
         {#if canDelete(row)}
           <Button
             size="sm"
+            variant={confirmDelete === row.id ? 'danger' : 'ghost'}
             data-testid="md-delete-{row.id}"
             aria-describedby={confirmDelete === row.id ? `md-delete-impact-${row.id}` : undefined}
             onclick={() => remove(row)}
@@ -488,13 +489,14 @@
         {/if}
       {:else if busy}
         {#if activeJobs.length <= 1}
-          <Button size="sm" data-testid="md-cancel-{row.id}" onclick={() => cancel()}>{t('settings.models.action.pause')}</Button>
+          <Button size="sm" variant="secondary" data-testid="md-cancel-{row.id}" onclick={() => cancel()}>{t('settings.models.action.pause')}</Button>
         {/if}
       {:else if paused}
-        <Button size="sm" data-testid="md-resume-{row.id}" onclick={() => repair(row)}>{t('settings.models.action.resume')}</Button>
+        <Button size="sm" variant="primary" data-testid="md-resume-{row.id}" onclick={() => repair(row)}>{t('settings.models.action.resume')}</Button>
         {#if canDelete(row)}
           <Button
             size="sm"
+            variant={confirmDelete === row.id ? 'danger' : 'ghost'}
             data-testid="md-delete-{row.id}"
             aria-describedby={confirmDelete === row.id ? `md-delete-impact-${row.id}` : undefined}
             onclick={() => remove(row)}
@@ -505,19 +507,20 @@
         {#if packIncomplete && (row.status === 'missing' || row.status === 'corrupt')}
           <span class="text-sm" style="color: var(--bad)" data-testid="md-pack-broken-{row.id}">{t('settings.models.error.pack_broken')}</span>
         {:else if row.status === 'missing' && !fail}
-          <Button size="sm" data-testid="md-download-{row.id}" onclick={() => repair(row)}>{t('settings.models.action.download')}</Button>
+          <Button size="sm" variant="primary" data-testid="md-download-{row.id}" onclick={() => repair(row)}>{t('settings.models.action.download')}</Button>
         {:else if row.status === 'corrupt' && !fail}
-          <Button size="sm" data-testid="md-repair-{row.id}" onclick={() => repair(row)}>{t('settings.models.action.repair')}</Button>
+          <Button size="sm" variant="primary" data-testid="md-repair-{row.id}" onclick={() => repair(row)}>{t('settings.models.action.repair')}</Button>
         {/if}
         {#if !packIncomplete && row.status === 'ready'}
           {#if checkFeedback[row.id] === 'ok'}
             <span class="text-sm" style="color: var(--ok)" data-testid="md-check-ok-{row.id}">{t('settings.models.check_passed')}</span>
           {/if}
-          <Button size="sm" data-testid="md-check-{row.id}" disabled={busy || checkFeedback[row.id] === 'checking'} onclick={() => void checkRow(row)}>{t('settings.models.action.verify')}</Button>
+          <Button size="sm" variant="secondary" data-testid="md-check-{row.id}" disabled={busy || checkFeedback[row.id] === 'checking'} onclick={() => void checkRow(row)}>{t('settings.models.action.verify')}</Button>
         {/if}
         {#if canDelete(row)}
           <Button
             size="sm"
+            variant={confirmDelete === row.id ? 'danger' : 'ghost'}
             data-testid="md-delete-{row.id}"
             aria-describedby={confirmDelete === row.id ? `md-delete-impact-${row.id}` : undefined}
             onclick={() => remove(row)}
@@ -529,6 +532,7 @@
             {#if !row.in_use_slots?.includes(slot)}
               <Button
                 size="sm"
+                variant="secondary"
                 data-testid="md-prefer-{slot}-{row.id}"
                 onclick={() => run(() => onSetPreferred?.(slot === 'tts_en' ? 'tts_en' : 'tts_zh', row.id))}
               >{tf('settings.models.set_preferred', { slot: voiceSlotLabel(slot) })}</Button>
@@ -541,7 +545,7 @@
     {#if confirmDelete === row.id}
       <p id="md-delete-impact-{row.id}" class="m-0 text-sm" style="color: var(--bad)" data-testid="md-delete-impact-{row.id}">{deleteImpact(row)}</p>
       <div class="flex justify-end">
-        <Button size="sm" data-testid="md-delete-cancel-{row.id}" onclick={() => cancelDelete(row)} onkeydown={(e) => { if (e.key === 'Escape') { e.preventDefault(); cancelDelete(row); } }}>{t('common.cancel')}</Button>
+        <Button size="sm" variant="ghost" data-testid="md-delete-cancel-{row.id}" onclick={() => cancelDelete(row)} onkeydown={(e) => { if (e.key === 'Escape') { e.preventDefault(); cancelDelete(row); } }}>{t('common.cancel')}</Button>
       </div>
     {/if}
 
@@ -600,13 +604,13 @@
       <span class="text-sm" style="color: var(--ink-2)" data-testid="md-disk">{diskText}</span>
     {/if}
     {#if missingRecommended.length > 0 && !packIncomplete}
-      <Button size="sm" data-testid="md-download-recommended" disabled={batchBusy} onclick={() => void downloadRecommended()}>{t('settings.models.download_recommended')}</Button>
+      <Button size="sm" variant="primary" data-testid="md-download-recommended" disabled={batchBusy} onclick={() => void downloadRecommended()}>{t('settings.models.download_recommended')}</Button>
     {/if}
     <!-- 后端 `models_cancel()` 取消全部任务：多于一条时只在页面级给一个取消，不挂在单行上骗人。 -->
     {#if activeJobs.length > 1}
-      <Button size="sm" aria-label={t('settings.models.action.pause_all')} data-testid="md-cancel-all" onclick={() => cancel()}>{t('settings.models.action.pause_all')}</Button>
+      <Button size="sm" variant="secondary" aria-label={t('settings.models.action.pause_all')} data-testid="md-cancel-all" onclick={() => cancel()}>{t('settings.models.action.pause_all')}</Button>
     {/if}
-    <Button size="sm" class="ml-auto" data-testid="md-check-all" onclick={() => run(onCheck ? () => onCheck() : undefined)}>{t('settings.models.check_all')}</Button>
+    <Button size="sm" variant="secondary" class="ml-auto" data-testid="md-check-all" onclick={() => run(onCheck ? () => onCheck() : undefined)}>{t('settings.models.check_all')}</Button>
   </div>
 
   {#if packIncomplete}
@@ -620,7 +624,7 @@
     <div role="alert" class="flex flex-col gap-2" data-testid="md-load-failed" style="color: var(--bad)">
       <p class="m-0">{loadError}</p>
       {#if onReload}
-        <Button size="sm" class="self-start" data-testid="md-reload" onclick={() => run(onReload)}>{t('common.retry')}</Button>
+        <Button size="sm" variant="secondary" class="self-start" data-testid="md-reload" onclick={() => run(onReload)}>{t('common.retry')}</Button>
       {/if}
     </div>
   {/if}

@@ -11,12 +11,14 @@
     minutesAvailable = true,
     onToggleRecord,
     onToggleMinutes,
+    onOpenMinutesConfig = undefined,
   }: {
     recording: boolean;
     minutesOn: boolean;
     minutesAvailable?: boolean;
     onToggleRecord: (on: boolean) => void;
     onToggleMinutes: (on: boolean) => void;
+    onOpenMinutesConfig?: () => void;
   } = $props();
 </script>
 
@@ -47,7 +49,14 @@
     />
   </div>
   {#if !minutesAvailable}
-    <p class="status" data-testid="panel-minutes-hint">{t('minutes.need_text_llm')}</p>
+    <p class="status" data-testid="panel-minutes-hint">
+      <span>{t('minutes.need_text_llm')}</span>
+      {#if onOpenMinutesConfig}
+        <button type="button" class="panel-link" data-testid="panel-minutes-configure" onclick={onOpenMinutesConfig}>
+          {t('scheme.configure')}
+        </button>
+      {/if}
+    </p>
   {/if}
 </Group>
 

@@ -10,7 +10,7 @@
   import { t, type MessageKey } from '$lib/i18n';
   import { commands } from '$lib/bindings';
   import type { QuickController } from '$lib/quick/controller.svelte';
-  import { provideDefaultsScope } from '../defaultsScope.svelte';
+  import { changedKeys, provideDefaultsScope, SETTING_DEFAULTS } from '../defaultsScope.svelte';
   import { getPath } from '../logic';
   import NumberField from '../NumberField.svelte';
   import { SPEAKER_STYLES, speakerStyle } from '../overlay/logic';
@@ -34,7 +34,56 @@
   } = $props();
 
   const disabled = $derived(!ready);
+  const subOn = $derived(flag('subtitle.enabled', true));
+  const subDisabled = $derived(disabled || !subOn);
   provideDefaultsScope(() => view);
+
+  const SUBTITLE_DEFAULT_KEYS = [
+    'subtitle.show',
+    'subtitle.font_size',
+    'subtitle.bg_mode',
+    'subtitle.opacity',
+    'subtitle.hide_when_sharing',
+    'subtitle.screen_follow',
+    'subtitle.speaker_style',
+    'subtitle.rhythm.listen',
+    'subtitle.rhythm.speak',
+    'listen.draft_asr',
+    'subtitle.trans_stream',
+    'subtitle.read_cps_zh',
+    'subtitle.read_cps_en',
+    'subtitle.max_lines',
+    'subtitle.show_raw_lines',
+    'subtitle.font_size_raw',
+    'subtitle.max_cpl',
+    'subtitle.bar.font',
+    'subtitle.blur',
+    'subtitle.auto_fade',
+    'subtitle.speaker_colors',
+    'ui.announce_subtitles',
+  ] as const;
+  const changedSubKeys = $derived(changedKeys(view, SUBTITLE_DEFAULT_KEYS));
+
+  async function resetSubtitleDefaults(): Promise<void> {
+    if (changedSubKeys.length === 0 || disabled) return;
+    const byRoot: Record<string, Record<string, unknown>> = {};
+    for (const fullKey of changedSubKeys) {
+      const defVal = SETTING_DEFAULTS[fullKey];
+      const parts = fullKey.split('.');
+      const root = parts[0]!;
+      byRoot[root] ??= {};
+      if (parts.length === 2) {
+        byRoot[root][parts[1]!] = defVal;
+      } else if (parts.length === 3) {
+        const sub = (byRoot[root][parts[1]!] as Record<string, unknown> | undefined) ?? {};
+        sub[parts[2]!] = defVal;
+        byRoot[root][parts[1]!] = sub;
+      }
+    }
+    for (const [root, value] of Object.entries(byRoot)) {
+      await patch(root, value, 'set-subtitle-enabled');
+    }
+  }
 
   function flag(path: string, fallback = false): boolean {
     const v = getPath(view, path);
@@ -109,22 +158,33 @@
 
 <SettingsGroupSection title={t('settings.adv.section.subtitle')} testid="settings-group-subtitle" id="sec-subtitle">
   <SettingRow title={t('settings.sub.enabled.row')} description={t('settings.sub.enabled.short')} help={t('settings.sub.enabled.desc')} testid="set-subtitle-enabled" path="subtitle.enabled">
+    {#if changedSubKeys.length > 0}
+      <Button
+        size="sm"
+        variant="ghost"
+        {disabled}
+        data-testid="set-subtitle-reset-defaults"
+        onclick={() => void resetSubtitleDefaults()}
+      >
+        {t('settings.sub.reset_defaults')}
+      </Button>
+    {/if}
     <Switch
       label={t('settings.sub.enabled.row')}
-      checked={flag('subtitle.enabled', true)}
+      checked={subOn}
       controlled
       {disabled}
       data-testid="subtitle-enabled"
       onchange={(v) => void patch('subtitle.enabled', v, 'set-subtitle-enabled')}
     />
   </SettingRow>
-  {#if !flag('subtitle.enabled', true)}
+  {#if !subOn}
     <p class="m-0 pb-2 text-small" style="color: var(--ink-2)" role="status" data-testid="set-subtitle-disabled-note">
       {t('settings.sub.disabled_note')}
     </p>
   {/if}
 
-  <div class:opacity-60={!flag('subtitle.enabled', true)}>
+  <div class:opacity-60={!subOn} inert={!subOn ? true : undefined}>
 
   <SettingRow title={t('settings.sub.show.row')} help={t('settings.sub.show.desc')} testid="set-subtitle-show-mode" path="subtitle.show">
     <Segmented
@@ -135,8 +195,10 @@
         { value: 'orig', label: t('settings.sub.show.orig') },
       ]}
       value={showMode}
+      controlled
       onchange={(v) => void patch('subtitle.show', v, 'set-subtitle-show-mode')}
-      {...{ 'data-testid': 'set-subtitle-show-seg', disabled }}
+      data-testid="set-subtitle-show-seg"
+      disabled={subDisabled}
     />
   </SettingRow>
 
@@ -149,8 +211,10 @@
         { value: '26', label: t('settings.sub.size.l') },
       ]}
       value={sizeSeg}
+      controlled
       onchange={(v) => void patch('subtitle.font_size', Number(v), 'set-subtitle-font-size')}
-      {...{ 'data-testid': 'set-subtitle-size-seg', disabled }}
+      data-testid="set-subtitle-size-seg"
+      disabled={subDisabled}
     />
     <NumberField
       value={fontSize}
@@ -159,33 +223,10 @@
       testid="set-subtitle-size-input"
       ariaLabel={t('settings.sub.size.custom')}
       inputClass="w-20"
-      {disabled}
+      disabled={subDisabled}
       onSave={(n) => void patch('subtitle.font_size', n, 'set-subtitle-font-size')}
     />
   </SettingRow>
-
-  <SettingRow title={t('settings.sub.opacity.row')} help={t('settings.sub.opacity.desc')} testid="set-subtitle-opacity" path="subtitle.opacity">
-    <div class="flex w-full min-w-[200px] max-w-xs items-center gap-3">
-      <Slider
-        label={t('settings.sub.opacity.row')}
-        hideLabel
-        min={0.7}
-        max={1}
-        step={0.01}
-        value={opacityShown}
-        format={(v: number) => `${Math.round(v * 100)}%`}
-        {disabled}
-        onchange={(v: number) => (opacityDraft = v)}
-        oncommit={(v: number) => {
-          opacityDraft = null;
-          void patch('subtitle.opacity', Math.round(v * 100) / 100, 'set-subtitle-opacity');
-        }}
-      />
-    </div>
-  </SettingRow>
-  {#if opacityShown <= 0.7}
-    <p class="m-0 pb-2 text-small" style="color: var(--ink-2)" data-testid="set-subtitle-opacity-min">{t('settings.sub.opacity.min')}</p>
-  {/if}
 
   <SettingRow title={t('settings.sub.bg.row')} help={t('settings.sub.bg.desc')} testid="set-subtitle-bg" path="subtitle.bg_mode">
     <Segmented
@@ -196,20 +237,49 @@
         { value: 'none', label: t('settings.sub.bg.none') },
       ]}
       value={bg}
+      controlled
       onchange={(v) => void patch('subtitle.bg_mode', v, 'set-subtitle-bg')}
-      {...{ 'data-testid': 'set-subtitle-bg-seg', disabled }}
+      data-testid="set-subtitle-bg-seg"
+      disabled={subDisabled}
     />
   </SettingRow>
   {#if bg === 'none'}
     <Alert tone="warn" class="mb-2" data-testid="set-subtitle-bg-warn">{t('settings.sub.bg.none_warn')}</Alert>
   {/if}
 
+  <SettingRow title={t('settings.sub.opacity.row')} help={t('settings.sub.opacity.desc')} testid="set-subtitle-opacity" path="subtitle.opacity">
+    {#snippet descriptionSnippet()}
+      {#if bg === 'none'}
+        <span style="color: var(--ink-2)">{t('settings.sub.bg.none_disabled')}</span>
+      {:else if opacityShown <= 0.7}
+        <span style="color: var(--ink-2)" data-testid="set-subtitle-opacity-min">{t('settings.sub.opacity.min')}</span>
+      {/if}
+    {/snippet}
+    <div class="flex w-full min-w-[200px] max-w-xs items-center gap-3">
+      <Slider
+        label={t('settings.sub.opacity.row')}
+        hideLabel
+        min={0.7}
+        max={1}
+        step={0.01}
+        value={opacityShown}
+        format={(v: number) => `${Math.round(v * 100)}%`}
+        disabled={subDisabled || bg === 'none'}
+        onchange={(v: number) => (opacityDraft = v)}
+        oncommit={(v: number) => {
+          opacityDraft = null;
+          void patch('subtitle.opacity', Math.round(v * 100) / 100, 'set-subtitle-opacity');
+        }}
+      />
+    </div>
+  </SettingRow>
+
   <SettingRow title={t('settings.sub.share.row')} help={t('settings.sub.share.desc')} testid="set-subtitle-share" path="subtitle.hide_when_sharing">
     <Switch
       label={t('settings.sub.share.row')}
       checked={flag('subtitle.hide_when_sharing', true)}
       controlled
-      {disabled}
+      disabled={subDisabled}
       data-testid="share-hide"
       onchange={(v) => void patch('subtitle.hide_when_sharing', v, 'set-subtitle-share')}
     />
@@ -224,18 +294,24 @@
         { value: 'follow_meeting', label: t('settings.sub.screen.meeting') },
       ]}
       value={(getPath(view, 'subtitle.screen_follow') as string) ?? 'fixed'}
+      controlled
       onchange={(v) => void patch('subtitle.screen_follow', v, 'set-subtitle-screen')}
-      {...{ 'data-testid': 'set-subtitle-screen-seg', disabled }}
+      data-testid="set-subtitle-screen-seg"
+      disabled={subDisabled}
     />
   </SettingRow>
 
-  <SettingRow title={t('settings.sub.pos.row')} description={controller ? '' : t('settings.sub.pos.no_ctl')} help={t('settings.sub.pos.desc')} testid="set-subtitle-pos">
-    <Button size="sm" variant="ghost" disabled={disabled || !controller} onclick={() => void recover()} data-testid="set-subtitle-recover">{t('settings.sub.pos.recover')}</Button>
-    {#if recovered}
-      <span class="text-small" style="color: var(--ink-2)" role="status" data-testid="set-subtitle-recovered">{t('settings.sub.pos.recovered')}</span>
-    {:else if recoverFailed}
-      <span class="text-small" style="color: var(--bad)" role="alert" data-testid="set-subtitle-recover-failed">{t('quick.toast.generic_fail')}</span>
-    {/if}
+  <SettingRow title={t('settings.sub.pos.row')} help={t('settings.sub.pos.desc')} testid="set-subtitle-pos">
+    {#snippet descriptionSnippet()}
+      {#if !controller}
+        <span>{t('settings.sub.pos.no_ctl')}</span>
+      {:else if recovered}
+        <span style="color: var(--ink-2)" role="status" data-testid="set-subtitle-recovered">{t('settings.sub.pos.recovered')}</span>
+      {:else if recoverFailed}
+        <span style="color: var(--bad)" role="alert" data-testid="set-subtitle-recover-failed">{t('quick.toast.generic_fail')}</span>
+      {/if}
+    {/snippet}
+    <Button size="sm" variant="secondary" disabled={subDisabled || !controller} onclick={() => void recover()} data-testid="set-subtitle-recover">{t('settings.sub.pos.recover')}</Button>
   </SettingRow>
 
   <SettingRow title={t('settings.sub.diar.mark.row')} help={t('settings.sub.diar.mark.desc')} testid="set-subtitle-speaker-style" path="subtitle.speaker_style">
@@ -243,8 +319,10 @@
       label={t('settings.sub.diar.mark.row')}
       options={SPEAKER_STYLES.map((s) => ({ value: s, label: t(`settings.overlay.speaker.${s}` as MessageKey) }))}
       value={speakerStyle(view)}
+      controlled
       onchange={(v) => void patch('subtitle.speaker_style', v, 'set-subtitle-speaker-style')}
-      {...{ 'data-testid': 'speaker-style', disabled }}
+      data-testid="speaker-style"
+      disabled={subDisabled}
     />
   </SettingRow>
 
@@ -264,7 +342,7 @@
             <SelectField
               class="w-24"
               aria-label={t('settings.sub.rhythm.listen')}
-              {disabled}
+              disabled={subDisabled}
               value={rhythmListen}
               options={[
                 { value: 'word', label: t('settings.sub.rhythm.word') },
@@ -279,7 +357,7 @@
             <SelectField
               class="w-24"
               aria-label={t('settings.sub.rhythm.speak')}
-              {disabled}
+              disabled={subDisabled}
               value={rhythmSpeak}
               options={[
                 { value: 'word', label: t('settings.sub.rhythm.word') },
@@ -301,13 +379,15 @@
             { value: 'off', label: t('settings.sub.draft.off') },
           ]}
           value={draftMode}
+          controlled
           onchange={(v) => void patch('listen.draft_asr', v, 'set-subtitle-draft')}
-          {...{ 'data-testid': 'draft-mode', disabled }}
+          data-testid="draft-mode"
+          disabled={subDisabled}
         />
       </SettingRow>
 
       <SettingRow title={t('settings.sub.stream.row')} description={t('settings.sub.stream.short')} help={t('settings.sub.stream.desc')} testid="set-subtitle-stream" path="subtitle.trans_stream">
-        <Switch label={t('settings.sub.stream.row')} checked={flag('subtitle.trans_stream', true)} controlled {disabled} onchange={(v) => void patch('subtitle.trans_stream', v, 'set-subtitle-stream')} />
+        <Switch label={t('settings.sub.stream.row')} checked={flag('subtitle.trans_stream', true)} controlled disabled={subDisabled} onchange={(v) => void patch('subtitle.trans_stream', v, 'set-subtitle-stream')} />
       </SettingRow>
 
       <SettingRow title={t('settings.sub.cps.row')} help={t('settings.sub.cps.desc')} testid="set-subtitle-cps" path="subtitle.read_cps_zh,subtitle.read_cps_en">
@@ -319,8 +399,10 @@
             { value: 'fast', label: t('settings.sub.cps.fast') },
           ]}
           value={cpsSeg}
+          controlled
           onchange={(v) => void patch('subtitle', { read_cps_zh: CPS[v as keyof typeof CPS][0], read_cps_en: CPS[v as keyof typeof CPS][1] }, 'set-subtitle-cps')}
-          {...{ 'data-testid': 'set-subtitle-cps-seg', disabled }}
+          data-testid="set-subtitle-cps-seg"
+          disabled={subDisabled}
         />
       </SettingRow>
 
@@ -331,7 +413,7 @@
         <SelectField
           class="w-24"
           aria-labelledby="lbl-set-subtitle-max-lines"
-          {disabled}
+          disabled={subDisabled}
           value={String(num('subtitle.max_lines', 2))}
           options={[2, 3, 4].map((n) => ({ value: String(n), label: String(n) }))}
           onchange={(e) => void patch('subtitle.max_lines', Number(e.currentTarget.value), 'set-subtitle-max-lines')}
@@ -343,9 +425,9 @@
           <SelectField
             class="w-24"
             aria-labelledby="lbl-set-subtitle-raw-lines"
-            {disabled}
-            value={String(num('subtitle.show_raw_lines', 1))}
-            options={[0, 1, 2].map((n) => ({ value: String(n), label: String(n) }))}
+            disabled={subDisabled}
+            value={String(num('subtitle.show_raw_lines', 1) || 1)}
+            options={[1, 2].map((n) => ({ value: String(n), label: String(n) }))}
             onchange={(e) => void patch('subtitle.show_raw_lines', Number(e.currentTarget.value), 'set-subtitle-raw-lines')}
           />
         </SettingRow>
@@ -359,7 +441,7 @@
             max={SUBTITLE_RANGES.fontSizeRaw.maximum}
             testid="set-subtitle-raw-size-input"
             ariaLabelledby="lbl-set-subtitle-raw-size"
-            {disabled}
+            disabled={subDisabled}
             onSave={(n) => void patch('subtitle.font_size_raw', n, 'set-subtitle-raw-size')}
           />
         </SettingRow>
@@ -372,7 +454,7 @@
           max={SUBTITLE_RANGES.maxCpl.maximum}
           testid="set-subtitle-cpl-input"
           ariaLabelledby="lbl-set-subtitle-cpl"
-          {disabled}
+          disabled={subDisabled}
           onSave={(n) => void patch('subtitle.max_cpl', n, 'set-subtitle-cpl')}
         />
       </SettingRow>
@@ -385,17 +467,23 @@
           testid="set-subtitle-bar-font-input"
           ariaLabel={t('settings.sub.bar_font.row')}
           inputClass="w-20"
-          {disabled}
+          disabled={subDisabled}
           onSave={(n) => void patch('subtitle.bar.font', n, 'set-subtitle-bar-font')}
         />
       </SettingRow>
 
-      <SettingRow title={t('settings.sub.blur.row')} help={t('settings.sub.blur.desc')} testid="set-subtitle-blur" path="subtitle.blur">
-        <Switch label={t('settings.sub.blur.row')} checked={flag('subtitle.blur', true)} controlled {disabled} onchange={(v) => void patch('subtitle.blur', v, 'set-subtitle-blur')} />
+      <SettingRow
+        title={t('settings.sub.blur.row')}
+        description={bg === 'none' ? t('settings.sub.bg.none_disabled') : undefined}
+        help={t('settings.sub.blur.desc')}
+        testid="set-subtitle-blur"
+        path="subtitle.blur"
+      >
+        <Switch label={t('settings.sub.blur.row')} checked={flag('subtitle.blur', true)} controlled disabled={subDisabled || bg === 'none'} onchange={(v) => void patch('subtitle.blur', v, 'set-subtitle-blur')} />
       </SettingRow>
 
       <SettingRow title={t('settings.sub.fade.row')} help={t('settings.sub.fade.desc')} testid="set-subtitle-fade" path="subtitle.auto_fade">
-        <Switch label={t('settings.sub.fade.row')} checked={flag('subtitle.auto_fade', false)} controlled {disabled} onchange={(v) => void patch('subtitle.auto_fade', v, 'set-subtitle-fade')} />
+        <Switch label={t('settings.sub.fade.row')} checked={flag('subtitle.auto_fade', false)} controlled disabled={subDisabled} onchange={(v) => void patch('subtitle.auto_fade', v, 'set-subtitle-fade')} />
       </SettingRow>
 
       <div class="border-b border-[var(--line)] pb-1 pt-3 text-small font-medium" style="color: var(--ink-2)">
@@ -409,8 +497,10 @@
             { value: 'off', label: t('settings.sub.color.off') },
           ]}
           value={(getPath(view, 'subtitle.speaker_colors') as string) ?? 'auto'}
+          controlled
           onchange={(v) => void patch('subtitle.speaker_colors', v, 'set-subtitle-speaker-colors')}
-          {...{ 'data-testid': 'set-subtitle-speaker-colors-seg', disabled }}
+          data-testid="set-subtitle-speaker-colors-seg"
+          disabled={subDisabled}
         />
       </SettingRow>
 
@@ -420,7 +510,7 @@
           description={speakerCount === 0 ? t('speakers.empty') : undefined}
           testid="set-subtitle-manage-speakers"
         >
-          <Button size="sm" variant="ghost" data-testid="set-subtitle-manage-speakers-go" onclick={() => onNavigate?.('hist')}>{t('settings.sub.diar.manage.go')}</Button>
+          <Button size="sm" variant="ghost" disabled={subDisabled} data-testid="set-subtitle-manage-speakers-go" onclick={() => onNavigate?.('hist')}>{t('settings.sub.diar.manage.go')}</Button>
         </SettingRow>
       {/if}
 
@@ -429,7 +519,7 @@
           label={t('settings.sub.sr.row')}
           checked={flag('ui.announce_subtitles', true)}
           controlled
-          {disabled}
+          disabled={subDisabled}
           data-testid="announce-switch"
           onchange={(v) => void patch('ui.announce_subtitles', v, 'set-subtitle-announce')}
         />

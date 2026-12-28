@@ -43,36 +43,36 @@
   }}
 >
   <Dialog.Content
-    class="flex w-[min(520px,92vw)] max-w-[min(520px,92vw)] sm:max-w-[min(520px,92vw)] flex-col gap-0 p-0"
+    class="flex max-h-[min(90vh,760px)] w-[min(520px,92vw)] max-w-[min(520px,92vw)] sm:max-w-[min(520px,92vw)] flex-col gap-0 overflow-hidden p-0"
     data-testid={testid}
   >
-    <div class="px-4 pt-4 pb-2">
+    <div class="shrink-0 px-4 pt-4 pb-2">
       <Dialog.Title class="m-0 text-title-sm font-semibold" data-testid={`${testid}-title`}>{title}</Dialog.Title>
       <Dialog.Description class="m-0 mt-1 text-small" style="color: var(--ink-2)" data-testid={`${testid}-subtitle`}>
         {subtitle}
       </Dialog.Description>
     </div>
 
-    <div class="min-h-0 max-h-[70vh] overflow-y-auto px-4" data-testid={`${testid}-body`}>
+    <div class="min-h-0 flex-1 overflow-y-auto px-4 py-1" data-testid={`${testid}-body`}>
       {@render children?.()}
     </div>
 
     {#if locked}
-      <p class="px-4 pt-2 text-small" style="color: var(--ink-2)" role="status" data-testid={`${testid}-lock`}>
+      <p class="shrink-0 px-4 pt-2 text-small" style="color: var(--ink-2)" role="status" data-testid={`${testid}-lock`}>
         {t('settings.lock.next_time')}
       </p>
     {/if}
     {#if error}
-      <p class="px-4 pt-2 text-small" style="color: var(--danger-ink)" role="alert" data-testid={`${testid}-error`}>
+      <p class="shrink-0 px-4 pt-2 text-small" style="color: var(--danger-ink)" role="alert" data-testid={`${testid}-error`}>
         {error}
       </p>
     {/if}
     {#if footer}
-      <div class="px-4 pt-2">{@render footer?.()}</div>
+      <div class="shrink-0 px-4 pt-2">{@render footer?.()}</div>
     {/if}
 
     <!-- 壳是 p-0：抵消 Dialog.Footer 默认为 p-4 内容准备的负外边距，避免按钮区溢出弹框左右缘。 -->
-    <Dialog.Footer class="mt-3 mx-0 mb-0">
+    <Dialog.Footer class="shrink-0 mt-2 mx-0 mb-0 border-t border-[var(--line)] px-4 py-3">
       <Button
         variant="secondary"
         data-testid={`${testid}-cancel`}

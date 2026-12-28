@@ -48,12 +48,12 @@ function services(over: Partial<typeof realAiServices> = {}) {
   return {
     ...realAiServices,
     translateResponse: vi.fn(async () => ({ grade: null, firstTokenMs: null })),
-    testBackend: vi.fn(async () => ({ ok: true, ms: 200, error: null })),
+    testBackend: vi.fn(async () => ({ ok: true, ms: 200, error: null, cloud_asr: null })),
     ...over,
   } as typeof realAiServices;
 }
 
-describe('纯本地设置弹框', () => {
+describe('本地设置弹框', () => {
   it('打开即预填已保存来源 / 地址 / 模型；编辑只改草稿，取消不交草稿', async () => {
     const view = cfg();
     const onsave = vi.fn();
@@ -61,7 +61,7 @@ describe('纯本地设置弹框', () => {
     render(LocalConfigDialog, {
       props: { open: true, initial: localDraft(view), view, services: services(), onsave, onclose },
     });
-    expect(screen.getByTestId('set-lang-dialog-local-title')).toHaveTextContent('纯本地设置');
+    expect(screen.getByTestId('set-lang-dialog-local-title')).toHaveTextContent('本地设置');
     expect(screen.getByTestId('set-lang-provider-select')).toHaveValue('ollama');
     expect(screen.getByTestId('set-lang-base-url-input')).toHaveValue('http://127.0.0.1:11434');
     expect(screen.getByTestId('set-lang-model-input')).toHaveValue('qwen3:8b');
@@ -159,6 +159,21 @@ describe('云端文字设置弹框', () => {
     await fireEvent.input(screen.getByTestId('set-lang-model-input'), { target: { value: 'deepseek-reasoner' } });
     expect(button).toBeDisabled();
     expect(screen.getByTestId('set-lang-test-dirty')).toHaveTextContent('先保存再测试');
+  });
+
+  it('包含「发言优先云端听音」开关且保存时带出 speakCloudAsr', async () => {
+    const view = cfg({ speak: { cloud_asr: true } });
+    const onsave = vi.fn();
+    render(CloudTextConfigDialog, {
+      props: { open: true, initial: textDraft(view), view, services: services(), onsave, onclose: vi.fn() },
+    });
+    const row = screen.getByTestId('set-translate-cloud-asr');
+    const toggle = row.querySelector('[role="switch"]') as HTMLElement;
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await fireEvent.click(toggle);
+    await fireEvent.click(screen.getByTestId('set-lang-dialog-text-save'));
+    expect(onsave).toHaveBeenCalledTimes(1);
+    expect(onsave.mock.calls[0]![0]).toMatchObject({ speakCloudAsr: false });
   });
 });
 
@@ -435,5 +450,120 @@ describe('云端音到音设置弹框', () => {
     });
     const sw = screen.getByTestId('set-device-auto-default-input-switch');
     expect(sw).toBeDisabled();
+  });
+});
+
+describe('云端模型设置弹框', () => {
+  it('asr_mode / asr_model 预填与预设重置、DeepSeek 隐藏模型输入、手动测试听音', async () => {
+    const view = cfg({
+      llm: {
+        backends: {
+          openai: {
+            kind: 'openai_compat',
+            base_url: 'https://openrouter.ai/api/v1/',
+            model: 'google/gemini-2.5-flash',
+            asr_mode: 'chat_audio',
+            asr_model: 'google/gemini-2.5-flash',
+            api_key: '********',
+          },
+          ollama: { kind: 'ollama', base_url: 'http://127.0.0.1:11434', model: 'qwen3:8b' },
+        },
+        tasks: { translate: { mode: 'cloud', primary: 'openai', fallback: null } },
+      },
+      speak: { cloud_asr: true },
+    });
+    const testCloudAsr = vi.fn<NonNullable<import('../ai/types').AiServices['testCloudAsr']>>(async () => ({
+      state: 'ready',
+      protocol: 'chat_audio',
+      asr_model: 'google/gemini-2.5-flash',
+      live_tested: true,
+      ms: 210,
+      error: null,
+    }));
+    const svc = {
+      ...services(),
+      testBackend: vi.fn(async () => ({
+        ok: true,
+        ms: 120,
+        error: null,
+        cloud_asr: {
+          state: 'ready',
+          protocol: 'chat_audio',
+          asr_model: 'google/gemini-2.5-flash',
+          live_tested: false,
+          ms: null,
+          error: null,
+        },
+      })),
+      testCloudAsr,
+    };
+    const onsave = vi.fn();
+    render(CloudTextConfigDialog, {
+      props: { open: true, initial: textDraft(view), view, services: svc, onsave, onclose: vi.fn() },
+    });
+    expect(screen.getByTestId('set-lang-dialog-text-title')).toHaveTextContent('云端模型设置');
+    expect(screen.getByTestId('set-lang-text-asr-model-input')).toHaveValue('google/gemini-2.5-flash');
+    await waitFor(() => {
+      expect(screen.getByTestId('set-lang-text-asr-summary')).toHaveTextContent('点「测试听音」可验权限');
+    });
+    expect(testCloudAsr).not.toHaveBeenCalled();
+
+    await fireEvent.click(screen.getByTestId('set-lang-text-asr-test'));
+    await waitFor(() => expect(testCloudAsr).toHaveBeenCalledWith('openai'));
+    await waitFor(() => {
+      expect(screen.getByTestId('set-lang-text-asr-summary')).toHaveTextContent('听音实测可用');
+    });
+
+    await fireEvent.click(screen.getByTestId('set-lang-preset-deepseek'));
+    expect(screen.queryByTestId('set-lang-text-asr-model-input')).toBeNull();
+    expect(screen.getByTestId('set-lang-text-asr-model')).toHaveTextContent('DeepSeek 固定走 /tools/asr');
+  });
+
+  it('locked=true 时禁用测试连接；听音探测抛异常时显示失败提示不置空；S2S 选自定义区域保留状态', async () => {
+    const view = cfg({
+      llm: {
+        backends: {
+          openai: {
+            kind: 'openai_compat',
+            base_url: 'https://api.openai.com/v1/',
+            model: 'gpt-4o-mini',
+            api_key: '********',
+          },
+        },
+        tasks: { translate: { mode: 'cloud', primary: 'openai', fallback: null } },
+      },
+      speak: { cloud_asr: true },
+    });
+    const svc = {
+      ...services(),
+      testCloudAsr: vi.fn(async () => {
+        throw new Error('ipc boom');
+      }),
+    };
+    const r = render(CloudTextConfigDialog, {
+      props: { open: true, locked: true, initial: textDraft(view), view, services: svc, onsave: vi.fn(), onclose: vi.fn() },
+    });
+    expect(screen.getByTestId('set-lang-test-btn')).toBeDisabled();
+
+    await r.rerender({ open: true, locked: false, initial: textDraft(view), view, services: svc, onsave: vi.fn(), onclose: vi.fn() });
+    await fireEvent.click(screen.getByTestId('set-lang-text-asr-test'));
+    await waitFor(() => {
+      expect(screen.getByTestId('set-lang-text-asr-summary')).toHaveTextContent('测试没能完成');
+    });
+
+    cleanup();
+    render(CloudS2SDialog, {
+      props: {
+        open: true,
+        initial: cloudDraft(view),
+        view,
+        status,
+        onsave: vi.fn(),
+        onclose: vi.fn(),
+      },
+    });
+    const preset = screen.getByTestId('set-s2s-location-preset') as HTMLSelectElement;
+    await fireEvent.change(preset, { target: { value: '__custom__' } });
+    expect(preset.value).toBe('__custom__');
   });
 });

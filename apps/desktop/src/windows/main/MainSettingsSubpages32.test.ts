@@ -111,7 +111,7 @@ describe('设置二级页的路由与返回（票 32）', () => {
     handlers.build_info = () => ({ version: '9.9.9', git_sha: 'abc1234', built_at: '2026-11-21T00:00:00Z' });
     await open('settings/sub/about');
     expect(await screen.findByTestId('about-version')).toHaveTextContent('版本 9.9.9 (abc1234)');
-    expect(screen.getByTestId('about-privacy')).toHaveTextContent('会议里的声音只在这台电脑上处理，不上传。');
+    expect(screen.getByTestId('about-privacy')).toHaveTextContent('本地模式下，会议里的声音只在这台电脑上处理');
   });
 
   it('从术语表弹窗返回设置页会重新读配置：设置页反映最新配置', async () => {

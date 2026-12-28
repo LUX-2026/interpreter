@@ -2146,6 +2146,11 @@ fn speak(s: &mut ChainState, a: &mut Vec<Action>, ev: &Event, cfg: &StepCfg) -> 
             // 被拦时保留 `AwaitConfirm`（句子不丢），出安装卡；确认键保留，用户处理后再点发送。
             if let Some(block) = gate_blocked(s, GateRoute::Send, cfg) {
                 emit_gate_block(a, block);
+                // 重新宣告待确认请求，确保前端不会在发送被虚拟麦门拦下后把确认按钮提前撤空。
+                a.push(Action::EmitConfirmRequest {
+                    utt_id: *utt_id,
+                    forced: s.forced_confirm,
+                });
                 return true;
             }
             let Some(u) = s.utt else { return false };
@@ -2201,6 +2206,10 @@ fn speak(s: &mut ChainState, a: &mut Vec<Action>, ev: &Event, cfg: &StepCfg) -> 
             }
             if let Some(block) = gate_blocked(s, GateRoute::Send, cfg) {
                 emit_gate_block(a, block);
+                a.push(Action::EmitConfirmRequest {
+                    utt_id: *utt_id,
+                    forced: None,
+                });
                 return true;
             }
             a.push(Action::UnregisterConfirmKeys);

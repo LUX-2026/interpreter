@@ -45,6 +45,7 @@ struct Extras {
     fake_tr: Option<FakeTranslator>,
     tts: Option<Arc<dyn super::ports::SpeechSynth>>,
     engine: Option<Arc<Mutex<dyn AsrEngine + Send>>>,
+    cloud_speech: Option<Arc<dyn ptt_translate::cloud_speech::CloudSpeech>>,
 }
 
 impl Harness {
@@ -109,6 +110,22 @@ impl Harness {
         Self::build(cfg, FakeAsr::new(asr), tr, synth, x)
     }
 
+    pub fn with_cloud_speech(
+        cfg: SpeakCfg,
+        asr: Vec<Result<&str, &str>>,
+        tr: Vec<Step>,
+        synth: FakeSynth,
+        cloud_speech: Arc<dyn ptt_translate::cloud_speech::CloudSpeech>,
+        cutter: Option<Box<dyn SentenceCutter>>,
+    ) -> Self {
+        let x = Extras {
+            cutter,
+            cloud_speech: Some(cloud_speech),
+            ..Extras::default()
+        };
+        Self::build(cfg, FakeAsr::new(asr), tr, synth, x)
+    }
+
     /// live 模式 + 自带按内容绑定的 fake 识别/翻译：并发句的识别、翻译调用顺序由调度器决定，
     /// 按调用顺序取脚本会把文本/译文绑到别的句上；本构造让两者按内容绑定，断言只反映产品行为。
     pub fn with_cutter_parts(
@@ -150,6 +167,7 @@ impl Harness {
             fake_tr,
             tts,
             engine,
+            cloud_speech,
         } = x;
         let (sink, out): (Arc<WavSink>, Arc<dyn VirtualMicSink>) = output.unwrap_or_else(|| {
             let s = Arc::new(WavSink::new(OutFormat {
@@ -182,6 +200,7 @@ impl Harness {
             cutter,
             cloud: None,
             cloud_gate: None,
+            cloud_speech,
         };
         Self {
             h: spawn(deps, cfg),

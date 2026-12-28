@@ -17,6 +17,7 @@
     disabled = false,
     inputClass = 'w-24',
     onSave,
+    onValidityChange = undefined,
   }: {
     value: number | null;
     min: number;
@@ -33,6 +34,7 @@
     disabled?: boolean;
     inputClass?: string;
     onSave: (n: number | null) => void | Promise<unknown>;
+    onValidityChange?: (valid: boolean) => void;
   } = $props();
 
   function initialText(): string {
@@ -49,6 +51,7 @@
     if (!focused) {
       text = v === null ? '' : String(v);
       error = null;
+      onValidityChange?.(true);
     }
   });
 
@@ -58,18 +61,22 @@
     const raw = text.trim();
     if (raw === '' && nullable) {
       error = null;
+      onValidityChange?.(true);
       return { ok: true, n: null };
     }
     const n = Number(raw);
     if (raw === '' || !Number.isFinite(n) || n < min || n > max) {
       error = tf('settings.num.range', { min: String(min), max: String(max) });
+      onValidityChange?.(false);
       return { ok: false };
     }
     if (integer && !Number.isInteger(n)) {
       error = t('settings.num.integer');
+      onValidityChange?.(false);
       return { ok: false };
     }
     error = null;
+    onValidityChange?.(true);
     return { ok: true, n: integer ? Math.round(n) : n };
   }
 
@@ -96,6 +103,7 @@
     if (e.key === 'Escape') {
       text = value === null ? '' : String(value);
       error = null;
+      onValidityChange?.(true);
     }
   }
 </script>

@@ -21,7 +21,10 @@ export function audioStatusText(report: DataFlowReport | null, failed = false): 
   const legs = rt ? [rt.listen, rt.speak] : [];
   if (report.audio_leaves_device) {
     const hosts = [...new Set(legs.filter((l) => l.active && l.host).map((l) => l.host as string))];
-    return tf('privacy.audio_leaves', { hosts: (hosts.length > 0 ? hosts : report.cloud_hosts).join('、') });
+    if (hosts.length > 0) {
+      return tf('privacy.audio_leaves', { hosts: hosts.join('、') });
+    }
+    return tf('privacy.audio_leaves_speak_text', { hosts: report.cloud_hosts.join('、') });
   }
   if (legs.some((l) => l.scheme === 'cloud' && !l.consent)) {
     return t('privacy.audio_pending_consent');

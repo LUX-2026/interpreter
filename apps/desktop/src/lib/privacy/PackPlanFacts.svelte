@@ -10,10 +10,12 @@
 
   let {
     plan = null,
+    loading = false,
     testid = 'pack-plan',
   }: {
     /** `pack_plan_get` 或 `export_diagnostics().pack_plan`；`null`/缺字段 = 显示“未知”。 */
     plan?: PackPlanDto | null;
+    loading?: boolean;
     testid?: string;
   } = $props();
 
@@ -71,30 +73,37 @@
 
 <section class="flex flex-col gap-2" data-testid={testid}>
   <h3 class="m-0 text-body font-medium">{t('diagx.pack.title')}</h3>
-  <dl class="m-0 flex flex-col gap-1 text-small">
-    <div class="flex flex-wrap gap-2" data-testid="{testid}-type">
-      <dt class="text-[var(--ink-2)]">{t('diagx.pack.type')}</dt>
-      <dd class="m-0">{packLabel}</dd>
-    </div>
-    <div class="flex flex-wrap gap-2" data-testid="{testid}-plan">
-      <dt class="text-[var(--ink-2)]">{t('diagx.pack.plan')}</dt>
-      <dd class="m-0">{planLabel}</dd>
-    </div>
-  </dl>
-  {#if slots.length}
-    <ul class="m-0 flex list-none flex-col gap-1 p-0 text-small" data-testid="{testid}-slots">
-      {#each slots as slot (slot.slot)}
-        <li data-testid="{testid}-slot-{slot.slot}">
-          <span class="font-medium">{tf('diagx.pack.slot', { slot: slot.slot })}</span>
-          <span class="text-[var(--ink-2)]">
-            {tf('diagx.pack.slot_detail', {
-              model: slot.model_id,
-              origin: originLabel(slot.origin),
-              status: statusLabel(slot.status),
-            })}
-          </span>
-        </li>
-      {/each}
-    </ul>
+  {#if loading}
+    <p class="m-0 text-small" style="color: var(--ink-2)" data-testid="{testid}-loading">{t('common.loading')}</p>
+  {:else}
+    <dl class="m-0 flex flex-col gap-1 text-small">
+      <div class="flex flex-wrap gap-2" data-testid="{testid}-type">
+        <dt class="text-[var(--ink-2)]">{t('diagx.pack.type')}</dt>
+        <dd class="m-0">{packLabel}</dd>
+      </div>
+      <div class="flex flex-wrap gap-2" data-testid="{testid}-plan">
+        <dt class="text-[var(--ink-2)]">{t('diagx.pack.plan')}</dt>
+        <dd class="m-0">{planLabel}</dd>
+      </div>
+    </dl>
+    {#if slots.length}
+      <details class="rounded-md border border-[var(--line)] px-3 py-1.5" data-testid="{testid}-details">
+        <summary class="cursor-pointer select-none text-small" style="color: var(--ink-2)">{tf('diagx.pack.slots_summary', { n: String(slots.length) })}</summary>
+        <ul class="m-0 mt-1.5 flex list-none flex-col gap-1 p-0 text-small" data-testid="{testid}-slots">
+          {#each slots as slot (slot.slot)}
+            <li data-testid="{testid}-slot-{slot.slot}">
+              <span class="font-medium">{tf('diagx.pack.slot', { slot: slot.slot })}</span>
+              <span class="text-[var(--ink-2)]">
+                {tf('diagx.pack.slot_detail', {
+                  model: slot.model_id,
+                  origin: originLabel(slot.origin),
+                  status: statusLabel(slot.status),
+                })}
+              </span>
+            </li>
+          {/each}
+        </ul>
+      </details>
+    {/if}
   {/if}
 </section>

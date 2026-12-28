@@ -14,11 +14,17 @@
   import { backendEntry, nowUsingLine, providerForDisplay, testFailKey } from '../ai/logic';
   import { pickMixBackends } from '../page/translateRouteMatch';
   import { realTranslateRouteServices, type TranslateRouteServices } from '../page/translateRoute';
-  import type { AiServices, LlmTestResult, TranslateResponseInfo } from '../ai/types';
+  import type { AiServices, CloudAsrStatusDto, LlmTestResult, TranslateResponseInfo } from '../ai/types';
   import type { ConfigView } from '../types';
   import type { TranslateRouteDto } from '$lib/bindings';
-  import type { TextConfigDraft } from '../page/translateSettings';
-  import { textProviderOptions, validateTextDraft, textSavePatch } from '../page/translateSettings';
+  import {
+    textProviderOptions,
+    validateTextDraft,
+    textSavePatch,
+    normalizeAsrMode,
+    type AsrModeOverride,
+    type TextConfigDraft,
+  } from '../page/translateSettings';
   import type { FailureStrategy } from '../page/translateLayers';
   import ConfigDialog from './ConfigDialog.svelte';
 
@@ -56,16 +62,23 @@
     providerId: 'openai',
     baseUrl: '',
     model: '',
+    asrMode: 'auto',
+    asrModel: '',
     hasKey: false,
     apiKey: '',
     failure: 'single',
     sysmtFallback: true,
+    speakCloudAsr: true,
   });
   let localError = $state<MessageKey | null>(null);
   let editingKey = $state(false);
   let response = $state<TranslateResponseInfo | null>(null);
   let testState = $state<'idle' | 'running' | 'ok' | 'fail'>('idle');
   let testResult = $state<LlmTestResult | null>(null);
+  let cloudAsrStatus = $state<CloudAsrStatusDto | null>(null);
+  let audioTestRunning = $state(false);
+  let audioTestError = $state<string | null>(null);
+  let advOpen = $state(false);
   let keyState = $state<'saved' | 'verifying' | 'valid' | 'invalid' | 'failed'>('saved');
   let keyReason = $state('');
   let verifyGen = 0;
@@ -101,6 +114,14 @@
     editingKey = false;
     testState = 'idle';
     testResult = null;
+    cloudAsrStatus = null;
+    audioTestRunning = false;
+    audioTestError = null;
+    advOpen =
+      initial.providerId !== 'openai' ||
+      !untrack(() => TEXT_PRESETS.some((p) => p.baseUrl === initial.baseUrl.trim())) ||
+      initial.asrMode !== 'auto' ||
+      initial.asrModel.trim() !== '';
     keyState = 'saved';
     keyReason = '';
     void loadResponse();
@@ -119,7 +140,6 @@
     { id: 'qwen', label: t('settings.ai.presets.qwen'), baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1/', model: 'qwen-plus' },
     { id: 'zhipu', label: t('settings.ai.presets.zhipu'), baseUrl: 'https://open.bigmodel.cn/api/paas/v4/', model: 'glm-4-flash' },
   ] as const);
-  const isPresetUrl = $derived(TEXT_PRESETS.some((p) => p.baseUrl === draft.baseUrl.trim()));
   const failureOptions = $derived([
     { value: 'single', label: t('settings.v3.fail.single'), disabled: false },
     { value: 'cloud_primary', label: t('settings.v3.fail.cloud_primary'), disabled: mixed === null },
@@ -131,6 +151,75 @@
     const grade = t(`settings.v3.response.${r.grade}` as MessageKey);
     return r.firstTokenMs === null ? grade : tf('settings.v3.response.value', { grade, seconds: (r.firstTokenMs / 1000).toFixed(1) });
   });
+  const hostLower = $derived((() => {
+    try {
+      return new URL(draft.baseUrl.trim()).hostname.toLowerCase();
+    } catch {
+      return '';
+    }
+  })());
+  const isDeepSeek = $derived(hostLower === 'api.deepseek.com' || draft.providerId === 'deepseek');
+  const asrModelPlaceholder = $derived((() => {
+    if (hostLower === 'api.openai.com' || hostLower.endsWith('.openai.com')) {
+      return tf('settings.v3.text.asr_model.ph_default', { model: 'gpt-4o-mini-transcribe' });
+    }
+    if (hostLower === 'dashscope.aliyuncs.com' || hostLower.endsWith('.aliyuncs.com')) {
+      return tf('settings.v3.text.asr_model.ph_default', { model: 'qwen3-asr-flash' });
+    }
+    if (hostLower === 'open.bigmodel.cn') {
+      return tf('settings.v3.text.asr_model.ph_default', { model: 'glm-asr-2512' });
+    }
+    if (hostLower === 'api.groq.com') {
+      return tf('settings.v3.text.asr_model.ph_default', { model: 'whisper-large-v3-turbo' });
+    }
+    if (hostLower === 'api.siliconflow.cn' || hostLower === 'api.siliconflow.com') {
+      return tf('settings.v3.text.asr_model.ph_default', { model: 'FunAudioLLM/SenseVoiceSmall' });
+    }
+    if (hostLower === 'openrouter.ai' || draft.baseUrl.toLowerCase().includes('/v1beta/openai')) {
+      return draft.model.trim() || t('settings.v3.text.asr_model.ph_same');
+    }
+    return t('settings.v3.text.asr_model.ph_generic');
+  })());
+  const asrModeOptions: { value: AsrModeOverride; label: string }[] = [
+    { value: 'auto', label: t('settings.v3.text.asr_mode.auto') },
+    { value: 'transcriptions', label: t('settings.v3.text.asr_mode.transcriptions') },
+    { value: 'chat_audio', label: t('settings.v3.text.asr_mode.chat_audio') },
+  ];
+  const cloudAsrProtoLabel = $derived(
+    tOr(`settings.v3.text.asr_proto.${cloudAsrStatus?.protocol ?? ''}`, 'settings.v3.text.asr_proto.transcriptions'),
+  );
+  const cloudAsrSummary = $derived((() => {
+    const s = cloudAsrStatus;
+    if (!s) return null;
+    if (s.state === 'off') return t('settings.v3.text.asr_status.off');
+    if (s.state === 'unsupported') return t('settings.v3.text.asr_status.unsupported');
+    if (s.state === 'failed') {
+      return tf('settings.v3.text.asr_status.failed', {
+        reason: s.error?.user_message ?? t('settings.ai.test_failed'),
+      });
+    }
+    if (s.live_tested) {
+      return s.asr_model
+        ? tf('settings.v3.text.asr_status.ready_live', {
+            protocol: cloudAsrProtoLabel,
+            model: s.asr_model,
+            ms: String(s.ms ?? 0),
+          })
+        : tf('settings.v3.text.asr_status.ready_live_nomodel', {
+            protocol: cloudAsrProtoLabel,
+            ms: String(s.ms ?? 0),
+          });
+    }
+    return s.asr_model
+      ? tf('settings.v3.text.asr_status.ready_untested', {
+          protocol: cloudAsrProtoLabel,
+          model: s.asr_model,
+        })
+      : tf('settings.v3.text.asr_status.ready_nomodel', {
+          protocol: cloudAsrProtoLabel,
+        });
+  })());
+
   const testReason = $derived(testResult?.error?.user_message ?? t('settings.ai.test_failed'));
   const testHint = $derived(tOr(`settings.ai.hint.${testResult?.error?.code ?? ''}`, 'settings.ai.hint.default'));
   const keyStateText = $derived(
@@ -217,19 +306,26 @@
     try {
       const r = await services.testBackend(id);
       if (gen !== verifyGen) return;
+      cloudAsrStatus = r.cloud_asr ?? null;
       if (r.ok) {
         keyState = 'valid';
+        testState = 'idle';
+        testResult = null;
       } else if (r.error?.code === 'E_TR_AUTH') {
         keyState = 'invalid';
         keyReason = r.error.user_message ?? t('settings.v3.test.auth');
+        testState = 'fail';
+        testResult = r;
       } else {
-        keyState = 'failed';
-        keyReason = r.error?.user_message ?? t('settings.ai.test_failed');
+        keyState = 'saved';
+        keyReason = '';
+        testState = 'fail';
+        testResult = r;
       }
     } catch {
       if (gen !== verifyGen) return;
-      keyState = 'failed';
-      keyReason = t('settings.ai.test_failed');
+      keyState = 'saved';
+      keyReason = '';
     } finally {
       if (gen === verifyGen) void loadResponse();
     }
@@ -243,6 +339,8 @@
       providerId: id,
       baseUrl: saved?.baseUrl ?? p.baseUrl,
       model: saved?.model ?? p.model,
+      asrMode: normalizeAsrMode(saved?.asrMode),
+      asrModel: saved?.asrModel ?? '',
       hasKey: saved?.hasKey ?? false,
       apiKey: '',
     };
@@ -250,6 +348,14 @@
     localError = null;
     testState = 'idle';
     testResult = null;
+    cloudAsrStatus = null;
+    audioTestRunning = false;
+    audioTestError = null;
+    advOpen =
+      initial.providerId !== 'openai' ||
+      !untrack(() => TEXT_PRESETS.some((p) => p.baseUrl === initial.baseUrl.trim())) ||
+      initial.asrMode !== 'auto' ||
+      initial.asrModel.trim() !== '';
     verifyGen += 1;
     keyState = 'saved';
     keyReason = '';
@@ -280,9 +386,18 @@
     verifyGen += 1;
     testState = 'running';
     testResult = null;
+    cloudAsrStatus = null;
+    audioTestRunning = false;
+    audioTestError = null;
+    advOpen =
+      initial.providerId !== 'openai' ||
+      !untrack(() => TEXT_PRESETS.some((p) => p.baseUrl === initial.baseUrl.trim())) ||
+      initial.asrMode !== 'auto' ||
+      initial.asrModel.trim() !== '';
     try {
       const r = await services.testBackend(draft.providerId);
       testResult = r;
+      cloudAsrStatus = r.cloud_asr ?? null;
       testState = r.ok ? 'ok' : 'fail';
       if (r.ok) {
         keyState = 'valid';
@@ -291,14 +406,16 @@
         keyState = 'invalid';
         keyReason = r.error.user_message ?? t('settings.v3.test.auth');
       } else {
-        keyState = 'failed';
-        keyReason = r.error?.user_message ?? t('settings.ai.test_failed');
+        keyState = 'saved';
+        keyReason = '';
       }
     } catch {
       testResult = null;
+      cloudAsrStatus = null;
+      audioTestRunning = false;
       testState = 'fail';
-      keyState = 'failed';
-      keyReason = t('settings.ai.test_failed');
+      keyState = 'saved';
+      keyReason = '';
     } finally {
       await loadResponse();
     }
@@ -311,6 +428,24 @@
     onsave(clone(draft));
   }
 
+  async function runAudioTest() {
+    if (!services.testCloudAsr || audioTestRunning) return;
+    if (dirty && onautosave) {
+      const ok = await autoSaveDraft();
+      if (!ok) return;
+    }
+    if (!hasSavedKey) return;
+    audioTestRunning = true;
+    try {
+      audioTestError = null;
+      cloudAsrStatus = await services.testCloudAsr(draft.providerId);
+    } catch {
+      audioTestError = t('settings.ai.test_failed');
+    } finally {
+      audioTestRunning = false;
+    }
+  }
+
   /** 供测试与父级确认保存补丁只组一次；真实写入由父级完成。 */
   export function previewPatch(): { path: string; value: Record<string, unknown> } {
     return textSavePatch(view, draft);
@@ -320,7 +455,7 @@
 <ConfigDialog
   bind:open
   title={t('settings.v3.dialog.text_title')}
-  subtitle={t('settings.v3.method.text.note')}
+  subtitle={draft.speakCloudAsr ? t('settings.v3.method.text.note') : t('settings.v3.method.text.note.no_asr')}
   testid="set-lang-dialog-text"
   {saving}
   saveDisabled={saving || locked}
@@ -345,19 +480,6 @@
       {routeNotice}
     </p>
   {/if}
-
-  <SettingRow title={t('settings.v3.row.provider')} testid="set-lang-provider" path="llm.tasks.translate.primary">
-    <SelectField
-      id="set-lang-provider-select"
-      class="w-56"
-      aria-label={t('settings.v3.row.provider')}
-      data-testid="set-lang-provider-select"
-      disabled={locked}
-      value={draft.providerId}
-      options={textProviderOptions(draft.providerId)}
-      onchange={(e) => chooseProvider(e.currentTarget.value)}
-    />
-  </SettingRow>
 
   <SettingRow title={t('settings.ai.presets.label')} testid="set-lang-text-presets">
     <div class="flex flex-wrap gap-1.5">
@@ -385,6 +507,8 @@
               providerId: 'openai',
               baseUrl: preset.baseUrl,
               model: preset.model,
+              asrMode: 'auto',
+              asrModel: '',
               hasKey: keepKey,
               apiKey: '',
             };
@@ -392,6 +516,8 @@
             localError = null;
             testState = 'idle';
             testResult = null;
+            cloudAsrStatus = null;
+            audioTestRunning = false;
             verifyGen += 1;
             keyState = 'saved';
             keyReason = '';
@@ -403,19 +529,6 @@
     </div>
   </SettingRow>
 
-  <details class="rounded-md border border-[var(--line)] px-3 py-1.5" open={!isPresetUrl}>
-    <summary class="cursor-pointer select-none text-small" style="color: var(--ink-2)">{t('settings.ai.base_url')}</summary>
-    <SettingRow title={t('settings.ai.base_url')} testid="set-lang-base-url" path="llm.backends">
-      <Input
-        class="w-72 max-w-full"
-        aria-label={t('settings.ai.base_url')}
-        data-testid="set-lang-base-url-input"
-        disabled={locked}
-        bind:value={draft.baseUrl}
-        oninput={() => (localError = null)}
-      />
-    </SettingRow>
-  </details>
   <SettingRow
     title={t('settings.ai.model')}
     description={t('settings.ai.model.hint')}
@@ -477,7 +590,7 @@
 
   <SettingRow title={t('settings.v3.row.test')} testid="set-lang-test">
     {#snippet descriptionSnippet()}
-      {#if dirty}
+      {#if dirty && !onautosave}
         <span data-testid="set-lang-test-dirty">{t('settings.v3.dialog.test_saved_only')}</span>
       {:else}
         <span role="status" aria-live="polite" data-testid="set-lang-test-result">
@@ -499,7 +612,7 @@
       size="sm"
       variant="secondary"
       data-testid="set-lang-test-btn"
-      disabled={(dirty && !onautosave) || (!hasSavedKey && !keyInput) || testState === 'running'}
+      disabled={locked || (dirty && !onautosave) || (!hasSavedKey && !keyInput) || testState === 'running'}
       loading={testState === 'running'}
       onclick={runTest}
     >{t('settings.v3.row.test')}</Button>
@@ -521,6 +634,7 @@
       label={t('settings.v3.fail.row')}
       options={failureOptions}
       value={draft.failure}
+      controlled
       disabled={locked}
       onchange={(v) => (draft.failure = v as FailureStrategy)}
       data-testid="set-translate-mix-seg"
@@ -536,8 +650,119 @@
     <Switch
       label={t('settings.tr.sysmt_fallback.row')}
       checked={draft.sysmtFallback}
+      controlled
       disabled={locked}
       onchange={(v) => (draft.sysmtFallback = v)}
     />
   </SettingRow>
+
+  <SettingRow
+    title={t('settings.v3.text.cloud_asr.row')}
+    description={t('settings.v3.text.cloud_asr.desc')}
+    help={t('settings.v3.text.cloud_asr.help')}
+    testid="set-translate-cloud-asr"
+    path="speak.cloud_asr"
+  >
+    <Switch
+      label={t('settings.v3.text.cloud_asr.row')}
+      checked={draft.speakCloudAsr}
+      controlled
+      disabled={locked}
+      onchange={(v) => (draft.speakCloudAsr = v)}
+    />
+  </SettingRow>
+
+  {#if draft.speakCloudAsr && (audioTestError !== null || cloudAsrSummary !== null || (draft.asrMode !== 'off' && services.testCloudAsr))}
+    <div
+      class="mt-1 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--line)] px-3 py-2 text-small"
+      style:color={audioTestError ? 'var(--bad)' : 'var(--ink-2)'}
+      data-testid="set-lang-text-asr-status"
+    >
+      <span data-testid="set-lang-text-asr-summary">{audioTestError ?? cloudAsrSummary ?? ''}</span>
+      {#if draft.asrMode !== 'off' && services.testCloudAsr}
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={locked || (dirty && !onautosave) || (!hasSavedKey && !draft.apiKey.trim()) || audioTestRunning || testState === 'running'}
+          data-testid="set-lang-text-asr-test"
+          onclick={() => void runAudioTest()}
+        >
+          {audioTestRunning ? t('settings.v3.text.asr_test.running') : t('settings.v3.text.asr_test.btn')}
+        </Button>
+      {/if}
+    </div>
+  {/if}
+
+  <details class="rounded-md border border-[var(--line)] px-3 py-1.5" bind:open={advOpen} data-testid="set-lang-text-advanced">
+    <summary class="cursor-pointer select-none text-small" style="color: var(--ink-2)">{t('settings.v3.text.advanced_section')}</summary>
+    <SettingRow title={t('settings.v3.row.provider')} testid="set-lang-provider" path="llm.tasks.translate.primary">
+      <SelectField
+        id="set-lang-provider-select"
+        class="w-56"
+        aria-label={t('settings.v3.row.provider')}
+        data-testid="set-lang-provider-select"
+        disabled={locked}
+        value={draft.providerId}
+        options={textProviderOptions(draft.providerId)}
+        onchange={(e) => chooseProvider(e.currentTarget.value)}
+      />
+    </SettingRow>
+
+    <SettingRow title={t('settings.ai.base_url')} testid="set-lang-base-url" path="llm.backends">
+      <Input
+        class="w-72 max-w-full"
+        aria-label={t('settings.ai.base_url')}
+        data-testid="set-lang-base-url-input"
+        disabled={locked}
+        bind:value={draft.baseUrl}
+        oninput={() => (localError = null)}
+      />
+    </SettingRow>
+
+    {#if draft.speakCloudAsr}
+      <SettingRow
+        title={t('settings.v3.text.asr_mode.row')}
+        description={t('settings.v3.text.asr_mode.desc')}
+        testid="set-lang-text-asr-mode"
+        path="llm.backends"
+      >
+        <Segmented
+          label={t('settings.v3.text.asr_mode.row')}
+          options={asrModeOptions}
+          value={draft.asrMode === 'off' ? 'auto' : draft.asrMode}
+          controlled
+          disabled={locked}
+          onchange={(v) => {
+            draft.asrMode = normalizeAsrMode(v);
+            cloudAsrStatus = null;
+          }}
+        />
+      </SettingRow>
+
+      <SettingRow
+        title={t('settings.v3.text.asr_model.row')}
+        description={isDeepSeek
+          ? t('settings.v3.text.asr_model.deepseek_hint')
+          : t('settings.v3.text.asr_model.desc')}
+        testid="set-lang-text-asr-model"
+        path="llm.backends"
+      >
+        {#if !isDeepSeek}
+          <Input
+            class="w-64 max-w-full"
+            type="text"
+            aria-label={t('settings.v3.text.asr_model.row')}
+            placeholder={asrModelPlaceholder}
+            data-testid="set-lang-text-asr-model-input"
+            disabled={locked}
+            bind:value={draft.asrModel}
+            oninput={() => {
+              localError = null;
+              cloudAsrStatus = null;
+            }}
+          />
+        {/if}
+      </SettingRow>
+    {/if}
+  </details>
 </ConfigDialog>

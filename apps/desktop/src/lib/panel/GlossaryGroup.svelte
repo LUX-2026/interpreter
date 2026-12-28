@@ -5,6 +5,7 @@
   // No editing, creating or import/export here (management stays in settings).
   import '../../styles/panel.css';
   import { tick } from 'svelte';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { t, tf } from '$lib/i18n';
   import Group from './Group.svelte';
   import { glossaryColumns, glossarySummary, type GlossaryLike } from './panel-model';
@@ -56,6 +57,7 @@
       aria-expanded={expanded}
       onclick={() => void toggle()}
     >
+      <ChevronRight size={14} class="transition-transform {expanded ? 'rotate-90' : ''}" aria-hidden="true" />
       <span>{summary}</span>
     </button>
     {#if error && onRetry}

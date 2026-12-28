@@ -1,4 +1,4 @@
-// 缺项引导横幅：storage 分支（无步骤列表、按钮文案、点击去 settings/history）与 model 分支对照。
+// 缺项引导横幅：storage 分支（无步骤列表、按钮文案、点击去 hist）与 model 分支对照。
 import zh from '$lib/i18n/zh-CN.json';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
@@ -23,7 +23,7 @@ function controllerWith(
 }
 
 describe('BannerGuide', () => {
-  it('storage：显示后端文案，没有步骤列表，按钮“查看数据设置”点击导航 settings/history', async () => {
+  it('storage：显示后端文案，没有步骤列表，按钮“查看数据设置”点击导航 hist', async () => {
     const { c, navigate } = controllerWith('storage', zh['quick.banner.storage_full']);
     render(BannerGuide, { controller: c });
     const b = screen.getByTestId('banner-guide');
@@ -34,7 +34,7 @@ describe('BannerGuide', () => {
     const go = screen.getByTestId('banner-guide-go');
     expect(go).toHaveTextContent(zh['quick.banner.storage_action']);
     await fireEvent.click(go);
-    expect(navigate).toHaveBeenCalledWith('settings/history');
+    expect(navigate).toHaveBeenCalledWith('hist');
   });
 
   it('storage 可“稍后”收起（dismissed 绑定），model 对照有步骤列表且去 settings/models', async () => {

@@ -27,4 +27,5 @@
   - 其它 kind（`anthropic` / `gemini` / `cohere` / `system_mt` 等）：`state=unsupported`，不发请求。
   - `models` 只含模型名 `id`（可选 `load`），去空、去重、上限 300、按名称排序；**不返回 URL、Key、响应体**；日志只记 backend / state / 数量，不记 Key、URL 与响应体。`hint` 是后端给的一句白话兜底，界面已知状态用 `spec/ui.md` 的逐字文案。
 - `llm_test{backend}` → `{ok, ms, error?: AppError}`：用该后端（`llm.backends` 的键名，不必是当前路由的后端）真翻一句**固定样例句**（不含用户内容），“AI 服务”设置页的 [测试连接] 用它。语义：单次请求、不重试、不走熔断/预算闸/主备状态（测试失败不会把会议路由推向备用）；超时取 `llm.tasks.translate.timeout_s`；调用前先把路由器同步到最新配置（刚保存的 Key 立即可测）：指纹有变则同步重建；若同指纹的后台重建仍在途，必须先等它构建完成再探测（不得打到旧路由器）；**成功才写 usage**（任务=translate）。失败走现有错误码（`E_TR_AUTH` / `E_TR_UNCONFIGURED` / `E_TR_TIMEOUT` / `E_TR_QUOTA` / `E_TR_NET` / `E_TR_BAD` / `E_TR_SERVER` / `E_TR_RATE` / `E_TR_LOCAL_DOWN`），`error.detail` 恒为空，不含 URL、响应体与 Key；后端不存在或路由器未就绪 = `ok=false` + `E_TR_UNCONFIGURED`（不是命令级错误）。离线时云后端不发请求（`E_TR_NET`）。日志只记 ok/耗时/错误码。
+- `llm_audio_test{backend}` → `CloudAsrStatusDto`（`{state, protocol?, asr_model?, live_tested, ms?, error?: AppError}`）：测试「云端模型」发言直传云端听音能力与 Key 权限（设置页「测试听音」用）。只读已保存配置里的后端与 `speak.cloud_asr`，单次探测、不重试、不落盘、不写 usage；不支持或超时不影响已保存路由。
 - `config_export()` / `config_import{path}`：不含密钥；导入前走 schema 校验与迁移（签名与结果以文末「配置导入导出与预设」为准）。

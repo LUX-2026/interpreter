@@ -304,7 +304,7 @@
       size="sm"
       variant="outline"
       data-testid="hk-reset-all"
-      disabled={resettable.length === 0 && problemCount === 0}
+      disabled={resettable.length === 0}
       onclick={() => (confirmAll = true)}>{t('settings.hotkeys.reset_all')}</Button
     >
   </div>

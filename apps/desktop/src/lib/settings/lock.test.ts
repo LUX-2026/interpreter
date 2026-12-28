@@ -23,19 +23,20 @@ describe('会话中锁定', () => {
     }
   });
 
-  it('可热更的链路键在会话中仍给「下次开始生效」', () => {
+  it('翻译服务与路由键（llm.*）已支持热重建：会话中照常可改，不锁（写错模型/Key 可随时修）', () => {
     const l = sessionLock(true);
-    for (const p of ['llm.backends', 'llm.tasks.translate.mode']) {
-      expect(l.locked(p), p).toBe(true);
-      expect(l.note(p), p).toBe('settings.lock.next_time');
-    }
-  });
-
-  it('P2-15：纯本地两份配置也属于会话中不重建的链路键', () => {
-    const l = sessionLock(true);
-    for (const p of ['llm.local.primary', 'llm.local.system_mt_fallback']) {
-      expect(l.locked(p), p).toBe(true);
-      expect(l.note(p), p).toBe('settings.lock.next_time');
+    for (const p of [
+      'llm.backends',
+      'llm.tasks.translate.mode',
+      'llm.tasks.translate.primary',
+      'llm.local.primary',
+      'llm.local.system_mt_fallback',
+      'llm.tasks.minutes.primary',
+      'llm.tasks.minutes.fallback',
+      'llm.tasks.minutes.follow',
+    ]) {
+      expect(l.locked(p), p).toBe(false);
+      expect(l.note(p), p).toBeNull();
     }
   });
 
@@ -59,12 +60,13 @@ describe('会话中锁定', () => {
     expect(l.note('link.cloud.provider')).toBeNull();
   });
 
-  it('会话进行中但链路空闲时仍锁本场不重建的键、显示类照常', () => {
+  it('会话进行中但链路空闲时仍锁启动期键、可热更与显示类照常', () => {
     // 安静会议：两条链都 idle，但记录开着 = 会话进行中。
     const active = sessionActive({ recording: true, listen: 'idle', speak: 'idle' });
     expect(active).toBe(true);
     const l = sessionLock(active);
-    expect(l.locked('llm.backends')).toBe(true);
+    expect(l.locked('perf.diarization')).toBe(true);
+    expect(l.locked('llm.backends')).toBe(false);
     expect(l.locked('link.cloud.provider')).toBe(false);
     expect(l.locked('subtitle.font_size')).toBe(false);
     // 没记录、链路也空闲 = 不在会话，不锁。
@@ -78,16 +80,12 @@ describe('会话中锁定', () => {
     expect(lockClass('custom.llm.backends.extra')).toBe('display');
   });
 
-  it('RESTART_PATHS 与 minutes 任务键锁定口径一致', () => {
+  it('RESTART_PATHS 在会话中保持锁定并提示重开应用', () => {
     const l = sessionLock(true);
     expect(lockClass('perf.diarization')).toBe('link');
     expect(l.locked('perf.diarization')).toBe(true);
     expect(l.note('perf.diarization')).toBe('settings.lock.next_restart');
     expect(l.note('perf.tier_override')).toBe('settings.lock.next_restart');
-    for (const p of ['llm.tasks.minutes.primary', 'llm.tasks.minutes.fallback', 'llm.tasks.minutes.follow']) {
-      expect(l.locked(p), p).toBe(true);
-      expect(l.note(p), p).toBe('settings.lock.next_time');
-    }
   });
 });
 

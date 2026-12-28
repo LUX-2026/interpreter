@@ -25,6 +25,7 @@ export const realAiServices: AiServices = {
     return cfg as ConfigView;
   },
   testBackend: async (backend) => unwrap(await commands.llmTest(backend)),
+  testCloudAsr: async (backend) => unwrap(await commands.llmAudioTest(backend)),
   listModels: async (backend) => unwrap(await commands.llmListModels(backend)),
   probeLocal: async (kind, baseUrl) => unwrap(await commands.localLlmProbe(kind, baseUrl)),
   translateResponse: async () => {

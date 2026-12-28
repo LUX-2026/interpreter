@@ -100,6 +100,15 @@ pub const FIXES_DELIMITER: &str = "<<<FIXES>>>";
 /// 解析定界符之后的纠偏 JSON（`{"fixes": [...]}` 或直接 `[...]`）；
 /// 截断或格式异常时返回空 `Vec`，绝不影响已流出的译文。
 pub fn parse_fixes_json(raw: &str, subtitle: &str) -> Vec<SourceFix> {
+    parse_fixes_json_with_context(raw, subtitle, "")
+}
+
+/// 同 [`parse_fixes_json`]，并允许借助最近原文上下文/热词/背景把中文听错的已知英文术语（如 `太空能` → `pipeline`）就地采纳。
+pub fn parse_fixes_json_with_context(
+    raw: &str,
+    subtitle: &str,
+    context_src: &str,
+) -> Vec<SourceFix> {
     let first_obj = raw.find('{');
     let first_arr = raw.find('[');
     let items: Option<Vec<serde_json::Value>> = match (first_obj, first_arr) {
@@ -148,7 +157,7 @@ pub fn parse_fixes_json(raw: &str, subtitle: &str) -> Vec<SourceFix> {
             confidence,
         });
     }
-    decide_all(&edits)
+    decide_all_with_context(&edits, context_src)
 }
 
 /// 剥离流末尾被截断的半个定界符（如 `译文\n<<<FIX` → `译文`），防止半截标记泄露到字幕。
@@ -255,12 +264,17 @@ pub fn salvage_translation(reply: &str) -> Option<String> {
 
 /// 裁决一组提议；丢弃 `drop`，保留 apply / ask。
 pub fn decide_all(edits: &[Edit]) -> Vec<SourceFix> {
+    decide_all_with_context(edits, "")
+}
+
+/// 同 [`decide_all`]，额外接受最近原文/热词/背景上下文，用于验证中→英跨文字术语纠错（防止普通中文词被误翻成英文）。
+pub fn decide_all_with_context(edits: &[Edit], context_src: &str) -> Vec<SourceFix> {
     let mut out = Vec::new();
     for e in edits {
         if out.len() >= FIX_MAX {
             break;
         }
-        if let Some(action) = decide(e) {
+        if let Some(action) = decide_with_context(e, context_src) {
             out.push(SourceFix {
                 from: e.from.clone(),
                 to: e.to.clone(),
@@ -270,6 +284,346 @@ pub fn decide_all(edits: &[Edit]) -> Vec<SourceFix> {
         }
     }
     out
+}
+
+/// 把所有 `FixAction::Apply` 纠错按非重叠区间右向左就地应用到原文上（旁听与发言共用一份实现）。
+pub fn apply_fixes(raw: &str, fixes: &[SourceFix]) -> String {
+    let mut edits: Vec<(usize, usize, &str)> = Vec::new();
+    for fix in fixes {
+        if fix.action == FixAction::Apply && !fix.from.is_empty() {
+            if let Some(pos) = raw.find(&fix.from) {
+                let end = pos + fix.from.len();
+                if !edits.iter().any(|&(s, e, _)| pos < e && end > s) {
+                    edits.push((pos, end, fix.to.as_str()));
+                }
+            }
+        }
+    }
+    if edits.is_empty() {
+        return raw.to_string();
+    }
+    edits.sort_unstable_by_key(|a| std::cmp::Reverse(a.0));
+    let mut out = raw.to_string();
+    for (start, end, to) in edits {
+        let from_slice = &out[start..end];
+        let need_left_space = !from_slice.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && to.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && out[..start]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_ascii_alphanumeric());
+        let need_right_space = !from_slice.ends_with(|c: char| c.is_ascii_alphanumeric())
+            && to.ends_with(|c: char| c.is_ascii_alphanumeric())
+            && out[end..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphanumeric());
+        if need_left_space || need_right_space {
+            let mut replacement = String::with_capacity(
+                to.len() + usize::from(need_left_space) + usize::from(need_right_space),
+            );
+            if need_left_space {
+                replacement.push(' ');
+            }
+            replacement.push_str(to);
+            if need_right_space {
+                replacement.push(' ');
+            }
+            out.replace_range(start..end, &replacement);
+        } else {
+            out.replace_range(start..end, to);
+        }
+    }
+    out
+}
+
+fn contains_ascii_word(haystack_lower: &str, word_lower: &str) -> bool {
+    if word_lower.len() < 2 {
+        return false;
+    }
+    let bytes = haystack_lower.as_bytes();
+    let mut offset = 0;
+    while let Some(pos) = haystack_lower[offset..].find(word_lower) {
+        let start = offset + pos;
+        let end = start + word_lower.len();
+        let left_ok = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
+        let right_ok = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
+        if left_ok && right_ok {
+            return true;
+        }
+        offset = start + 1;
+    }
+    false
+}
+
+/// 检查目标词里的拉丁术语是否都已在上下文原文/热词/背景中出现过（大小写不敏感、整词匹配）。
+fn latin_terms_grounded(to: &str, context_src: &str) -> bool {
+    if context_src.is_empty() {
+        return false;
+    }
+    let hay = context_src.to_lowercase();
+    let mut found_term = false;
+    for token in to.split(|c: char| !c.is_ascii_alphanumeric()) {
+        if token.len() < 2 || !token.chars().any(|c| c.is_ascii_alphabetic()) {
+            continue;
+        }
+        found_term = true;
+        if !contains_ascii_word(&hay, &token.to_lowercase()) {
+            return false;
+        }
+    }
+    found_term
+}
+
+/// 带上下文的裁决：在 [`decide`] 基础上，若含中文的误识别片段（含纯中文如 `太空能` 或中英混合如 `拍I`）
+/// 被改为拉丁词，且目标拉丁术语已在最近会话原文/热词原词/背景中出现过（confidence ≥ 0.8），升级为 `Apply`。
+pub fn decide_with_context(e: &Edit, context_src: &str) -> Option<FixAction> {
+    let base = decide(e);
+    if base == Some(FixAction::Apply) || e.confidence < APPLY_CONFIDENCE || context_src.is_empty() {
+        return base;
+    }
+    let (from, to) = core(&e.from, &e.to);
+    if from.is_empty() || to.is_empty() || from.to_lowercase() == to.to_lowercase() {
+        return base;
+    }
+    let has_han_from = from.chars().any(is_han_char);
+    let latin_to = to.chars().any(|c| c.is_ascii_alphabetic());
+    if has_han_from && latin_to && latin_terms_grounded(&to, context_src) {
+        return Some(FixAction::Apply);
+    }
+    base
+}
+
+fn push_english_word_skeleton(word: &str, out: &mut Vec<u8>) {
+    let raw: Vec<u8> = word
+        .bytes()
+        .filter(u8::is_ascii_alphabetic)
+        .map(|b| b.to_ascii_lowercase())
+        .collect();
+    // 折叠连续重复字母（如 commit 的 mm → m），但不跨元音折叠（pipeline 的 p..p 保留两个 p）。
+    let mut b = Vec::with_capacity(raw.len());
+    for ch in raw {
+        if b.last().copied() != Some(ch) {
+            b.push(ch);
+        }
+    }
+    let mut i = 0;
+    while i < b.len() {
+        let cur = b[i];
+        let next = b.get(i + 1).copied();
+        let prev = i.checked_sub(1).and_then(|p| b.get(p).copied());
+        // 双字母固定音素优先匹配。
+        if let Some(n) = next {
+            match (cur, n) {
+                (b'p', b'h') => {
+                    out.push(b'f');
+                    i += 2;
+                    continue;
+                }
+                (b'c', b'k') => {
+                    out.push(b'k');
+                    i += 2;
+                    continue;
+                }
+                (b's', b'h') => {
+                    out.push(b's');
+                    i += 2;
+                    continue;
+                }
+                (b'c', b'h') => {
+                    out.push(b'c');
+                    i += 2;
+                    continue;
+                }
+                (b't', b'h') => {
+                    out.push(b's');
+                    i += 2;
+                    continue;
+                }
+                (b'n', b'g') => {
+                    out.push(b'n');
+                    i += 2;
+                    continue;
+                }
+                (b'q', b'u') => {
+                    out.push(b'k');
+                    i += 2;
+                    continue;
+                }
+                (b'g', b'h') | (b'w', b'h') => {
+                    i += 2;
+                    continue;
+                }
+                (b'k', b'n') if i == 0 => {
+                    out.push(b'n');
+                    i += 2;
+                    continue;
+                }
+                (b'w', b'r') if i == 0 => {
+                    out.push(b'r');
+                    i += 2;
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        match cur {
+            b'a' | b'e' | b'i' | b'o' | b'u' | b'w' | b'y' => {}
+            b'h' => {
+                if i == 0 {
+                    out.push(b'h');
+                }
+            }
+            // 词尾元音后的 r（如 docker / server / flutter）在中文音译中常不发卷舌辅音。
+            b'r' if i + 1 == b.len() && matches!(prev, Some(b'a' | b'e' | b'i' | b'o' | b'u')) => {}
+            b'c' => {
+                if matches!(next, Some(b'e' | b'i' | b'y')) {
+                    out.push(b's');
+                } else {
+                    out.push(b'k');
+                }
+            }
+            b'g' => {
+                if matches!(next, Some(b'e' | b'i' | b'y')) {
+                    out.push(b'c');
+                } else {
+                    out.push(b'g');
+                }
+            }
+            b'j' => out.push(b'c'),
+            b's' | b'z' => out.push(b's'),
+            b'q' => out.push(b'k'),
+            b'x' => {
+                out.push(b'k');
+                out.push(b's');
+            }
+            other => out.push(other),
+        }
+        i += 1;
+    }
+}
+
+fn english_consonant_skeleton(s: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    for word in s.split(|c: char| !c.is_ascii_alphabetic()) {
+        if !word.is_empty() {
+            push_english_word_skeleton(word, &mut out);
+        }
+    }
+    out
+}
+
+fn from_consonant_skeleton(s: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut ascii_buf = String::new();
+    let flush_ascii = |buf: &mut String, out: &mut Vec<u8>| {
+        if !buf.is_empty() {
+            push_english_word_skeleton(buf, out);
+            buf.clear();
+        }
+    };
+    for ch in s.chars() {
+        if is_han_char(ch) {
+            flush_ascii(&mut ascii_buf, &mut out);
+            let mut single = [0u8; 4];
+            let syls = pinyin(ch.encode_utf8(&mut single));
+            if let Some(syl) = syls.first().filter(|p| !p.is_empty()) {
+                let (init, fin) = split_syllable(syl);
+                match init.as_str() {
+                    "b" => out.push(b'b'),
+                    "p" => out.push(b'p'),
+                    "m" => out.push(b'm'),
+                    "f" => out.push(b'f'),
+                    "d" => out.push(b'd'),
+                    "t" => out.push(b't'),
+                    "n" => out.push(b'n'),
+                    "l" => out.push(b'l'),
+                    "g" => out.push(b'g'),
+                    "k" => out.push(b'k'),
+                    "h" => out.push(b'h'),
+                    "j" | "q" | "zh" | "ch" => out.push(b'c'),
+                    "x" | "sh" | "s" | "z" | "c" => out.push(b's'),
+                    "r" => out.push(b'r'),
+                    _ => {}
+                }
+                if fin.ends_with("ng") || fin.ends_with('n') {
+                    out.push(b'n');
+                } else if fin == "er" {
+                    out.push(b'r');
+                }
+            }
+        } else if ch.is_ascii_alphabetic() {
+            ascii_buf.push(ch);
+        } else {
+            flush_ascii(&mut ascii_buf, &mut out);
+        }
+    }
+    flush_ascii(&mut ascii_buf, &mut out);
+    out
+}
+
+fn same_onset_class(a: u8, b: u8) -> bool {
+    a == b
+        || matches!(
+            (a, b),
+            (b'b', b'p')
+                | (b'p', b'b')
+                | (b'd', b't')
+                | (b't', b'd')
+                | (b'g', b'k')
+                | (b'k', b'g')
+                | (b'f', b'v')
+                | (b'v', b'f')
+                | (b'l', b'r')
+                | (b'r', b'l')
+                | (b'n', b'l')
+                | (b'l', b'n')
+                | (b'c', b's')
+                | (b's', b'c')
+                | (b'g', b'c')
+                | (b'c', b'g')
+        )
+}
+
+fn byte_distance(a: &[u8], b: &[u8]) -> usize {
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, &ca) in a.iter().enumerate() {
+        let mut prev = row[0];
+        row[0] = i + 1;
+        for (j, &cb) in b.iter().enumerate() {
+            let cur = row[j + 1];
+            row[j + 1] = min(
+                min(row[j + 1] + 1, row[j] + 1),
+                prev + usize::from(ca != cb),
+            );
+            prev = cur;
+        }
+    }
+    row[b.len()]
+}
+
+/// 跨语种谐音判断（中英混说 ASR 误识别）：中文拼音辅音骨架与英文术语辅音骨架高度吻合。
+///
+/// 例如 `派拍那`（`ppn`）→ `pipeline`（`ppln`）、`派森`（`psn`）→ `Python`（`psn`）、
+/// `多克`（`dk`）→ `Docker`（`dk`）、`库伯内提斯`（`kbnts`）→ `Kubernetes`（`kbrnts`）返回 `true`；
+/// 普通中文词翻英文如 `平台`（`pnt`）→ `platform`（`pltfrm`）、`速度`（`sd`）→ `speed`（`spd`）、
+/// `莫拉`（`ml`）→ `Nova`（`nv`）全部返回 `false`。
+pub fn han_latin_sounds_alike(from: &str, to: &str) -> bool {
+    if !from.chars().any(is_han_char)
+        || !to.is_ascii()
+        || !to.chars().any(|c| c.is_ascii_alphabetic())
+    {
+        return false;
+    }
+    let a = from_consonant_skeleton(from);
+    let b = english_consonant_skeleton(to);
+    if a.len() < 2 || b.len() < 2 || !same_onset_class(a[0], b[0]) {
+        return false;
+    }
+    let d = byte_distance(&a, &b);
+    let max_len = a.len().max(b.len());
+    // 与中文 `SOUND_ALIKE_MIN`（0.75）同口径：2–3 辅音须完全吻合，≥4 辅音允许至多 25% 差异（d * 4 <= max_len）。
+    (d == 0 && a.len() >= 2) || (a.len() >= 3 && b.len() >= 3 && d * 4 <= max_len)
 }
 
 /// 单条裁决（Cicada `Correction.decide`，常量按票 10 统一为 0.8）。
@@ -302,6 +656,9 @@ pub fn decide(e: &Edit) -> Option<FixAction> {
         && from.to_lowercase() != to.to_lowercase()
         && distance(&from.to_lowercase(), &to.to_lowercase()) <= EDIT_DISTANCE_MAX
     {
+        return Some(FixAction::Apply);
+    }
+    if latin_to && han_latin_sounds_alike(&from, &to) {
         return Some(FixAction::Apply);
     }
     if latin_to && e.confidence >= ASK_CONFIDENCE && name_shaped(&to) {
@@ -404,15 +761,16 @@ pub fn sounds_alike(a: &str, b: &str) -> bool {
     score / x.len() as f64 >= SOUND_ALIKE_MIN
 }
 
+fn is_han_char(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x2FA1F | 0x30000..=0x3134F
+    )
+}
+
 /// 全部是汉字（Cicada 用 Unicode `isIdeographic`；这里用 CJK 区段覆盖常用与扩展区）。
 pub fn is_han(s: &str) -> bool {
-    !s.is_empty()
-        && s.chars().all(|c| {
-            matches!(
-                c as u32,
-                0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x2FA1F | 0x30000..=0x3134F
-            )
-        })
+    !s.is_empty() && s.chars().all(is_han_char)
 }
 
 /// 可能是名字的拉丁文本：含大写字母或数字（Nova、GPT4o），不是 “platform”。
@@ -467,6 +825,89 @@ mod tests {
         assert_eq!(p.edits.len(), 1, "不在原字幕里的 from 丢弃");
         assert_eq!(p.edits[0].from, "莫拉");
         assert_eq!(p.edits[0].confidence, 0.9);
+    }
+
+    #[test]
+    fn context_grounded_chinese_to_latin_term_fix_is_applied_without_translating_normal_words() {
+        let ctx = "我们的CI pipeline plan非常消耗时间，很慢。";
+        let pipeline_fix = edit("太空能", "pipeline", 0.9);
+        assert_eq!(
+            decide_with_context(&pipeline_fix, ctx),
+            Some(FixAction::Apply),
+            "上文原文出现过的英文术语应就地纠正中文误识别"
+        );
+        assert_eq!(
+            decide_with_context(&pipeline_fix, ""),
+            None,
+            "无上下文锚定时不擅自把中文改成小写英文词"
+        );
+        let translate_like = edit("平台", "platform", 0.95);
+        assert_eq!(
+            decide_with_context(&translate_like, ctx),
+            None,
+            "未在上下文出现的普通翻译型改动必须丢弃"
+        );
+        let fixes = decide_all_with_context(&[pipeline_fix, translate_like], ctx);
+        assert_eq!(
+            apply_fixes("我们的CI太空能非常耗时间而且很慢。", &fixes),
+            "我们的CI pipeline非常耗时间而且很慢。"
+        );
+        // 中英混合误识别（如「拍I」→「pipeline」）在上文出现过术语时也应采纳。
+        let mixed = edit("拍I", "pipeline", 0.9);
+        assert_eq!(decide_with_context(&mixed, ctx), Some(FixAction::Apply));
+    }
+
+    #[test]
+    fn phonetic_chinese_to_english_asr_mishearing_applies_without_prior_context() {
+        // 首句无上下文时，中文谐音听错英文术语（如 派拍那 → pipeline）直接采纳。
+        for (from, to) in [
+            ("派拍那", "pipeline"),
+            ("派普兰", "pipeline"),
+            ("派森", "Python"),
+            ("多克", "Docker"),
+            ("瑞迪斯", "Redis"),
+            ("卡夫卡", "Kafka"),
+            ("库伯内提斯", "Kubernetes"),
+            ("头肯", "token"),
+            ("考米特", "commit"),
+            ("布兰奇", "branch"),
+            ("迪普洛伊", "deploy"),
+        ] {
+            assert_eq!(
+                decide(&edit(from, to, 0.9)),
+                Some(FixAction::Apply),
+                "谐音误识别 {from} → {to} 应就地采纳"
+            );
+        }
+        let fixes = decide_all(&[edit("派拍那", "pipeline", 0.92)]);
+        assert_eq!(
+            apply_fixes(
+                "这个CI呀跑的时间比较长。所以导致整个派拍那消耗的时间也比较长。",
+                &fixes
+            ),
+            "这个CI呀跑的时间比较长。所以导致整个pipeline消耗的时间也比较长。"
+        );
+        // 普通中文词翻成英文（非谐音）必须继续拒绝。
+        for (from, to) in [
+            ("平台", "platform"),
+            ("速度", "speed"),
+            ("声音", "sound"),
+            ("系统", "system"),
+            ("管道", "pipeline"),
+            ("流水线", "pipeline"),
+            ("数据库", "database"),
+            ("配置", "config"),
+            ("模型", "model"),
+            ("时间", "time"),
+        ] {
+            assert_eq!(
+                decide(&edit(from, to, 0.99)),
+                None,
+                "普通翻译型改动 {from} → {to} 必须拒绝"
+            );
+        }
+        // 新名字且不谐音仍只到 Ask。
+        assert_eq!(decide(&edit("莫拉", "Nova", 0.9)), Some(FixAction::Ask));
     }
 
     #[test]

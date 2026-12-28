@@ -209,6 +209,8 @@ struct VoicePacket {
 pub struct SpeakGate {
     /// `speak.confirm` 生效（且 `speak.trigger != live`）：为真时帧先暂存。
     confirm: AtomicBool,
+    /// 按住/点按采集中（非 live）：为真时暂扣译音，防止自动发送下未松手就提前播进会议。
+    holding: AtomicBool,
     state: Mutex<GateState>,
     /// 直通控制器读的合并忙标志：`capture || voice`。
     busy: Arc<AtomicBool>,
@@ -218,6 +220,7 @@ impl SpeakGate {
     fn new(confirm: bool) -> Self {
         Self {
             confirm: AtomicBool::new(confirm),
+            holding: AtomicBool::new(false),
             state: Mutex::new(GateState {
                 confirm,
                 capture: false,
@@ -236,6 +239,10 @@ impl SpeakGate {
 
     pub fn confirm_on(&self) -> bool {
         self.confirm.load(Ordering::SeqCst)
+    }
+
+    pub fn holding(&self) -> bool {
+        self.holding.load(Ordering::SeqCst)
     }
 
     fn set_confirm(&self, on: bool) {
@@ -322,6 +329,7 @@ impl SpeakGate {
     /// 腿停止/降级：递增代际丢掉已暂存内容并解除忙，避免下一次开口被旧句卡住。
     fn reset(&self) {
         let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        self.holding.store(false, Ordering::SeqCst);
         st.epoch = st.epoch.wrapping_add(1);
         st.decisions.clear();
         st.unclaimed_releases = 0;
@@ -345,6 +353,7 @@ impl super::super::speak::CloudVoiceGate for SpeakGate {
 
     fn discard(&self) {
         let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        self.holding.store(false, Ordering::SeqCst);
         st.epoch = st.epoch.wrapping_add(1);
         st.decisions.clear();
         st.unclaimed_releases = 0;
@@ -356,6 +365,10 @@ impl super::super::speak::CloudVoiceGate for SpeakGate {
         let mut st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         Self::trim_old_decisions(&mut st.decisions, utt_id);
         st.decisions.insert(utt_id, UttDecision::Discard);
+    }
+
+    fn set_holding(&self, on: bool) {
+        self.holding.store(on, Ordering::SeqCst);
     }
 
     fn active(&self) -> bool {
@@ -1211,9 +1224,12 @@ impl ListenSink for CloudPersistSink {
 
 /// 发言方向云端字幕出口（15b）：与旁听 `AppSink` 走同一套端口事件 → IPC，但链路固定为 `speak`，
 /// 并带上云端的 `scheme/origin/stable_len`。发言云腿不经过发言 actor，故不伪装成旁听字幕。
+/// 开启手动确认（`speak_gate.confirm_on()`）时，定稿只以草稿更新固定区，不提前写入主字幕滚动区，
+/// 等用户点击「发送」后再由 `SpeakActor` 发出正式 `CloudSpeakFinal` 上屏落库。
 pub struct CloudSpeakSink {
     pub state: AppState,
     pub send: OutSend,
+    pub speak_gate: Option<Arc<SpeakGate>>,
 }
 
 impl CloudSpeakSink {
@@ -1227,6 +1243,19 @@ impl ListenSink for CloudSpeakSink {
         self.out(|env| ev::draft_event_for(env, ChainTag::Speak, e));
     }
     fn subtitle_final(&self, e: SubtitleFinal) {
+        if self.speak_gate.as_ref().is_some_and(|g| g.confirm_on()) {
+            let draft = SubtitleDraft {
+                utt_id: e.utt_id,
+                speaker: e.speaker,
+                speaker_uncertain: e.speaker_uncertain,
+                raw: Some(e.raw),
+                translated: e.translated,
+                stage: DraftStage::Stable,
+                ext: e.ext,
+            };
+            self.out(|env| ev::draft_event_for(env, ChainTag::Speak, draft));
+            return;
+        }
         self.state.mark_subtitle_seen();
         self.out(|env| ev::final_event_for(env, ChainTag::Speak, e));
     }
@@ -1458,6 +1487,10 @@ impl CloudLeg {
     /// 热切换用：停旧腿，并在驱动任务收尾后解除出口（打断 `out → CloudPersistSink → 本腿`
     /// 自引用）。**等停稳确认再返回**（有界）：旧腿的 `cancel`/`final`/`stopped` 必须先于
     /// 新腿事件；超时则置 `superseded` 由事件门控兜底，不让旧腿迟到事件与新腿串号。
+    pub fn speak_gate(&self) -> Option<Arc<SpeakGate>> {
+        self.shared.speak_gate.clone()
+    }
+
     /// 返回 true = 已确认停稳；false = 超时（已切换为事件隔离）。
     pub fn stop_and_unbind(&self) -> bool {
         self.shared.mode.store(LEG_LOCAL, Ordering::SeqCst);
@@ -2020,8 +2053,9 @@ fn voice_loop(
             }
         }
         let queue_depth = queue.len();
+        let holding = gate.as_ref().is_some_and(|g| g.holding());
         if let Some(front) = queue.front_mut() {
-            let play_now = !confirm || front.decision == UttDecision::Release;
+            let play_now = !holding && (!confirm || front.decision == UttDecision::Release);
             if play_now {
                 if !front.started
                     && !front.samples.is_empty()
@@ -5057,6 +5091,73 @@ mod tests {
                 .unwrap_or_else(PoisonError::into_inner),
             Some(LinkPhase::Degraded),
             "on_change 回调重入读取 link_state 不得死锁且应读到 Degraded"
+        );
+    }
+
+    #[test]
+    fn cloud_speak_sink_demotes_final_to_draft_while_confirm_on_and_emits_final_when_off() {
+        let gate = Arc::new(SpeakGate::new(true));
+        let sent = Arc::new(Mutex::new(Vec::<String>::new()));
+        let sent_cb = Arc::clone(&sent);
+        let sink = CloudSpeakSink {
+            state: AppState::new(),
+            send: Arc::new(move |out| {
+                let kind = match out {
+                    crate::ipc::Outbound::Ui(ev::UiOut::SubtitleDraft(_)) => "draft",
+                    crate::ipc::Outbound::Ui(ev::UiOut::SubtitleFinal(_)) => "final",
+                    _ => "other",
+                };
+                sent_cb
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(kind.to_string());
+            }),
+            speak_gate: Some(Arc::clone(&gate)),
+        };
+        let make_final = |utt_id: u64| SubtitleFinal {
+            utt_id,
+            speaker: String::new(),
+            speaker_uncertain: false,
+            raw: Secret("测试".into()),
+            translated: Some(Secret("Test".into())),
+            same_lang: false,
+            engine: None,
+            ended_ago_ms: 0,
+            interrupted: false,
+            late: false,
+            translation_pending: false,
+            ext: SubtitleExtras {
+                scheme: Some(Scheme::Cloud),
+                ..SubtitleExtras::default()
+            },
+        };
+
+        sink.subtitle_final(make_final(1));
+        assert_eq!(
+            *sent.lock().unwrap_or_else(PoisonError::into_inner),
+            vec!["draft"],
+            "开启手动确认时，云端预定稿只能发 draft，不得把未确认句提前写入主字幕滚动区"
+        );
+
+        gate.set_confirm(false);
+        sink.subtitle_final(make_final(2));
+        assert_eq!(
+            *sent.lock().unwrap_or_else(PoisonError::into_inner),
+            vec!["draft", "final"],
+            "关闭确认（自动发送/一直说）时，云端定稿正常发 final"
+        );
+    }
+
+    #[test]
+    fn speak_gate_holding_tracks_hold_capture_and_resets_on_discard() {
+        let gate = SpeakGate::new(false);
+        assert!(!gate.holding());
+        gate.set_holding(true);
+        assert!(gate.holding());
+        gate.discard();
+        assert!(
+            !gate.holding(),
+            "discard 必须清掉 holding，避免后续自动发送被卡住"
         );
     }
 }

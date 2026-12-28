@@ -55,9 +55,9 @@ describe('默认页翻译方式结构', () => {
     render(SettingsShell, { props: { config: cfg(), languages: langs, onPatch: vi.fn(async () => undefined), cloudStatus: status(true) } });
     for (const direction of ['listen', 'speak'] as const) {
       const row = screen.getByTestId(`set-lang-method-${direction}`);
-      expect(within(row).getAllByRole('radio').map((r) => r.textContent?.trim())).toEqual(['纯本地', '云端文字', '云端音到音']);
+      expect(within(row).getAllByRole('radio').map((r) => r.textContent?.trim())).toEqual(['本地', '云端模型', '云端音到音']);
     }
-    const names: Record<string, string> = { local: '纯本地配置', text: '云端文字配置', cloud: '云端音到音配置' };
+    const names: Record<string, string> = { local: '本地配置', text: '云端模型配置', cloud: '云端音到音配置' };
     for (const id of ['local', 'text', 'cloud']) {
       expect(screen.getByTestId(`set-lang-config-${id}`)).toHaveTextContent(names[id]!);
     }
@@ -94,9 +94,9 @@ describe('默认页翻译方式结构', () => {
       },
     });
     render(SettingsShell, { props: { config: view, languages: langs, onPatch: vi.fn(async () => undefined), cloudStatus: status(false) } });
-    expect(method('listen', '云端文字')).toHaveAttribute('aria-checked', 'true');
+    expect(method('listen', '云端模型')).toHaveAttribute('aria-checked', 'true');
     // P2-16：行内警告带对象，与上方 cloud unknown 行区分。
-    expect(screen.getByTestId('set-lang-method-listen-warning')).toHaveTextContent('当前方式（云端文字）还没配置');
+    expect(screen.getByTestId('set-lang-method-listen-warning')).toHaveTextContent('当前方式（云端模型）还没配置');
     expect(screen.getByTestId('set-lang-method-listen-warning').querySelector('[data-testid="set-lang-method-listen-warning-dot"]')).toBeTruthy();
   });
 
@@ -191,20 +191,22 @@ describe('票 15 P2-7：同一配置快照 → 前端显示值 == 配置真值',
     expect(methodOf(view, 'listen')).toBe('cloud');
     expect(methodOf(view, 'speak')).toBe('text');
     expect(method('listen', '云端音到音')).toHaveAttribute('aria-checked', 'true');
-    expect(method('speak', '云端文字')).toHaveAttribute('aria-checked', 'true');
+    expect(method('speak', '云端模型')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('set-lang-method-listen-mechanism')).toHaveTextContent('云端音到音直译');
+    expect(screen.getByTestId('set-lang-method-speak-mechanism')).toHaveTextContent('优先云端听音+翻译');
     // 首页同一真值：主后端已存 Key → 现在用：云端 DeepSeek。
     expect(nowUsingLine(view)).toBe('现在用：云端 DeepSeek');
   });
 });
 
 describe('切换只写本方向 scheme', () => {
-  it('听切到云端文字：一次 patch 只写 link.listen.scheme，并显示已保存', async () => {
+  it('听切到云端模型：一次 patch 只写 link.listen.scheme，并显示已保存', async () => {
     const calls: Array<[string, unknown, string?]> = [];
     const onPatch = vi.fn(async (...args: [string, unknown, string?]) => {
       calls.push(args);
     });
     render(SettingsShell, { props: { config: cfg(), languages: langs, onPatch, cloudStatus: status(true) } });
-    await fireEvent.click(method('listen', '云端文字'));
+    await fireEvent.click(method('listen', '云端模型'));
     expect(calls).toEqual([['link.listen.scheme', 'text', 'set-lang-method-listen']]);
     await waitFor(() => expect(screen.getByTestId('save-state-set-lang-method-listen')).toHaveTextContent('已保存'));
   });
@@ -235,7 +237,7 @@ describe('生效口径（票 10 热切）', () => {
     for (const id of ['local', 'text', 'cloud']) {
       expect(screen.getByTestId(`set-lang-config-${id}`)).not.toBeDisabled();
     }
-    await fireEvent.click(method('listen', '云端文字'));
+    await fireEvent.click(method('listen', '云端模型'));
     expect(onPatch).toHaveBeenCalledWith('link.listen.scheme', 'text', 'set-lang-method-listen');
   });
 
@@ -250,7 +252,7 @@ describe('配置弹框草稿模式', () => {
     const onPatch = vi.fn(async () => undefined);
     render(LanguageGroup, { props: { view: cfg(), ready: true, patch: onPatch, languages: langs, cloudStatus: status(true) } });
     await fireEvent.click(screen.getByTestId('set-lang-config-local'));
-    expect(screen.getByTestId('set-lang-dialog-local-title')).toHaveTextContent('纯本地设置');
+    expect(screen.getByTestId('set-lang-dialog-local-title')).toHaveTextContent('本地设置');
     expect(screen.getByTestId('set-lang-model-input')).toHaveValue('qwen3:8b');
     await fireEvent.click(screen.getByTestId('set-lang-dialog-local-cancel'));
     await waitFor(() => expect(screen.queryByTestId('set-lang-dialog-local')).toBeNull());
@@ -282,21 +284,22 @@ describe('配置弹框草稿模式', () => {
     expect(onPatch).toHaveBeenCalledTimes(1);
   });
 
-  it('P2-15：会话中纯本地 / 云端文字展示「下次开始生效」提示并禁用保存与输入；云端音到音（link.*）无锁提示', async () => {
+  it('会话中三个翻译设置弹框均支持热更：不禁用保存与输入，允许随时修正模型或 Key', async () => {
     const onPatch = vi.fn(async () => true);
     render(LanguageGroup, {
       props: { view: cfg(), ready: true, patch: onPatch, languages: langs, sessionRunning: true, cloudStatus: status(true) },
     });
     await fireEvent.click(screen.getByTestId('set-lang-config-local'));
-    expect(screen.getByTestId('set-lang-dialog-local-save')).toBeDisabled();
-    expect(within(screen.getByTestId('set-lang-dialog-local')).getByTestId('set-lang-provider-select')).toBeDisabled();
-    expect(screen.getByTestId('set-lang-dialog-local-lock')).toHaveTextContent('会话进行中，下次开始生效');
+    expect(screen.getByTestId('set-lang-dialog-local-save')).not.toBeDisabled();
+    expect(within(screen.getByTestId('set-lang-dialog-local')).getByTestId('set-lang-provider-select')).not.toBeDisabled();
+    expect(screen.queryByTestId('set-lang-dialog-local-lock')).toBeNull();
     await fireEvent.click(screen.getByTestId('set-lang-dialog-local-cancel'));
 
     await fireEvent.click(screen.getByTestId('set-lang-config-text'));
-    expect(screen.getByTestId('set-lang-dialog-text-save')).toBeDisabled();
-    expect(within(screen.getByTestId('set-lang-dialog-text')).getByTestId('set-lang-provider-select')).toBeDisabled();
-    expect(screen.getByTestId('set-lang-dialog-text-lock')).toHaveTextContent('会话进行中，下次开始生效');
+    expect(screen.getByTestId('set-lang-dialog-text-save')).not.toBeDisabled();
+    expect(within(screen.getByTestId('set-lang-dialog-text')).getByTestId('set-lang-provider-select')).not.toBeDisabled();
+    expect(within(screen.getByTestId('set-lang-dialog-text')).getByTestId('set-lang-model-input')).not.toBeDisabled();
+    expect(screen.queryByTestId('set-lang-dialog-text-lock')).toBeNull();
     await fireEvent.click(screen.getByTestId('set-lang-dialog-text-cancel'));
 
     await fireEvent.click(screen.getByTestId('set-lang-config-cloud'));

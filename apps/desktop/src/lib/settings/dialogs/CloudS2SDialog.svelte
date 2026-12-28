@@ -1,8 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { invoke } from '@tauri-apps/api/core';
   import { t, tf, type MessageKey } from '$lib/i18n';
-  import type { CloudStatusDto } from '$lib/bindings';
+  import { commands, type CloudStatusDto, type CloudTestDraftDto } from '$lib/bindings';
   import { Input } from '$lib/components/ui/input';
   import Button from '$lib/components/Button.svelte';
   import SelectField from '$lib/components/SelectField.svelte';
@@ -106,11 +105,16 @@
   let editing = $state<Record<string, boolean>>({});
   let fallbackLocal = $state(true);
   let keepaliveMs = $state<number | null>(null);
+  let keepaliveValid = $state(true);
+  let initialFallbackLocal = true;
+  let initialKeepaliveMs: number | null = null;
   let doubaoCredMode = $state<'api_key' | 'pair'>('api_key');
   let testState = $state<'idle' | 'running' | 'ok' | 'fail'>('idle');
   let testResult = $state<CloudTestResult | null>(null);
   let testError = $state<string | null>(null);
   let testSeq = 0;
+  let forceCustomLocation = $state(false);
+  let advOpen = $state(false);
 
   function numOrNull(path: string): number | null {
     const v = getPath(view, path);
@@ -143,7 +147,12 @@
     const key = JSON.stringify(initial);
     if (wasOpen) {
       if (key === lastInitialKey) return;
-      const isDirty = untrack(() => JSON.stringify(draft) !== lastInitialKey);
+      const isDirty = untrack(
+        () =>
+          JSON.stringify(draft) !== lastInitialKey ||
+          fallbackLocal !== initialFallbackLocal ||
+          keepaliveMs !== initialKeepaliveMs,
+      );
       lastInitialKey = key;
       if (isDirty) return;
       draft = clone(initial);
@@ -154,9 +163,20 @@
     draft = clone(initial);
     fallbackLocal = getPath(view, 'link.cloud.fallback_local') !== false;
     keepaliveMs = numOrNull('link.cloud.keepalive_ms');
+    initialFallbackLocal = fallbackLocal;
+    initialKeepaliveMs = keepaliveMs;
+    keepaliveValid = true;
     doubaoCredMode = !initial.doubao.hasApiKey && (initial.doubao.hasAppKey || initial.doubao.hasAccessKey) ? 'pair' : 'api_key';
     localError = null;
     editing = {};
+    forceCustomLocation = !LOCATION_PRESETS.includes(
+      initial.gemini.location.trim() as (typeof LOCATION_PRESETS)[number],
+    );
+    advOpen =
+      initial.gemini.auth === 'adc' ||
+      keepaliveMs !== null ||
+      initial.gemini.project.trim() !== '' ||
+      forceCustomLocation;
     resetTest();
   });
 
@@ -250,11 +270,16 @@
     catalogLoading = true;
     catalogNote = null;
     try {
-      const r = await invoke<{ models: string[]; voices: string[]; error: string | null }>('cloud_gemini_catalog', {
-        auth: draft.gemini.auth,
-        apiKey: draft.gemini.apiKey.trim() || null,
-        project: draft.gemini.project.trim() || null,
-      });
+      const res = await commands.cloudGeminiCatalog(
+        draft.gemini.auth,
+        draft.gemini.apiKey.trim() || null,
+        draft.gemini.project.trim() || null,
+      );
+      if (res.status !== 'ok') {
+        catalogNote = res.error.user_message || t('settings.ai.test_failed');
+        return;
+      }
+      const r = res.data;
       if (r.models.length > 0) liveModels = r.models;
       if (r.voices.length > 0) liveVoices = r.voices;
       catalogNote =
@@ -269,6 +294,7 @@
       catalogLoading = false;
     }
   }
+  const LOCATION_PRESETS = ['global', 'us-central1', 'us-east1', 'europe-west1', 'europe-west4', 'asia-northeast1'] as const;
   const activeMode = $derived(desc.authKind === 'api_key_or_pair' ? doubao.mode : gemini.mode);
   const activeVoice = $derived(desc.authKind === 'api_key_or_pair' ? doubao.voice : gemini.voice);
   const providerOptions = $derived(LIVE_PROVIDER_LIST.map((p) => ({ value: p.id, label: t(p.labelKey) })));
@@ -306,9 +332,19 @@
     testError = null;
     try {
       const payload = buildTestDraft();
-      const res = onTest
-        ? await onTest(payload)
-        : await invoke<CloudTestResult>('cloud_test', { draft: payload });
+      let res: CloudTestResult;
+      if (onTest) {
+        res = await onTest(payload);
+      } else {
+        const rpc = await commands.cloudTest(payload as CloudTestDraftDto);
+        if (rpc.status !== 'ok') {
+          if (seq !== testSeq) return;
+          testState = 'fail';
+          testError = rpc.error.user_message || t('settings.ai.test_failed');
+          return;
+        }
+        res = rpc.data;
+      }
       if (seq !== testSeq) return;
       testResult = res;
       if (res.ok) {
@@ -330,11 +366,20 @@
   }
 
   function cancelConsent() {
+    if (draft.provider === initial.provider && !draft.consented[initial.provider]) {
+      open = false;
+      onclose();
+      return;
+    }
     draft = { ...draft, provider: initial.provider };
     markEdited();
   }
 
   function save() {
+    if (!keepaliveValid) {
+      localError = 'settings.cloud.keepalive.invalid';
+      return;
+    }
     const problem = validateCloudDraft(draft);
     localError = problem;
     if (problem) return;
@@ -381,7 +426,7 @@
 
   <SettingRow
     title={t('settings.cloud.auth')}
-    description={t('settings.cloud.auth.desc')}
+    help={t('settings.cloud.auth.desc')}
     testid="set-lang-s2s-auth"
     path={desc.paths.auth}
   >
@@ -503,7 +548,7 @@
     </details>
     <SettingRow
       title={t('settings.cloud.voice')}
-      description={t('settings.cloud.voice.desc')}
+      description={doubao.mode === 's2t' ? t('settings.cloud.voice.s2t_disabled') : t('settings.cloud.voice.desc')}
       help={t('settings.cloud.voice.help')}
       testid="set-lang-s2s-voice"
       path="link.cloud.doubao.voice"
@@ -512,6 +557,7 @@
         class="w-44"
         aria-label={t('settings.cloud.voice')}
         data-testid="set-s2s-voice-select"
+        disabled={doubao.mode === 's2t'}
         value={doubao.voice}
         options={voiceOptions}
         onchange={(e) => {
@@ -528,7 +574,7 @@
           {t('settings.v3.key.edit')}
         </Button>
       {:else}
-        {#if !gemini.hasKey}
+        {#if !gemini.hasKey && gemini.apiKey.trim() === ''}
           <span class="text-small" style="color: var(--ink-2)" data-testid="set-s2s-gemini-key-missing">{t('settings.v3.key.missing')}</span>
         {/if}
         <Input
@@ -551,66 +597,31 @@
     </SettingRow>
   {/if}
 
-  {#if desc.caps.supportsProject || desc.caps.supportsLocation || desc.caps.supportsKeepalive}
-  <details
-    class="rounded-md border border-[var(--line)] px-3 py-1.5"
-    open={gemini.auth === 'adc' || keepaliveMs !== null || gemini.project.trim() !== ''}
+  <SettingRow
+    title={t('settings.cloud.mode')}
+    testid="set-lang-s2s-mode"
+    path={desc.paths.mode}
   >
-    <summary class="cursor-pointer select-none text-small" style="color: var(--ink-2)">{t('settings.cloud.advanced_section')}</summary>
-  {#if desc.caps.supportsProject}
-    <SettingRow
-      title={t('settings.cloud.project')}
-      description={gemini.auth === 'api_key' ? t('settings.cloud.project.optional_desc') : undefined}
-      testid="set-lang-s2s-project"
-      path={desc.paths.project}
-    >
-      <Input
-        class="w-64 max-w-full"
-        aria-label={t('settings.cloud.project')}
-        data-testid="set-s2s-project-input"
-        bind:value={gemini.project}
-        oninput={() => markEdited()}
-      />
-    </SettingRow>
-  {/if}
-  {#if desc.caps.supportsLocation}
-    <SettingRow
-      title={t('settings.cloud.location')}
-      description={t('settings.cloud.location.desc')}
-      help={t('settings.cloud.location.help')}
-      testid="set-lang-s2s-location"
-      path={desc.paths.location}
-    >
-      <Input
-        class="w-40 max-w-full"
-        aria-label={t('settings.cloud.location')}
-        placeholder="global"
-        data-testid="set-s2s-location-input"
-        bind:value={gemini.location}
-        oninput={() => markEdited()}
-      />
-      <SelectField
-        class="w-36"
-        aria-label={t('settings.cloud.location')}
-        data-testid="set-s2s-location-preset"
-        value={['global', 'us-central1', 'us-east1', 'europe-west1', 'europe-west4', 'asia-northeast1'].includes(gemini.location) ? gemini.location : ''}
-        options={[
-          { value: 'global', label: t('settings.cloud.location.global') },
-          { value: 'us-central1', label: 'us-central1' },
-          { value: 'us-east1', label: 'us-east1' },
-          { value: 'europe-west1', label: 'europe-west1' },
-          { value: 'europe-west4', label: 'europe-west4' },
-          { value: 'asia-northeast1', label: 'asia-northeast1' },
-        ]}
-        onchange={(e) => {
-          if (e.currentTarget.value) {
-            draft.gemini.location = e.currentTarget.value;
-            markEdited();
-          }
-        }}
-      />
-    </SettingRow>
-  {/if}
+    {#snippet descriptionSnippet()}
+      <span data-testid="set-s2s-mode-note">{providerLabel(provider)} {modeNoteText}</span>
+    {/snippet}
+    <SelectField
+      class="w-40"
+      aria-label={t('settings.cloud.mode')}
+      data-testid="set-s2s-mode-select"
+      value={activeMode}
+      options={modeOptions}
+      onchange={(e) => {
+        if (desc.authKind === 'api_key_or_pair') {
+          draft.doubao.mode = e.currentTarget.value;
+        } else {
+          draft.gemini.mode = e.currentTarget.value;
+        }
+        markEdited();
+      }}
+    />
+  </SettingRow>
+
   {#if desc.caps.supportsModelPicker}
     <SettingRow
       title={t('settings.cloud.model')}
@@ -677,6 +688,73 @@
       {/if}
     </SettingRow>
   {/if}
+
+  {#if desc.caps.supportsProject || desc.caps.supportsLocation || desc.caps.supportsKeepalive}
+  <details
+    class="rounded-md border border-[var(--line)] px-3 py-1.5"
+    bind:open={advOpen}
+  >
+    <summary class="cursor-pointer select-none text-small" style="color: var(--ink-2)">{t('settings.cloud.advanced_section')}</summary>
+  {#if desc.caps.supportsProject}
+    <SettingRow
+      title={t('settings.cloud.project')}
+      description={gemini.auth === 'api_key' ? t('settings.cloud.project.optional_desc') : undefined}
+      testid="set-lang-s2s-project"
+      path={desc.paths.project}
+    >
+      <Input
+        class="w-64 max-w-full"
+        aria-label={t('settings.cloud.project')}
+        data-testid="set-s2s-project-input"
+        bind:value={gemini.project}
+        oninput={() => markEdited()}
+      />
+    </SettingRow>
+  {/if}
+  {#if desc.caps.supportsLocation}
+    <SettingRow
+      title={t('settings.cloud.location')}
+      description={t('settings.cloud.location.desc')}
+      help={t('settings.cloud.location.help')}
+      testid="set-lang-s2s-location"
+      path={desc.paths.location}
+    >
+      <Input
+        class="w-40 max-w-full"
+        aria-label={t('settings.cloud.location')}
+        placeholder="global"
+        data-testid="set-s2s-location-input"
+        bind:value={gemini.location}
+        oninput={() => markEdited()}
+      />
+      <SelectField
+        class="w-36"
+        aria-label={t('settings.cloud.location')}
+        data-testid="set-s2s-location-preset"
+        value={forceCustomLocation || !LOCATION_PRESETS.includes(gemini.location.trim() as (typeof LOCATION_PRESETS)[number]) ? '__custom__' : gemini.location.trim()}
+        options={[
+          { value: 'global', label: t('settings.cloud.location.global') },
+          { value: 'us-central1', label: 'us-central1' },
+          { value: 'us-east1', label: 'us-east1' },
+          { value: 'europe-west1', label: 'europe-west1' },
+          { value: 'europe-west4', label: 'europe-west4' },
+          { value: 'asia-northeast1', label: 'asia-northeast1' },
+          { value: '__custom__', label: t('settings.cloud.location.custom') },
+        ]}
+        onchange={(e) => {
+          const val = e.currentTarget.value;
+          if (!val) return;
+          if (val === '__custom__') {
+            forceCustomLocation = true;
+            return;
+          }
+          forceCustomLocation = false;
+          draft.gemini.location = val;
+          markEdited();
+        }}
+      />
+    </SettingRow>
+  {/if}
   {#if desc.caps.supportsKeepalive}
     <SettingRow
       title={t('settings.cloud.keepalive')}
@@ -694,8 +772,14 @@
         inputClass="w-28"
         ariaLabel={t('settings.cloud.keepalive')}
         testid="set-s2s-keepalive-input"
+        onValidityChange={(v) => {
+          keepaliveValid = v;
+          if (!v) markEdited();
+          else localError = null;
+        }}
         onSave={(n) => {
           keepaliveMs = n;
+          markEdited();
         }}
       />
     </SettingRow>
@@ -714,32 +798,12 @@
       controlled
       label={t('settings.cloud.fallback')}
       data-testid="set-s2s-fallback-switch"
-      onchange={(on) => (fallbackLocal = on)}
+      onchange={(on) => {
+        fallbackLocal = on;
+        markEdited();
+      }}
     />
   </SettingRow>
-
-  {#if desc.authKind === 'api_key_or_pair'}
-    <SettingRow
-      title={t('settings.cloud.mode')}
-      testid="set-lang-s2s-mode"
-      path={desc.paths.mode}
-    >
-      {#snippet descriptionSnippet()}
-        <span data-testid="set-s2s-mode-note">{providerLabel(provider)} {modeNoteText}</span>
-      {/snippet}
-      <SelectField
-        class="w-40"
-        aria-label={t('settings.cloud.mode')}
-        data-testid="set-s2s-mode-select"
-        value={activeMode}
-        options={modeOptions}
-        onchange={(e) => {
-          draft.doubao.mode = e.currentTarget.value;
-          markEdited();
-        }}
-      />
-    </SettingRow>
-  {/if}
 
   <SettingRow title={t('settings.v3.row.test')} testid="set-s2s-test">
     {#snippet descriptionSnippet()}

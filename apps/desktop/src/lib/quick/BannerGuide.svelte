@@ -54,7 +54,7 @@
 
   function go() {
     if (kind === 'model') void controller.navigate('settings/models');
-    else if (kind === 'storage') void controller.navigate('settings/history');
+    else if (kind === 'storage') void controller.navigate('hist');
     // spec/ipc/10 ⑬：权限横幅的唯一出路由后端动作给出（`cmd.window.permissions`，向导权限步骤同时覆盖
     // 麦克风与系统声音）。前端不写死麦克风页，否则系统声音被拒时会把用户带错地方。
     else if (kind === 'perm') {

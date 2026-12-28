@@ -82,6 +82,7 @@ fn mk_actor_sink(
         cutter: None,
         cloud: None,
         cloud_gate: None,
+        cloud_speech: None,
     };
     (
         Actor::new(

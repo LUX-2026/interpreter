@@ -365,6 +365,7 @@ mod mic_queue_tests {
 }
 
 mod cloud;
+pub mod cloud_text;
 mod playback;
 #[cfg(test)]
 mod tests;
@@ -376,8 +377,8 @@ mod ux_tests;
 /// `VirtualMicSink` 真实实现：platform `VirtualMicOpener` 写入端。
 pub mod vmic;
 
-use cloud::CloudPending;
 pub use cloud::CloudVoiceGate;
+use cloud::{CloudSessionPhase, CloudSpeakSession};
 use playback::{run_tts_pipeline, PlayCtx, TailFeed};
 #[cfg(test)]
 mod wiring_tests;
@@ -398,6 +399,11 @@ use ptt_platform::hotkey_logic::{PttConfig, PttSignal, PttTracker};
 use ptt_translate::prompt::{build_request, Hotword, PromptOptions};
 
 use self::audio::{peak_and_rms, peak_and_sq};
+use ptt_translate::cloud_speech::{
+    CloudSpeech, CloudSpeechCapability, CloudSpeechError, CloudSpeechMode, CloudSpeechOutcome,
+    CloudSpeechRequest, CloudSpeechSink,
+};
+use ptt_translate::prompt::Hotword as PromptHotword;
 use ptt_translate::{Clock, TranslateError, Translator};
 use ptt_tts::engine::EngineId;
 use tokio::sync::{mpsc, Notify};
@@ -528,6 +534,12 @@ pub enum Notice {
         /// 该句实际翻译引擎（`system_mt` 时字幕标「系统翻译」）。
         engine: Option<String>,
     },
+    /// 云端确认发送后才发出的正式发言字幕定稿（`scheme=cloud`）：不触碰本地腿，只在用户确认发送后上屏。
+    CloudSpeakFinal {
+        utt_id: UtteranceId,
+        src: SecretText,
+        dst: SecretText,
+    },
     /// 确认窗回译核对的结果（`Input::Backtranslate`）：`text=None` = 失败/被顶替，前端静默回退为无回译。
     Backtranslation {
         utt_id: UtteranceId,
@@ -617,6 +629,8 @@ pub enum Notice {
     RunDiscarded,
     /// 关运行遇到正在送出的句子：已写进虚拟麦的部分保留，提示「这一句只送出了一部分」。
     RunPartialDiscarded,
+    /// 云端听音静态不支持或运行时降级回本机：非阻塞轻提示，同配置周期只弹一次。
+    CloudSpeechFallbackToast(cloud_text::CloudFallbackToast),
 }
 
 /// 关闭态按发言热键弹出的一次性三选一（票 11）。`always` 的配置写入由 IPC 侧完成。
@@ -931,6 +945,25 @@ enum Msg {
         started: bool,
         code: Option<ptt_core::ErrorCode>,
     },
+    /// 云端按住松手后等待首段定稿的兜底超时（仅当 `CloudSessionPhase::AwaitingReply { token }` 匹配时生效）。
+    CloudReplyTimeout {
+        token: u64,
+    },
+    /// 云端听音 1-Hop 流式原文已收齐（提前在译文到来前上屏原文）。
+    CloudSrcFinal {
+        tag: Tag,
+        src: String,
+    },
+    /// 云端听音完成（2-Hop 转写或 1-Hop 音频直译）。
+    CloudSpeechDone {
+        tag: Tag,
+        outcome: CloudSpeechOutcome,
+    },
+    /// 云端听音失败后同句立即回退本地 ASR，顺带更新熔断/健康状态。
+    CloudSpeechFallback {
+        tag: Tag,
+        err: CloudSpeechError,
+    },
 }
 
 /// 注入的外部依赖。
@@ -954,6 +987,8 @@ pub struct SpeakDeps {
     pub cloud: Option<Arc<dyn Interpreter>>,
     /// 云端发言译音闸（15b/票 79）：`cloud` 为 Some 且 `speak.confirm` 生效时，同一个对象也装配在云腿播放线程上。
     pub cloud_gate: Option<Arc<dyn CloudVoiceGate>>,
+    /// 云端文字方案（`link.speak.scheme == "text"`）优先使用的云端听音服务；`None` 或 `StaticUnsupported` 时走本地 ASR。
+    pub cloud_speech: Option<Arc<dyn CloudSpeech>>,
 }
 
 /// 可试听的一句（`speak_preview{utt_id}` 的校验快照，IPC 侧同步读取）。
@@ -1068,6 +1103,12 @@ pub struct SpeakCfg {
     /// 发言方向方案是否为云端（`link.speak.scheme=cloud`，15b）。是否真的走云还要看 `SpeakDeps::cloud`
     /// 与该腿当前 `link_state`（降级回本地后自动为 false）。
     pub cloud_speak: bool,
+    /// `speak.cloud_asr`（默认 true）：发言选「云端文字」时是否优先将录音直传云端听音（失败即时降级本地 ASR）。
+    pub cloud_asr: bool,
+    /// 翻译上下文保留轮数（`llm.tasks.translate.ctx_turns`，云端文字译中纠错与上下文一致用）。
+    pub context_turns: usize,
+    /// 翻译上下文总字符预算（`llm.tasks.translate.ctx_max_chars`）。
+    pub context_max_chars: usize,
 }
 
 /// 发言翻译调度路由：显式区分纯本地 / 云端文字 / 云端音到音回退，不再把 `Local` 与 `Text` 混为同一非云端路径。
@@ -1259,6 +1300,18 @@ impl SpeakCfg {
             tail_grace_ms: SPEAK_TAIL_GRACE_MS,
             scheme,
             cloud_speak: scheme == SpeakScheme::Cloud,
+            cloud_asr: cfg
+                .get_bool(ptt_core::cfg_keys::SPEAK_CLOUD_ASR)
+                .unwrap_or(true),
+            context_turns: ptt_translate::prompt::clamp_context_turns(
+                cfg.get_i64(ptt_core::cfg_keys::LLM_TASKS_TRANSLATE_CTX_TURNS)
+                    .and_then(|n| usize::try_from(n).ok()),
+                false,
+            ),
+            context_max_chars: ptt_translate::prompt::clamp_context_chars(
+                cfg.get_i64(ptt_core::cfg_keys::LLM_TASKS_TRANSLATE_CTX_MAX_CHARS)
+                    .and_then(|n| usize::try_from(n).ok()),
+            ),
         }
     }
 }
@@ -1316,13 +1369,13 @@ pub fn vad_config_of(c: &Config) -> ptt_audio::VadConfig {
     vad
 }
 
-/// 发言 `Trigger::Live` 切句器的敏捷默认 VAD 参数：当用户未显式覆盖 `listen.vad.*`
+/// 发言 `Trigger::Live` 切句器的均衡默认 VAD 参数：当用户未显式覆盖 `listen.vad.*`
 /// （即缺省或仍为 schema 默认值 `0.6` / `800` 且 `response_speed=balanced`）时，
-/// 默认 `min_silence_s = 0.25`、`end_grace_ms = 200`，
-/// 减少说完后长达 0.8–1.4s 的静音等待；用户显式覆盖或切换速度档位时尊重用户值。
+/// 默认 `min_silence_s = 0.45`、`end_grace_ms = 300`（合计 750ms），
+/// 兼顾快速响应与自然换气停顿不断句；用户显式覆盖或切换速度档位时尊重用户值。
 pub fn live_vad_config_of(c: &Config) -> ptt_audio::VadConfig {
-    const LIVE_DEFAULT_MIN_SILENCE_S: f32 = 0.25;
-    const LIVE_DEFAULT_END_GRACE_MS: u32 = 200;
+    const LIVE_DEFAULT_MIN_SILENCE_S: f32 = 0.45;
+    const LIVE_DEFAULT_END_GRACE_MS: u32 = 300;
 
     let mut vad = vad_config_of(c);
     let speed = ptt_audio::VadResponseSpeed::parse(
@@ -1840,19 +1893,8 @@ struct Actor {
     /// 运行关着时按热键自动开运行的唯一出口（`hotkeys.auto_open_run=true` 时才调用；票 10）。
     events: Option<Arc<dyn events::SpeakEvents>>,
     capturing: bool,
-    /// 发言方向云端采集是否开着（15b）：只表示「麦克风 16k 正在喂云腿」，与本地 `capturing` 互斥。
-    cloud_capturing: bool,
-    /// 云端「一直说」是否已开启（15b）：持续把麦克风帧喂云腿，直到再按一次/会话结束/运行关闭。
-    cloud_live: bool,
-    /// 云端确认态的一句（票 79）。含文本，不派生 `Debug`；`CloudSend/CloudDiscard` 后清空。
-    cloud_pending: Option<CloudPending>,
-    /// 按住期间已到的云端定稿：松手后再弹确认（不打断用户说话）。
-    cloud_waiting: Option<CloudPending>,
-    /// 本次云端采集是否真的送出过音频：忽略建连/热身阶段的空回合定稿。
-    cloud_fed: bool,
-    /// 按住/点按模式（非 `cloud_live`）期间本地暂存的 16k PCM：松手后整句上送+补静音尾帧，
-    /// 避免说话中途停顿被云端服务端 VAD 提前切句并擅自发送。
-    cloud_ptt_buf: Vec<i16>,
+    /// 云端发言会话唯一状态机（15b / 票 79 / M10）：互斥覆盖 Idle / Holding / AwaitingReply / Confirming / Live。
+    cloud: CloudSpeakSession,
     /// 云端按住/确认等待是否已要求旁听朗读让路（票 12）。云端路径不派发本地 `PressStart`，
     /// 状态机不会产出 `PauseListenTts`，由 actor 按 `cloud_capturing || cloud_pending` 自行收敛。
     listen_tts_yielded: bool,
@@ -1938,6 +1980,8 @@ struct Actor {
     staged: Option<Vec<f32>>,
     /// 已为哪一句发过 `SpeakSrc`（发言字幕行存在）：译文增量/收尾只对这一句转发（live/键入发言没有原文先出的行）。
     src_shown_utt: Option<UtteranceId>,
+    /// 本句已通过 1-Hop 云端流式先行发过 `SpeakSrc`，防 `CloudSpeechDone` 二次重复上屏。
+    cloud_src_emitted: Option<UtteranceId>,
     /// 上次 LLM 连接预热时刻（同一后端 10 s 内只预热一次）。
     last_warm: Option<tokio::time::Instant>,
     last_played: Option<Vec<f32>>,
@@ -1947,6 +1991,10 @@ struct Actor {
     highlights: Vec<SecretText>,
     /// 本句翻译前置“更正前缀”（`StartTranslate.correction_prefix`，合成时朗读前缀，字幕不带）。
     corr_pending: bool,
+    /// 下一次 `spawn_translate` 是否需要先把旧译文草稿清空（重译/重发用，与更正前缀独立）。
+    tr_reset_next: bool,
+    /// 发言侧最近几轮（原文 + 译文）翻译上下文：供云端文字模式做连续语义翻译与译中纠错（同旁听 `scheme_text`）。
+    history: std::collections::VecDeque<ptt_translate::ContextTurn>,
     /// 最近出声的译音（渲染后的样本），供 `tts_replay{utt_id}`；容量 `cfg.replay_n`，仅内存、会话结束清空。
     played: std::collections::VecDeque<(u64, Vec<f32>)>,
     /// 共享给 `SpeakHandle::can_replay` 的 id 视图。
@@ -1981,6 +2029,12 @@ struct Actor {
     utt_lang: std::collections::BTreeMap<UtteranceId, String>,
     /// 句级流水线的句首预缓冲与欠载自适应（会话内有效，`SessionStart` 恢复）。
     jitter: Arc<Mutex<jitter::JitterGate>>,
+    /// 云端文字方案云端听音健康态（3 次瞬时故障熔断 30s；Unsupported 粘性缓存；配置变更复位）。
+    cloud_health: cloud_text::CloudAudioHealth,
+    /// 云端听音并发限流（最多 3 路并发，防 Live 连续说话扇出过多连接）。
+    cloud_sem: Arc<tokio::sync::Semaphore>,
+    /// 1-Hop 云端音频直译已拿到的整句译文：`StartTranslate` 直接消费，跳过二次 LLM 调用。
+    prefetched_dst: std::collections::BTreeMap<UtteranceId, String>,
 }
 
 impl Actor {
@@ -2002,6 +2056,8 @@ impl Actor {
             ux,
             highlights: Vec::new(),
             corr_pending: false,
+            tr_reset_next: false,
+            history: std::collections::VecDeque::new(),
             played: std::collections::VecDeque::new(),
             replayable: Arc::new(Mutex::new(Vec::new())),
             retryable,
@@ -2018,6 +2074,10 @@ impl Actor {
             same_lang_utt: None,
             utt_lang: std::collections::BTreeMap::new(),
             jitter: Arc::new(Mutex::new(jitter::JitterGate::new(cfg.jitter_ms))),
+            cloud_health: cloud_text::CloudAudioHealth::default(),
+            cloud_sem: Arc::new(tokio::sync::Semaphore::new(3)),
+            prefetched_dst: std::collections::BTreeMap::new(),
+            cloud_src_emitted: None,
             ptt: PttTracker::new(cfg.ptt),
             deps,
             cfg,
@@ -2029,12 +2089,7 @@ impl Actor {
             notices,
             events: None,
             capturing: false,
-            cloud_capturing: false,
-            cloud_live: false,
-            cloud_pending: None,
-            cloud_waiting: None,
-            cloud_fed: false,
-            cloud_ptt_buf: Vec::new(),
+            cloud: CloudSpeakSession::default(),
             listen_tts_yielded: false,
             mic_ready_sent: false,
             toggle_start_ms: 0,
@@ -2126,25 +2181,32 @@ impl Actor {
 
     /// 确认窗发送：模式 B 确认窗口里的 live 句立即放行最老一句，否则确认当前待确认句（可带编辑后的译文）。
     fn on_confirm(&mut self, utt_id: Option<UtteranceId>, text_dst: Option<String>) {
-        // 票 79：云端确认句——译音由方案层暂存，这里只放行并落库（不走本地 TTS，不允许改文本重合成）。
-        if let Some(cp) = self.cloud_pending.take() {
+        // 票 79：云端确认句——译音由方案层暂存，这里只放行、正式上屏并落库（不走本地 TTS，不允许改文本重合成）。
+        if let Some(cp) = self.cloud.take_pending() {
             if utt_id.is_some_and(|u| u != cp.utt_id) {
                 // 不是当前确认句：放回去，避免误放行。
-                self.cloud_pending = Some(cp);
+                self.cloud.phase = CloudSessionPhase::Confirming(cp);
                 return;
             }
             // 票 13：先让状态机过发送前置门（服务 / 虚拟麦）。门被拦下时状态停在 `AwaitConfirm`，
-            // 不放行译音、不落库，`cloud_pending` 原样放回——用户处理完安装卡后仍可再点发送重试。
+            // 不放行译音、不上屏、不落库，`cp` 原样放回——用户处理完安装卡后仍可再点发送重试。
             let accepted = self.dispatch(Event::CloudSend { utt_id: cp.utt_id });
             if !accepted || self.st.phase == Phase::AwaitConfirm {
-                self.cloud_pending = Some(cp);
+                self.cloud.phase = CloudSessionPhase::Confirming(cp);
                 return;
             }
             self.pending = None;
-            self.cloud_fed = false;
+            self.cloud.fed = false;
             if let Some(g) = self.deps.cloud_gate.as_ref() {
-                g.release_utt(cp.utt_id.0);
+                for id in cp.all_utt_ids() {
+                    g.release_utt(id);
+                }
             }
+            self.notify(Notice::CloudSpeakFinal {
+                utt_id: cp.utt_id,
+                src: SecretText(cp.src.clone()),
+                dst: SecretText(cp.dst.clone()),
+            });
             self.notify(Notice::PersistText {
                 utt_id: cp.utt_id,
                 src: SecretText(cp.src),
@@ -2338,54 +2400,10 @@ impl Actor {
                         self.dispatch(Event::AsrEmpty { utt_id: tag.utt });
                     }
                     Ok(t) => {
-                        // 我方热词后校正（N-026）：之后的原文、翻译与确认面板都用校正后的文本。
-                        let text = self.correct_hotwords(t.text);
-                        // 引擎内置语种标签（09c）：`lang.per_sentence` 下这条流水线的后续步骤（翻译/跳过）要用，
-                        // 按键句记下来（核心状态机的 `StartTranslate` 只带文本）。
-                        self.remember_lang(tag.utt, t.lang.clone());
-                        // 逐句判方向（G38）：`lang.uncertain=drop` 且这句判不准语种 → 丢弃（不上屏原文、不翻译）。
-                        // 只管话筒句（键入发言是用户明确打的字，不丢）；用 AsrEmpty 收尾（一条“没听清”横幅，句子回到 Idle）。
-                        if self.cfg.per_sentence
-                            && self.cfg.step.trigger != Trigger::Live
-                            && lang_dir::decide_text_labeled(
-                                &text,
-                                t.lang.as_deref(),
-                                &self.cfg.src_lang,
-                                &self.cfg.dst_lang,
-                                self.cfg.lang_uncertain,
-                            ) == lang_dir::Decision::Drop
-                        {
-                            tracing::info!(target: "ptt::speak", stage = "lang_dropped", utt = tag.utt.0, "per-sentence drop");
-                            self.dispatch(Event::AsrEmpty { utt_id: tag.utt });
-                            return true;
-                        }
-                        // 性能包 A：识别一完成就把原文上屏（译文还在路上），不等翻译；live 同样放开抢先上屏。
-                        if self.cfg.step.trigger == Trigger::Live {
-                            self.notify(Notice::SpeakSrc {
-                                utt_id: tag.utt,
-                                src: SecretText(text.clone()),
-                            });
-                            self.lat("latency_speak_src_shown", tag.utt);
-                        } else {
-                            // 票 14：后台句的“已上屏”记在该句自己的上下文里，不覆盖当前句。
-                            if let Some(b) = self.bg_sent.get_mut(&tag.utt) {
-                                b.src_shown = true;
-                            } else {
-                                self.src_shown_utt = Some(tag.utt);
-                            }
-                            self.notify(Notice::SpeakSrc {
-                                utt_id: tag.utt,
-                                src: SecretText(text.clone()),
-                            });
-                            self.lat("latency_speak_src_shown", tag.utt);
-                        }
-                        self.dispatch(Event::AsrOk {
-                            utt_id: tag.utt,
-                            text,
-                            lang: self.cfg.src_lang.clone(),
-                        });
+                        self.on_asr_text_ready(tag, t.text, t.lang);
                     }
                     Err(e) => {
+                        self.prefetched_dst.remove(&tag.utt);
                         if self.is_bg_utt(tag.utt) {
                             self.dispatch(Event::AsrErrFor {
                                 utt_id: tag.utt,
@@ -2395,6 +2413,80 @@ impl Actor {
                             self.dispatch(Event::AsrErr(e));
                         }
                     }
+                }
+            }
+            Msg::CloudSrcFinal { tag, src } => {
+                if self.stale(tag) {
+                    return true;
+                }
+                let text = self.correct_hotwords(src);
+                if let Some(b) = self.bg_sent.get_mut(&tag.utt) {
+                    b.src_shown = true;
+                } else {
+                    self.src_shown_utt = Some(tag.utt);
+                }
+                self.cloud_src_emitted = Some(tag.utt);
+                self.notify(Notice::SpeakSrc {
+                    utt_id: tag.utt,
+                    src: SecretText(text),
+                });
+            }
+            Msg::CloudSpeechDone { tag, outcome } => {
+                if self.stale(tag) {
+                    return true;
+                }
+                self.cloud_health.on_success();
+                self.lat("latency_speak_asr_done", tag.utt);
+                match outcome {
+                    CloudSpeechOutcome::Transcribed { src, lang, .. } => {
+                        if src.trim().is_empty() {
+                            self.dispatch(Event::AsrEmpty { utt_id: tag.utt });
+                        } else {
+                            self.on_asr_text_ready(tag, src, lang);
+                        }
+                    }
+                    CloudSpeechOutcome::Translated { src, dst, .. } => {
+                        if src.trim().is_empty() {
+                            self.dispatch(Event::AsrEmpty { utt_id: tag.utt });
+                        } else {
+                            if !dst.trim().is_empty() {
+                                self.prefetched_dst.insert(tag.utt, dst);
+                            }
+                            self.on_asr_text_ready(tag, src, None);
+                        }
+                    }
+                }
+            }
+            Msg::CloudSpeechFallback { tag, err } => {
+                if !self.stale(tag) && self.cloud_src_emitted.take() == Some(tag.utt) {
+                    self.tr_reset_next = true;
+                    if let Some(b) = self.bg_sent.get_mut(&tag.utt) {
+                        b.src_shown = false;
+                    } else if self.src_shown_utt == Some(tag.utt) {
+                        self.src_shown_utt = None;
+                    }
+                    self.notify(Notice::SpeakDelta {
+                        utt_id: tag.utt,
+                        text: SecretText(String::new()),
+                        reset: true,
+                    });
+                }
+                let now_ms = self.now();
+                let toast = self.cloud_health.on_failure(&err, now_ms);
+                let kind = match &err {
+                    CloudSpeechError::Unsupported => "unsupported",
+                    CloudSpeechError::AuthOrQuota(_) => "auth_or_quota",
+                    CloudSpeechError::Transient(_) => "transient",
+                };
+                tracing::warn!(
+                    target: "ptt::speak",
+                    stage = "cloud_speech_fallback",
+                    kind,
+                    toast = ?toast,
+                    "cloud speech unavailable; falling back to local asr"
+                );
+                if let Some(t) = toast {
+                    self.notify(Notice::CloudSpeechFallbackToast(t));
                 }
             }
             Msg::BackTrDone { utt_id, seq, res } => {
@@ -2460,6 +2552,7 @@ impl Actor {
                 // 试听结束，听译文继续（与 `PreviewTtsPaused(true)` 配对；旁听侧续播被打断/暂存的句子）。
                 self.notify(Notice::PreviewTtsPaused(false));
             }
+            Msg::CloudReplyTimeout { token } => self.on_cloud_reply_timeout(token),
             Msg::IncDone {
                 tag,
                 epoch,
@@ -2477,7 +2570,7 @@ impl Actor {
                 if !self.stale(tag) {
                     // 已是目标语言：原文就是“译文”。走与翻译完成相同的入口（数字校验/串音判定/确认窗/朗读照旧）。
                     self.lat("latency_speak_translated", tag.utt);
-                    self.on_translated(tag, &src.clone(), Ok((src, None)));
+                    self.on_translated(tag, &src.clone(), Ok((src, None, Vec::new())));
                 }
             }
             Msg::TrDone { tag, src, res } => {
@@ -2485,7 +2578,7 @@ impl Actor {
                     return true;
                 }
                 self.lat("latency_speak_translated", tag.utt);
-                self.on_translated(tag, &src, res.map(|r| (r.text, r.engine)));
+                self.on_translated(tag, &src, res.map(|r| (r.text, r.engine, r.fixes)));
             }
             Msg::TrDelta { tag, text, reset } => {
                 let shown = self.src_shown_utt == Some(tag.utt)
@@ -2742,9 +2835,8 @@ impl Actor {
             Input::HotkeyPressed { now_ms } => {
                 // 上一次松键的尾音宽限还没到：先把上一句收尾（音频已收进本段），再处理这次按下。
                 if let Some((_, held_ms)) = self.pending_release.take() {
-                    if self.cloud_capturing {
+                    if self.cloud.is_capturing() {
                         self.stop_cloud_capture();
-                        self.flush_cloud_final();
                     } else {
                         self.dispatch(Event::PressRelease { held_ms });
                     }
@@ -2758,7 +2850,7 @@ impl Actor {
                 // M10-A：云端发言腿挂起（待首次告知 / fallback_local=false 降级）时，按住/切一下绝不开麦、绝不滑进本地 TTS。
                 if !matches!(self.cfg.step.trigger, Trigger::Live | Trigger::Off) {
                     if let Some(reason) = self.cloud_block_reason() {
-                        if self.cloud_capturing {
+                        if self.cloud.is_active() {
                             self.abort_cloud_speak();
                         }
                         self.reject_cloud_suspended(reason);
@@ -2768,7 +2860,9 @@ impl Actor {
                 // 同室收音互斥（ADR-0023）：room/both 下麦克风被旁听占用。只拦“开始采集”的按下：
                 // 本地 Locked/Capturing 的再按是结束（放行）；云端按住/切一下只有未在采集时才是“开始”。
                 let starts_room_blocked = match self.cfg.step.trigger {
-                    Trigger::Hold | Trigger::Toggle if self.cloud_mode() => !self.cloud_capturing,
+                    Trigger::Hold | Trigger::Toggle if self.cloud_mode() => {
+                        !self.cloud.is_capturing()
+                    }
                     Trigger::Hold | Trigger::Toggle => {
                         matches!(self.st.phase, Phase::Idle | Phase::AwaitConfirm)
                     }
@@ -2785,16 +2879,16 @@ impl Actor {
                     // （避免双份出声；也不派发 PressStart，松键不会误报「没听清」）。
                     if self.cloud_mode() && self.cfg.step.trigger != Trigger::Off {
                         // 票 79：确认面板还挂着时再按发言键 = 放弃上一句、开始新一句（与本地「新句顶替」一致）。
-                        if self.cloud_pending.is_some() {
+                        if self.cloud.has_pending() {
                             self.discard_cloud_confirm(None);
                         }
                         match self.cfg.step.trigger {
-                            Trigger::Hold => self.start_cloud_capture(),
+                            Trigger::Hold => self.start_cloud_capture(false),
                             Trigger::Toggle => {
-                                if self.cloud_capturing {
+                                if self.cloud.is_capturing() {
                                     self.stop_cloud_capture();
                                 } else {
-                                    self.start_cloud_capture();
+                                    self.start_cloud_capture(false);
                                 }
                             }
                             // 一直说由 `LiveToggle` 开关，按下键本身不动作。
@@ -2841,9 +2935,8 @@ impl Actor {
             }
             Input::ReleaseDue { token } => {
                 if let Some(held_ms) = take_release_due(&mut self.pending_release, token) {
-                    if self.cloud_capturing {
+                    if self.cloud.is_capturing() {
                         self.stop_cloud_capture();
-                        self.flush_cloud_final();
                     } else {
                         self.dispatch(Event::PressRelease { held_ms });
                     }
@@ -2867,18 +2960,15 @@ impl Actor {
             }
             Input::Discard { utt_id } => {
                 self.utt_override = None;
-                if self.cloud_pending.is_some() {
+                if self.cloud.has_pending() {
                     self.discard_cloud_confirm(utt_id);
                     return;
                 }
-                if let Some(waiting) = self.cloud_waiting.take() {
-                    if utt_id.is_some_and(|u| u != waiting.utt_id) {
-                        self.cloud_waiting = Some(waiting);
-                        return;
-                    }
-                    if let Some(g) = self.deps.cloud_gate.as_ref() {
-                        g.discard_utt(waiting.utt_id.0);
-                    }
+                if self.discard_cloud_waiting(utt_id) {
+                    return;
+                }
+                if matches!(self.cloud.phase, CloudSessionPhase::AwaitingReply { .. }) {
+                    self.discard_cloud_voice();
                     return;
                 }
                 if self.live_hold.is_empty() {
@@ -2908,17 +2998,32 @@ impl Actor {
                     .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                 self.mic_fail_ctx = None;
                 self.utt_override = None;
+                let needs_retranslate = ctx.dst.is_none();
+                let retry_utt = UtteranceId(ctx.utt_id);
                 self.pending = ctx.dst.as_ref().map(|d| Pending {
                     src: ctx.src.0.clone(),
                     dst: d.0.clone(),
                     engine: None,
                 });
                 self.tr_src = ctx.src.0;
-                self.dispatch(Event::RetryFailed {
-                    utt_id: UtteranceId(ctx.utt_id),
-                    text_src: self.tr_src.clone(),
+                // 重发前恢复 `src_shown_utt`，确保成功后 `PersistUtterance` 发出 `SpeakFinal` 刷新字幕滚动区并清固定区；
+                // 需要重翻时同步补一条 `SpeakSrc` 让流式译文增量也能即时显示。
+                self.src_shown_utt = Some(retry_utt);
+                let src_for_event = self.tr_src.clone();
+                if self.dispatch(Event::RetryFailed {
+                    utt_id: retry_utt,
+                    text_src: src_for_event.clone(),
                     text_dst: ctx.dst.map(|d| d.0),
-                });
+                }) {
+                    if needs_retranslate {
+                        self.notify(Notice::SpeakSrc {
+                            utt_id: retry_utt,
+                            src: SecretText(src_for_event),
+                        });
+                    }
+                } else {
+                    self.src_shown_utt = None;
+                }
             }
             Input::SetUttOverride(o) => {
                 self.utt_override = (!o.is_empty()).then_some(o);
@@ -2927,6 +3032,13 @@ impl Actor {
             Input::Backtranslate { utt_id, text } => self.spawn_backtranslate(utt_id, text.0),
             Input::Rerecord { utt_id } => {
                 self.utt_override = None;
+                if self.cloud.has_pending() || (self.cloud_mode() && self.cloud.is_active()) {
+                    self.discard_cloud_confirm(utt_id);
+                    if self.cfg.step.trigger == Trigger::Toggle {
+                        self.start_cloud_capture(false);
+                    }
+                    return;
+                }
                 if self.live_hold.is_empty() {
                     if let Some(utt_id) = utt_id.or(self.st.utt) {
                         self.dispatch(Event::ConfirmRerecord { utt_id });
@@ -2944,12 +3056,8 @@ impl Actor {
             }
             Input::Cancel => {
                 self.utt_override = None;
-                // 票 79：云端采集/确认中的取消 = 停上行 + 丢弃暂存译音（不进虚拟麦）。
-                if self.cloud_capturing
-                    || self.cloud_live
-                    || self.cloud_pending.is_some()
-                    || self.cloud_waiting.is_some()
-                {
+                // 票 79：云端采集/确认/等待回包中的取消 = 停上行 + 丢弃暂存译音（不进虚拟麦）。
+                if self.cloud.is_active() {
                     self.abort_cloud_speak();
                     return;
                 }
@@ -3018,7 +3126,7 @@ impl Actor {
                     self.dispatch(Event::LiveStop);
                     return;
                 }
-                if self.cloud_live || self.cloud_capturing {
+                if self.cloud.is_capturing() {
                     self.stop_cloud_capture();
                     return;
                 }
@@ -3121,6 +3229,7 @@ impl Actor {
                 self.off_prompt_kept = false;
                 self.dispatch(Event::SessionEnd);
                 self.play_ctx = None; // R-A5：会话结束不留整句译音
+                self.prefetched_dst.clear();
             }
             Input::Shutdown => self.abort_cloud_speak(),
         }
@@ -3222,7 +3331,7 @@ impl Actor {
         if self.cfg.step.trigger != Trigger::Live {
             return false;
         }
-        if self.st.live_active || self.cloud_live {
+        if self.st.live_active || self.cloud.is_live() {
             return true;
         }
         if self.st.phase != Phase::Idle {
@@ -3254,8 +3363,7 @@ impl Actor {
                 self.reject_room_mic(reason);
                 return false;
             }
-            self.cloud_live = true;
-            self.start_cloud_capture();
+            self.start_cloud_capture(true);
             return true;
         }
         if self.cutter.is_none() {
@@ -3268,7 +3376,7 @@ impl Actor {
         // core `LiveStart`：先过完整前置门（麦克风/服务模型/虚拟麦），被拦时出横幅且不开始采集；
         // 通过时清降级/失败事实、开始采集并发 `MicLive`（WD-1：恢复只能经这里）。
         self.dispatch(Event::LiveStart);
-        self.st.live_active || self.cloud_live
+        self.st.live_active || self.cloud.is_live()
     }
 
     /// `run.enabled` 翻转（票 10）：关 → 立即停采集/识别/翻译/合成/发送（LC-1，不“启动后丢弃”）；
@@ -3317,6 +3425,9 @@ impl Actor {
         if c.dst_lang != self.cfg.dst_lang {
             self.ux.set_dst(&c.dst_lang);
         }
+        if c.src_lang != self.cfg.src_lang || c.dst_lang != self.cfg.dst_lang {
+            self.history.clear();
+        }
         // 模式 B→A：先让进行中的连续监听收尾（`StopCapture` 要按连续模式的旧配置把切句器里的半句吐出来），再换配置。
         let mode_changed = self.cfg.mode != c.mode;
         let leaving_auto =
@@ -3336,7 +3447,7 @@ impl Actor {
                 self.dispatch(Event::LiveStop);
             }
             // 云端一直说也随模式离开停掉：否则切到按住说话后麦克风仍持续上云（用户裁定：切模式清状态）。
-            if self.cloud_live || self.cloud_capturing {
+            if self.cloud.is_active() {
                 self.abort_cloud_speak();
             }
         }
@@ -3349,13 +3460,20 @@ impl Actor {
             (self.corrector, self.prompt_hotwords) = build_hotwords(&c);
         }
         self.cfg = SpeakCfg { ptt, ..c };
+        // 待确认态下用户打开了「自动发送」：SpeakGate 已放行暂存译音，actor 必须同步完成确认上屏与落库，
+        // 避免界面留下幽灵确认框。
+        if !self.cloud_confirm_on() {
+            if let Some(utt_id) = self.cloud.pending().map(|p| p.utt_id) {
+                self.on_confirm(Some(utt_id), None);
+            }
+        }
         if room_blocked_after {
             // 同室收音互斥（ADR-0023）：切到 room/both 立即停连续发言（本地/云端），在途单句不打断。
             self.auto_live_pending = false;
             if self.st.live_active {
                 self.dispatch(Event::LiveStop);
             }
-            if self.cloud_live {
+            if self.cloud.is_live() {
                 self.stop_cloud_capture();
             }
         }
@@ -3429,7 +3547,7 @@ impl Actor {
             && self.cfg.step.trigger == Trigger::Live
             && self.session_active
             && !self.st.live_active
-            && !self.cloud_live
+            && !self.cloud.is_live()
             // 票 15（S5 / WC-5 / U-02）：降级或失败后**不自动恢复一直说**，只能由用户重新开。
             && !self.st.mic_fallback
             && !self.st.mic_failed
@@ -3445,8 +3563,7 @@ impl Actor {
             if self.cloud_block_reason().is_some() {
                 return;
             }
-            self.cloud_live = true;
-            self.start_cloud_capture();
+            self.start_cloud_capture(true);
             return;
         }
         if self.cutter.is_some() {
@@ -3630,11 +3747,10 @@ impl Actor {
     fn on_release_signal(&mut self, sig: Option<PttSignal>) {
         if let Some(PttSignal::Released { held_ms, .. }) = sig {
             // 15b：云端按住说话——松键停喂并关麦；尾音宽限与本地同一套（保持采集到宽限到期）。
-            if self.cloud_capturing && self.cfg.step.trigger == Trigger::Hold {
+            if self.cloud.is_holding() && self.cfg.step.trigger == Trigger::Hold {
                 self.lat_t0 = Some(tokio::time::Instant::now());
                 if self.cfg.tail_grace_ms == 0 {
                     self.stop_cloud_capture();
-                    self.flush_cloud_final();
                     return;
                 }
                 self.release_token = self.release_token.wrapping_add(1);
@@ -3691,7 +3807,7 @@ impl Actor {
         let cloud = self.cloud_mode();
         let cloud_blocked = self.cloud_block_reason().is_some();
         // 方案在采集途中降级/切回本地，或云腿挂起（待告知 / 无回退降级）：立即停云端采集，不喂云腿也不滑进本地链路。
-        if (!cloud || cloud_blocked) && (self.cloud_capturing || self.cloud_live) {
+        if (!cloud || cloud_blocked) && self.cloud.is_active() {
             self.abort_cloud_speak();
         }
         if cloud_blocked {
@@ -3736,19 +3852,22 @@ impl Actor {
         if cloud {
             // 票 79：静音/全停对云端同样生效——正在采集的立即停上行，本帧不送。
             if self.st.speak_muted || self.st.output_locked {
-                if self.cloud_capturing || self.cloud_live {
+                if self.cloud.is_active() {
                     self.abort_cloud_speak();
                 }
                 return;
             }
-            // 15b：只喂云腿；不累积本地录音、不跑 VAD/ASR、不进前导环。
-            if self.cloud_capturing || self.cloud_live {
+            // 15b：只喂云腿；不累积本地录音、不跑 VAD/ASR。
+            if self.cloud.is_capturing() {
                 // P2（票 79）：云端采集同样要有「麦克风就绪」反馈，取本次采集的第一块时发一次。
                 if !self.mic_ready_sent {
                     self.mic_ready_sent = true;
                     self.notify(Notice::MicReady);
                 }
                 self.feed_cloud();
+            } else {
+                // 麦克风常开（直通）时保留最近 ≤300ms 前导音频，云端按住说话按下瞬间并入，避免丢首字。
+                self.push_pre_roll();
             }
             return;
         }
@@ -3885,6 +4004,16 @@ impl Actor {
     fn on_live_sentence(&mut self, seg: Vec<f32>) {
         let Some(utt) = self.st.utt else { return };
         if self.st.phase != Phase::Capturing || !self.st.live_active || seg.is_empty() {
+            return;
+        }
+        let now_ms = self.now();
+        if self.should_use_cloud_speech(now_ms).is_some() && !cloud_text::live_speech_worthy(&seg) {
+            tracing::debug!(
+                target: "ptt::speak",
+                stage = "cloud_live_drop_fragment",
+                samples = seg.len(),
+                "skipped short/low-energy fragment before cloud speech"
+            );
             return;
         }
         self.buf = seg;
@@ -4045,11 +4174,26 @@ impl Actor {
         });
     }
 
+    fn record_history(&mut self, src: String, dst: String) {
+        if src.trim().is_empty() || dst.trim().is_empty() {
+            return;
+        }
+        let cap = self.cfg.context_turns.max(1);
+        while self.history.len() >= cap {
+            self.history.pop_front();
+        }
+        self.history.push_back(ptt_translate::ContextTurn {
+            speaker: None,
+            src,
+            dst,
+        });
+    }
+
     fn on_translated(
         &mut self,
         tag: Tag,
         src: &str,
-        res: Result<(String, Option<String>), TranslateError>,
+        res: Result<(String, Option<String>, Vec<ptt_translate::SourceFix>), TranslateError>,
     ) {
         // “原样发出”的句子（`lang.per_sentence`）：原文就是译文，不过翻译清洗（避免把用户自己的话当成模型前缀/注释改掉）。
         let live = self.live_sent.contains_key(&tag.utt);
@@ -4064,17 +4208,49 @@ impl Actor {
         };
         let cleaned = if same_lang {
             // 原样发出没有翻译引擎：不把上一句/请求里的 engine 带进来。
-            res.map(|(t, _)| (t, None))
+            res.map(|(t, _, _)| (t, None, src.to_string()))
         } else {
-            res.and_then(|(t, engine)| {
-                ptt_translate::clean::clean_output(&t, src).map(|text| (text, engine))
+            res.and_then(|(t, engine, fixes)| {
+                let fixed_src = ptt_translate::fixes::apply_fixes(src, &fixes);
+                if !fixes.is_empty() {
+                    let applied = fixes
+                        .iter()
+                        .filter(|f| f.action == ptt_translate::FixAction::Apply)
+                        .count();
+                    let asked = fixes
+                        .iter()
+                        .filter(|f| f.action == ptt_translate::FixAction::Ask)
+                        .count();
+                    tracing::info!(
+                        target: "ptt::speak",
+                        utt = tag.utt.0,
+                        applied,
+                        asked,
+                        changed = fixed_src != src,
+                        "speak source fixes evaluated"
+                    );
+                }
+                ptt_translate::clean::clean_output(&t, &fixed_src)
+                    .map(|text| (text, engine, fixed_src))
             })
         };
         match cleaned {
-            Ok((text, engine)) if live => {
+            Ok((text, engine, fixed_src)) if live => {
+                if fixed_src != src {
+                    if let Some(e) = self.live_sent.get_mut(&tag.utt) {
+                        e.src = fixed_src.clone();
+                    }
+                    self.notify(Notice::SpeakSrc {
+                        utt_id: tag.utt,
+                        src: SecretText(fixed_src.clone()),
+                    });
+                }
+                if !same_lang {
+                    self.record_history(fixed_src.clone(), text.clone());
+                }
                 // live 无单句确认：数字不一致无法拦（FT-64 口径），但串音（对方声音漏进麦）要拦——状态机据 risk 不再朗读，只留字幕。
                 // 模式 B 开了 `speak.auto_confirm_s` 时先进确认窗口（见 `on_live_translated`）。
-                self.on_live_translated(tag, src, text, engine);
+                self.on_live_translated(tag, &fixed_src, text, engine);
             }
             Err(e) if live => {
                 let attempts = self.live_sent.get_mut(&tag.utt).map_or(u32::MAX, |x| {
@@ -4109,11 +4285,39 @@ impl Actor {
                     will_retry,
                 });
             }
-            Ok((text, engine)) if bg => self.on_bg_translated(tag, src, text, engine),
-            Ok((text, engine)) => {
+            Ok((text, engine, fixed_src)) if bg => {
+                if fixed_src != src {
+                    if let Some(b) = self.bg_sent.get_mut(&tag.utt) {
+                        b.src = fixed_src.clone();
+                        if b.src_shown {
+                            self.notify(Notice::SpeakSrc {
+                                utt_id: tag.utt,
+                                src: SecretText(fixed_src.clone()),
+                            });
+                        }
+                    }
+                }
+                if !same_lang {
+                    self.record_history(fixed_src.clone(), text.clone());
+                }
+                self.on_bg_translated(tag, &fixed_src, text, engine);
+            }
+            Ok((text, engine, fixed_src)) => {
+                if fixed_src != src {
+                    self.tr_src = fixed_src.clone();
+                    if self.src_shown_utt == Some(tag.utt) {
+                        self.notify(Notice::SpeakSrc {
+                            utt_id: tag.utt,
+                            src: SecretText(fixed_src.clone()),
+                        });
+                    }
+                }
+                if !same_lang {
+                    self.record_history(fixed_src.clone(), text.clone());
+                }
                 let now = self.now();
                 // 串音（对方声音漏进麦）比数字不一致更需要拦：先判串音（T-0032 ⑥）。
-                let nums = ptt_translate::numcheck::check_numbers(src, &text);
+                let nums = ptt_translate::numcheck::check_numbers(&fixed_src, &text);
                 self.highlights = nums
                     .missing
                     .iter()
@@ -4124,10 +4328,14 @@ impl Actor {
                 // 开了逐句判方向（`lang.per_sentence`）则方向已由 `lang_dir` 逐句决定（目标语言句原样发出，不算“设反”）。
                 let lang_swapped = !self.cfg.per_sentence
                     && matches!(
-                        ptt_core::classify_sentence(src, &self.cfg.src_lang, &self.cfg.dst_lang),
+                        ptt_core::classify_sentence(
+                            &fixed_src,
+                            &self.cfg.src_lang,
+                            &self.cfg.dst_lang
+                        ),
                         ptt_core::SentenceLang::Target
                     );
-                let risk = if !self.tr_phrase_live && self.ux.is_crosstalk(now, src) {
+                let risk = if !self.tr_phrase_live && self.ux.is_crosstalk(now, &fixed_src) {
                     Some(RiskReason::CrossTalk)
                 } else if lang_swapped {
                     Some(RiskReason::LangMismatch)
@@ -4135,7 +4343,7 @@ impl Actor {
                     nums.needs_confirm().then_some(RiskReason::Number)
                 };
                 self.pending = Some(Pending {
-                    src: src.to_string(),
+                    src: fixed_src,
                     dst: text.clone(),
                     engine,
                 });
@@ -4218,6 +4426,9 @@ impl Actor {
         if abort {
             actions.sort_by_key(|a| !matches!(a, Action::PersistUtterance(_)));
         }
+        if drain {
+            self.history.clear();
+        }
         self.draining = drain;
         for a in actions {
             self.act(a);
@@ -4278,6 +4489,7 @@ impl Actor {
         self.tr_phrase_live = false;
         self.tts_text.clear();
         self.corr_pending = false;
+        self.tr_reset_next = false;
         self.replaying = false;
         if with_replay {
             self.clear_replay();
@@ -4308,7 +4520,10 @@ impl Actor {
                 self.buf.clear();
                 self.capture_diag.reset();
                 self.inc.reset();
-                self.inc_on = self.cfg.incremental && self.cfg.step.trigger != Trigger::Live;
+                let use_cloud_speech = self.should_use_cloud_speech(self.now()).is_some();
+                self.inc_on = self.cfg.incremental
+                    && self.cfg.step.trigger != Trigger::Live
+                    && !use_cloud_speech;
                 if let Some(c) = self.cutter.as_mut() {
                     c.pause_reset();
                 }
@@ -4393,6 +4608,21 @@ impl Actor {
                 text,
                 correction_prefix,
             } => {
+                let prefetched_dst = self.prefetched_dst.remove(&utt_id);
+                let send_prefetched =
+                    |tx: &mpsc::UnboundedSender<Msg>, tag: Tag, src: &str, dst: String| {
+                        let _ = tx.send(Msg::TrDone {
+                            tag,
+                            src: src.to_string(),
+                            res: Ok(ptt_translate::TranslateResponse {
+                                text: dst,
+                                backend: String::new(),
+                                model: String::new(),
+                                engine: None,
+                                fixes: Vec::new(),
+                            }),
+                        });
+                    };
                 if self.phrase_live_next {
                     self.tr_phrase_live = true;
                 }
@@ -4418,6 +4648,8 @@ impl Actor {
                     }
                     if decision == Some(lang_dir::Decision::Passthrough) {
                         let _ = self.tx.send(Msg::SameLangSingle { tag, src: text });
+                    } else if let Some(dst) = prefetched_dst {
+                        send_prefetched(&self.tx, tag, &text, dst);
                     } else {
                         self.spawn_translate(tag, text);
                     }
@@ -4440,16 +4672,27 @@ impl Actor {
                     if self.live_skip_translate(utt_id, &text) {
                         // 已是目标语言：不调用翻译，原文直接作译文（经队列回到 actor，保持与翻译完成同一入口）。
                         let _ = self.tx.send(Msg::SameLang { tag, src: text });
+                    } else if let Some(dst) = prefetched_dst {
+                        send_prefetched(&self.tx, tag, &text, dst);
                     } else {
                         self.spawn_translate(tag, text);
                     }
                     return;
                 }
                 let had_pending = self.pending.take().is_some();
-                self.corr_pending = correction_prefix || had_pending;
+                // 更正前缀只认状态机的 `correction_prefix`（插话打断后重说），不得与重译/重发清空草稿混为一谈。
+                self.corr_pending = correction_prefix;
+                self.tr_reset_next = had_pending;
                 self.tr_src = text.clone();
                 self.tr_attempts = 0;
                 self.same_lang_utt = None;
+                if self.tr_phrase_live {
+                    self.src_shown_utt = Some(utt_id);
+                    self.notify(Notice::SpeakSrc {
+                        utt_id,
+                        src: SecretText(text.clone()),
+                    });
+                }
                 let tag = self.tag(utt_id);
                 if self.cfg.per_sentence {
                     // 逐句判方向（G38）：引擎内置标签优先（09c），其次语种统计模型 + `lang.uncertain`。
@@ -4464,6 +4707,7 @@ impl Actor {
                     ) {
                         lang_dir::Decision::Passthrough => {
                             self.same_lang_utt = Some(utt_id);
+                            self.tr_reset_next = false;
                             let _ = self.tx.send(Msg::SameLangSingle { tag, src: text });
                             return;
                         }
@@ -4479,7 +4723,12 @@ impl Actor {
                         lang_dir::Decision::Translate | lang_dir::Decision::Drop => {}
                     }
                 }
-                self.spawn_translate(tag, text);
+                if let Some(dst) = prefetched_dst {
+                    send_prefetched(&self.tx, tag, &text, dst);
+                } else {
+                    self.spawn_translate(tag, text);
+                }
+                self.tr_reset_next = false;
             }
             Action::EmitConfirmRequest { utt_id, forced } => {
                 // 新的一句成为 ready：上一句的失败重发上下文作废。
@@ -4608,6 +4857,7 @@ impl Actor {
                     self.notify(Notice::ConfirmKeys(false));
                 }
                 self.bg_sent.clear();
+                self.prefetched_dst.clear();
                 self.tr_draft_logged.clear();
                 self.ux.discard_spoken();
                 self.job.cancel();
@@ -4757,54 +5007,289 @@ impl Actor {
         }
     }
 
-    fn spawn_asr(&self, tag: Tag, pcm: Vec<f32>) {
+    fn should_use_cloud_speech(&mut self, now_ms: u64) -> Option<Arc<dyn CloudSpeech>> {
+        if self.cfg.scheme != SpeakScheme::Text || !self.cfg.cloud_asr {
+            return None;
+        }
+        let sp = self.deps.cloud_speech.as_ref()?;
+        match sp.capability() {
+            CloudSpeechCapability::Ready { .. } => {
+                self.cloud_health.sync_config(sp.config_fingerprint());
+                self.cloud_health
+                    .can_attempt(now_ms)
+                    .then(|| Arc::clone(sp))
+            }
+            CloudSpeechCapability::StaticUnsupported { intentional_off } => {
+                if let Some(toast) = self
+                    .cloud_health
+                    .on_static_unsupported(sp.config_fingerprint(), intentional_off)
+                {
+                    self.notify(Notice::CloudSpeechFallbackToast(toast));
+                }
+                None
+            }
+        }
+    }
+
+    /// 本地/云端 2-Hop / 云端 1-Hop 共用的 ASR 文本后处理与原文上屏分发（杜绝多条链路状态分叉）。
+    fn on_asr_text_ready(&mut self, tag: Tag, raw_text: String, lang: Option<String>) {
+        // 我方热词后校正（N-026）：之后的原文、翻译与确认面板都用校正后的文本。
+        let text = self.correct_hotwords(raw_text);
+        // 引擎内置语种标签（09c）：`lang.per_sentence` 下这条流水线的后续步骤（翻译/跳过）要用，
+        // 按键句记下来（核心状态机的 `StartTranslate` 只带文本）。
+        self.remember_lang(tag.utt, lang.clone());
+        // 逐句判方向（G38）：`lang.uncertain=drop` 且这句判不准语种 → 丢弃（不上屏原文、不翻译）。
+        // 只管话筒句（键入发言是用户明确打的字，不丢）；用 AsrEmpty 收尾（一条“没听清”横幅，句子回到 Idle）。
+        if self.cfg.per_sentence
+            && self.cfg.step.trigger != Trigger::Live
+            && lang_dir::decide_text_labeled(
+                &text,
+                lang.as_deref(),
+                &self.cfg.src_lang,
+                &self.cfg.dst_lang,
+                self.cfg.lang_uncertain,
+            ) == lang_dir::Decision::Drop
+        {
+            tracing::info!(target: "ptt::speak", stage = "lang_dropped", utt = tag.utt.0, "per-sentence drop");
+            self.prefetched_dst.remove(&tag.utt);
+            self.dispatch(Event::AsrEmpty { utt_id: tag.utt });
+            return;
+        }
+        let already_emitted = self.cloud_src_emitted.take() == Some(tag.utt);
+        // 性能包 A：识别一完成就把原文上屏（译文还在路上），不等翻译；live 同样放开抢先上屏。
+        if self.cfg.step.trigger == Trigger::Live {
+            if !already_emitted {
+                self.notify(Notice::SpeakSrc {
+                    utt_id: tag.utt,
+                    src: SecretText(text.clone()),
+                });
+                self.lat("latency_speak_src_shown", tag.utt);
+            }
+        } else {
+            // 票 14：后台句的“已上屏”记在该句自己的上下文里，不覆盖当前句。
+            if let Some(b) = self.bg_sent.get_mut(&tag.utt) {
+                b.src_shown = true;
+            } else {
+                self.src_shown_utt = Some(tag.utt);
+            }
+            if !already_emitted {
+                self.notify(Notice::SpeakSrc {
+                    utt_id: tag.utt,
+                    src: SecretText(text.clone()),
+                });
+                self.lat("latency_speak_src_shown", tag.utt);
+            }
+        }
+        self.dispatch(Event::AsrOk {
+            utt_id: tag.utt,
+            text,
+            lang: self.cfg.src_lang.clone(),
+        });
+    }
+
+    fn spawn_asr(&mut self, tag: Tag, pcm: Vec<f32>) {
         self.lat("latency_speak_asr_start", tag.utt);
         self.spawn_asr_job(tag, pcm, None);
     }
 
-    /// 识别一段 PCM。`part=None`：整句，结果走 `Msg::AsrDone`；`Some((epoch, seq))`：增量段，结果走 `Msg::IncDone`。
-    fn spawn_asr_job(&self, tag: Tag, pcm: Vec<f32>, part: Option<(u64, usize)>) {
+    /// 识别一段 PCM。`part=None` 且处于云端文字模式（`speak.cloud_asr=true`）时优先走云端听音，
+    /// 失败在同一任务内无感回退本地 ASR；`Some((epoch, seq))` 恒走本地增量段识别。
+    fn spawn_asr_job(&mut self, tag: Tag, pcm: Vec<f32>, part: Option<(u64, usize)>) {
         let (engine, tx, tok) = (
             Arc::clone(&self.deps.asr),
             self.tx.clone(),
             self.job.clone(),
         );
         let utt = tag.utt.0;
-        // 每个 ASR 作业提交时快照不可变前处理策略：Live 切句器切出的 PCM 跳过二次裁剪；
-        // 之后切换模式只影响新作业，不会改动已排队作业的策略。
         let skip_trim = self.cfg.step.trigger == Trigger::Live;
+        let cloud_sp = if part.is_none() {
+            let now_ms = self.now();
+            self.should_use_cloud_speech(now_ms)
+        } else {
+            None
+        };
+        let cloud_ctx = cloud_sp.map(|sp| {
+            let hotwords: Vec<PromptHotword> = self
+                .prompt_hotwords
+                .iter()
+                .map(|h| PromptHotword {
+                    term: h.term.clone(),
+                    target: h.target.clone(),
+                })
+                .collect();
+            let context: Vec<ptt_translate::ContextTurn> = self.history.iter().cloned().collect();
+            (
+                sp,
+                Arc::clone(&self.cloud_sem),
+                self.cfg.src_lang.clone(),
+                self.cfg.dst_lang.clone(),
+                hotwords,
+                context,
+                self.cfg.background.clone(),
+                self.cfg.ux.today.clone(),
+                self.cfg.trans_stream,
+            )
+        });
+
         tokio::spawn(async move {
             let peak = pcm.iter().fold(0.0_f32, |m, s| m.max(s.abs()));
-            let res = if pcm.is_empty() || peak < SILENCE_PEAK {
-                Ok(Transcription::default())
-            } else {
-                // 同步引擎放进阻塞线程池，事件循环不被占用；取消时直接放弃等待
-                // （阻塞线程会跑完本次识别，结果丢弃；见 docs/pitfalls.md）。
-                let job = tokio::task::spawn_blocking(move || {
-                    match engine.lock() {
-                    Ok(mut e) => {
-                        let t0 = tokio::time::Instant::now();
-                        // 09c：文本与内置语种标签来自同一次解码（固定语种/模型 LID 不可用时标签为 None）。
-                        let r = e.transcribe_labeled_with_trim(&pcm, ASR_RATE, skip_trim);
-                        let ms = u32::try_from(t0.elapsed().as_millis()).unwrap_or(u32::MAX);
-                        tracing::info!(target: "ptt::speak", stage = "latency_speak_asr_infer", utt, ms, "latency");
-                        r
+            if pcm.is_empty() || peak < SILENCE_PEAK {
+                if !tok.is_cancelled() {
+                    let _ = tx.send(match part {
+                        None => Msg::AsrDone {
+                            tag,
+                            res: Ok(Transcription::default()),
+                        },
+                        Some((epoch, seq)) => Msg::IncDone {
+                            tag,
+                            epoch,
+                            seq,
+                            res: Ok(Transcription::default()),
+                        },
+                    });
+                }
+                return;
+            }
+
+            if let Some((
+                sp,
+                sem,
+                src_lang,
+                dst_lang,
+                hotwords,
+                context,
+                background,
+                today,
+                trans_stream,
+            )) = cloud_ctx
+            {
+                let trimmed = cloud_text::trim_silence_16k(&pcm, 160).to_vec();
+                let strong = cloud_text::has_strong_speech(&trimmed);
+                let budget_s = match sp.capability() {
+                    CloudSpeechCapability::Ready {
+                        mode: CloudSpeechMode::OneHopAudioTranslate,
+                        ..
+                    } => 12.0,
+                    _ => {
+                        let audio_s = trimmed.len() as f64 / f64::from(ASR_RATE);
+                        (audio_s * 0.5 + 3.5).clamp(4.0, 10.0)
                     }
-                    .map_err(|er| match er {
-                        AsrError::ModelUnavailable(_) => {
-                            AppError::with_detail(ErrorCode::ModelMissing, "asr model")
-                        }
-                        AsrError::Engine(_) => {
-                            AppError::with_detail(ErrorCode::AsrFail, "asr engine")
-                        }
-                    }),
-                    Err(_) => Err(AppError::internal("asr lock poisoned")),
-                }
-                });
-                tokio::select! {
+                };
+                let permit = tokio::select! {
                     () = tok.cancelled() => return,
-                    r = job => r.unwrap_or_else(|_| Err(AppError::internal("asr task failed"))),
+                    p = sem.acquire_owned() => p.ok(),
+                };
+                if let Some(_permit) = permit {
+                    struct ActorCloudSink {
+                        tx: mpsc::UnboundedSender<Msg>,
+                        tag: Tag,
+                        show: bool,
+                    }
+                    impl CloudSpeechSink for ActorCloudSink {
+                        fn src_final(&self, src: &str) {
+                            let _ = self.tx.send(Msg::CloudSrcFinal {
+                                tag: self.tag,
+                                src: src.to_string(),
+                            });
+                        }
+                        fn dst_delta(&self, text: &str) {
+                            if self.show && !text.is_empty() {
+                                let _ = self.tx.send(Msg::TrDelta {
+                                    tag: self.tag,
+                                    text: text.to_string(),
+                                    reset: false,
+                                });
+                            }
+                        }
+                    }
+
+                    let req = CloudSpeechRequest {
+                        id: tag.utt,
+                        pcm: trimmed,
+                        src_lang,
+                        dst_lang,
+                        hotwords,
+                        context,
+                        background,
+                        today,
+                        max_tokens: 1024,
+                    };
+                    let sink = ActorCloudSink {
+                        tx: tx.clone(),
+                        tag,
+                        show: trans_stream,
+                    };
+                    let t0 = tokio::time::Instant::now();
+                    let cloud_res = tokio::select! {
+                        () = tok.cancelled() => return,
+                        r = tokio::time::timeout(
+                            Duration::from_secs_f64(budget_s),
+                            sp.process(&req, &sink),
+                        ) => match r {
+                            Ok(inner) => inner,
+                            Err(_) => Err(CloudSpeechError::Transient(
+                                TranslateError::new(ptt_translate::TrKind::Timeout),
+                            )),
+                        },
+                    };
+                    let ms = u32::try_from(t0.elapsed().as_millis()).unwrap_or(u32::MAX);
+                    match cloud_res {
+                        Ok(outcome) => {
+                            let empty_src = match &outcome {
+                                CloudSpeechOutcome::Transcribed { src, .. }
+                                | CloudSpeechOutcome::Translated { src, .. } => {
+                                    src.trim().is_empty()
+                                }
+                            };
+                            if !(empty_src && strong) {
+                                tracing::info!(
+                                    target: "ptt::speak",
+                                    stage = "latency_speak_cloud_speech",
+                                    utt,
+                                    ms,
+                                    "latency"
+                                );
+                                if !tok.is_cancelled() {
+                                    let _ = tx.send(Msg::CloudSpeechDone { tag, outcome });
+                                }
+                                return;
+                            }
+                            let _ = tx.send(Msg::CloudSpeechFallback {
+                                tag,
+                                err: CloudSpeechError::Transient(TranslateError::new(
+                                    ptt_translate::TrKind::Bad,
+                                )),
+                            });
+                        }
+                        Err(err) => {
+                            let _ = tx.send(Msg::CloudSpeechFallback { tag, err });
+                        }
+                    }
                 }
+            }
+
+            // 本地 ASR（常规本地模式、增量识别、或云端听音失败后的即时无感降级）
+            let job = tokio::task::spawn_blocking(move || {
+                match engine.lock() {
+                Ok(mut e) => {
+                    let t0 = tokio::time::Instant::now();
+                    let r = e.transcribe_labeled_with_trim(&pcm, ASR_RATE, skip_trim);
+                    let ms = u32::try_from(t0.elapsed().as_millis()).unwrap_or(u32::MAX);
+                    tracing::info!(target: "ptt::speak", stage = "latency_speak_asr_infer", utt, ms, "latency");
+                    r
+                }
+                .map_err(|er| match er {
+                    AsrError::ModelUnavailable(_) => {
+                        AppError::with_detail(ErrorCode::ModelMissing, "asr model")
+                    }
+                    AsrError::Engine(_) => AppError::with_detail(ErrorCode::AsrFail, "asr engine"),
+                }),
+                Err(_) => Err(AppError::internal("asr lock poisoned")),
+            }
+            });
+            let res = tokio::select! {
+                () = tok.cancelled() => return,
+                r = job => r.unwrap_or_else(|_| Err(AppError::internal("asr task failed"))),
             };
             if !tok.is_cancelled() {
                 let _ = tx.send(match part {
@@ -4887,6 +5372,7 @@ impl Actor {
         );
         let scheme = self.cfg.scheme;
         let route = self.cfg.translate_route();
+        let history: Vec<ptt_translate::ContextTurn> = self.history.iter().cloned().collect();
         let req = build_request(
             tag.utt,
             Chain::Speak,
@@ -4894,13 +5380,18 @@ impl Actor {
             self.cfg.dst_lang.clone(),
             &src,
             None,
-            &[],
+            &history,
             &PromptOptions {
                 today: self.cfg.ux.today.as_deref(),
                 // 我方热词（N-026）：命中的词按“词 → 期望译法”注入提示词。
                 hotwords: &self.prompt_hotwords,
                 // 会议背景固定段（`llm.tasks.translate.use_background`，N-381）。
                 background: self.cfg.background.as_deref(),
+                context_turns: Some(self.cfg.context_turns),
+                context_max_chars: Some(self.cfg.context_max_chars),
+                // 云端文字方案与旁听 `scheme_text` 对齐：同一次 LLM 调用开启译中纠错（`<<<FIXES>>>`），
+                // 纠正本地 ASR 的同音/术语误识别；纯本地系统翻译保持关闭。
+                fixes: route == SpeakTranslateRoute::Text,
                 ..PromptOptions::default()
             },
         );
@@ -4911,7 +5402,7 @@ impl Actor {
             Some(b) => (b.tr_attempts, b.dst.is_some()),
             None => (self.tr_attempts, self.pending.is_some()),
         };
-        let reset_first = attempts > 0 || has_pending || self.corr_pending;
+        let reset_first = attempts > 0 || has_pending || self.tr_reset_next;
         tokio::spawn(async move {
             let t0 = tokio::time::Instant::now();
             let sink = ActorSink {
@@ -4926,13 +5417,9 @@ impl Actor {
                 scheme,
                 route,
             };
-            // 按 `SpeakScheme` 显式分流：`Local`（纯本地）与 `Text`（云端文字）独立调度与记账，
-            // `CloudFallbackText` 为云端音到音降级到文字时的显式分支。
-            let policy = match route {
-                SpeakTranslateRoute::Local => ptt_translate::SpeakStreamPolicy::SPEAK,
-                SpeakTranslateRoute::Text => ptt_translate::SpeakStreamPolicy::SPEAK,
-                SpeakTranslateRoute::CloudFallbackText => ptt_translate::SpeakStreamPolicy::SPEAK,
-            };
+            // `SpeakTranslateRoute` 在上方控制 Prompt `fixes`（Text 开启纠错、Local/CloudFallbackText 关闭）并用于记账；流式策略共用 SPEAK。
+            let _ = route;
+            let policy = ptt_translate::SpeakStreamPolicy::SPEAK;
             // 流式 → 失败/超时则非流式重试一次，总预算 12 s（`translate_speak`）；取消 = drop future，立即中止 HTTP。
             let res = tokio::select! {
                 r = ptt_translate::stream::translate_speak(&*tr, &req, &sink, policy) => r,

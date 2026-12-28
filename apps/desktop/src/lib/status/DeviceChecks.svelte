@@ -437,39 +437,6 @@
     </ul>
   {/if}
 
-  <div class="mic-meter" data-testid="diag-mic-meter">
-    <div class="mic-meter-head">
-      <span class="mic-meter-label">{t('home.diag.mic_level')}</span>
-      <span class="mic-meter-val">
-        {home?.voicedRecent ? t('home.diag.mic_voiced') : t('home.diag.mic_idle')}
-        {#if home?.micLevelDb != null}
-          · {Math.round(home.micLevelDb)} dBFS
-        {/if}
-      </span>
-    </div>
-    <div class="mic-meter-track" aria-hidden="true">
-      <div class="mic-meter-fill" style:width="{micPercent}%"></div>
-    </div>
-  </div>
-
-  <div class="diagnostics" data-testid="home-diagnostics">
-    <MicRoutingFacts
-      facts={home?.micRoutes ?? null}
-      loading={micRoutesLoading}
-      failed={micRoutesFailed}
-      onRetry={onRetryMicRoutes}
-    />
-    <LatencyCard config={home?.config ?? null} />
-  </div>
-
-  <CloudUsage />
-
-  {#if stutter}
-    <button type="button" class="link stutter" data-testid="stutter-hint" onclick={goPerf}>
-      {t('device.cap.stutter')}
-    </button>
-  {/if}
-
   <CollapsibleSection
     class="detail"
     bind:open={detailOpen}
@@ -477,6 +444,40 @@
     triggerTestId="checks-detail-trigger"
     contentTestId="checks-detail"
   >
+    <div class="mb-3 flex flex-col gap-3">
+      <div class="mic-meter" data-testid="diag-mic-meter">
+        <div class="mic-meter-head">
+          <span class="mic-meter-label">{t('home.diag.mic_level')}</span>
+          <span class="mic-meter-val">
+            {home?.voicedRecent ? t('home.diag.mic_voiced') : t('home.diag.mic_idle')}
+            {#if home?.micLevelDb != null}
+              · {Math.round(home.micLevelDb)} dBFS
+            {/if}
+          </span>
+        </div>
+        <div class="mic-meter-track" aria-hidden="true">
+          <div class="mic-meter-fill" style:width="{micPercent}%"></div>
+        </div>
+      </div>
+
+      <div class="diagnostics" data-testid="home-diagnostics">
+        <MicRoutingFacts
+          facts={home?.micRoutes ?? null}
+          loading={micRoutesLoading}
+          failed={micRoutesFailed}
+          onRetry={onRetryMicRoutes}
+        />
+        <LatencyCard config={home?.config ?? null} />
+      </div>
+
+      <CloudUsage />
+
+      {#if stutter}
+        <button type="button" class="link stutter" data-testid="stutter-hint" onclick={goPerf}>
+          {t('device.cap.stutter')}
+        </button>
+      {/if}
+    </div>
 
     <ul class="rows">
       {#each rows as row (row.key)}

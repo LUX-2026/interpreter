@@ -5,14 +5,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use crate::{
-    BoxFuture, Clock, Sleeper, TranslateError, TranslateRequest, TranslateResponse, Translator,
+    BoxFuture, Clock, Sleeper, SourceFix, TranslateError, TranslateRequest, TranslateResponse,
+    Translator,
 };
 
-/// 一步脚本：可选延迟 + 结果。
+/// 一步脚本：可选延迟 + 结果 + 可选译中纠错。
 #[derive(Debug, Clone)]
 pub struct Step {
     pub delay_ms: u64,
     pub result: Result<String, TranslateError>,
+    pub fixes: Vec<SourceFix>,
 }
 
 impl Step {
@@ -20,16 +22,22 @@ impl Step {
         Self {
             delay_ms: 0,
             result: Ok(text.to_string()),
+            fixes: Vec::new(),
         }
     }
     pub fn err(e: TranslateError) -> Self {
         Self {
             delay_ms: 0,
             result: Err(e),
+            fixes: Vec::new(),
         }
     }
     pub fn delayed(mut self, ms: u64) -> Self {
         self.delay_ms = ms;
+        self
+    }
+    pub fn with_fixes(mut self, fixes: Vec<SourceFix>) -> Self {
+        self.fixes = fixes;
         self
     }
 }
@@ -47,6 +55,8 @@ pub struct FakeTranslator {
     context_lens: Mutex<Vec<usize>>,
     /// 每次请求的（源语言, 目标语言）（按调用顺序；只记语言代码，不记文本）。
     lang_pairs: Mutex<Vec<(String, String)>>,
+    /// 每次请求是否启用译中纠错（`req.fixes`；只记布尔，不记文本）。
+    fixes_flags: Mutex<Vec<bool>>,
 }
 
 impl FakeTranslator {
@@ -59,7 +69,15 @@ impl FakeTranslator {
             sleeper: None,
             context_lens: Mutex::new(Vec::new()),
             lang_pairs: Mutex::new(Vec::new()),
+            fixes_flags: Mutex::new(Vec::new()),
         }
+    }
+    /// 每次请求是否启用了 `fixes`（按调用顺序）。
+    pub fn fixes_flags(&self) -> Vec<bool> {
+        self.fixes_flags
+            .lock()
+            .map(|v| v.clone())
+            .unwrap_or_default()
     }
     /// 每次请求的（源语言, 目标语言）（按调用顺序）。
     pub fn lang_pairs(&self) -> Vec<(String, String)> {
@@ -110,6 +128,9 @@ impl Translator for FakeTranslator {
             if let Ok(mut v) = self.lang_pairs.lock() {
                 v.push((req.src_lang.0.to_string(), req.dst_lang.0.to_string()));
             }
+            if let Ok(mut v) = self.fixes_flags.lock() {
+                v.push(req.fixes);
+            }
             let mapped = self.map.lock().ok().and_then(|mut m| {
                 let i = m.iter().position(|(src, _)| *src == req.text)?;
                 Some(m.remove(i).1)
@@ -126,12 +147,13 @@ impl Translator for FakeTranslator {
                     s.sleep(step.delay_ms).await;
                 }
             }
+            let fixes = step.fixes;
             step.result.map(|text| TranslateResponse {
                 text,
                 backend: "fake".into(),
                 model: "fake".into(),
                 engine: None,
-                fixes: Vec::new(),
+                fixes,
             })
         })
     }

@@ -44,6 +44,24 @@ async fn speak_failed_translate_stage_keeps_src_and_retry_translates_again() {
     assert_eq!(h.tr.calls(), 3, "重发只重翻一次，不重新识别");
     assert!(h.sink.samples().is_empty(), "核对前不得写虚拟麦");
     assert!(h.h.retry_ctx(utt).is_none(), "重发受理后上下文清掉");
+
+    // 确认发送重发后的句子：必须补发 `Notice::SpeakFinal`，让前端把这句从固定区移入滚动区。
+    h.h.send(Input::Confirm {
+        utt_id: Some(ptt_core::UtteranceId(utt)),
+        text_dst: None,
+    });
+    h.wait_phase(Phase::Idle).await;
+    assert!(
+        h.saw(|n| matches!(
+            n,
+            Notice::SpeakFinal {
+                utt_id,
+                dst: Some(dst),
+                ..
+            } if utt_id.0 == utt && dst.0 == "Hello"
+        )),
+        "重发成功后必须发出 SpeakFinal"
+    );
 }
 
 #[tokio::test(start_paused = true)]

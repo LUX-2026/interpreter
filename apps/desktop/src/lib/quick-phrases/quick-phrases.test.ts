@@ -1,6 +1,6 @@
 import zh from '$lib/i18n/zh-CN.json';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import QuickPhrasePanel from './QuickPhrasePanel.svelte';
 import { checkPhrase, friendlyMessage, hotkeyLabel, statusText } from './logic';
 import { notReadyApi, quickHotkeys, registerQuickHotkeys, runQuickAction } from './entries';
@@ -150,6 +150,7 @@ describe('quick-phrases 常用语面板', () => {
     await waitFor(() => expect(onUpdate).toHaveBeenCalledWith('a', '稍等', '请等我五分钟'));
     await waitFor(() => expect(screen.queryByTestId('phrase-save-a')).toBeNull());
     await fireEvent.click(screen.getByTestId('phrase-remove-a'));
+    await fireEvent.click(within(screen.getByTestId('phrase-a')).getByRole('button', { name: '删除' }));
     await waitFor(() => expect(onRemove).toHaveBeenCalledWith('a'));
   });
 

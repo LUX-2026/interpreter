@@ -1,7 +1,7 @@
 //! “哪些数据出本机”透明面板的数据模型与勾选式数据清除的纯逻辑（T-0038；功能设计 §17「数据去向面板」、UI设计 §8.6/§8.7）。
 //!
 //! 不做 IO：数据去向只读 [`Config`]（`llm.backends/tasks` 与 `link.{listen,speak,cloud}`）；清除通过 [`Eraser`] 端口由 app 层实现。
-//! 规则：本地方案下会议音频不出本机；当且仅当任一实时方向选为 `cloud` 且对应供应商首次告知 `consent == true` 时，`audio_leaves_device` 为 `true`。
+//! 规则：纯本地方案下音频不出本机；开启 `cloud` 实时同传（且已确认告知）或发言在 `text` 方案启用 `speak.cloud_asr`（且主后端支持云端听音）时，`audio_leaves_device` 为 `true`。
 
 use crate::Config;
 use serde::Serialize;
@@ -283,8 +283,12 @@ fn data_flow_value(root: &Value) -> DataFlowReport {
     let (provider, rt_host, consent) = realtime_cloud_target(root);
     let rt_listen = realtime_leg(root, "link.listen.scheme", provider, &rt_host, consent);
     let rt_speak = realtime_leg(root, "link.speak.scheme", provider, &rt_host, consent);
-    let audio_leaves_device = rt_listen.active || rt_speak.active;
-    let realtime = RealtimeFlow {
+    let speak_scheme = get_str("link.speak.scheme").unwrap_or("local");
+    let speak_cloud_asr = path_get(root, "speak.cloud_asr")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let mut audio_leaves_device = rt_listen.active || rt_speak.active;
+    let realtime_placeholder = RealtimeFlow {
         listen: rt_listen,
         speak: rt_speak,
         audio_leaves_device,
@@ -332,6 +336,29 @@ fn data_flow_value(root: &Value) -> DataFlowReport {
             unresolved,
         });
     }
+    let translate_cloud_audio_possible = tasks
+        .iter()
+        .find(|t| t.task == LlmTask::Translate)
+        .is_some_and(|t| {
+            t.destinations.first().is_some_and(|d| {
+                if d.locality != Locality::Cloud
+                    || matches!(d.kind.as_str(), "anthropic" | "cohere")
+                {
+                    return false;
+                }
+                let asr_mode = path_get(root, &format!("llm.backends.{}.asr_mode", d.backend))
+                    .and_then(Value::as_str)
+                    .unwrap_or("auto");
+                asr_mode != "off"
+            })
+        });
+    if speak_scheme == "text" && speak_cloud_asr && translate_cloud_audio_possible {
+        audio_leaves_device = true;
+    }
+    let realtime = RealtimeFlow {
+        audio_leaves_device,
+        ..realtime_placeholder
+    };
     let mut cloud_hosts: Vec<String> = Vec::new();
     for leg in [&realtime.listen, &realtime.speak] {
         if leg.active {
@@ -932,6 +959,62 @@ mod tests {
             "双方向同主机应去重"
         );
         assert!(unlisted_hosts(&r2, &[], &["openspeech.bytedance.com".to_string()]).is_empty());
+    }
+
+    #[test]
+    fn privacy_speak_text_scheme_marks_audio_leaves_when_cloud_asr_enabled() {
+        let with_cloud_asr = cfg_with(|v| {
+            v["link"]["speak"]["scheme"] = json!("text");
+            v["speak"]["cloud_asr"] = json!(true);
+        });
+        let r = data_flow(&with_cloud_asr);
+        assert!(
+            r.audio_leaves_device,
+            "发言选云端文字且开云端听音时音频将发往云端"
+        );
+        assert_eq!(r.summary, FlowSummary::AudioAndTextToCloud);
+
+        let local_asr_only = cfg_with(|v| {
+            v["link"]["speak"]["scheme"] = json!("text");
+            v["speak"]["cloud_asr"] = json!(false);
+        });
+        let r_off = data_flow(&local_asr_only);
+        assert!(
+            !r_off.audio_leaves_device,
+            "关闭 speak.cloud_asr 后音频不出本机"
+        );
+        assert_eq!(r_off.summary, FlowSummary::TextToCloud);
+
+        let anthropic = cfg_with(|v| {
+            v["link"]["speak"]["scheme"] = json!("text");
+            v["llm"]["backends"]["claude"] = json!({"kind":"anthropic","base_url":"https://api.anthropic.com/v1/","model":"claude-haiku-4-5","api_key":"sk-ant"});
+            v["llm"]["tasks"]["translate"]["primary"] = json!("claude");
+        });
+        let r_ant = data_flow(&anthropic);
+        assert!(
+            !r_ant.audio_leaves_device,
+            "纯文本模型 Anthropic 不接收音频"
+        );
+        assert_eq!(r_ant.summary, FlowSummary::TextToCloud);
+
+        let asr_off = cfg_with(|v| {
+            v["link"]["speak"]["scheme"] = json!("text");
+            v["speak"]["cloud_asr"] = json!(true);
+            v["llm"]["backends"]["openai"] = json!({
+                "kind": "openai_compat",
+                "base_url": "https://api.openai.com/v1/",
+                "model": "gpt-4o-mini",
+                "api_key": "sk-test",
+                "asr_mode": "off"
+            });
+            v["llm"]["tasks"]["translate"]["primary"] = json!("openai");
+        });
+        let r_off_mode = data_flow(&asr_off);
+        assert!(
+            !r_off_mode.audio_leaves_device,
+            "后端显式设 asr_mode=off 时发言音频不出本机"
+        );
+        assert_eq!(r_off_mode.summary, FlowSummary::TextToCloud);
     }
 
     #[test]

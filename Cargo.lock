@@ -4513,6 +4513,7 @@ dependencies = [
 name = "ptt-translate"
 version = "0.0.2"
 dependencies = [
+ "base64 0.23.1",
  "futures-util",
  "genai",
  "pinyin",
