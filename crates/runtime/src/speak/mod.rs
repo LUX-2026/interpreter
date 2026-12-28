@@ -4653,6 +4653,7 @@ impl Actor {
                     } else {
                         self.spawn_translate(tag, text);
                     }
+                    self.tr_reset_next = false;
                     return;
                 }
                 // 打断后重说：这一句出声前先读“更正前缀”（只影响朗读，字幕/面板仍是原译文）。
@@ -4677,6 +4678,7 @@ impl Actor {
                     } else {
                         self.spawn_translate(tag, text);
                     }
+                    self.tr_reset_next = false;
                     return;
                 }
                 let had_pending = self.pending.take().is_some();

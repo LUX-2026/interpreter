@@ -116,7 +116,7 @@ sherpa-onnx 静态库需 x86_64 与 arm64 各一份，缺则分别 `cargo build 
 ## TTS（按译文语言分槽）
 - **三个本地来源 + 系统兜底，无独立进程**：`melo`（中文槽默认）、`vctk`（英文槽默认）、`kokoro`（可选）、`system`（兜底）；均为进程内 `sherpa-onnx OfflineTts` 或平台系统朗读。不启动独立进程、不监听回环端口、不注册参考音频；`TtsProvider` 契约四个来源都按它注册。
 - **推荐包内模型条目**：`tts_melo` = `vits-melo-tts-zh_en`（MIT，约 167MB，已 verified，随包）与 `tts_vctk` = `vits-vctk`（Apache-2.0 + VCTK CC BY 4.0，tar 151.8MB / 解包约 203MB，已 verified，随包；官方归档 `vits-vctk.tar.bz2`，sha256 `4f0a02db…2490`）。两者都在 `profiles.recommended` 内，走首启备齐。
-- **Kokoro 按需下载**：`tts_fixed` = `kokoro-int8-multi-lang-v1_1`（Apache-2.0，hexgrad/Kokoro-82M，103 音色；压缩包 147,052,523 B ≈147MB，解包 ≈210MB；sha256 `259c9c8bc906d6078e4e0570421885dabb68b539c2f970fcbb890a58eeaf3e9c`；marker_files 至少 `model.int8.onnx`、`voices.bin`、`tokens.txt`、`lexicon-us-en.txt`、`lexicon-zh.txt`）不在 `profiles` 内，不随推荐包、不参与首启备齐；由应用内声音列表按需下载。
+- **Kokoro 按需下载**：`tts_fixed` = `kokoro-int8-multi-lang-v1_1`（Apache-2.0，hexgrad/Kokoro-82M，103 音色；压缩包 147,082,503 B ≈147MB，解包 ≈210MB；sha256 `6ea79a9e7384721688b715d0fd4075a057559ca98e82b17760ead993918c777c`；marker_files 至少 `model.int8.onnx`、`voices.bin`、`tokens.txt`、`lexicon-us-en.txt`、`lexicon-zh.txt`）不在 `profiles` 内，不随推荐包、不参与首启备齐；由应用内声音列表按需下载。
 - **下载与校验**：推荐包内模型随包（解包形态进 `<Resources>/models/`）或由 `models_download` 按 `download.mirror_order` 拉取，支持断点续传；按需下载的 Kokoro 走同一套下载/校验。无论随包复制还是下载，**落盘后必须按清单 `size_bytes` 与 `sha256` 校验**（`scripts/verify-models.sh`；运行期 `ModelCatalog::verify`）；`status` 非 `verified` 时 `build-dmg.sh` 拒绝打包。校验失败按损坏处理，重新备齐（`models_repair`）。
 - **下载期间不阻塞首用**：缺 Kokoro 时该语言槽用系统声音兜底，后台下载；完成后行尾轻提示「新声音已就绪」，声音列表显示进度/失败状态。下载/校验失败不影响字幕、翻译与旁听。
 - **打包体积**：推荐包需计入 tts_melo ≈167MB（tar）与 tts_vctk ≈152MB（tar；解包 203MB）；Kokoro 的可选下载包不计入推荐包，但发布端仍需保留其 URL/sha256 供应用内下载。压缩包本体不随包（排除规则同其他模型）。

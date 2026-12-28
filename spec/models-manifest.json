@@ -219,7 +219,7 @@
         "lexicon-zh.txt"
       ],
       "name": "kokoro-int8-multi-lang-v1_1",
-      "role": "Kokoro TTS（中英 103 个音色，含 45 个中文男声；慢，供想听中文男声/细腻音色的用户按需下载；主用 int8，tar 147,052,523 B / 解包约 210MB；fp32 备选 kokoro-multi-lang-v1_1，364855331 B，sha256 b78e1ac42b852e839cceaafbe88f66806bf5860992d1d7b9a3f2ad1198427aed）",
+      "role": "Kokoro TTS（中英 103 个音色，含 45 个中文男声；慢，供想听中文男声/细腻音色的用户按需下载；主用 int8，tar 147,082,503 B / 解包约 210MB；fp32 备选 kokoro-multi-lang-v1_1，364855331 B，sha256 b78e1ac42b852e839cceaafbe88f66806bf5860992d1d7b9a3f2ad1198427aed）",
       "tiers": [
         "A",
         "B",
@@ -232,16 +232,16 @@
         "copyright": "Copyright © hexgrad；训练音频 © Koniwa tnc (CC BY 3.0) / SIWIS (CC BY 4.0)",
         "notice": "Kokoro-82M © hexgrad（Apache-2.0）；训练音频含 Koniwa tnc（CC BY 3.0）与 SIWIS（CC BY 4.0）"
       },
-      "size_bytes": 147052523,
-      "sha256": "259c9c8bc906d6078e4e0570421885dabb68b539c2f970fcbb890a58eeaf3e9c",
+      "size_bytes": 147082503,
+      "sha256": "6ea79a9e7384721688b715d0fd4075a057559ca98e82b17760ead993918c777c",
       "urls": {
         "modelscope": null,
         "huggingface": null,
         "github": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_1.tar.bz2"
       },
       "verified": true,
-      "note": "sha256 已复算一致；fp32 备选未下载；许可见 THIRD_PARTY_LICENSES.md。固定音色合成只用本条，不支持声音克隆；音色数 103（Apache-2.0，hexgrad/Kokoro-82M）；解包约 210MB（tar 147,052,523 B）。本条不随推荐包：默认中文走 melo、英文走 vctk；仅在用户主动选择 Kokoro 时下载，缺失时该槽退回系统声音，不阻塞首用。",
-      "status": "verified"
+      "status": "verified",
+      "note": "sha256 已按 GitHub Release 资产摘要复算对齐（147,082,503 B）；fp32 备选未下载；许可见 THIRD_PARTY_LICENSES.md。固定音色合成只用本条，不支持声音克隆；音色数 103（Apache-2.0，hexgrad/Kokoro-82M）；解包约 210MB。本条不随推荐包：默认中文走 melo、英文走 vctk；仅在用户主动选择 Kokoro 时下载，缺失时该槽退回系统声音，不阻塞首用。"
     },
     {
       "id": "tts_melo",
