@@ -995,20 +995,66 @@ impl<'a> DirectAudioStreamFilter<'a> {
                 }
                 DirectPhase::InDst => {
                     if !self.dst_started {
-                        while self.pending.starts_with('\r') || self.pending.starts_with('\n') {
-                            self.pending.remove(0);
+                        let rest = self.pending.trim_start_matches(['\r', '\n', ' ']);
+                        if rest.is_empty() {
+                            self.pending.clear();
+                            break;
                         }
+                        if matches!(rest, "`" | "``") {
+                            break;
+                        }
+                        if rest.starts_with("```") {
+                            if let Some(nl) = rest.find('\n') {
+                                let offset = self.pending.len() - rest.len() + nl + 1;
+                                self.pending.drain(..offset);
+                                continue;
+                            }
+                            if rest.len() < 16 {
+                                break;
+                            }
+                        }
+                        let stripped = rest.trim_start_matches(['"', '“', '\r', '\n']);
+                        let drop_n = self.pending.len() - stripped.len();
+                        self.pending.drain(..drop_n);
                         if self.pending.is_empty() {
                             break;
                         }
                         self.dst_started = true;
                     }
-                    let out = std::mem::take(&mut self.pending);
-                    self.sink.dst_delta(&out);
+                    let mut hold_from = self.pending.len();
+                    for (idx, ch) in self.pending.char_indices().rev() {
+                        if matches!(ch, '`' | '"' | '”' | '\r' | '\n' | ' ') {
+                            hold_from = idx;
+                        } else {
+                            break;
+                        }
+                    }
+                    if hold_from > 0 {
+                        let out = self.pending[..hold_from].to_string();
+                        self.sink.dst_delta(&out);
+                        self.pending.drain(..hold_from);
+                    }
                     break;
                 }
             }
         }
+    }
+
+    /// 流正常结束时冲洗末尾截留的安全译文字符（剥离尾随围栏/引号）。
+    pub fn finish(&mut self) {
+        if self.phase != DirectPhase::InDst {
+            self.pending.clear();
+            return;
+        }
+        let mut tail = self.pending.trim_end_matches(['\r', '\n', ' ']);
+        while let Some(stripped) = tail.strip_suffix("```") {
+            tail = stripped.trim_end_matches(['\r', '\n', ' ']);
+        }
+        tail = tail.trim_end_matches(['"', '”', '\r', '\n']);
+        if !tail.is_empty() {
+            self.sink.dst_delta(tail);
+        }
+        self.pending.clear();
     }
 }
 
@@ -1103,7 +1149,7 @@ pub struct GenaiCloudSpeech {
     backend: String,
     profile: SpeechProfile,
     http: reqwest::Client,
-    genai_client: genai::Client,
+    genai_client: Option<genai::Client>,
     api_key: crate::secret::Secret,
     timeout: Duration,
     fingerprint: u64,
@@ -1151,8 +1197,18 @@ impl GenaiCloudSpeech {
         }
 
         let http = crate::genai_backend::http_client(is_lb)?;
-        let genai_client =
-            crate::genai_backend::build_client_with(spec, Some(&api_key), http.clone())?;
+        let genai_client = if matches!(
+            profile.protocol,
+            SpeechProtocol::DirectAudioTranslate { .. }
+        ) {
+            Some(crate::genai_backend::build_client_with(
+                spec,
+                Some(&api_key),
+                http.clone(),
+            )?)
+        } else {
+            None
+        };
 
         let mut h = DefaultHasher::new();
         spec.name.hash(&mut h);
@@ -1413,11 +1469,13 @@ impl GenaiCloudSpeech {
         Ok(transcript)
     }
 
-    async fn call_direct_translate(
+    async fn call_direct_translate_chunk(
         &self,
         encoding: AudioEncoding,
+        pcm: &[f32],
         req: &CloudSpeechRequest,
         sink: &dyn CloudSpeechSink,
+        deadline: tokio::time::Instant,
     ) -> Result<(String, String), CloudSpeechError> {
         use base64::Engine as _;
         use futures_util::StreamExt;
@@ -1426,15 +1484,15 @@ impl GenaiCloudSpeech {
             MessageContent,
         };
 
-        let max_samples =
-            (CLOUD_ASR_SAMPLE_RATE as usize).saturating_mul(self.profile.max_segment_s as usize);
-        if req.pcm.len() > max_samples {
-            return Err(CloudSpeechError::Transient(
-                TranslateError::new(TrKind::Bad).with_detail("reason=direct_audio_too_long"),
-            ));
-        }
+        let Some(client) = self.genai_client.as_ref() else {
+            return Err(CloudSpeechError::Unsupported);
+        };
+        let rem = deadline
+            .checked_duration_since(tokio::time::Instant::now())
+            .filter(|d| !d.is_zero())
+            .ok_or_else(|| CloudSpeechError::Transient(TranslateError::new(TrKind::Timeout)))?;
 
-        let wav = encode_wav_16k_mono(&req.pcm);
+        let wav = encode_wav_16k_mono(pcm);
         let b64 = base64::engine::general_purpose::STANDARD.encode(&wav);
         let audio_data = match encoding {
             AudioEncoding::RawBase64 => b64,
@@ -1502,37 +1560,84 @@ impl GenaiCloudSpeech {
                 .with_max_tokens(req.max_tokens.clamp(128, 1536)),
         );
 
-        let call = self.genai_client.exec_chat_stream(
-            &self.profile.asr_model,
-            ChatRequest::new(msgs),
-            Some(&opts),
-        );
-        let whole = async {
-            let resp = call.await.map_err(|e| classify_genai_speech(&e))?;
-            let mut stream = resp.stream;
-            let mut acc = String::new();
-            let mut filter = DirectAudioStreamFilter::new(sink);
-            while let Some(ev) = stream.next().await {
-                match ev {
-                    Err(e) => return Err(classify_genai_speech(&e)),
-                    Ok(ChatStreamEvent::Chunk(c)) => {
-                        if !c.content.is_empty() {
-                            acc.push_str(&c.content);
-                            filter.push(&c.content);
-                        }
-                    }
-                    Ok(ChatStreamEvent::End(_)) => break,
-                    Ok(_) => {}
-                }
+        let resp = tokio::time::timeout(
+            rem,
+            client.exec_chat_stream(&self.profile.asr_model, ChatRequest::new(msgs), Some(&opts)),
+        )
+        .await
+        .map_err(|_| CloudSpeechError::Transient(TranslateError::new(TrKind::Timeout)))?
+        .map_err(|e| classify_genai_speech(&e))?;
+
+        let mut stream = resp.stream;
+        let mut acc = String::new();
+        let mut filter = DirectAudioStreamFilter::new(sink);
+        loop {
+            let Some(left) = deadline.checked_duration_since(tokio::time::Instant::now()) else {
+                return Err(CloudSpeechError::Transient(TranslateError::new(
+                    TrKind::Timeout,
+                )));
+            };
+            if left.is_zero() {
+                return Err(CloudSpeechError::Transient(TranslateError::new(
+                    TrKind::Timeout,
+                )));
             }
-            Ok::<String, CloudSpeechError>(acc)
-        };
+            let chunk_wait = left.min(Duration::from_secs(6));
+            let next_ev = tokio::time::timeout(chunk_wait, stream.next())
+                .await
+                .map_err(|_| CloudSpeechError::Transient(TranslateError::new(TrKind::Timeout)))?;
+            let Some(ev) = next_ev else {
+                break;
+            };
+            match ev {
+                Err(e) => return Err(classify_genai_speech(&e)),
+                Ok(ChatStreamEvent::Chunk(c)) => {
+                    if !c.content.is_empty() {
+                        acc.push_str(&c.content);
+                        filter.push(&c.content);
+                    }
+                }
+                Ok(ChatStreamEvent::End(_)) => break,
+                Ok(_) => {}
+            }
+        }
+        filter.finish();
 
-        let raw = tokio::time::timeout(self.timeout, whole)
-            .await
-            .map_err(|_| CloudSpeechError::Transient(TranslateError::new(TrKind::Timeout)))??;
+        parse_direct_audio_reply(&acc).map_err(CloudSpeechError::Transient)
+    }
 
-        parse_direct_audio_reply(&raw).map_err(CloudSpeechError::Transient)
+    async fn call_direct_translate(
+        &self,
+        encoding: AudioEncoding,
+        req: &CloudSpeechRequest,
+        sink: &dyn CloudSpeechSink,
+    ) -> Result<(String, String), CloudSpeechError> {
+        let segs = split_pcm_segments(&req.pcm, CLOUD_ASR_SAMPLE_RATE, self.profile.max_segment_s);
+        if segs.len() > MAX_AUDIO_CHUNKS {
+            return Err(CloudSpeechError::Transient(
+                TranslateError::new(TrKind::Bad).with_detail("reason=too_many_chunks"),
+            ));
+        }
+        let deadline = tokio::time::Instant::now() + self.timeout;
+        if segs.len() == 1 {
+            return self
+                .call_direct_translate_chunk(encoding, segs[0], req, sink, deadline)
+                .await;
+        }
+        let mut srcs = Vec::with_capacity(segs.len());
+        let mut dsts = Vec::with_capacity(segs.len());
+        for seg in segs {
+            let (s, d) = self
+                .call_direct_translate_chunk(encoding, seg, req, &NoCloudSpeechSink, deadline)
+                .await?;
+            if !s.is_empty() {
+                srcs.push(s);
+            }
+            if !d.is_empty() {
+                dsts.push(d);
+            }
+        }
+        Ok((srcs.join(" "), dsts.join(" ")))
     }
 }
 
@@ -1573,9 +1678,29 @@ impl CloudSpeech for GenaiCloudSpeech {
                             TranslateError::new(TrKind::Bad).with_detail("reason=too_many_chunks"),
                         ));
                     }
+                    let deadline = tokio::time::Instant::now() + self.timeout;
                     let mut parts = Vec::with_capacity(segs.len());
                     for seg in segs {
-                        let t = self.call_multipart_chunk(layout, seg, req).await?;
+                        let Some(left) =
+                            deadline.checked_duration_since(tokio::time::Instant::now())
+                        else {
+                            return Err(CloudSpeechError::Transient(TranslateError::new(
+                                TrKind::Timeout,
+                            )));
+                        };
+                        if left.is_zero() {
+                            return Err(CloudSpeechError::Transient(TranslateError::new(
+                                TrKind::Timeout,
+                            )));
+                        }
+                        let t =
+                            tokio::time::timeout(left, self.call_multipart_chunk(layout, seg, req))
+                                .await
+                                .map_err(|_| {
+                                    CloudSpeechError::Transient(TranslateError::new(
+                                        TrKind::Timeout,
+                                    ))
+                                })??;
                         if !t.is_empty() {
                             parts.push(t);
                         }
@@ -1599,11 +1724,29 @@ impl CloudSpeech for GenaiCloudSpeech {
                             TranslateError::new(TrKind::Bad).with_detail("reason=too_many_chunks"),
                         ));
                     }
+                    let deadline = tokio::time::Instant::now() + self.timeout;
                     let mut parts = Vec::with_capacity(segs.len());
                     for seg in segs {
-                        let t = self
-                            .call_chat_asr_chunk(encoding, dialect, seg, req)
-                            .await?;
+                        let Some(left) =
+                            deadline.checked_duration_since(tokio::time::Instant::now())
+                        else {
+                            return Err(CloudSpeechError::Transient(TranslateError::new(
+                                TrKind::Timeout,
+                            )));
+                        };
+                        if left.is_zero() {
+                            return Err(CloudSpeechError::Transient(TranslateError::new(
+                                TrKind::Timeout,
+                            )));
+                        }
+                        let t = tokio::time::timeout(
+                            left,
+                            self.call_chat_asr_chunk(encoding, dialect, seg, req),
+                        )
+                        .await
+                        .map_err(|_| {
+                            CloudSpeechError::Transient(TranslateError::new(TrKind::Timeout))
+                        })??;
                         if !t.is_empty() {
                             parts.push(t);
                         }
@@ -1941,6 +2084,7 @@ mod tests {
         ] {
             f.push(chunk);
         }
+        f.finish();
         let evs = sink.0.lock().unwrap().clone();
         let src_deltas: String = evs
             .iter()
@@ -1961,6 +2105,26 @@ mod tests {
         assert_eq!(src_finals, vec!["我们今天讨论发布节奏"]);
         assert_eq!(dst_deltas, "We are discussing the release schedule.");
         assert!(!src_deltas.contains("<<<") && !dst_deltas.contains("<<<"));
+
+        let sink2 = TestSink::default();
+        let mut f2 = DirectAudioStreamFilter::new(&sink2);
+        for chunk in [
+            "<<<SRC>>>\n测试\n<<<TRANS>>>\n```",
+            "text\n\"Hello\"",
+            "\n```\n",
+        ] {
+            f2.push(chunk);
+        }
+        f2.finish();
+        let dst2: String = sink2
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(k, _)| *k == "dst_delta")
+            .map(|(_, v)| v.as_str())
+            .collect();
+        assert_eq!(dst2, "Hello");
 
         let (s, d) = parse_direct_audio_reply(
             "<<<SRC>>>\n我们今天讨论发布节奏\n<<<TRANS>>>\n\"We are discussing the release schedule.\"",

@@ -8,7 +8,7 @@ rust-version.workspace = true
 description = "LLM 客户端、重试与熔断、prompt 组装。"
 
 [features]
-# 真实后端（genai 0.7.1）。W6 起联网启用并默认开；关掉后只剩纯逻辑（路由/重试/熔断/预算）。
+# 真实后端（genai 0.7.7）。W6 起联网启用并默认开；关掉后只剩纯逻辑（路由/重试/熔断/预算）。
 default = ["genai"]
 genai = ["dep:genai"]
 
@@ -17,7 +17,7 @@ ptt-core = { path = "../core" }
 ptt-platform = { path = "../platform" }
 serde_json = "1.0.154"
 thiserror = { workspace = true }
-# C16：genai 为锁定依赖（=0.7.1，多厂商 + OpenAI 兼容端点，Apache-2/MIT）。
+# C16：genai 为锁定依赖（=0.7.7，多厂商 + OpenAI 兼容端点，Apache-2/MIT）。
 genai = { version = "=0.7.7", optional = true }
 # 真实 HTTP 探测（本地后端列模型）；已在 Cargo.lock（tts/models 同版本）。只连回环明文地址，不开 TLS。
 reqwest = { version = "0.13", default-features = false }

@@ -1,4 +1,4 @@
-//! 基于 genai 0.7.1 的真实后端（W6 联网启用并以 wiremock 本地 mock 验证）。
+//! 基于 genai 0.7.7 的真实后端（W6 联网启用并以 wiremock 本地 mock 验证）。
 //!
 //! - 一个后端 = 一个 `genai::Client`：`with_adapter_kind` 绑定协议适配器，`ServiceTargetResolver` 把
 //!   endpoint 改成用户配置的 `base_url`（多厂商 + 本地 OpenAI 兼容端点），鉴权取内存里的 Key；

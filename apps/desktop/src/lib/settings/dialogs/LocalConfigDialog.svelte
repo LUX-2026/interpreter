@@ -58,6 +58,7 @@
   let testReason = $state('');
   let probing = $state(false);
   let probe = $state<LocalLlmProbe | null>(null);
+  let probeError = $state(false);
 
   let wasOpen = false;
   let lastInitialKey = '';
@@ -86,6 +87,7 @@
     testState = 'idle';
     testReason = '';
     probe = null;
+    probeError = false;
     void loadResponse();
   });
 
@@ -123,16 +125,19 @@
     localError = null;
     testState = 'idle';
     probe = null;
+    probeError = false;
   }
 
   async function runProbe() {
     if (!provider?.local || probing) return;
     probing = true;
     localError = null;
+    probeError = false;
     try {
       probe = await services.probeLocal(provider.kind as 'ollama' | 'lmstudio', draft.baseUrl.trim() || null);
     } catch {
       probe = null;
+      probeError = true;
     } finally {
       probing = false;
     }
@@ -174,11 +179,13 @@
   const probeText = $derived(
     probing
       ? t('settings.v3.dialog.probe_checking')
-      : probe === null
-        ? ''
-        : probe.reachable
-          ? t('settings.v3.dialog.probe_ok')
-          : t('settings.v3.dialog.probe_fail'),
+      : probeError
+        ? t('settings.v3.dialog.probe_fail')
+        : probe === null
+          ? ''
+          : probe.reachable
+            ? t('settings.v3.dialog.probe_ok')
+            : t('settings.v3.dialog.probe_fail'),
   );
 </script>
 
@@ -302,7 +309,7 @@
         size="sm"
         variant="secondary"
         data-testid="set-lang-test-btn"
-        disabled={(dirty && !onautosave) || testState === 'running'}
+        disabled={locked || (dirty && !onautosave) || testState === 'running'}
         loading={testState === 'running'}
         onclick={runTest}
       >{t('settings.v3.row.test')}</Button>

@@ -961,6 +961,7 @@ enum Msg {
     },
     /// 云端听音失败后同句立即回退本地 ASR，顺带更新熔断/健康状态。
     CloudSpeechFallback {
+        tag: Tag,
         err: CloudSpeechError,
     },
 }
@@ -1979,6 +1980,8 @@ struct Actor {
     staged: Option<Vec<f32>>,
     /// 已为哪一句发过 `SpeakSrc`（发言字幕行存在）：译文增量/收尾只对这一句转发（live/键入发言没有原文先出的行）。
     src_shown_utt: Option<UtteranceId>,
+    /// 本句已通过 1-Hop 云端流式先行发过 `SpeakSrc`，防 `CloudSpeechDone` 二次重复上屏。
+    cloud_src_emitted: Option<UtteranceId>,
     /// 上次 LLM 连接预热时刻（同一后端 10 s 内只预热一次）。
     last_warm: Option<tokio::time::Instant>,
     last_played: Option<Vec<f32>>,
@@ -2074,6 +2077,7 @@ impl Actor {
             cloud_health: cloud_text::CloudAudioHealth::default(),
             cloud_sem: Arc::new(tokio::sync::Semaphore::new(3)),
             prefetched_dst: std::collections::BTreeMap::new(),
+            cloud_src_emitted: None,
             ptt: PttTracker::new(cfg.ptt),
             deps,
             cfg,
@@ -2416,13 +2420,12 @@ impl Actor {
                     return true;
                 }
                 let text = self.correct_hotwords(src);
-                if self.cfg.step.trigger != Trigger::Live {
-                    if let Some(b) = self.bg_sent.get_mut(&tag.utt) {
-                        b.src_shown = true;
-                    } else {
-                        self.src_shown_utt = Some(tag.utt);
-                    }
+                if let Some(b) = self.bg_sent.get_mut(&tag.utt) {
+                    b.src_shown = true;
+                } else {
+                    self.src_shown_utt = Some(tag.utt);
                 }
+                self.cloud_src_emitted = Some(tag.utt);
                 self.notify(Notice::SpeakSrc {
                     utt_id: tag.utt,
                     src: SecretText(text),
@@ -2454,7 +2457,20 @@ impl Actor {
                     }
                 }
             }
-            Msg::CloudSpeechFallback { err } => {
+            Msg::CloudSpeechFallback { tag, err } => {
+                if !self.stale(tag) && self.cloud_src_emitted.take() == Some(tag.utt) {
+                    self.tr_reset_next = true;
+                    if let Some(b) = self.bg_sent.get_mut(&tag.utt) {
+                        b.src_shown = false;
+                    } else if self.src_shown_utt == Some(tag.utt) {
+                        self.src_shown_utt = None;
+                    }
+                    self.notify(Notice::SpeakDelta {
+                        utt_id: tag.utt,
+                        text: SecretText(String::new()),
+                        reset: true,
+                    });
+                }
                 let now_ms = self.now();
                 let toast = self.cloud_health.on_failure(&err, now_ms);
                 let kind = match &err {
@@ -5039,13 +5055,16 @@ impl Actor {
             self.dispatch(Event::AsrEmpty { utt_id: tag.utt });
             return;
         }
+        let already_emitted = self.cloud_src_emitted.take() == Some(tag.utt);
         // 性能包 A：识别一完成就把原文上屏（译文还在路上），不等翻译；live 同样放开抢先上屏。
         if self.cfg.step.trigger == Trigger::Live {
-            self.notify(Notice::SpeakSrc {
-                utt_id: tag.utt,
-                src: SecretText(text.clone()),
-            });
-            self.lat("latency_speak_src_shown", tag.utt);
+            if !already_emitted {
+                self.notify(Notice::SpeakSrc {
+                    utt_id: tag.utt,
+                    src: SecretText(text.clone()),
+                });
+                self.lat("latency_speak_src_shown", tag.utt);
+            }
         } else {
             // 票 14：后台句的“已上屏”记在该句自己的上下文里，不覆盖当前句。
             if let Some(b) = self.bg_sent.get_mut(&tag.utt) {
@@ -5053,11 +5072,13 @@ impl Actor {
             } else {
                 self.src_shown_utt = Some(tag.utt);
             }
-            self.notify(Notice::SpeakSrc {
-                utt_id: tag.utt,
-                src: SecretText(text.clone()),
-            });
-            self.lat("latency_speak_src_shown", tag.utt);
+            if !already_emitted {
+                self.notify(Notice::SpeakSrc {
+                    utt_id: tag.utt,
+                    src: SecretText(text.clone()),
+                });
+                self.lat("latency_speak_src_shown", tag.utt);
+            }
         }
         self.dispatch(Event::AsrOk {
             utt_id: tag.utt,
@@ -5234,13 +5255,14 @@ impl Actor {
                                 return;
                             }
                             let _ = tx.send(Msg::CloudSpeechFallback {
+                                tag,
                                 err: CloudSpeechError::Transient(TranslateError::new(
                                     ptt_translate::TrKind::Bad,
                                 )),
                             });
                         }
                         Err(err) => {
-                            let _ = tx.send(Msg::CloudSpeechFallback { err });
+                            let _ = tx.send(Msg::CloudSpeechFallback { tag, err });
                         }
                     }
                 }
@@ -5395,13 +5417,9 @@ impl Actor {
                 scheme,
                 route,
             };
-            // 按 `SpeakScheme` 显式分流：`Local`（纯本地）与 `Text`（云端文字）独立调度与记账，
-            // `CloudFallbackText` 为云端音到音降级到文字时的显式分支。
-            let policy = match route {
-                SpeakTranslateRoute::Local => ptt_translate::SpeakStreamPolicy::SPEAK,
-                SpeakTranslateRoute::Text => ptt_translate::SpeakStreamPolicy::SPEAK,
-                SpeakTranslateRoute::CloudFallbackText => ptt_translate::SpeakStreamPolicy::SPEAK,
-            };
+            // `SpeakTranslateRoute` 在上方控制 Prompt `fixes`（Text 开启纠错、Local/CloudFallbackText 关闭）并用于记账；流式策略共用 SPEAK。
+            let _ = route;
+            let policy = ptt_translate::SpeakStreamPolicy::SPEAK;
             // 流式 → 失败/超时则非流式重试一次，总预算 12 s（`translate_speak`）；取消 = drop future，立即中止 HTTP。
             let res = tokio::select! {
                 r = ptt_translate::stream::translate_speak(&*tr, &req, &sink, policy) => r,

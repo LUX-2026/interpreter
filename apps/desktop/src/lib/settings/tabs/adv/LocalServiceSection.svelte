@@ -193,7 +193,7 @@
             <Badge tone="warn" data-testid="set-adv-local-memory-forced">{t('settings.ai.memory.forced')}</Badge>
             <Button size="sm" variant="ghost" {disabled} data-testid="set-adv-local-memory-unforce" onclick={() => void clearForce()}>{t('settings.ai.memory.unforce')}</Button>
           {:else if band === 'red'}
-            <Button size="sm" variant="ghost" data-testid="set-adv-local-memory-force" onclick={() => (riskOpen = true)}>{t('settings.ai.memory.force')}</Button>
+            <Button size="sm" variant="ghost" {disabled} data-testid="set-adv-local-memory-force" onclick={() => (riskOpen = true)}>{t('settings.ai.memory.force')}</Button>
           {/if}
         </div>
       {:else if memoryUnknown || (probeDone && modelSizeB === null)}
@@ -209,8 +209,8 @@
       <Alert tone="warn" data-testid="set-adv-local-memory-risk">
         <span>{t('settings.ai.memory.risk')}</span>
         <div class="mt-2 flex flex-wrap gap-2">
-          <Button size="sm" data-testid="set-adv-local-memory-force-ok" onclick={() => void confirmForce()}>{t('settings.ai.memory.force_ok')}</Button>
-          <Button size="sm" variant="ghost" data-testid="set-adv-local-memory-force-cancel" onclick={() => (riskOpen = false)}>{t('common.cancel')}</Button>
+          <Button size="sm" {disabled} data-testid="set-adv-local-memory-force-ok" onclick={() => void confirmForce()}>{t('settings.ai.memory.force_ok')}</Button>
+          <Button size="sm" variant="ghost" {disabled} data-testid="set-adv-local-memory-force-cancel" onclick={() => (riskOpen = false)}>{t('common.cancel')}</Button>
         </div>
       </Alert>
     {/if}

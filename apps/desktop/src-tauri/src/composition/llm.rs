@@ -1256,6 +1256,19 @@ impl LlmHub {
         cfg: &Config,
         backend: &str,
     ) -> CloudAsrProbe {
+        if !cfg
+            .get_bool(ptt_core::cfg_keys::SPEAK_CLOUD_ASR)
+            .unwrap_or(true)
+        {
+            return CloudAsrProbe {
+                state: "off",
+                protocol: "none",
+                asr_model: String::new(),
+                live_tested: false,
+                ms: None,
+                code: None,
+            };
+        }
         let static_probe = self.cloud_asr_status(cfg, backend);
         if static_probe.state != "ready" {
             return static_probe;

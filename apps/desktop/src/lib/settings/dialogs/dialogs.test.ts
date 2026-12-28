@@ -518,4 +518,52 @@ describe('云端模型设置弹框', () => {
     expect(screen.queryByTestId('set-lang-text-asr-model-input')).toBeNull();
     expect(screen.getByTestId('set-lang-text-asr-model')).toHaveTextContent('DeepSeek 固定走 /tools/asr');
   });
+
+  it('locked=true 时禁用测试连接；听音探测抛异常时显示失败提示不置空；S2S 选自定义区域保留状态', async () => {
+    const view = cfg({
+      llm: {
+        backends: {
+          openai: {
+            kind: 'openai_compat',
+            base_url: 'https://api.openai.com/v1/',
+            model: 'gpt-4o-mini',
+            api_key: '********',
+          },
+        },
+        tasks: { translate: { mode: 'cloud', primary: 'openai', fallback: null } },
+      },
+      speak: { cloud_asr: true },
+    });
+    const svc = {
+      ...services(),
+      testCloudAsr: vi.fn(async () => {
+        throw new Error('ipc boom');
+      }),
+    };
+    const r = render(CloudTextConfigDialog, {
+      props: { open: true, locked: true, initial: textDraft(view), view, services: svc, onsave: vi.fn(), onclose: vi.fn() },
+    });
+    expect(screen.getByTestId('set-lang-test-btn')).toBeDisabled();
+
+    await r.rerender({ open: true, locked: false, initial: textDraft(view), view, services: svc, onsave: vi.fn(), onclose: vi.fn() });
+    await fireEvent.click(screen.getByTestId('set-lang-text-asr-test'));
+    await waitFor(() => {
+      expect(screen.getByTestId('set-lang-text-asr-summary')).toHaveTextContent('测试没能完成');
+    });
+
+    cleanup();
+    render(CloudS2SDialog, {
+      props: {
+        open: true,
+        initial: cloudDraft(view),
+        view,
+        status,
+        onsave: vi.fn(),
+        onclose: vi.fn(),
+      },
+    });
+    const preset = screen.getByTestId('set-s2s-location-preset') as HTMLSelectElement;
+    await fireEvent.change(preset, { target: { value: '__custom__' } });
+    expect(preset.value).toBe('__custom__');
+  });
 });

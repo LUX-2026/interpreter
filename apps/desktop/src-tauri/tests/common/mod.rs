@@ -686,8 +686,10 @@ pub async fn rig(o: Opts) -> Rig {
                 // 票 14：文字翻译按 `link.<dir>.scheme` 分派，schema 默认 `local`（纯本地，不碰 mock 云端接口）。
                 // 这批 wiring 用例验证的是云端文字路由/翻译 mock 链路，显式选 `text` 才打到下面的假翻译接口；
                 // 纯本地用例经 `Opts.patch` 自己改回 `local` 并配 `llm.local.*`。
+                // 默认夹具注入本机假 ASR（Opts.asr）且 mock 服务只挂载 /v1/chat/completions，故默认设 speak.cloud_asr=false；
+                // 需要测云端听音全链路装配的用例在 Opts.patch 显式打开并挂载对应端点。
                 "link": {"listen": {"scheme": "text"}, "speak": {"scheme": "text"}},
-                "speak": {"undo_window_ms": 0},
+                "speak": {"undo_window_ms": 0, "cloud_asr": false},
                 "listen": {"output": "subtitle"}
             }))
             .unwrap();

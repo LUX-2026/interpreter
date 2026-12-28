@@ -201,6 +201,8 @@
     top: 100%;
     z-index: 30;
     margin-top: 4px;
+    max-height: calc(100vh - 48px);
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: var(--space-1);

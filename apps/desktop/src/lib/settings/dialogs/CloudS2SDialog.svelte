@@ -1,8 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { invoke } from '@tauri-apps/api/core';
   import { t, tf, type MessageKey } from '$lib/i18n';
-  import type { CloudStatusDto } from '$lib/bindings';
+  import { commands, type CloudStatusDto, type CloudTestDraftDto } from '$lib/bindings';
   import { Input } from '$lib/components/ui/input';
   import Button from '$lib/components/Button.svelte';
   import SelectField from '$lib/components/SelectField.svelte';
@@ -114,6 +113,8 @@
   let testResult = $state<CloudTestResult | null>(null);
   let testError = $state<string | null>(null);
   let testSeq = 0;
+  let forceCustomLocation = $state(false);
+  let advOpen = $state(false);
 
   function numOrNull(path: string): number | null {
     const v = getPath(view, path);
@@ -168,6 +169,14 @@
     doubaoCredMode = !initial.doubao.hasApiKey && (initial.doubao.hasAppKey || initial.doubao.hasAccessKey) ? 'pair' : 'api_key';
     localError = null;
     editing = {};
+    forceCustomLocation = !LOCATION_PRESETS.includes(
+      initial.gemini.location.trim() as (typeof LOCATION_PRESETS)[number],
+    );
+    advOpen =
+      initial.gemini.auth === 'adc' ||
+      keepaliveMs !== null ||
+      initial.gemini.project.trim() !== '' ||
+      forceCustomLocation;
     resetTest();
   });
 
@@ -261,11 +270,16 @@
     catalogLoading = true;
     catalogNote = null;
     try {
-      const r = await invoke<{ models: string[]; voices: string[]; error: string | null }>('cloud_gemini_catalog', {
-        auth: draft.gemini.auth,
-        apiKey: draft.gemini.apiKey.trim() || null,
-        project: draft.gemini.project.trim() || null,
-      });
+      const res = await commands.cloudGeminiCatalog(
+        draft.gemini.auth,
+        draft.gemini.apiKey.trim() || null,
+        draft.gemini.project.trim() || null,
+      );
+      if (res.status !== 'ok') {
+        catalogNote = res.error.user_message || t('settings.ai.test_failed');
+        return;
+      }
+      const r = res.data;
       if (r.models.length > 0) liveModels = r.models;
       if (r.voices.length > 0) liveVoices = r.voices;
       catalogNote =
@@ -318,9 +332,19 @@
     testError = null;
     try {
       const payload = buildTestDraft();
-      const res = onTest
-        ? await onTest(payload)
-        : await invoke<CloudTestResult>('cloud_test', { draft: payload });
+      let res: CloudTestResult;
+      if (onTest) {
+        res = await onTest(payload);
+      } else {
+        const rpc = await commands.cloudTest(payload as CloudTestDraftDto);
+        if (rpc.status !== 'ok') {
+          if (seq !== testSeq) return;
+          testState = 'fail';
+          testError = rpc.error.user_message || t('settings.ai.test_failed');
+          return;
+        }
+        res = rpc.data;
+      }
       if (seq !== testSeq) return;
       testResult = res;
       if (res.ok) {
@@ -668,7 +692,7 @@
   {#if desc.caps.supportsProject || desc.caps.supportsLocation || desc.caps.supportsKeepalive}
   <details
     class="rounded-md border border-[var(--line)] px-3 py-1.5"
-    open={gemini.auth === 'adc' || keepaliveMs !== null || gemini.project.trim() !== '' || !LOCATION_PRESETS.includes(gemini.location.trim() as (typeof LOCATION_PRESETS)[number])}
+    bind:open={advOpen}
   >
     <summary class="cursor-pointer select-none text-small" style="color: var(--ink-2)">{t('settings.cloud.advanced_section')}</summary>
   {#if desc.caps.supportsProject}
@@ -707,7 +731,7 @@
         class="w-36"
         aria-label={t('settings.cloud.location')}
         data-testid="set-s2s-location-preset"
-        value={LOCATION_PRESETS.includes(gemini.location.trim() as (typeof LOCATION_PRESETS)[number]) ? gemini.location.trim() : '__custom__'}
+        value={forceCustomLocation || !LOCATION_PRESETS.includes(gemini.location.trim() as (typeof LOCATION_PRESETS)[number]) ? '__custom__' : gemini.location.trim()}
         options={[
           { value: 'global', label: t('settings.cloud.location.global') },
           { value: 'us-central1', label: 'us-central1' },
@@ -718,10 +742,15 @@
           { value: '__custom__', label: t('settings.cloud.location.custom') },
         ]}
         onchange={(e) => {
-          if (e.currentTarget.value && e.currentTarget.value !== '__custom__') {
-            draft.gemini.location = e.currentTarget.value;
-            markEdited();
+          const val = e.currentTarget.value;
+          if (!val) return;
+          if (val === '__custom__') {
+            forceCustomLocation = true;
+            return;
           }
+          forceCustomLocation = false;
+          draft.gemini.location = val;
+          markEdited();
         }}
       />
     </SettingRow>
