@@ -11,7 +11,7 @@ use serde_json::Value;
 use specta::Type;
 
 use crate::composition::config_svc::{mask_secrets, OnboardingUpdate};
-use crate::composition::llm::BackendTest;
+use crate::composition::llm::{BackendTest, CloudAsrProbe};
 use crate::composition::privacy_svc::CheckResult;
 use crate::composition::usage::{
     CloudUsageLine as CoreCloudLine, UsageLine as CoreUsageLine, UsageSnapshot,
@@ -1224,12 +1224,41 @@ pub struct LlmModelsResult {
 }
 
 /// `llm_test` 结果（设置页“测试连接”）：成功给耗时，失败给标准错误（不含 URL/响应体/Key，`detail` 恒空）。
+/// 云端听音能力与实测结果（`LlmTestResult.cloud_asr` 与 `llm_audio_test` 共用）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct CloudAsrStatusDto {
+    /// `ready`（就绪/实测通过）、`off`（设为仅本机听写）、`unsupported`（接口或模型不支持）、`failed`（权限/配额/连接异常）。
+    pub state: String,
+    /// `transcriptions` / `chat_audio` / `direct_audio` / `none`
+    pub protocol: String,
+    /// 将使用的云端音频模型名（无需填模型如 DeepSeek 时为空串）。
+    pub asr_model: String,
+    pub live_tested: bool,
+    pub ms: Option<u32>,
+    pub error: Option<AppErrorDto>,
+}
+
+impl CloudAsrStatusDto {
+    pub fn from_probe(p: &CloudAsrProbe, cfg: &ptt_core::Config) -> Self {
+        Self {
+            state: p.state.to_string(),
+            protocol: p.protocol.to_string(),
+            asr_model: p.asr_model.clone(),
+            live_tested: p.live_tested,
+            ms: p.ms.map(|m| u32::try_from(m).unwrap_or(u32::MAX)),
+            error: p.code.map(|c| AppErrorDto::for_code(c, None, cfg)),
+        }
+    }
+}
+
+/// `llm_test` 结果（设置页“测试连接”）：成功给耗时，失败给标准错误（不含 URL/响应体/Key，`detail` 恒空）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct LlmTestResult {
     pub ok: bool,
     /// 从发请求到得到结果的毫秒数。
     pub ms: u32,
     pub error: Option<AppErrorDto>,
+    pub cloud_asr: Option<CloudAsrStatusDto>,
 }
 
 impl LlmTestResult {
@@ -1241,6 +1270,10 @@ impl LlmTestResult {
                 .code
                 .filter(|_| !o.ok)
                 .map(|c| AppErrorDto::for_code(c, None, cfg)),
+            cloud_asr: o
+                .cloud_asr
+                .as_ref()
+                .map(|p| CloudAsrStatusDto::from_probe(p, cfg)),
         }
     }
 }
@@ -1258,16 +1291,27 @@ mod tests {
                 ms: 812,
                 code: None,
                 first_token_ms: Some(300),
+                cloud_asr: Some(CloudAsrProbe {
+                    state: "ready",
+                    protocol: "transcriptions",
+                    asr_model: "whisper-large-v3-turbo".into(),
+                    live_tested: false,
+                    ms: None,
+                    code: None,
+                }),
             },
             &cfg,
         );
         assert_eq!((ok.ok, ok.ms, ok.error), (true, 812, None));
+        assert_eq!(ok.cloud_asr.as_ref().unwrap().state, "ready");
+        assert_eq!(ok.cloud_asr.as_ref().unwrap().protocol, "transcriptions");
         let bad = LlmTestResult::from_outcome(
             &BackendTest {
                 ok: false,
                 ms: 3,
                 code: Some(ptt_core::ErrorCode::TrTimeout),
                 first_token_ms: None,
+                cloud_asr: None,
             },
             &cfg,
         );
@@ -1282,6 +1326,7 @@ mod tests {
                 ms: u64::MAX,
                 code: None,
                 first_token_ms: None,
+                cloud_asr: None,
             },
             &cfg,
         );

@@ -73,6 +73,7 @@ impl Interpreter for SuspendedCloudLeg {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum GateOp {
     Capture(bool),
+    Holding(bool),
     ReleaseAll,
     ReleaseUtt(u64),
     DiscardAll,
@@ -102,6 +103,9 @@ impl CloudVoiceGate for RecordingGate {
     }
     fn set_capture(&self, on: bool) {
         self.ops.lock().unwrap().push(GateOp::Capture(on));
+    }
+    fn set_holding(&self, on: bool) {
+        self.ops.lock().unwrap().push(GateOp::Holding(on));
     }
 }
 
@@ -139,6 +143,7 @@ fn spawn_actor_with_cloud(
         cutter: None,
         cloud: Some(cloud),
         cloud_gate,
+        cloud_speech: None,
     };
     let actor = Actor::new(
         deps,
@@ -239,7 +244,7 @@ async fn m10a_suspended_cloud_speak_blocks_hold_toggle_live_and_never_falls_back
 }
 
 #[tokio::test]
-async fn m10c_actor_second_cloud_final_discards_only_second_and_confirm_releases_first() {
+async fn m10c_hold_merges_multi_segment_cloud_finals_and_missing_dst_discards_only_self() {
     let leg = Arc::new(SuspendedCloudLeg::new(LinkPhase::Live, false));
     let gate = Arc::new(RecordingGate::default());
     let mut cfg = SpeakCfg::new("zh", "en");
@@ -260,21 +265,35 @@ async fn m10c_actor_second_cloud_final_discards_only_second_and_confirm_releases
         sample_rate: 16_000,
         channels: 1,
     }));
-    // 按住期间依次到达第 1 句、第 2 句定稿：必须只按句丢弃第 2 句，绝不能调用全局 `discard()`。
+    // 按住期间依次到达第 1 段、第 2 段定稿：单次按住内应原位合并，不丢后半句。
     actor.handle(Msg::In(Input::CloudFinal {
         utt_id: 1,
-        src: "句一".into(),
-        dst: Some("One".into()),
+        src: "句一。".into(),
+        dst: Some("One.".into()),
         source: src_tag,
     }));
     actor.handle(Msg::In(Input::CloudFinal {
         utt_id: 2,
-        src: "句二".into(),
-        dst: Some("Two".into()),
+        src: "句二。".into(),
+        dst: Some("Two.".into()),
+        source: src_tag,
+    }));
+    // 缺译文的分段：只按句丢弃，绝不误清前面已攒好的分段。
+    actor.handle(Msg::In(Input::CloudFinal {
+        utt_id: 3,
+        src: "空段".into(),
+        dst: None,
         source: src_tag,
     }));
     actor.handle(Msg::In(Input::HotkeyReleased { now_ms: 250 }));
     assert_eq!(actor.st.phase, Phase::AwaitConfirm);
+    // 松手后尾音刚到的第 4 段：继续原位合并进当前确认句并刷新确认面板。
+    actor.handle(Msg::In(Input::CloudFinal {
+        utt_id: 4,
+        src: "句三。".into(),
+        dst: Some("Three.".into()),
+        source: src_tag,
+    }));
 
     actor.handle(Msg::In(Input::Confirm {
         utt_id: Some(UtteranceId(1)),
@@ -283,27 +302,179 @@ async fn m10c_actor_second_cloud_final_discards_only_second_and_confirm_releases
 
     let ops = gate.ops.lock().unwrap().clone();
     assert!(
-        ops.contains(&GateOp::DiscardUtt(2)),
-        "第 2 句必须按句丢弃: {ops:?}"
+        ops.contains(&GateOp::Holding(true)) && ops.contains(&GateOp::Holding(false)),
+        "按住期间必须置 holding 防止自动发送提前出声: {ops:?}"
+    );
+    assert!(
+        ops.contains(&GateOp::DiscardUtt(3)),
+        "缺译文的第 3 段必须按句丢弃: {ops:?}"
     );
     assert!(
         !ops.contains(&GateOp::DiscardAll),
-        "不得调用全局 discard() 误清第 1 句: {ops:?}"
+        "不得调用全局 discard() 误清待确认分段: {ops:?}"
     );
     assert!(
-        ops.contains(&GateOp::ReleaseUtt(1)),
-        "确认后必须按句放行第 1 句: {ops:?}"
+        ops.contains(&GateOp::ReleaseUtt(1))
+            && ops.contains(&GateOp::ReleaseUtt(2))
+            && ops.contains(&GateOp::ReleaseUtt(4)),
+        "确认后必须按序放行本次按住的所有有效分段: {ops:?}"
     );
 
     let notices = drain_notices(&mut nrx);
+    assert!(
+        notices.iter().any(|n| matches!(
+            n,
+            Notice::CloudSpeakFinal {
+                utt_id: UtteranceId(1),
+                src,
+                dst,
+            } if src.0 == "句一。句二。句三。" && dst.0 == "One. Two. Three."
+        )),
+        "确认发送后必须发出合并后的正式 CloudSpeakFinal 上屏: {notices:?}"
+    );
     assert!(notices.iter().any(|n| matches!(
         n,
         Notice::PersistText {
             utt_id: UtteranceId(1),
+            src,
+            dst: Some(dst),
             source: Some(s),
             ..
-        } if *s == src_tag
+        } if *s == src_tag && src.0 == "句一。句二。句三。" && dst.0 == "One. Two. Three."
     )));
+}
+
+#[tokio::test]
+async fn cloud_live_silence_gate_skips_silent_frames_and_flushes_preroll_on_speech() {
+    let leg = Arc::new(SuspendedCloudLeg::new(LinkPhase::Live, false));
+    let mut cfg = SpeakCfg::new("zh", "en");
+    cfg.mode = ptt_core::SpeakMode::Auto;
+    cfg.step.trigger = Trigger::Live;
+    cfg.step.confirm = false;
+    let (mut actor, _rx, _nrx, _sink) = spawn_actor_with_cloud(cfg, leg.clone(), None);
+
+    actor.handle(Msg::In(Input::SessionStart));
+    assert!(actor.cloud.is_live());
+    // 连续静音帧不得上送云端，避免无声消耗额度。
+    for _ in 0..5 {
+        actor.handle(Msg::In(Input::MicFrame {
+            samples: vec![0.0; 1600].into(),
+            sample_rate: 16_000,
+            channels: 1,
+        }));
+    }
+    assert_eq!(
+        leg.fed_frames.load(Ordering::SeqCst),
+        0,
+        "静音期间不得喂云端消耗额度"
+    );
+
+    // 开口帧：应冲刷前导缓冲 + 送出当前帧。
+    actor.handle(Msg::In(Input::MicFrame {
+        samples: vec![0.2; 1600].into(),
+        sample_rate: 16_000,
+        channels: 1,
+    }));
+    let after_speech = leg.fed_frames.load(Ordering::SeqCst);
+    assert!(
+        after_speech >= 2,
+        "开口应冲刷前导缓冲并送当前帧: {after_speech}"
+    );
+
+    // 停口后 1.5s 尾音保持期内仍继续送静音（保证服务端 VAD 收句），超出后再次关闸省额度。
+    for _ in 0..20 {
+        actor.handle(Msg::In(Input::MicFrame {
+            samples: vec![0.0; 1600].into(),
+            sample_rate: 16_000,
+            channels: 1,
+        }));
+    }
+    let after_hangover = leg.fed_frames.load(Ordering::SeqCst);
+    for _ in 0..5 {
+        actor.handle(Msg::In(Input::MicFrame {
+            samples: vec![0.0; 1600].into(),
+            sample_rate: 16_000,
+            channels: 1,
+        }));
+    }
+    assert_eq!(
+        leg.fed_frames.load(Ordering::SeqCst),
+        after_hangover,
+        "尾音保持期结束后必须重新关闸停送静音"
+    );
+}
+
+#[tokio::test]
+async fn cloud_reconfigure_auto_send_on_flushes_pending_confirm_and_rerecord_stays_cloud() {
+    let leg = Arc::new(SuspendedCloudLeg::new(LinkPhase::Live, false));
+    let gate = Arc::new(RecordingGate::default());
+    let mut cfg = SpeakCfg::new("zh", "en");
+    cfg.step.trigger = Trigger::Hold;
+    cfg.step.confirm = true;
+    let (mut actor, _rx, mut nrx, _sink) = spawn_actor_with_cloud(
+        cfg.clone(),
+        leg,
+        Some(gate.clone() as Arc<dyn CloudVoiceGate>),
+    );
+    let src_tag = SpeakSource {
+        scheme: Scheme::Cloud,
+        provider: Some(Provider::Gemini),
+        mode: Some(LinkMode::Live),
+    };
+
+    // 场景 1：待确认态下点 Rerecord，不得滑入本地录音。
+    actor.handle(Msg::In(Input::HotkeyPressed { now_ms: 100 }));
+    actor.handle(Msg::In(Input::MicFrame {
+        samples: vec![0.25; 3200].into(),
+        sample_rate: 16_000,
+        channels: 1,
+    }));
+    actor.handle(Msg::In(Input::CloudFinal {
+        utt_id: 10,
+        src: "第一句".into(),
+        dst: Some("First".into()),
+        source: src_tag,
+    }));
+    actor.handle(Msg::In(Input::HotkeyReleased { now_ms: 300 }));
+    assert_eq!(actor.st.phase, Phase::AwaitConfirm);
+    actor.handle(Msg::In(Input::Rerecord {
+        utt_id: Some(UtteranceId(10)),
+    }));
+    assert_eq!(actor.st.phase, Phase::Idle);
+    assert!(!actor.capturing, "云端重录不得打开本地采集");
+    assert!(!actor.cloud.has_pending());
+
+    // 场景 2：待确认态下打开自动发送（confirm=false），自动完成确认上屏与落库，不留幽灵确认框。
+    actor.handle(Msg::In(Input::HotkeyPressed { now_ms: 500 }));
+    actor.handle(Msg::In(Input::MicFrame {
+        samples: vec![0.25; 3200].into(),
+        sample_rate: 16_000,
+        channels: 1,
+    }));
+    actor.handle(Msg::In(Input::CloudFinal {
+        utt_id: 11,
+        src: "第二句".into(),
+        dst: Some("Second".into()),
+        source: src_tag,
+    }));
+    actor.handle(Msg::In(Input::HotkeyReleased { now_ms: 700 }));
+    assert_eq!(actor.st.phase, Phase::AwaitConfirm);
+    drain_notices(&mut nrx);
+
+    let mut auto_cfg = cfg;
+    auto_cfg.step.confirm = false;
+    actor.handle(Msg::In(Input::Configure(Box::new(auto_cfg))));
+    assert_eq!(actor.st.phase, Phase::Idle);
+    assert!(!actor.cloud.has_pending());
+    let notices = drain_notices(&mut nrx);
+    assert!(notices.iter().any(|n| matches!(
+        n,
+        Notice::CloudSpeakFinal {
+            utt_id: UtteranceId(11),
+            ..
+        }
+    )));
+    assert!(gate.ops.lock().unwrap().contains(&GateOp::ReleaseUtt(11)));
 }
 
 /// 票 12：云端按住说话 = 本地 `PauseListenTts` 同语义——按下即让旁听朗读让路，松手恢复。
@@ -450,7 +621,7 @@ async fn cloud_confirm_send_gate_blocks_release_and_persist_until_fixed() {
     let notices = drain_notices(&mut nrx);
     assert_eq!(actor.st.phase, Phase::AwaitConfirm, "被门拦下应留在确认态");
     assert!(
-        actor.cloud_pending.is_some(),
+        actor.cloud.has_pending(),
         "被门拦下的句子必须保留，用户处理后才能重试"
     );
     assert!(
@@ -508,7 +679,10 @@ async fn cloud_live_does_not_continuously_mute_listen_tts_and_reconfigure_transi
     actor.handle(Msg::In(Input::SessionStart));
     drain_notices(&mut nrx);
 
-    assert!(actor.cloud_live, "云端 Auto 模式会话激活应进入 cloud_live");
+    assert!(
+        actor.cloud.is_live(),
+        "云端 Auto 模式会话激活应进入 cloud_live"
+    );
     assert!(
         !actor.listen_tts_yielded,
         "云端一直说模式不得持续静音旁听朗读"
@@ -518,14 +692,14 @@ async fn cloud_live_does_not_continuously_mute_listen_tts_and_reconfigure_transi
     let mut local_cfg = cfg.clone();
     local_cfg.cloud_speak = false;
     actor.handle(Msg::In(Input::Configure(Box::new(local_cfg))));
-    assert!(!actor.cloud_live);
-    assert!(!actor.cloud_capturing);
+    assert!(!actor.cloud.is_live());
+    assert!(!actor.cloud.is_capturing());
     assert!(actor.st.live_active, "从 cloud 切回 local 应拉起本地 live");
 
     // 再切回 cloud：必须停掉本地 live 并恢复 cloud_live。
     actor.handle(Msg::In(Input::Configure(Box::new(cfg))));
     assert!(!actor.st.live_active, "切回 cloud 必须停掉本地 live");
-    assert!(actor.cloud_live, "切回 cloud 应恢复 cloud_live");
+    assert!(actor.cloud.is_live(), "切回 cloud 应恢复 cloud_live");
 }
 
 #[tokio::test]
@@ -545,5 +719,5 @@ async fn maybe_auto_live_blocks_when_cloud_suspended() {
         !actor.st.live_active,
         "云端挂起时 maybe_auto_live 不得滑入本地 live"
     );
-    assert!(!actor.cloud_live, "云端挂起时不得开启 cloud_live");
+    assert!(!actor.cloud.is_live(), "云端挂起时不得开启 cloud_live");
 }

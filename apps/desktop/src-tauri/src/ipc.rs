@@ -3524,6 +3524,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             s::local_llm_probe,
             s::llm_list_models,
             s::llm_test,
+            s::llm_audio_test,
             s::cloud_test,
             s::cloud_gemini_catalog,
             crate::ipc_wizard::translate_test,

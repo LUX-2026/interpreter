@@ -860,6 +860,7 @@ impl CloudSlotBinder for CloudBindings {
                 let speak_sink: Arc<dyn ListenSink> = Arc::new(CloudSpeakSink {
                     state: state.clone(),
                     send: Arc::clone(&send),
+                    speak_gate: leg.speak_gate(),
                 });
                 let persist: Arc<dyn ListenSink> =
                     Arc::new(CloudPersistSink::new(speak_sink, leg.clone()));
@@ -1188,6 +1189,8 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
             // 票 79：同一个 `SpeakGate` 也装在云腿播放线程上；actor 用它放行/丢弃暂存译音与置「发言忙」。
             // 闸对象跨热重建复用（换腿不换闸），actor 手里的引用始终有效。
             cloud_gate: Some(Arc::clone(&cloud.speak_gate) as Arc<dyn crate::speak::CloudVoiceGate>),
+            // 云端文字方案（link.speak.scheme="text"）优先走云端听音（失败即时降级本地 ASR）。
+            cloud_speech: Some(llm.cloud_speech()),
         },
         cfg: speak_cfg_of(&cfg),
         config: cfg.clone(),

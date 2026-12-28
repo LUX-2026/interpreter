@@ -526,6 +526,18 @@ impl SpeakEvents for AppSpeakEvents {
                     )
                 });
             }
+            Notice::CloudSpeakFinal { utt_id, src, dst } => {
+                let raw = src.0.clone();
+                let tr = dst.0.clone();
+                self.state.mark_subtitle_seen();
+                self.speak_out(|env| {
+                    let mut out = ev::speak_final_event(env, utt_id.0, raw, Some(tr), None);
+                    if let ev::UiOut::SubtitleFinal(ref mut f) = out {
+                        f.data.scheme = Some("cloud".into());
+                    }
+                    out
+                });
+            }
             Notice::SpeakFinal {
                 utt_id,
                 src,
@@ -640,6 +652,15 @@ impl SpeakEvents for AppSpeakEvents {
             Notice::LiveNotResumed => self.toast("live_not_resumed", None),
             Notice::RunDiscarded => self.toast("run_discarded", None),
             Notice::RunPartialDiscarded => self.toast("run_partial_discarded", None),
+            Notice::CloudSpeechFallbackToast(kind) => {
+                use ptt_runtime::speak::cloud_text::CloudFallbackToast;
+                let key = match kind {
+                    CloudFallbackToast::Unsupported => "speak_cloud_asr_unsupported",
+                    CloudFallbackToast::AuthOrQuota => "speak_cloud_asr_auth",
+                    CloudFallbackToast::Tripped => "speak_cloud_asr_tripped",
+                };
+                self.toast(key, None);
+            }
         }
     }
 }
@@ -828,6 +849,9 @@ pub fn speak_cfg_of(cfg: &Config) -> SpeakCfg {
     // 增量识别（audio-pipeline §2f）：`speak.incremental_asr` on/off 在这里直接取；auto 取档位，由 `SpeakPipeline::configure`
     // 用运行时调参（`Tune::incremental_asr`）覆盖（这里不知道档位）。
     c.incremental = cfg.get_str(ptt_core::cfg_keys::SPEAK_INCREMENTAL_ASR) == Some("on");
+    c.cloud_asr = cfg
+        .get_bool(ptt_core::cfg_keys::SPEAK_CLOUD_ASR)
+        .unwrap_or(true);
     if c.per_sentence {
         // 语言模型随首次判定才载入；开着逐句判方向时在后台预热，第一句不卡。
         static WARM: std::sync::Once = std::sync::Once::new();

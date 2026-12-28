@@ -304,6 +304,14 @@ pub fn setup_message_with_resumption(
         setup["systemInstruction"] = json!({
             "parts": [{ "text": live_instruction(cfg) }]
         });
+        setup["realtimeInputConfig"] = json!({
+            "automaticActivityDetection": {
+                "disabled": false,
+                "endOfSpeechSensitivity": "END_SENSITIVITY_LOW",
+                "silenceDurationMs": 1200,
+                "prefixPaddingMs": 150
+            }
+        });
     }
     if cfg.session_resumption {
         // 官方支持：断线重连不从头（研究记录 §8）。
@@ -322,7 +330,8 @@ pub fn live_instruction(cfg: &LiveConfig) -> String {
     s.push_str("You are a simultaneous interpreter in a live meeting. ");
     s.push_str("Translate every utterance you hear into ");
     s.push_str(cfg.target_language.trim());
-    s.push_str(". Output only the translation, keep names, numbers and terminology accurate.\n");
+    s.push_str(". Output only the translation, keep names, numbers and terminology accurate. ");
+    s.push_str("If the speaker speaks Chinese (Mandarin), transcribe accurately in Simplified Chinese with context and homophone awareness, and wait for complete thoughts before ending a turn.\n");
     let terms = render_terms(&cfg.glossary);
     s.push_str(&terms);
     s

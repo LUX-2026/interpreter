@@ -8,6 +8,7 @@
 pub mod breaker;
 pub mod budget;
 pub mod clean;
+pub mod cloud_speech;
 pub mod completion;
 pub mod conn_test;
 pub mod error;
@@ -28,6 +29,7 @@ pub mod router;
 pub mod secret;
 pub mod stream;
 pub mod system_mt;
+pub mod thinking;
 pub mod tuning;
 
 use std::future::Future;

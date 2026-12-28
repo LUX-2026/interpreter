@@ -17,11 +17,11 @@ use crate::composition::privacy_svc::{self, erase_error, AppEraser, Probe, SelfC
 use crate::composition::translate_probe_svc::TranslateProbe;
 use crate::composition::usage::{cloud_usage_lines, usage_lines, RangeArg};
 use crate::dto::{
-    CloudStatusDto, CloudUsageLine, ConfigExport, ConfigImportArgs, DataFlowReport, EraseItem,
-    EraseReport, HotkeyIssue, HotkeyIssueKind, HotkeyMap, Hotword, HotwordSide, ImportOutcome,
-    LlmModelDto, LlmModelsResult, LlmTestResult, LocalLlmProbe, LocalModelDto, Persisted,
-    PinyinPreview, PresetApplied, PresetId, ProviderAvailability, SelfCheckId, SelfCheckItem,
-    SessionSummary, UsageLine, UsageRangeArg,
+    CloudAsrStatusDto, CloudStatusDto, CloudUsageLine, ConfigExport, ConfigImportArgs,
+    DataFlowReport, EraseItem, EraseReport, HotkeyIssue, HotkeyIssueKind, HotkeyMap, Hotword,
+    HotwordSide, ImportOutcome, LlmModelDto, LlmModelsResult, LlmTestResult, LocalLlmProbe,
+    LocalModelDto, Persisted, PinyinPreview, PresetApplied, PresetId, ProviderAvailability,
+    SelfCheckId, SelfCheckItem, SessionSummary, UsageLine, UsageRangeArg,
 };
 use crate::ipc::{emit_applied, AppErrorDto, AppState, ChainTag, Res};
 
@@ -440,6 +440,19 @@ pub async fn llm_test(state: State<'_, AppState>, backend: String) -> Res<LlmTes
         }
     }
     Ok(LlmTestResult::from_outcome(&outcome, &cfg))
+}
+
+/// 设置页手动触发“测试听音”：发送约 0.9s 探测音验证音频接口/模型/权限（零自动触发，由用户主动点击）。
+#[tauri::command]
+#[specta::specta]
+pub async fn llm_audio_test(state: State<'_, AppState>, backend: String) -> Res<CloudAsrStatusDto> {
+    let services = state.services();
+    let Some(hub) = services.llm.get().cloned() else {
+        return Err(AppErrorDto::not_ready("llm_audio_test"));
+    };
+    let cfg = services.config.get();
+    let probe = hub.test_audio_backend(&cfg, &backend).await;
+    Ok(CloudAsrStatusDto::from_probe(&probe, &cfg))
 }
 
 // ───────────── 配置 ─────────────

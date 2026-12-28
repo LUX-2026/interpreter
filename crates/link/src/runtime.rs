@@ -360,11 +360,12 @@ impl CloudRuntime {
         sink: Box<dyn EventSink>,
         glossary_ignored: usize,
     ) -> Self {
-        // 豆包 s2t 只有原文路会到 `*End`；Gemini 一律走 Gemini 方言（行为不变）。
+        // 豆包 s2t 只有原文路会到 `*End`；Gemini Live 有 turnComplete，不凭句中标点提前切句；Translate 靠标点判句。
         let dialect = match profile.provider() {
             Provider::Doubao => SentenceDialect::Doubao {
                 translation_lane: profile.mode() != LinkMode::S2t,
             },
+            Provider::Gemini if profile.mode() == LinkMode::Live => SentenceDialect::GeminiLive,
             Provider::Gemini => SentenceDialect::Gemini,
         };
         Self {
@@ -1165,7 +1166,7 @@ impl CloudRuntime {
                     self.last_audio_sent_at = None;
                     // Gemini 的译文文本会先按句末标点定稿并推进 origin，译音帧随后才到；
                     // 在处理文本**之前**记下所在句，Audio 按它打标签（豆包不适用，保持原行为）。
-                    if self.dialect == SentenceDialect::Gemini
+                    if self.dialect.is_gemini()
                         && matches!(&event, ServerEvent::OutputTranscription(_))
                     {
                         self.voice_utt = Some(self.assembler.origin());
@@ -1173,7 +1174,7 @@ impl CloudRuntime {
                     let updates = self.assembler.on_event(&event, now_ms);
                     // Gemini 句末标点只是文本先定稿，译音帧随后才到；此时不得调用 trimmer.boundary()
                     // 提前打出 `is_last=true`，等下一个句号切换 utt_id 或 TurnComplete/Interrupted 再收尾。
-                    let end_voice = self.dialect != SentenceDialect::Gemini;
+                    let end_voice = !self.dialect.is_gemini();
                     self.apply_updates(updates, end_voice);
                 }
                 ServerEvent::Audio {
@@ -1616,7 +1617,7 @@ impl CloudRuntime {
                 sample_rate,
             } => {
                 // 优先用旧会话切换时绑定的 forward_origin，避免新会话开口后把旧会话尾音错挂到新句 utt_id 上。
-                let utt_id = if self.dialect == SentenceDialect::Gemini {
+                let utt_id = if self.dialect.is_gemini() {
                     tail.forward_origin
                         .map(u64::from)
                         .or_else(|| self.voice_utt.map(u64::from))
@@ -1640,7 +1641,7 @@ impl CloudRuntime {
                     let end_voice = !matches!(
                         &event,
                         ServerEvent::InputTranscription(_) | ServerEvent::OutputTranscription(_)
-                    ) || self.dialect != SentenceDialect::Gemini;
+                    ) || !self.dialect.is_gemini();
                     self.apply_updates(updates, end_voice);
                 }
             }

@@ -607,6 +607,11 @@
           "default": "auto",
           "description": "发言增量识别（audio-pipeline §2f）：按住期间在 ≥0.7s 的停顿处把已说完的部分切出来后台识别，松键后只识别最后一小段再合并（识别可见延迟 = 尾段而非整段）；任一段失败/可疑自动回退整句识别。auto = A/B 档开、C 档（8GB/省内存共享）关；on/off 直接取"
         },
+        "cloud_asr": {
+          "type": "boolean",
+          "default": true,
+          "description": "发言选择「云端文字」方案时优先将录音直传云端听音（跳过本机 ASR 转写，识别更准；不支持或异常时自动即时降级本地 ASR）"
+        },
         "backtranslate": {
           "type": "boolean",
           "default": false,
@@ -1738,6 +1743,14 @@
               "model": {
                 "type": "string",
                 "default": ""
+              },
+              "asr_mode": {
+                "enum": ["auto", "transcriptions", "chat_audio", "off"],
+                "description": "可选：云端听音协议（缺省/auto=按服务商自动匹配；transcriptions=标准音频转写；chat_audio=Chat Completions input_audio；off=仅本机识别）"
+              },
+              "asr_model": {
+                "type": "string",
+                "description": "可选：覆盖该云端服务商的听音模型名（留空按服务商预设，如 gpt-4o-mini-transcribe / qwen3-asr-flash / glm-asr-2512）"
               },
               "api_key": {
                 "type": "string",

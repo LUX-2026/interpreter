@@ -1,5 +1,7 @@
 //! 接线批（W3）的 actor 级测试：更正前缀、`tts_replay{utt_id}`、live 连续模式。
 
+use std::sync::{Arc, Mutex};
+
 use ptt_core::state::Trigger;
 use ptt_core::{ErrorCode, Phase};
 use ptt_translate::fake::Step;
@@ -63,6 +65,87 @@ async fn correction_prefix_is_spoken_once_after_interrupted_sentence() {
     // 字幕/确认面板里的译文不带前缀：Notice 里没有任何带前缀的文本
     assert!(
         !h.saw(|n| matches!(n, Notice::ConfirmRequest { dst, .. } if dst.0.contains("rephrase")))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn retranslate_in_confirm_does_not_inject_correction_prefix() {
+    let mut h = Harness::new(
+        SpeakCfg::new("zh", "en"),
+        vec![Ok("你好")],
+        vec![Step::ok("Hello"), Step::ok("Hi there")],
+        FakeSynth::new(24_000, 500),
+    );
+    h.speak(500);
+    let utt = match h
+        .wait_for(|n| matches!(n, Notice::ConfirmRequest { .. }))
+        .await
+    {
+        Notice::ConfirmRequest { utt_id, .. } => utt_id,
+        _ => unreachable!(),
+    };
+    // 在核对态点击重译（原文从未发出去，也没有被打断），绝不能误加更正前缀。
+    h.h.send(Input::Retranslate {
+        utt_id: Some(utt),
+        text_src: "你好呀".into(),
+    });
+    h.wait_for(|n| matches!(n, Notice::ConfirmRequest { dst, .. } if dst.0 == "Hi there"))
+        .await;
+    h.h.send(Input::Confirm {
+        utt_id: Some(utt),
+        text_dst: None,
+    });
+    h.wait_phase(Phase::Idle).await;
+    let lens = h.synth.text_lens.lock().unwrap().clone();
+    assert_eq!(lens, vec!["Hi there".len()], "重译不应误插更正前缀");
+}
+
+#[tokio::test(start_paused = true)]
+async fn cloud_text_speak_enables_fixes_passes_history_and_updates_corrected_source() {
+    use ptt_translate::{FixAction, SourceFix};
+
+    let mut cfg = SpeakCfg::new("zh", "en");
+    cfg.scheme = super::SpeakScheme::Text;
+    let mut h = Harness::new(
+        cfg,
+        vec![Ok("我们的CI pipeline很慢。"), Ok("我们的CI太空能很慢。")],
+        vec![
+            Step::ok("Our CI pipeline is slow."),
+            Step::ok("Our CI pipeline is slow.").with_fixes(vec![SourceFix {
+                from: "太空能".into(),
+                to: " pipeline".into(),
+                confidence: 0.92,
+                action: FixAction::Apply,
+            }]),
+        ],
+        FakeSynth::new(24_000, 300),
+    );
+    h.speak(500);
+    confirm_and_wait_idle(&mut h).await;
+    gap(&mut h).await;
+    h.speak(500);
+    let req2 = h
+        .wait_for(|n| matches!(n, Notice::ConfirmRequest { .. }))
+        .await;
+    match req2 {
+        Notice::ConfirmRequest { src, dst, .. } => {
+            assert_eq!(
+                src.0, "我们的CI pipeline很慢。",
+                "译中纠错必须回写到确认面板原文"
+            );
+            assert_eq!(dst.0, "Our CI pipeline is slow.");
+        }
+        _ => unreachable!(),
+    }
+    assert_eq!(
+        h.tr.fixes_flags(),
+        vec![true, true],
+        "云端文字方案必须开启 fixes"
+    );
+    assert_eq!(
+        h.tr.context_lens(),
+        vec![0, 1],
+        "第二句必须携带上一句上下文"
     );
 }
 
@@ -295,4 +378,256 @@ async fn external_events_reach_the_speak_state_machine() {
 async fn gap(h: &mut Harness) {
     tokio::time::sleep(std::time::Duration::from_secs(1)).await;
     h.skip(1_000);
+}
+
+#[derive(Clone)]
+struct ScriptedCloudSpeech {
+    mode: ptt_translate::cloud_speech::CloudSpeechMode,
+    fp: u64,
+    results: Arc<
+        Mutex<
+            Vec<
+                Result<
+                    ptt_translate::cloud_speech::CloudSpeechOutcome,
+                    ptt_translate::cloud_speech::CloudSpeechError,
+                >,
+            >,
+        >,
+    >,
+    calls: Arc<std::sync::atomic::AtomicUsize>,
+    stream_src: Option<String>,
+    stream_deltas: Vec<String>,
+}
+
+impl ScriptedCloudSpeech {
+    fn two_hop(
+        results: Vec<
+            Result<
+                ptt_translate::cloud_speech::CloudSpeechOutcome,
+                ptt_translate::cloud_speech::CloudSpeechError,
+            >,
+        >,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            mode: ptt_translate::cloud_speech::CloudSpeechMode::TwoHopAsr,
+            fp: 1,
+            results: Arc::new(Mutex::new(results.into_iter().rev().collect())),
+            calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            stream_src: None,
+            stream_deltas: Vec::new(),
+        })
+    }
+
+    fn one_hop(src: &str, dst: &str, deltas: Vec<&str>) -> Arc<Self> {
+        Arc::new(Self {
+            mode: ptt_translate::cloud_speech::CloudSpeechMode::OneHopAudioTranslate,
+            fp: 2,
+            results: Arc::new(Mutex::new(vec![Ok(
+                ptt_translate::cloud_speech::CloudSpeechOutcome::Translated {
+                    src: src.into(),
+                    dst: dst.into(),
+                    backend: "gemini".into(),
+                    model: "gemini-2.5-flash".into(),
+                },
+            )])),
+            calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            stream_src: Some(src.into()),
+            stream_deltas: deltas.into_iter().map(str::to_string).collect(),
+        })
+    }
+
+    fn call_count(&self) -> usize {
+        self.calls.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+impl ptt_translate::cloud_speech::CloudSpeech for ScriptedCloudSpeech {
+    fn capability(&self) -> ptt_translate::cloud_speech::CloudSpeechCapability {
+        ptt_translate::cloud_speech::CloudSpeechCapability::Ready {
+            mode: self.mode,
+            provider_tag: "test",
+            asr_model: "test-asr".into(),
+        }
+    }
+
+    fn config_fingerprint(&self) -> u64 {
+        self.fp
+    }
+
+    fn process<'a>(
+        &'a self,
+        _req: &'a ptt_translate::cloud_speech::CloudSpeechRequest,
+        sink: &'a dyn ptt_translate::cloud_speech::CloudSpeechSink,
+    ) -> ptt_translate::BoxFuture<
+        'a,
+        Result<
+            ptt_translate::cloud_speech::CloudSpeechOutcome,
+            ptt_translate::cloud_speech::CloudSpeechError,
+        >,
+    > {
+        self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let res = self.results.lock().unwrap().pop().unwrap_or(Err(
+            ptt_translate::cloud_speech::CloudSpeechError::Unsupported,
+        ));
+        let stream_src = self.stream_src.clone();
+        let stream_deltas = self.stream_deltas.clone();
+        Box::pin(async move {
+            if res.is_ok() {
+                if let Some(s) = stream_src {
+                    sink.src_final(&s);
+                }
+                for d in stream_deltas {
+                    sink.dst_delta(&d);
+                }
+            }
+            res
+        })
+    }
+}
+
+fn cloud_text_cfg() -> SpeakCfg {
+    let mut c = SpeakCfg::new("zh", "en");
+    c.scheme = super::SpeakScheme::Text;
+    c.cloud_asr = true;
+    c.step.confirm = true;
+    c
+}
+
+#[tokio::test(start_paused = true)]
+async fn cloud_text_hold_two_hop_skips_local_asr() {
+    let cs = ScriptedCloudSpeech::two_hop(vec![Ok(
+        ptt_translate::cloud_speech::CloudSpeechOutcome::Transcribed {
+            src: "云端识别结果".into(),
+            lang: None,
+            backend: "deepseek".into(),
+            model: "asr".into(),
+        },
+    )]);
+    let mut h = Harness::with_cloud_speech(
+        cloud_text_cfg(),
+        vec![Ok("不应调本地")],
+        vec![Step::ok("Cloud ASR result")],
+        FakeSynth::new(24_000, 500),
+        cs.clone(),
+        None,
+    );
+    h.speak(400);
+    h.wait_for(|n| matches!(n, Notice::ConfirmRequest { .. }))
+        .await;
+    assert_eq!(cs.call_count(), 1, "应走云端听音");
+    assert_eq!(h.asr.lock().unwrap().calls, 0, "云端成功时绝不走本地 ASR");
+    assert_eq!(h.tr.calls(), 1, "2-Hop 应走翻译链路");
+}
+
+#[tokio::test(start_paused = true)]
+async fn cloud_text_one_hop_skips_local_asr_and_hop2_translate_while_streaming() {
+    let cs = ScriptedCloudSpeech::one_hop(
+        "我今天跑一下 CI",
+        "I'll run CI today.",
+        vec!["I'll run ", "CI today."],
+    );
+    let mut h = Harness::with_cloud_speech(
+        cloud_text_cfg(),
+        vec![Ok("不应调本地")],
+        vec![Step::ok("不应二次翻译")],
+        FakeSynth::new(24_000, 500),
+        cs.clone(),
+        None,
+    );
+    h.speak(400);
+    h.wait_for(|n| matches!(n, Notice::ConfirmRequest { .. }))
+        .await;
+    assert_eq!(cs.call_count(), 1);
+    assert_eq!(h.asr.lock().unwrap().calls, 0, "1-Hop 不应调本地 ASR");
+    assert_eq!(h.tr.calls(), 0, "1-Hop 不应二次调用翻译模型");
+    assert!(h.saw(|n| matches!(n, Notice::SpeakDelta { text, .. } if text.0.contains("I'll run"))));
+    assert!(
+        h.saw(|n| matches!(n, Notice::ConfirmRequest { dst, .. } if dst.0 == "I'll run CI today."))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn cloud_text_failure_falls_back_to_local_asr_without_losing_sentence() {
+    let cs = ScriptedCloudSpeech::two_hop(vec![
+        Err(ptt_translate::cloud_speech::CloudSpeechError::Unsupported),
+        Err(ptt_translate::cloud_speech::CloudSpeechError::Unsupported),
+    ]);
+    let mut h = Harness::with_cloud_speech(
+        cloud_text_cfg(),
+        vec![Ok("本地兜底句1"), Ok("本地兜底句2")],
+        vec![Step::ok("Local fallback 1"), Step::ok("Local fallback 2")],
+        FakeSynth::new(24_000, 500),
+        cs.clone(),
+        None,
+    );
+    h.speak(400);
+    h.wait_for(|n| matches!(n, Notice::ConfirmRequest { .. }))
+        .await;
+    assert_eq!(cs.call_count(), 1);
+    assert_eq!(
+        h.asr.lock().unwrap().calls,
+        1,
+        "首句云端 Unsupported 立即同句降级本地 ASR"
+    );
+    assert!(
+        h.saw(|n| matches!(n, Notice::ConfirmRequest { dst, .. } if dst.0 == "Local fallback 1"))
+    );
+
+    // 确认丢弃，试第二句：Unsupported 应已粘性缓存，直接走本地 ASR 不再浪费云端调用
+    h.h.send(Input::Discard { utt_id: None });
+    h.wait_phase(Phase::Idle).await;
+    h.speak(400);
+    h.wait_for(|n| matches!(n, Notice::ConfirmRequest { .. }))
+        .await;
+    assert_eq!(cs.call_count(), 1, "Unsupported 后同配置周期不再请求云端");
+    assert_eq!(h.asr.lock().unwrap().calls, 2);
+    assert!(
+        h.saw(|n| matches!(
+            n,
+            Notice::CloudSpeechFallbackToast(super::cloud_text::CloudFallbackToast::Unsupported)
+        )),
+        "Unsupported 后同配置周期应发一次非阻塞轻提示"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn cloud_text_live_filters_tiny_clicks_and_uses_cloud_for_speech() {
+    let mut c = live_cfg();
+    c.scheme = super::SpeakScheme::Text;
+    c.cloud_asr = true;
+    c.step.confirm = false;
+    let cs = ScriptedCloudSpeech::two_hop(vec![Ok(
+        ptt_translate::cloud_speech::CloudSpeechOutcome::Transcribed {
+            src: "持续说话整句".into(),
+            lang: None,
+            backend: "deepseek".into(),
+            model: "asr".into(),
+        },
+    )]);
+    let mut h = Harness::with_cloud_speech(
+        c,
+        vec![Ok("不应本地识别")],
+        vec![Step::ok("Continuous speech sentence.")],
+        FakeSynth::new(24_000, 400),
+        cs.clone(),
+        Some(Box::new(EnergyCutter::new(0.02, 80, 250))),
+    );
+    h.h.send(Input::SessionStart);
+    h.h.send(Input::LiveToggle);
+    h.wait_phase(Phase::Capturing).await;
+
+    // 1. 先发一个 100ms 的短敲击噪音脉冲（即使加上 250ms VAD 拖尾超过 320ms，实际有声帧仍 < 200ms）→ 不得发往云端
+    for part in [frame(0.1, 100), frame(0.0, 260)] {
+        h.h.send(part);
+    }
+    h.settle().await;
+    assert_eq!(cs.call_count(), 0, "短噪音碎片不得烧云端听音");
+
+    // 2. 再发一个 600ms 真实语音 -> 应走云端听音（不走本地 ASR）并翻译播出
+    for part in [frame(0.25, 600), frame(0.0, 250)] {
+        h.h.send(part);
+    }
+    h.wait_for(|n| matches!(n, Notice::SpeakFinal { .. })).await;
+    assert_eq!(cs.call_count(), 1);
+    assert_eq!(h.asr.lock().unwrap().calls, 0);
 }

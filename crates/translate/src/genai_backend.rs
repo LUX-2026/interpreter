@@ -59,7 +59,7 @@ const CLOUD_MAX_SAME_HOST_REDIRECTS: usize = 3;
 ///   [`CLOUD_MAX_SAME_HOST_REDIRECTS`] 跳——跨主机一律不跟（停在 3xx 响应上，按失败处理）。reqwest 默认只会在跨主机时剥掉
 ///   `Authorization`，Anthropic 的 `x-api-key`、Gemini 的 `x-goog-api-key` 等自定义密钥头不在其列，307/308 还会把整段请求体
 ///   （会议文本）一并重发，所以不能依赖默认行为。
-fn http_client(local: bool) -> Result<reqwest::Client, TranslateError> {
+pub(crate) fn http_client(local: bool) -> Result<reqwest::Client, TranslateError> {
     let builder = reqwest::Client::builder()
         .tcp_nodelay(true)
         .tcp_keepalive(Some(Duration::from_secs(30)))
@@ -93,7 +93,7 @@ pub fn build_client(spec: &BackendSpec, key: Option<&Secret>) -> Result<Client, 
 }
 
 /// 同 [`build_client`]，但由调用方提供 reqwest 客户端（同一个连接池可再用于预热，见 [`GenaiTranslator::warm`]）。
-fn build_client_with(
+pub(crate) fn build_client_with(
     spec: &BackendSpec,
     key: Option<&Secret>,
     http: reqwest::Client,
@@ -127,6 +127,8 @@ pub struct GenaiTranslator {
     backend: String,
     local: bool,
     timeout: Duration,
+    /// 实时翻译关闭默认思考的策略（`!req.is_raw()` 时生效；纪要/总结原始补全不受影响）。
+    thinking: crate::thinking::ThinkingDisable,
     /// 与 genai 客户端共用的 reqwest 客户端（同一连接池）：预热用。
     http: reqwest::Client,
     /// 规范化后的 base_url，仅用于预热的 `HEAD`（不带密钥与正文）。
@@ -151,15 +153,30 @@ impl GenaiTranslator {
         timeout: Duration,
         http: reqwest::Client,
     ) -> Result<Self, TranslateError> {
+        let warm_url = normalize_base_url(&spec.kind, &spec.base_url);
+        let thinking =
+            crate::thinking::ThinkingDisable::for_backend(&spec.kind, &warm_url, &spec.model);
         Ok(Self {
             client: build_client_with(spec, key, http.clone())?,
             model: spec.model.clone(),
             backend: spec.name.clone(),
             local: spec.is_local(),
             timeout,
+            thinking,
             http,
-            warm_url: normalize_base_url(&spec.kind, &spec.base_url),
+            warm_url,
         })
+    }
+
+    fn chat_options(&self, req: &TranslateRequest) -> ChatOptions {
+        let opts = ChatOptions::default()
+            .with_temperature(0.2)
+            .with_max_tokens(req.max_tokens);
+        if req.is_raw() {
+            opts
+        } else {
+            self.thinking.apply(opts)
+        }
     }
 }
 
@@ -182,6 +199,41 @@ impl GenaiTranslator {
         }
     }
 
+    /// 提取用于验证跨文字术语纠错（如中文听错的英文词 `太空能` → `pipeline`）的安全上下文：
+    /// 仅包含最近几轮原文 `context[].src`、`<background>` 段与用户词表/纪要术语行，
+    /// 绝不包含英文提示词模板本身，避免误把普通中文词“翻译”成英文。
+    fn source_context_for_fixes(req: &TranslateRequest) -> String {
+        let mut out = String::new();
+        for t in &req.context {
+            if !t.src.is_empty() {
+                out.push_str(&t.src);
+                out.push('\n');
+            }
+        }
+        if let Some(start) = req.system.find("<background>") {
+            let rest = &req.system[start + "<background>".len()..];
+            if let Some(end) = rest.find("</background>") {
+                out.push_str(&rest[..end]);
+                out.push('\n');
+            }
+        }
+        // 只取用户词表的「原词」侧（`→` 左侧），避免把 `莫拉 → Nova` 这类目标译法当成原文已出现的拉丁词；
+        // 也不纳入未确认的纪要猜测术语（`Names the notes guessed (not confirmed):`）。
+        const WORD_LIST_PREFIX: &str = "The user's word list (spellings to use):";
+        for line in req.system.lines() {
+            if let Some(rest) = line.strip_prefix(WORD_LIST_PREFIX) {
+                for item in rest.split(';') {
+                    let src_term = item.split('→').next().unwrap_or("").trim();
+                    if !src_term.is_empty() {
+                        out.push_str(src_term);
+                        out.push('\n');
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// 整句清洗（流式与非流式共用）：原始补全只 trim；翻译走 `clean_output`。
     ///
     /// `req.fixes` 时先按 `{translation, fixes}` 解析（票 10）：解析成功用 translation 清洗、
@@ -201,19 +253,21 @@ impl GenaiTranslator {
             return Ok((t.to_string(), Vec::new()));
         }
         if req.fixes {
+            let ctx = Self::source_context_for_fixes(req);
             if let Some((trans_part, fixes_part)) = raw.split_once(crate::fixes::FIXES_DELIMITER) {
                 let trans_part = trans_part.trim_end_matches(['\r', '\n']);
                 if crate::fixes::looks_like_markup(trans_part) {
                     return Err(TranslateError::new(TrKind::Bad).with_detail("reason=fixes_markup"));
                 }
                 let text = clean_output(trans_part, &req.text)?;
-                let fixes = crate::fixes::parse_fixes_json(fixes_part, &req.text);
+                let fixes =
+                    crate::fixes::parse_fixes_json_with_context(fixes_part, &req.text, &ctx);
                 return Ok((text, fixes));
             }
             let raw = crate::fixes::strip_trailing_partial_delimiter(raw);
             if let Some(p) = crate::fixes::parse_reply(raw, &req.text) {
                 if let Ok(text) = clean_output(&p.translation, &req.text) {
-                    return Ok((text, crate::fixes::decide_all(&p.edits)));
+                    return Ok((text, crate::fixes::decide_all_with_context(&p.edits, &ctx)));
                 }
             }
             if let Some(t) = crate::fixes::salvage_translation(raw) {
@@ -311,9 +365,7 @@ impl Translator for GenaiTranslator {
     ) -> BoxFuture<'a, Result<TranslateResponse, TranslateError>> {
         Box::pin(async move {
             let msgs = self.messages(req);
-            let opts = ChatOptions::default()
-                .with_temperature(0.2)
-                .with_max_tokens(req.max_tokens);
+            let opts = self.chat_options(req);
             let call = self
                 .client
                 .exec_chat(&self.model, ChatRequest::new(msgs), Some(&opts));
@@ -349,9 +401,7 @@ impl Translator for GenaiTranslator {
     ) -> BoxFuture<'a, Result<TranslateResponse, TranslateError>> {
         Box::pin(async move {
             let msgs = self.messages(req);
-            let chat_opts = ChatOptions::default()
-                .with_temperature(0.2)
-                .with_max_tokens(req.max_tokens);
+            let chat_opts = self.chat_options(req);
             let mut filter = req.fixes.then(|| FixesStreamFilter::new(sink));
             let whole = async {
                 let call = self.client.exec_chat_stream(
@@ -962,6 +1012,68 @@ data: [DONE]\n\n";
             r.fixes[1].action,
             crate::FixAction::Ask,
             "中文听成拉丁名只报告"
+        );
+    }
+
+    #[tokio::test]
+    async fn fixes_context_src_upgrades_known_latin_term_to_apply() {
+        let srv = MockServer::start().await;
+        let reply = "Our CI pipeline is very time-consuming and slow.\n<<<FIXES>>>\n{\"fixes\":[{\"from\":\"太空能\",\"to\":\"pipeline\",\"confidence\":0.92}]}";
+        mount(&srv, json_ok(&ok_body(reply))).await;
+        let t = tr(&format!("{}/v1", srv.uri()), 5);
+        let history = [crate::ContextTurn {
+            src: "我们的CI pipeline plan非常消耗时间，很慢。".into(),
+            dst: "Our CI pipeline plan is very time-consuming and slow.".into(),
+            speaker: None,
+        }];
+        let req = crate::prompt::build_request(
+            UtteranceId(2),
+            Chain::Speak,
+            Lang::new("zh"),
+            Lang::new("en"),
+            "我们的CI太空能非常耗时间而且很慢。",
+            None,
+            &history,
+            &crate::prompt::PromptOptions {
+                fixes: true,
+                ..Default::default()
+            },
+        );
+        let r = t.translate(&req).await.unwrap();
+        assert_eq!(r.text, "Our CI pipeline is very time-consuming and slow.");
+        assert_eq!(r.fixes.len(), 1);
+        assert_eq!(r.fixes[0].action, crate::FixAction::Apply);
+        assert_eq!(
+            crate::fixes::apply_fixes(&req.text, &r.fixes),
+            "我们的CI pipeline非常耗时间而且很慢。"
+        );
+    }
+
+    #[tokio::test]
+    async fn fixes_first_sentence_phonetic_chinese_to_latin_applies_without_history() {
+        let srv = MockServer::start().await;
+        let reply = "This CI takes a relatively long time to run. So that causes the whole pipeline to take a relatively long time too.\n<<<FIXES>>>\n{\"fixes\":[{\"from\":\"派拍那\",\"to\":\"pipeline\",\"confidence\":0.94}]}";
+        mount(&srv, json_ok(&ok_body(reply))).await;
+        let t = tr(&format!("{}/v1", srv.uri()), 5);
+        let req = crate::prompt::build_request(
+            UtteranceId(3),
+            Chain::Speak,
+            Lang::new("zh"),
+            Lang::new("en"),
+            "这个CI呀跑的时间比较长。所以导致整个派拍那消耗的时间也比较长。",
+            None,
+            &[],
+            &crate::prompt::PromptOptions {
+                fixes: true,
+                ..Default::default()
+            },
+        );
+        let r = t.translate(&req).await.unwrap();
+        assert_eq!(r.fixes.len(), 1);
+        assert_eq!(r.fixes[0].action, crate::FixAction::Apply);
+        assert_eq!(
+            crate::fixes::apply_fixes(&req.text, &r.fixes),
+            "这个CI呀跑的时间比较长。所以导致整个pipeline消耗的时间也比较长。"
         );
     }
 

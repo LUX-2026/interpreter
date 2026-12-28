@@ -22,6 +22,11 @@ use ptt_minutes::{
 };
 use ptt_platform::NetworkPath;
 use ptt_translate::budget::{BudgetGuard, Pricing};
+use ptt_translate::cloud_speech::{
+    probe_speech_sample, resolve_speech_profile_with_mode, AsrModeOverride, CloudSpeech,
+    CloudSpeechCapability, CloudSpeechError, CloudSpeechOutcome, CloudSpeechRequest,
+    CloudSpeechSink, GenaiCloudSpeech, NoCloudSpeechSink, NoopCloudSpeech, OffCloudSpeech,
+};
 use ptt_translate::completion::{CompletionFailure, RoutedCompleter};
 use ptt_translate::genai_backend::GenaiTranslator;
 use ptt_translate::local::{detect, LocalKind, LocalState, LocalStatus};
@@ -99,6 +104,42 @@ pub struct RoutedHub {
     events: Arc<LlmEventsSlot>,
     /// `translate.backlog.fast_model` 的运行时闸（L4 切换/恢复）。
     fast: Arc<FastModelGate>,
+}
+
+/// 可热替换的云端听音句柄：`LlmHub::build` 按当前主后端动态更新。
+pub struct SwappableCloudSpeech(RwLock<Arc<dyn CloudSpeech>>);
+
+impl SwappableCloudSpeech {
+    fn new() -> Self {
+        Self(RwLock::new(Arc::new(NoopCloudSpeech)))
+    }
+
+    fn set(&self, next: Arc<dyn CloudSpeech>) {
+        *self.0.write().unwrap_or_else(PoisonError::into_inner) = next;
+    }
+
+    fn inner(&self) -> Arc<dyn CloudSpeech> {
+        Arc::clone(&self.0.read().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+impl CloudSpeech for SwappableCloudSpeech {
+    fn capability(&self) -> CloudSpeechCapability {
+        self.inner().capability()
+    }
+
+    fn config_fingerprint(&self) -> u64 {
+        self.inner().config_fingerprint()
+    }
+
+    fn process<'a>(
+        &'a self,
+        req: &'a CloudSpeechRequest,
+        sink: &'a dyn CloudSpeechSink,
+    ) -> BoxFuture<'a, Result<CloudSpeechOutcome, CloudSpeechError>> {
+        let sp = self.inner();
+        Box::pin(async move { sp.process(req, sink).await })
+    }
 }
 
 /// 快速模型目标（配置元数据：后端名 + 模型名，不含任何文本）。
@@ -288,6 +329,17 @@ impl Translator for RoutedHub {
     }
 }
 
+/// 云端听音能力与实测摘要（设置页零额外计费查看，或手动点击“测试听音”后返回）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CloudAsrProbe {
+    pub state: &'static str,
+    pub protocol: &'static str,
+    pub asr_model: String,
+    pub live_tested: bool,
+    pub ms: Option<u64>,
+    pub code: Option<ErrorCode>,
+}
+
 /// “测试连接”的结果（不含 URL、响应体与密钥）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackendTest {
@@ -296,15 +348,17 @@ pub struct BackendTest {
     pub code: Option<ErrorCode>,
     /// 首段译文增量的实测毫秒数（N-1119，供能力报告“翻译接口响应”）；失败/超时为 `None`。
     pub first_token_ms: Option<u64>,
+    pub cloud_asr: Option<CloudAsrProbe>,
 }
 
 impl BackendTest {
-    fn failed(code: ErrorCode) -> Self {
+    fn failed(code: ErrorCode, cloud_asr: Option<CloudAsrProbe>) -> Self {
         Self {
             ok: false,
             ms: 0,
             code: Some(code),
             first_token_ms: None,
+            cloud_asr,
         }
     }
 }
@@ -367,6 +421,8 @@ pub struct LlmHub {
     fast: Arc<FastModelGate>,
     /// 每方向文字翻译路由（票 14）：每次配置快照更新，翻译请求逐句读取（切 scheme 下一句生效）。
     schemes: Arc<SchemeState>,
+    /// 发言云端文字方案的云端听音热替换句柄。
+    cloud_speech: Arc<SwappableCloudSpeech>,
 }
 
 /// 与路由器相关的配置片段：变了才重建（排除 minutes.enabled/interval_min/lang、translate.ctx_*、translate.use_background、llm.budget.*）。
@@ -434,6 +490,25 @@ fn api_key_of(cfg: &Config, backend: &str) -> Option<Secret> {
         .and_then(|k| k.as_str())
         .filter(|k| !k.trim().is_empty())
         .map(Secret::new)
+}
+
+fn asr_model_of(cfg: &Config, backend: &str) -> Option<String> {
+    cfg.get(ptt_core::cfg_keys::SECTION_LLM_BACKENDS)
+        .and_then(|b| b.get(backend))
+        .and_then(|b| b.get("asr_model"))
+        .and_then(|m| m.as_str())
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+        .map(str::to_owned)
+}
+
+fn asr_mode_of(cfg: &Config, backend: &str) -> AsrModeOverride {
+    let raw = cfg
+        .get(ptt_core::cfg_keys::SECTION_LLM_BACKENDS)
+        .and_then(|b| b.get(backend))
+        .and_then(|b| b.get("asr_mode"))
+        .and_then(|m| m.as_str());
+    AsrModeOverride::parse(raw)
 }
 
 fn is_backend_configured(cfg: &Config, specs: &[BackendSpec], name: &str) -> bool {
@@ -509,7 +584,16 @@ impl LlmHub {
             config_problem: Mutex::new(None),
             fast: Arc::new(FastModelGate::default()),
             schemes: Arc::new(SchemeState::default()),
+            cloud_speech: Arc::new(SwappableCloudSpeech::new()),
         })
+    }
+
+    pub fn cloud_speech(&self) -> Arc<dyn CloudSpeech> {
+        Arc::clone(&self.cloud_speech) as Arc<dyn CloudSpeech>
+    }
+
+    pub fn cloud_speech_capability(&self) -> CloudSpeechCapability {
+        self.cloud_speech.capability()
     }
 
     pub fn events(&self) -> Arc<LlmEventsSlot> {
@@ -834,6 +918,28 @@ impl LlmHub {
             return Built::Superseded;
         }
         *committed = gen;
+        let next_cloud_speech: Arc<dyn CloudSpeech> = translate_route
+            .and_then(|r| specs.iter().find(|s| s.name == r.primary))
+            .filter(|spec| spec.is_cloud())
+            .map(|spec| {
+                let key = api_key_of(cfg, &spec.name);
+                let asr_model = asr_model_of(cfg, &spec.name);
+                let asr_mode = asr_mode_of(cfg, &spec.name);
+                if asr_mode == AsrModeOverride::Off {
+                    return Arc::new(OffCloudSpeech) as Arc<dyn CloudSpeech>;
+                }
+                GenaiCloudSpeech::with_mode(
+                    spec,
+                    key.as_ref(),
+                    asr_model.as_deref(),
+                    asr_mode,
+                    tuning::translate_timeout(cfg),
+                )
+                .map(|sp| Arc::new(sp) as Arc<dyn CloudSpeech>)
+                .unwrap_or_else(|_| Arc::new(NoopCloudSpeech))
+            })
+            .unwrap_or_else(|| Arc::new(NoopCloudSpeech));
+        self.cloud_speech.set(next_cloud_speech);
         let usage: Arc<dyn ptt_translate::budget::UsageSink> = Arc::new(StoreUsageSink::new(
             Arc::clone(&self.store),
             Arc::clone(&self.session_marker),
@@ -1052,6 +1158,51 @@ impl LlmHub {
         self.wait_in_flight_rebuild();
     }
 
+    /// 零计费计算指定后端的云端听音静态能力摘要。
+    pub fn cloud_asr_status(&self, cfg: &Config, backend: &str) -> CloudAsrProbe {
+        let specs = tuning::backend_specs(cfg);
+        let Some(spec) = specs.iter().find(|s| s.name == backend && s.is_cloud()) else {
+            return CloudAsrProbe {
+                state: "unsupported",
+                protocol: "none",
+                asr_model: String::new(),
+                live_tested: false,
+                ms: None,
+                code: None,
+            };
+        };
+        let asr_mode = asr_mode_of(cfg, backend);
+        if asr_mode == AsrModeOverride::Off {
+            return CloudAsrProbe {
+                state: "off",
+                protocol: "none",
+                asr_model: String::new(),
+                live_tested: false,
+                ms: None,
+                code: None,
+            };
+        }
+        let asr_model = asr_model_of(cfg, backend);
+        match resolve_speech_profile_with_mode(spec, asr_model.as_deref(), asr_mode) {
+            Some(p) => CloudAsrProbe {
+                state: "ready",
+                protocol: p.protocol.kind_tag(),
+                asr_model: p.asr_model,
+                live_tested: false,
+                ms: None,
+                code: None,
+            },
+            None => CloudAsrProbe {
+                state: "unsupported",
+                protocol: "none",
+                asr_model: String::new(),
+                live_tested: false,
+                ms: None,
+                code: None,
+            },
+        }
+    }
+
     /// 设置页“测试连接”（`llm_test`）：用指定后端真翻一句固定样例句（不含用户内容）。
     /// 先把路由器同步到传入的最新配置（刚保存的 Key/地址立即生效，不等后台重建），再经路由器的单后端测试通道
     /// 发请求：不重试、不走熔断与主备状态、成功才写 usage。结果只含 ok/耗时/错误码，不带 URL、响应体与 Key。
@@ -1077,8 +1228,9 @@ impl LlmHub {
             }
         })
         .await;
+        let cloud_asr = Some(self.cloud_asr_status(cfg, backend));
         let Some(router) = self.router() else {
-            return BackendTest::failed(ErrorCode::TrUnconfigured);
+            return BackendTest::failed(ErrorCode::TrUnconfigured, cloud_asr);
         };
         let r = ptt_translate::conn_test::connection_test(
             "backend",
@@ -1094,6 +1246,125 @@ impl LlmHub {
             ms: r.elapsed_ms,
             code: r.code,
             first_token_ms: r.first_token_ms,
+            cloud_asr,
+        }
+    }
+
+    /// 设置页手动触发“测试听音”：用合成短音频实测云端听音接口的权限、额度与模型可用性（绝不在弹窗打开时自动调用）。
+    pub async fn test_audio_backend(
+        self: &Arc<Self>,
+        cfg: &Config,
+        backend: &str,
+    ) -> CloudAsrProbe {
+        let static_probe = self.cloud_asr_status(cfg, backend);
+        if static_probe.state != "ready" {
+            return static_probe;
+        }
+        let specs = tuning::backend_specs(cfg);
+        let Some(spec) = specs.iter().find(|s| s.name == backend && s.is_cloud()) else {
+            return static_probe;
+        };
+        let key = api_key_of(cfg, backend);
+        let asr_model = asr_model_of(cfg, backend);
+        let asr_mode = asr_mode_of(cfg, backend);
+        let timeout_ms = u64::try_from(tuning::translate_timeout(cfg).as_millis())
+            .unwrap_or(12_000)
+            .clamp(8_000, 15_000);
+        let sp = match GenaiCloudSpeech::with_mode(
+            spec,
+            key.as_ref(),
+            asr_model.as_deref(),
+            asr_mode,
+            std::time::Duration::from_millis(timeout_ms),
+        ) {
+            Ok(sp) => sp,
+            Err(e) => {
+                return CloudAsrProbe {
+                    state: "failed",
+                    protocol: static_probe.protocol,
+                    asr_model: static_probe.asr_model,
+                    live_tested: true,
+                    ms: Some(0),
+                    code: Some(e.code()),
+                };
+            }
+        };
+
+        let req = CloudSpeechRequest {
+            id: ptt_core::UtteranceId(0),
+            pcm: probe_speech_sample(),
+            src_lang: ptt_core::Lang::new("zh"),
+            dst_lang: ptt_core::Lang::new("en"),
+            hotwords: Vec::new(),
+            context: Vec::new(),
+            background: None,
+            today: None,
+            max_tokens: 128,
+        };
+        let t0 = std::time::Instant::now();
+        let res = tokio::time::timeout(
+            std::time::Duration::from_millis(timeout_ms),
+            sp.process(&req, &NoCloudSpeechSink),
+        )
+        .await;
+        let elapsed = u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX);
+        match res {
+            Ok(Ok(_)) => CloudAsrProbe {
+                state: "ready",
+                protocol: static_probe.protocol,
+                asr_model: static_probe.asr_model,
+                live_tested: true,
+                ms: Some(elapsed),
+                code: None,
+            },
+            Ok(Err(CloudSpeechError::Unsupported)) => CloudAsrProbe {
+                state: "unsupported",
+                protocol: static_probe.protocol,
+                asr_model: static_probe.asr_model,
+                live_tested: true,
+                ms: Some(elapsed),
+                code: None,
+            },
+            Ok(Err(CloudSpeechError::AuthOrQuota(e))) => CloudAsrProbe {
+                state: "failed",
+                protocol: static_probe.protocol,
+                asr_model: static_probe.asr_model,
+                live_tested: true,
+                ms: Some(elapsed),
+                code: Some(e.code()),
+            },
+            Ok(Err(CloudSpeechError::Transient(e))) => {
+                // 纯合成正弦音无真实人声，1-Hop 模型若返回 200 无词仅触发分隔符检查，说明权限/模型/上传均正常
+                let benign_probe_reply = e.detail.as_deref().is_some_and(|d| {
+                    d.contains("missing_src_delim")
+                        || d.contains("missing_trans_delim")
+                        || d.contains("empty_src")
+                });
+                CloudAsrProbe {
+                    state: if benign_probe_reply {
+                        "ready"
+                    } else {
+                        "failed"
+                    },
+                    protocol: static_probe.protocol,
+                    asr_model: static_probe.asr_model,
+                    live_tested: true,
+                    ms: Some(elapsed),
+                    code: if benign_probe_reply {
+                        None
+                    } else {
+                        Some(e.code())
+                    },
+                }
+            }
+            Err(_) => CloudAsrProbe {
+                state: "failed",
+                protocol: static_probe.protocol,
+                asr_model: static_probe.asr_model,
+                live_tested: true,
+                ms: Some(elapsed),
+                code: Some(ErrorCode::TrTimeout),
+            },
         }
     }
 

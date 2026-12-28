@@ -591,9 +591,9 @@ fn speak_cfg_distinguishes_scheme_and_live_vad_defaults() {
     let cd = SpeakCfg::from_config(&d);
     assert_eq!(cd.scheme, SpeakScheme::Local);
     assert!(!cd.is_cloud());
-    // 默认未覆盖 listen.vad.* 时，live 切句器采用更敏捷的 0.25s / 200ms。
-    assert!((cd.vad.min_silence_s - 0.25).abs() < 1e-6);
-    assert_eq!(cd.vad.end_grace_ms, 200);
+    // 默认未覆盖 listen.vad.* 时，live 切句器采用均衡的 0.45s / 300ms（兼顾敏捷与自然换气不断句）。
+    assert!((cd.vad.min_silence_s - 0.45).abs() < 1e-6);
+    assert_eq!(cd.vad.end_grace_ms, 300);
 
     let text_cfg = ptt_core::Config::from_value(serde_json::json!({
         "link": {"speak": {"scheme": "text"}}

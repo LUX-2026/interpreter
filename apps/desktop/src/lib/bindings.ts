@@ -231,6 +231,8 @@ export const commands = {
 	 *  失败不是命令级错误：返回 `ok=false` + 标准错误（`E_TR_AUTH` 等，不含 URL/响应体/Key）。
 	 */
 	llmTest: (backend: string) => typedError<LlmTestResult, AppErrorDto>(__TAURI_INVOKE("llm_test", { backend })),
+	/**  设置页手动触发“测试听音”：发送约 0.9s 探测音验证音频接口/模型/权限（零自动触发，由用户主动点击）。 */
+	llmAudioTest: (backend: string) => typedError<CloudAsrStatusDto, AppErrorDto>(__TAURI_INVOKE("llm_audio_test", { backend })),
 	/**  云端音到音连通性测试：验证凭据与模型配置并完成一次 Live WebSocket 握手（8 秒超时）。 */
 	cloudTest: (draft: CloudTestDraftDto | null) => typedError<CloudTestResultDto, AppErrorDto>(__TAURI_INVOKE("cloud_test", { draft })),
 	/**  实时拉取 Gemini Live 支持的模型（`bidiGenerateContent`）与预置音色列表。 */
@@ -919,6 +921,22 @@ export type CheckItem = {
 	/**  白话说明：依据/原因/要做的一步。 */
 	message: string,
 	fix: SelftestAction | null,
+};
+
+/**
+ *  `llm_test` 结果（设置页“测试连接”）：成功给耗时，失败给标准错误（不含 URL/响应体/Key，`detail` 恒空）。
+ *  云端听音能力与实测结果（`LlmTestResult.cloud_asr` 与 `llm_audio_test` 共用）。
+ */
+export type CloudAsrStatusDto = {
+	/**  `ready`（就绪/实测通过）、`off`（设为仅本机听写）、`unsupported`（接口或模型不支持）、`failed`（权限/配额/连接异常）。 */
+	state: string,
+	/**  `transcriptions` / `chat_audio` / `direct_audio` / `none` */
+	protocol: string,
+	/**  将使用的云端音频模型名（无需填模型如 DeepSeek 时为空串）。 */
+	asr_model: string,
+	live_tested: boolean,
+	ms: number | null,
+	error: AppErrorDto | null,
 };
 
 /**  云端实时方案可用性（票 05）：按服务商 ID 映射返回，供首页 / 面板灰显与原因说明。 */
@@ -1783,6 +1801,7 @@ export type LlmTestResult = {
 	/**  从发请求到得到结果的毫秒数。 */
 	ms: number,
 	error: AppErrorDto | null,
+	cloud_asr: CloudAsrStatusDto | null,
 };
 
 /**  `local_llm_probe` 结果：只检测与引导，不下载。 */

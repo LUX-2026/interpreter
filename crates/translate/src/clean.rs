@@ -94,7 +94,7 @@ pub fn clean_output(raw: &str, src: &str) -> Result<String, TranslateError> {
     if !out.chars().any(|c| c.is_alphanumeric()) && src.chars().any(|c| c.is_alphanumeric()) {
         return Err(bad("no content"));
     }
-    if out.chars().count() > src.chars().count().max(1) * 4 + 16 {
+    if out.chars().count() > src.chars().count().max(1) * 6 + 32 {
         return Err(bad("too long"));
     }
     if LEAK_MARKERS.iter().any(|m| out.contains(m)) && !src.contains("<src>") {

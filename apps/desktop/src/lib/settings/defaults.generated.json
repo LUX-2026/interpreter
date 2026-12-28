@@ -242,6 +242,7 @@
     "auto_send_guard": true,
     "backtranslate": false,
     "chunked_send": true,
+    "cloud_asr": true,
     "confirm": true,
     "confirm_timeout_s": null,
     "context_turns": 8,

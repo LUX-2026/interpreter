@@ -97,6 +97,7 @@ pub const SPEAK_DISCLOSURE_TEXT: &str = "speak.disclosure_text";
 pub const SPEAK_PHRASES: &str = "speak.phrases";
 pub const SPEAK_CHUNKED_SEND: &str = "speak.chunked_send";
 pub const SPEAK_INCREMENTAL_ASR: &str = "speak.incremental_asr";
+pub const SPEAK_CLOUD_ASR: &str = "speak.cloud_asr";
 pub const SPEAK_BACKTRANSLATE: &str = "speak.backtranslate";
 
 // ─── devices ───

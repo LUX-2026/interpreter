@@ -163,10 +163,18 @@ impl Turn {
 /// 豆包 AST 2.0 的唯一句边界是 `*End`（`*Response` 只是一片），不得借用 Gemini 规则。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SentenceDialect {
-    /// Gemini：服务端回合事件 + 句末标点 + 静音兜底。
+    /// Gemini Translate：无 `turnComplete`，依赖句末标点 + 静音兜底。
     Gemini,
+    /// Gemini 通用 Live：服务端会发 `turnComplete`，不提前凭句中标点切句，仅保留静音兜底与译音归属。
+    GeminiLive,
     /// 豆包：只有 `*End` 定稿。`translation_lane=false` 表示 s2t——只有原文路会到 `*End`。
     Doubao { translation_lane: bool },
+}
+
+impl SentenceDialect {
+    pub fn is_gemini(self) -> bool {
+        matches!(self, Self::Gemini | Self::GeminiLive)
+    }
 }
 
 /// 打断后的恢复现场：被打断回合的 origin 与已推送文本，窗口内续推要接回它（卡 20）。
@@ -480,7 +488,7 @@ impl Assembler {
     /// 静音心跳（纯判句版本，保留给不持时钟的调用方/单测）。
     /// 只有 Gemini 方言有静音兜底；豆包方言一律空（唯一句边界是 `*End`）。
     pub fn finalize_if_idle(&mut self, since_last_text_ms: u64) -> Vec<Update> {
-        if self.dialect == SentenceDialect::Gemini && since_last_text_ms >= IDLE_FINALIZE_MS {
+        if self.dialect.is_gemini() && since_last_text_ms >= IDLE_FINALIZE_MS {
             self.turn_complete()
         } else {
             Vec::new()
