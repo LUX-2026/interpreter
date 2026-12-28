@@ -86,7 +86,7 @@ function fake(initial: ConfigView = defaults(), over: Partial<AiServices> = {}) 
       real = merge(real, strip(p) as Record<string, unknown>);
       return mask(real) as ConfigView;
     }),
-    testBackend: vi.fn<AiServices['testBackend']>(async () => ({ ok: true, ms: 912, error: null })),
+    testBackend: vi.fn<AiServices['testBackend']>(async () => ({ ok: true, ms: 912, error: null, cloud_asr: null })),
     listModels: vi.fn<AiServices['listModels']>(async () => ({ state: 'empty', models: [], hint: '' })),
     probeLocal: vi.fn<AiServices['probeLocal']>(
       async () => ({ reachable: true, state: 'ready', models: [{ name: 'qwen3:4b', size_b: 4, load: 'loaded' }], hint: '本地模型已就绪' }),

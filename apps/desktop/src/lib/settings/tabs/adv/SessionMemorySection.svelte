@@ -81,6 +81,8 @@
     if (none) opts.unshift({ value: 'none', label: t('settings.tr.tasks.none') });
     return opts;
   }
+  const bgUseOn = $derived(flag('llm.tasks.translate.use_background', true));
+  const minutesEnabled = $derived(flag('llm.tasks.minutes.enabled', false));
   const followingLine = $derived(tf('settings.tr.tasks.following', { backend: providerName(translatePrimary(view)) || '—' }));
 
   // ---- 会议背景固定段 ----
@@ -137,7 +139,7 @@
   <div class="border-t border-[var(--line)] pt-2">
     <SettingRow
       title={t('settings.tr.minutes.interval')}
-      description={t('settings.tr.minutes.interval_desc')}
+      description={!minutesEnabled ? t('settings.tr.minutes.off_hint') : t('settings.tr.minutes.interval_desc')}
       testid="set-adv-memory-minutes-interval"
       path="llm.tasks.minutes.interval_min"
     >
@@ -227,8 +229,24 @@
     </SettingRow>
 
     <SettingRow
+      title={t('settings.tr.bg.use.row')}
+      description={t('settings.tr.bg.use.desc')}
+      help={t('settings.tr.bg.use.note')}
+      testid="set-adv-memory-bg-use"
+      path="llm.tasks.translate.use_background"
+    >
+      <Switch
+        label={t('settings.tr.bg.use.row')}
+        checked={bgUseOn}
+        controlled
+        disabled={disabled}
+        data-testid="set-adv-memory-bg-use-switch"
+        onchange={(v) => void patch('llm.tasks.translate.use_background', v, 'set-adv-memory-bg-use')}
+      />
+    </SettingRow>
+    <SettingRow
       title={t('settings.tr.bg.fixed.row')}
-      description={t('settings.tr.bg.fixed.desc')}
+      description={!bgUseOn ? t('settings.tr.bg.fixed.disabled_desc') : t('settings.tr.bg.fixed.desc')}
       capPill={bgCapPill}
       testid="set-adv-memory-bg-fixed"
       path="background.fixed"
@@ -240,7 +258,7 @@
           rows={2}
           maxlength={fixedMax}
           placeholder={t('settings.tr.bg.fixed.placeholder')}
-          disabled={disabled}
+          disabled={disabled || !bgUseOn}
           value={fixedDraft ?? fixedText}
           data-testid="set-adv-memory-bg-fixed-input"
           oninput={(e) => (fixedDraft = e.currentTarget.value)}
@@ -250,24 +268,7 @@
       </div>
     </SettingRow>
     <SettingRow
-      title={t('settings.tr.bg.use.row')}
-      description={t('settings.tr.bg.use.desc')}
-      testid="set-adv-memory-bg-use"
-      path="llm.tasks.translate.use_background"
-    >
-      <Switch
-        label={t('settings.tr.bg.use.row')}
-        checked={flag('llm.tasks.translate.use_background', true)}
-        controlled
-        disabled={disabled}
-        data-testid="set-adv-memory-bg-use-switch"
-        onchange={(v) => void patch('llm.tasks.translate.use_background', v, 'set-adv-memory-bg-use')}
-      />
-      <span class="text-small" style="color: var(--ink-2)" data-testid="set-adv-memory-bg-use-note">{t('settings.tr.bg.use.note')}</span>
-    </SettingRow>
-    <SettingRow
       title={t('settings.tr.ctx.row')}
-      description={t('settings.tr.ctx.desc')}
       testid="set-adv-memory-ctx"
       path="llm.tasks.translate.ctx_turns,llm.tasks.translate.ctx_max_chars"
     >

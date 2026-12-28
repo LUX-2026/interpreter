@@ -120,6 +120,19 @@ describe('privacy 数据去向', () => {
     expect(screen.getByTestId('privacy-audio')).toHaveTextContent('尚未确认授权，音频暂不上传');
     expect(screen.getByTestId('privacy-realtime-listen')).toHaveTextContent('未确认授权，暂不上传');
   });
+  it('发言走云端文字且开启云端听音时，真实显示发言音频去向', () => {
+    const r = report({
+      audio_leaves_device: true,
+      summary: 'audio_and_text_to_cloud',
+      cloud_hosts: ['api.deepseek.com'],
+      realtime: {
+        audio_leaves_device: true,
+        listen: { scheme: 'local', active: false, provider: null, host: null, consent: false },
+        speak: { scheme: 'local', active: false, provider: null, host: null, consent: false },
+      },
+    });
+    expect(audioStatusText(r)).toBe('发言已开启云端听音，发言音频将发往：api.deepseek.com。');
+  });
 });
 
 describe('privacy 音频状态三态（不假承诺）', () => {

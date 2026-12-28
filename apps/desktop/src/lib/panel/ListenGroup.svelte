@@ -244,7 +244,13 @@
 
   {#if confirmTranslateOff}
     <div class="confirm" data-testid="panel-translate-confirm" role="alertdialog" aria-label={t('overlay.switch.confirm')}>
-      <span>{t('overlay.switch.confirm')}</span>
+      <span>
+        {on && minutesOn
+          ? t('overlay.switch.confirm_both')
+          : minutesOn
+            ? t('overlay.switch.confirm_minutes')
+            : t('overlay.switch.confirm')}
+      </span>
       <button type="button" class="link panel-link" data-testid="panel-translate-confirm-all" onclick={turnOffAll}>
         {t('overlay.switch.confirm_all')}
       </button>

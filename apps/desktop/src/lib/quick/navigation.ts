@@ -41,7 +41,7 @@ export interface MainRoute {
 
 const isAdvSection = (s: string): s is AdvSection => (ADV_SECTIONS as readonly string[]).includes(s);
 const isAdvPage = (s: string): boolean => s === 'adv' || s === 'advanced';
-const PAGE_SECTIONS = new Set(['more', 'lang-pack', 'link-cloud', 'language', 'subtitle']);
+const PAGE_SECTIONS = new Set(['more', 'lang-pack', 'link-text', 'link-cloud', 'language', 'subtitle']);
 
 const route = (page: MainPageId, over: Partial<MainRoute> = {}): MainRoute => ({
   page,
@@ -154,8 +154,8 @@ export function parseRoute(payload: unknown): MainRoute | null {
     if (second === undefined) {
       const modalParam = (params.get('modal') ?? '').trim();
       const section = params.get('section')?.trim() ?? null;
-      if (modalParam === 'adv' && section === 'link-cloud') {
-        return route('settings', { section: 'link-cloud', focus });
+      if (modalParam === 'adv' && (section === 'link-cloud' || section === 'link-text')) {
+        return route('settings', { section, focus });
       }
       if (isSettingsModal(modalParam)) {
         return route('settings', {

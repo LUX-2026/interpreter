@@ -17,6 +17,7 @@
   let failure = $state<string | null>(null);
   let licensesFailure = $state<string | null>(null);
   let packPlan = $state<PackPlanDto | null>(null);
+  let packLoading = $state(true);
 
   async function loadInfo(): Promise<void> {
     infoLoading = true;
@@ -33,11 +34,14 @@
   onMount(() => {
     void loadInfo();
     void (async () => {
+      packLoading = true;
       try {
         packPlan = await services.packPlan();
       } catch {
         // 读不到包/计划时显示“未知”，不挡关于页其余内容。
         packPlan = null;
+      } finally {
+        packLoading = false;
       }
     })();
   });
@@ -79,7 +83,7 @@
     <p class="m-0">{t('settings.sub.about.privacy_text')}</p>
   </div>
 
-  <PackPlanFacts plan={packPlan} testid="about-pack-plan" />
+  <PackPlanFacts plan={packPlan} loading={packLoading} testid="about-pack-plan" />
 
   <div class="flex flex-col items-start gap-2" data-testid="about-licenses-row">
     <Button variant="secondary" size="sm" onclick={() => void openLicenses()} data-testid="about-licenses">

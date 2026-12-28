@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t, tf } from '$lib/i18n';
   import Button from '$lib/components/Button.svelte';
+  import InlineConfirm from '$lib/components/InlineConfirm.svelte';
   import { Input } from '$lib/components/ui/input';
   import { checkPhrase, displayName, friendlyMessage, hotkeyLabel, phraseRejectMessage, statusText } from './logic';
   import type { CacheStatus, Phrase } from './types';
@@ -31,6 +32,7 @@
   let note = $state<string | null>(null);
   let busy = $state(false);
   let editing = $state<string | null>(null);
+  let removingId = $state<string | null>(null);
   let draftLabel = $state('');
   let draftText = $state('');
   let newLabel = $state('');
@@ -140,16 +142,31 @@
               <Button size="sm" variant="ghost" data-testid="phrase-edit-{p.id}" disabled={busy} onclick={() => startEdit(p)}>
                 {t('quick.phrases.edit')}
               </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                data-testid="phrase-remove-{p.id}"
-                disabled={busy}
-                onclick={() => act(onRemove && (() => onRemove(p.id)))}
-              >
-                {t('quick.phrases.remove')}
-              </Button>
+              {#if removingId !== p.id}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  data-testid="phrase-remove-{p.id}"
+                  disabled={busy}
+                  onclick={() => (removingId = p.id)}
+                >
+                  {t('quick.phrases.remove')}
+                </Button>
+              {/if}
             </div>
+            {#if removingId === p.id}
+              <InlineConfirm
+                prompt={t('quick.phrases.remove_confirm')}
+                confirmLabel={t('quick.phrases.remove')}
+                cancelLabel={t('quick.phrases.cancel')}
+                danger
+                onconfirm={() => {
+                  removingId = null;
+                  void act(onRemove && (() => onRemove(p.id)));
+                }}
+                oncancel={() => (removingId = null)}
+              />
+            {/if}
             <span class="text-small" style="color: var(--ink-2)" data-testid="phrase-status-{p.id}"
               >{statusText(statusOf(p.id))}</span
             >

@@ -78,6 +78,8 @@
   let pending = $state<{ provider: Provider; scheme: Scheme | null } | null>(null);
   // 点过云端口但当前服务商不可用：即便还没选云端，也要就地展开服务商与原因（不给死灰点）。
   let showUnavailable = $state(false);
+  // 点过云端音到音但仅需确认同意书（服务本身可用）：给出明确告知提示与去确认入口。
+  let showConsentNeeded = $state(false);
   // 点过云端文字但文字翻译后端未配置：提示去设置，不写配置、不阻塞切回 local。
   let showTextUnavailable = $state(false);
   // 受控显示：确认前不把「云端」乐观选中；父级配置真的变了才跟随。
@@ -140,6 +142,9 @@
     if (showUnavailable && cloudAvailable && agree) {
       showUnavailable = false;
     }
+    if (showConsentNeeded && agree) {
+      showConsentNeeded = false;
+    }
   });
 
   // 票 10：link.* 热切换——会话中也可就地切，后端按句边界收尾（在途句明确取消/定稿），说明行写「下一句生效」。
@@ -148,6 +153,7 @@
       // 纯本地永远不拦截：清掉未配置提示并切回 local。
       pending = null;
       showUnavailable = false;
+      showConsentNeeded = false;
       showTextUnavailable = false;
       onScheme('local');
       return;
@@ -155,6 +161,7 @@
     if (next === 'text') {
       pending = null;
       showUnavailable = false;
+      showConsentNeeded = false;
       if (!isCloudTextConfigured(config)) {
         showTextUnavailable = true;
         return;
@@ -164,6 +171,7 @@
       return;
     }
     showTextUnavailable = false;
+    showConsentNeeded = false;
     if (!cloudAvailable) {
       // 云端口永不置灰：点它不写配置，只展开原因 +「去配置」。
       pending = null;
@@ -172,9 +180,9 @@
     }
     if (!agree) {
       if (compact) {
-        // 面板 compact 不展开 ConsentCard，提示去设置确认/配置，不阻塞切回 local/text。
+        // 面板 compact 不展开 ConsentCard，提示去设置确认告知，不误报「未配置」。
         pending = null;
-        showUnavailable = true;
+        showConsentNeeded = true;
         return;
       }
       pending = { provider, scheme: 'cloud' };
@@ -232,6 +240,14 @@
             {t('common.retry')}
           </button>
         {/if}
+      </p>
+    {:else if showConsentNeeded}
+      <p class="note compact-unconfigured" data-testid={`scheme-${direction}-compact-consent`}>
+        <span>{t('settings.v3.dialog.consent_required')}</span>
+        <span aria-hidden="true">·</span>
+        <button type="button" class="link" data-testid={`scheme-${direction}-configure`} onclick={() => onConfigure('cloud')}>
+          {t('scheme.consent.go')}
+        </button>
       </p>
     {:else if showUnavailable || showTextUnavailable}
       <p class="note compact-unconfigured" data-testid={`scheme-${direction}-compact-unconfigured`}>

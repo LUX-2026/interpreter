@@ -191,7 +191,7 @@
   <p class="m-0 flex items-center gap-1 text-body text-[var(--ink-2)]" data-testid="scenes-intro">{t('settings.scenes.intro')}<HelpTip text={t('settings.scenes.intro.tip')} testid="scenes-intro-tip" /></p>
 
   <Card title={t('settings.preset.label')} description={t('settings.preset.short')}>
-    <PresetBar config={config} disabled={config === null} onApply={(id) => presetServices.applyPreset(id)} onApplied={(next) => (config = next)} />
+    <PresetBar config={config} disabled={config === null} onApply={(id) => presetServices.applyPreset(id)} onApplied={(next) => { config = next; void load(); }} />
   </Card>
 
   {#if loadFailed}

@@ -112,8 +112,11 @@ describe('P1-4：性能两键标注下一场会议生效', () => {
   it('性能行 applies=session 并声明两键 path', () => {
     mount(cfg());
     const row = screen.getByTestId('set-more-perf');
-    expect(row).toHaveAttribute('data-setting-path', 'perf.asr_share,perf.idle_unload_min');
+    expect(row).toHaveAttribute('data-setting-path', 'perf.asr_share');
     expect(screen.getByTestId('applies-set-more-perf')).toHaveTextContent('下一场会议生效');
+    const idleRow = screen.getByTestId('set-more-perf-idle');
+    expect(idleRow).toHaveAttribute('data-setting-path', 'perf.idle_unload_min');
+    expect(screen.getByTestId('applies-set-more-perf-idle')).toHaveTextContent('下一场会议生效');
   });
 });
 
@@ -127,9 +130,9 @@ describe('票 23：更多 · 公用朗读与播放小节', () => {
     const thumb = within(row).getByRole('slider');
     await fireEvent.keyDown(thumb, { key: 'ArrowRight' });
     await waitFor(() => expect(patch).toHaveBeenCalledWith('listen.voice_volume', 1.05, 'set-voice-volume'));
-    expect(screen.queryByTestId('set-voice-zh')).toBeNull();
-    expect(screen.queryByTestId('set-voice-speed')).toBeNull();
-    expect(screen.queryByTestId('set-more-response-speed')).toBeNull();
+    expect(within(section).getByTestId('set-voice-zh')).toBeInTheDocument();
+    expect(within(section).getByTestId('set-voice-speed')).toBeInTheDocument();
+    expect(within(screen.getByTestId('set-more-devices-advanced')).getByTestId('set-more-response-speed')).toBeInTheDocument();
   });
 
   it('追赶倍率：合法值失焦写 voice.catchup.max_rate', async () => {

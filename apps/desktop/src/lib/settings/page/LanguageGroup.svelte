@@ -62,7 +62,6 @@
     onRecheckCloud,
     section = null,
     onNavigate = undefined,
-    modelsEpoch = 0,
   }: {
     view: ConfigView | null;
     ready: boolean;
@@ -77,7 +76,6 @@
     /** 默认页锚点（票 19 PACK 深链）：`lang-pack` = 打开纯本地弹框并定位语言包行。 */
     section?: string | null;
     onNavigate?: (route: string) => void;
-    modelsEpoch?: number;
   } = $props();
 
   const disabled = $derived(!ready);
@@ -141,6 +139,23 @@
   );
   const listenMethod = $derived(methodOf(view, 'listen'));
   const speakMethod = $derived(methodOf(view, 'speak'));
+  const textOverview = $derived(textDraft(view));
+  const listenDirKey = $derived(
+    listenMethod === 'cloud'
+      ? 'settings.v3.dir.listen.s2s'
+      : listenMethod === 'text'
+        ? 'settings.v3.dir.listen.text'
+        : 'settings.v3.dir.listen.local',
+  );
+  const speakDirKey = $derived(
+    speakMethod === 'cloud'
+      ? 'settings.v3.dir.speak.s2s'
+      : speakMethod === 'text'
+        ? textOverview.speakCloudAsr && textOverview.asrMode !== 'off'
+          ? 'settings.v3.dir.speak.text_cloud_asr'
+          : 'settings.v3.dir.speak.text_local_asr'
+        : 'settings.v3.dir.speak.local',
+  );
   const anyLocal = $derived(listenMethod === 'local' || speakMethod === 'local');
   const textPrimaryId = $derived(getString(view, 'llm.tasks.translate.primary'));
   const textPrimaryLocal = $derived(backends(view).some((b) => b.id === textPrimaryId && b.local));
@@ -190,6 +205,21 @@
       el.classList.add('settings-section-hl');
       setTimeout(() => el.classList.remove('settings-section-hl'), 1200);
     })();
+  });
+
+  // `settings?section=link-text`：直接打开云端模型配置弹框。
+  let textSeen = '';
+  $effect(() => {
+    const id = section;
+    if (id !== 'link-text') {
+      textSeen = '';
+      return;
+    }
+    if (!ready) return;
+    if (textSeen === id) return;
+    textSeen = id;
+    textError = null;
+    textOpen = true;
   });
 
   // `settings?section=link-cloud`：直接打开云端音到音配置弹框（关闭或离开 section 后重置，支持二次跳转打开）。
@@ -319,8 +349,8 @@
     return saves?.map[rowId]?.reason ?? t('common.not_ready');
   }
 
-  async function saveLocal(draft: LocalConfigDraft): Promise<void> {
-    if (localSaving) return;
+  async function saveLocal(draft: LocalConfigDraft, close = true): Promise<boolean> {
+    if (localSaving) return false;
     localSaving = true;
     localError = null;
     try {
@@ -329,11 +359,16 @@
       const ok = await patch(p.path, p.value, rowId);
       if (ok === false) {
         localError = failReason(rowId);
-        return;
+        return false;
       }
-      localOpen = false;
+      if (close) {
+        localOpen = false;
+        applyHint = listenMethod !== 'local' || speakMethod !== 'local' ? 'local' : null;
+      }
+      return true;
     } catch {
       localError = t('common.not_ready');
+      return false;
     } finally {
       localSaving = false;
     }
@@ -350,6 +385,14 @@
       if (ok === false) {
         textError = failReason(rowId);
         return false;
+      }
+      const prevCloudAsr = getPath(view, 'speak.cloud_asr') !== false;
+      if (draft.speakCloudAsr !== prevCloudAsr) {
+        const okAsr = await patch('speak.cloud_asr', draft.speakCloudAsr, rowId);
+        if (okAsr === false) {
+          textError = failReason(rowId);
+          return false;
+        }
       }
       if (close) {
         textOpen = false;
@@ -426,7 +469,7 @@
 </script>
 
 <SettingsGroupSection title={t('settings.v3.group.language')} testid="settings-group-language" id="sec-language">
-  <SettingRow title={t('settings.v3.row.mine')} testid="set-lang-mine" path="lang.mine" applies="next">
+  <SettingRow title={t('settings.v3.row.mine')} testid="set-lang-mine" path="lang.mine">
     <SelectField
       class="w-40"
       aria-label={t('settings.v3.row.mine')}
@@ -438,7 +481,7 @@
     />
   </SettingRow>
 
-  <SettingRow title={t('settings.v3.row.peer')} testid="set-lang-peer" path="lang.peer,lang.per_sentence" applies="next">
+  <SettingRow title={t('settings.v3.row.peer')} testid="set-lang-peer" path="lang.peer,lang.per_sentence">
     <SelectField
       class="w-40"
       aria-label={t('settings.v3.row.peer')}
@@ -474,6 +517,9 @@
     <!-- 票 10：link.* 热切，保存后立即按新 scheme 重建对应链路；会话中切换在下一句生效。 -->
     <SettingRow title={t('settings.v3.methods.listen')} testid="set-lang-method-listen" path="link.listen.scheme" applies="next">
       {#snippet descriptionSnippet()}
+        <span class="text-small" style="color: var(--ink-2)" data-testid="set-lang-method-listen-mechanism">
+          {t(listenDirKey)}
+        </span>
         {#if view !== null && dotState(listenMethod) === 'unconfigured'}
           <!-- P2-16/17：文字用 ink-2，警告语义交给行首状态点；文案补对象，和上方 cloud unknown 行区分。 -->
           <span class="unconfigured-note" data-testid="set-lang-method-listen-warning">
@@ -494,6 +540,9 @@
 
     <SettingRow title={t('settings.v3.methods.speak')} testid="set-lang-method-speak" path="link.speak.scheme" applies="next">
       {#snippet descriptionSnippet()}
+        <span class="text-small" style="color: var(--ink-2)" data-testid="set-lang-method-speak-mechanism">
+          {t(speakDirKey)}
+        </span>
         {#if view !== null && dotState(speakMethod) === 'unconfigured'}
           <span class="unconfigured-note" data-testid="set-lang-method-speak-warning">
             <span class="warn-dot" aria-hidden="true" data-testid="set-lang-method-speak-warning-dot"></span>
@@ -629,16 +678,14 @@
   bind:open={localOpen}
   initial={localInit}
   view={view}
-  {ready}
-  {patch}
-  {modelsEpoch}
   {services}
   langPair={pair}
   saving={localSaving}
   saveError={localError}
   locked={localLocked}
   onOpenModels={onNavigate ? () => { localOpen = false; localError = null; onNavigate('settings?modal=models'); } : undefined}
-  onsave={saveLocal}
+  onsave={(d) => void saveLocal(d, true)}
+  onautosave={(d) => saveLocal(d, false)}
   onclose={() => (localError = null)}
 />
 <CloudTextConfigDialog
@@ -652,7 +699,10 @@
   locked={textLocked}
   onsave={(d) => void saveText(d, true)}
   onautosave={(d) => saveText(d, false)}
-  onclose={() => (textError = null)}
+  onclose={() => {
+    textError = null;
+    textSeen = '';
+  }}
 />
 <CloudS2SDialog
   bind:open={cloudOpen}

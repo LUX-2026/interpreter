@@ -469,9 +469,6 @@
                     <span class="text-small tabular-nums" style="color: var(--ink-2)" data-testid="terms-count-{table.id}"
                       >{countText(table)}</span
                     >
-                    <span class="text-small" style="color: var(--ink-2)" data-testid="terms-state-{table.id}"
-                      >{table.on ? t('settings.sub.terms.enabled') : t('settings.sub.terms.disabled')}</span
-                    >
                     <Switch
                       checked={table.on}
                       controlled

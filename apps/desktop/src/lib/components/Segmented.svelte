@@ -19,6 +19,7 @@
     label,
     controlled = false,
     allowDeselect = false,
+    disabled = false,
     onchange,
     ondisabled,
     ...rest
@@ -31,6 +32,7 @@
     controlled?: boolean;
     /** 允许再次点击已选项以取消选择（`onchange` 收到空串）。 */
     allowDeselect?: boolean;
+    disabled?: boolean;
     onchange?: (v: V) => void;
     /** 传了回调时，disabled 项改用 aria-disabled 保持可点并触发此回调。 */
     ondisabled?: (v: V) => void;
@@ -58,12 +60,12 @@
   }
 </script>
 
-<ToggleGroup.Root type="single" bind:value={() => value, onValueChange} aria-label={label} class="ptt-seg ptt-seg-light" data-testid="segmented" {...rest}>
+<ToggleGroup.Root type="single" bind:value={() => value, onValueChange} {disabled} aria-label={label} class="ptt-seg ptt-seg-light" data-testid="segmented" {...rest}>
   {#each options as o (o.value)}
     <ToggleGroup.Item
       value={o.value}
-      disabled={o.disabled && !ondisabled}
-      aria-disabled={o.disabled && ondisabled ? 'true' : undefined}
+      disabled={disabled || (o.disabled && !ondisabled)}
+      aria-disabled={!disabled && o.disabled && ondisabled ? 'true' : undefined}
       class="ptt-seg-item"
       data-testid="segmented-{o.value}"
     >

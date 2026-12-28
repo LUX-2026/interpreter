@@ -449,7 +449,14 @@
       class:muted={groupMuted(derived.runEnabled, 'record')}
       inert={groupMuted(derived.runEnabled, 'record')}
     >
-      <RecordGroup {recording} {minutesOn} {minutesAvailable} onToggleRecord={onToggleRecord} onToggleMinutes={onToggleMinutes} />
+      <RecordGroup
+        {recording}
+        {minutesOn}
+        {minutesAvailable}
+        onToggleRecord={onToggleRecord}
+        onToggleMinutes={onToggleMinutes}
+        onOpenMinutesConfig={onConfigureLink ? () => onConfigureLink('text') : undefined}
+      />
     </div>
 
     <div
@@ -490,7 +497,7 @@
 
   <!-- 固定区底部（§8 / U-25）：出口始终可达，不被内容挤出。 -->
   <div class="pin pin-bottom" data-testid="panel-fixed-bottom" bind:this={pinBottomEl}>
-    <ExitGroup {onOpenMain} {onOpenLast} {onQuit} />
+    <ExitGroup {displaySeq} {onOpenMain} {onOpenLast} {onQuit} />
   </div>
 </main>
 

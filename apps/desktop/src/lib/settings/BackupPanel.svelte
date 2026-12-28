@@ -153,20 +153,23 @@
         />
       </SettingRow>
       <SettingRow title={t('settings.backup.restore')} description={confirming ? '' : t('settings.backup.restore.short')} help={confirming ? '' : t('settings.backup.restore.desc')} testid="set-backup-restore">
-        {#if !confirming}
-          <Button
-            size="sm"
-            disabled={disabled || busy}
-            data-testid="backup-restore"
-            onclick={() => {
-              reset();
-              confirming = true;
-            }}>{t('settings.backup.restore.btn')}</Button>
-        {:else}
-          <span class="text-body" data-testid="backup-restore-confirm">{t('settings.backup.restore_confirm')}</span>
-          <Button size="sm" variant="primary" disabled={busy} data-testid="backup-restore-yes" onclick={doRestore}>{t('settings.backup.restore_yes')}</Button>
-          <Button size="sm" data-testid="backup-restore-no" onclick={() => (confirming = false)}>{t('common.cancel')}</Button>
-        {/if}
+        <Button
+          size="sm"
+          disabled={disabled || busy || confirming}
+          data-testid="backup-restore"
+          onclick={() => {
+            reset();
+            confirming = true;
+          }}>{t('settings.backup.restore.btn')}</Button>
+        {#snippet below()}
+          {#if confirming}
+            <div class="flex flex-wrap items-center gap-2 pt-1">
+              <span class="text-body" data-testid="backup-restore-confirm">{t('settings.backup.restore_confirm')}</span>
+              <Button size="sm" variant="primary" disabled={busy} data-testid="backup-restore-yes" onclick={doRestore}>{t('settings.backup.restore_yes')}</Button>
+              <Button size="sm" data-testid="backup-restore-no" onclick={() => (confirming = false)}>{t('common.cancel')}</Button>
+            </div>
+          {/if}
+        {/snippet}
       </SettingRow>
     </SettingGroup>
     <div role="status" aria-live="polite" class="text-body empty:hidden" data-testid="backup-notes">
@@ -175,7 +178,7 @@
       {/each}
     </div>
     {#if issues.length > 0}
-      <div role="alert" class="pt-2 text-body" style="color: var(--ink)" data-testid="backup-issues">
+      <div role="alert" class="pt-2 text-body" style="color: var(--bad)" data-testid="backup-issues">
         <p class="m-0">{t('settings.backup.import_rejected')}</p>
         <ul class="m-0 list-disc pl-5">
           {#each issues as it, i (i)}
@@ -188,7 +191,7 @@
       </div>
     {/if}
     {#if error}
-      <p role="alert" class="m-0 pt-2 text-body" style="color: var(--ink)" data-testid="backup-error">{error}</p>
+      <p role="alert" class="m-0 pt-2 text-body" style="color: var(--bad)" data-testid="backup-error">{error}</p>
     {/if}
   </PageSection>
 </section>

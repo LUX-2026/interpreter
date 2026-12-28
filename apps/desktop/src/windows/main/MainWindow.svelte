@@ -144,7 +144,14 @@
   async function goFix(firstProblemId: string | null) {
     go('home');
     await tick();
-    focusProblemRow(firstProblemId);
+    if (!focusProblemRow(firstProblemId)) {
+      const trigger = document.querySelector<HTMLButtonElement>('[data-testid="checks-detail-trigger"][aria-expanded="false"]');
+      if (trigger) {
+        trigger.click();
+        await tick();
+        focusProblemRow(firstProblemId);
+      }
+    }
   }
   const recheckPermissions = () => void selftest.enter('now');
 
@@ -429,8 +436,7 @@
       <!-- 启动期只读横幅（主窗口 §1.6）：内容区顶部一条；不弹模态、不遮导航、不锁页面 -->
       <ReadOnlyBanner info={readOnly} />
 
-      <!-- 缺项横幅（票 22 的 `entry_state` 单一来源）：同时最多一条，说清下一步并给直达动作。
-           组件自读 `tray.banner`，无横幅时什么都不渲染。 -->
+      <!-- 缺项横幅（票 22 的 `entry_state` 单一来源）：同时最多一条，说清下一步并给直达动作。 -->
       <BannerGuide {controller} />
 
       <!-- AI 服务引导（票 22）：引导走完但 AI 未配置；有 tray 横幅时让位，不并排两条「下一步」。 -->

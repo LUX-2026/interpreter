@@ -36,6 +36,10 @@ export interface BackendEntry {
   kind: string;
   baseUrl: string;
   model: string;
+  /** 可选：云端听音协议覆盖（`auto` / `transcriptions` / `chat_audio` / `off`）。 */
+  asrMode?: string;
+  /** 可选：云端听音模型名覆盖。 */
+  asrModel?: string;
   /** 后端是否已保存了 Key（只知道有没有，读不到内容）。 */
   hasKey: boolean;
 }
@@ -49,7 +53,14 @@ export function backendEntry(config: ConfigView | null | undefined, id: string):
   const raw = getPath(config, `llm.backends.${id}`);
   if (raw === null || typeof raw !== 'object') return null;
   const o = raw as Record<string, unknown>;
-  return { kind: str(o.kind), baseUrl: str(o.base_url), model: str(o.model), hasKey: str(o.api_key) !== '' };
+  return {
+    kind: str(o.kind),
+    baseUrl: str(o.base_url),
+    model: str(o.model),
+    asrMode: str(o.asr_mode),
+    asrModel: str(o.asr_model),
+    hasKey: str(o.api_key) !== '',
+  };
 }
 
 /** 表单初值：已保存的后端用它自己的值，否则用服务商清单的默认值。 */

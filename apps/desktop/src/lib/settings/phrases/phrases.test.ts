@@ -1,7 +1,7 @@
 // 设置 → 常用语：配置读写纯函数 + 页面增删改（整体替换数组的 merge patch）、发送、重播、失败反馈（F3）。
 import zh from '$lib/i18n/zh-CN.json';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import PhrasesPage from './PhrasesPage.svelte';
 import { addPhrase, parseSpeakCfg, phrasesPatch, removePhrase, updatePhrase } from './config';
 
@@ -75,6 +75,7 @@ describe('PhrasesPage', () => {
     await waitFor(() => expect(a.setConfig).toHaveBeenCalledTimes(1));
     expect((a.setConfig.mock.calls[0]?.[0] as { speak: { phrases: Array<{ text: string }> } }).speak.phrases[0]?.text).toBe('大家好');
     await fireEvent.click(screen.getByTestId('phrase-remove-b'));
+    await fireEvent.click(within(screen.getByTestId('phrase-b')).getByRole('button', { name: '删除' }));
     await waitFor(() => expect(screen.queryByTestId('phrase-b')).toBeNull());
     expect((a.setConfig.mock.calls[1]?.[0] as { speak: { phrases: unknown[] } }).speak.phrases).toHaveLength(1);
   });
@@ -85,6 +86,7 @@ describe('PhrasesPage', () => {
     render(PhrasesPage, { api: a });
     await screen.findByTestId('phrase-a');
     await fireEvent.click(screen.getByTestId('phrase-remove-a'));
+    await fireEvent.click(within(screen.getByTestId('phrase-a')).getByRole('button', { name: '删除' }));
     expect(await screen.findByTestId('phrases-error')).toHaveTextContent(zh['settings.phrases.save_failed']);
     expect(screen.getByTestId('phrase-a')).toBeTruthy(); // 重新读盘，仍在
   });

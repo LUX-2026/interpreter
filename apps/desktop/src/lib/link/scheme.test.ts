@@ -104,17 +104,17 @@ describe('运行中方案以 link_state 为准', () => {
 });
 
 describe('字幕窗方案标识（唯一一处常驻结论）', () => {
-  it('两方向都本地 → 本地方案；两方向都云端文字 → 云端文字', () => {
+  it('两方向都本地 → 本地方案；两方向都云端模型 → 云端模型', () => {
     expect(badgeText(DEFAULT_LINK_CONFIG)).toBe('本地方案');
-    expect(badgeText(readLinkConfig(cfg({ listen: { scheme: 'text' }, speak: { scheme: 'text' } })))).toBe('云端文字');
+    expect(badgeText(readLinkConfig(cfg({ listen: { scheme: 'text' }, speak: { scheme: 'text' } })))).toBe('云端模型');
   });
 
-  it('听/说方案不同（本地 vs 云端文字）→ 并列标明两方向', () => {
+  it('听/说方案不同（本地 vs 云端模型）→ 并列标明两方向', () => {
     expect(badgeText(readLinkConfig(cfg({ listen: { scheme: 'local' }, speak: { scheme: 'text' } })))).toBe(
-      '听: 本地 · 说: 云端文字',
+      '听: 本地 · 说: 云端模型',
     );
     expect(badgeText(readLinkConfig(cfg({ listen: { scheme: 'text' }, speak: { scheme: 'local' } })))).toBe(
-      '听: 云端文字 · 说: 本地',
+      '听: 云端模型 · 说: 本地',
     );
   });
 
@@ -133,11 +133,11 @@ describe('字幕窗方案标识（唯一一处常驻结论）', () => {
     expect(badgeText(view)).toBe('云端 · 待开始');
   });
 
-  it('旁听云端已在跑、说为本地或云端文字 → 并列标明两方向', () => {
+  it('旁听云端已在跑、说为本地或云端模型 → 并列标明两方向', () => {
     const viewLocal = readLinkConfig(cfg({ listen: { scheme: 'cloud' } }));
     expect(badgeText(viewLocal, { listen: state({}), speak: null })).toBe('听: Gemini · 翻译 · 说: 本地');
     const viewText = readLinkConfig(cfg({ listen: { scheme: 'cloud' }, speak: { scheme: 'text' } }));
-    expect(badgeText(viewText, { listen: state({}), speak: null })).toBe('听: Gemini · 翻译 · 说: 云端文字');
+    expect(badgeText(viewText, { listen: state({}), speak: null })).toBe('听: Gemini · 翻译 · 说: 云端模型');
   });
 
   it('两方向都在跑云端 → 云端 · 服务商 · 模式', () => {

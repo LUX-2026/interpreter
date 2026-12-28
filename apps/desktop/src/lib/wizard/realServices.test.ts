@@ -78,7 +78,7 @@ function fakeAi(over: Partial<AiServices> = {}): AiServices {
   return {
     getConfig: async () => ({}),
     patchConfig: async () => ({}),
-    testBackend: async () => ({ ok: true, ms: 800, error: null }),
+    testBackend: async () => ({ ok: true, ms: 800, error: null, cloud_asr: null }),
     listModels: async () => ({ state: 'empty', models: [], hint: '' }),
     probeLocal: async () => ({ reachable: true, state: 'ready', models: [{ name: 'qwen2.5:7b', size_b: 7, load: 'loaded' }], hint: '' }),
     translateResponse: async () => ({ grade: null, firstTokenMs: null }),
@@ -237,7 +237,7 @@ describe('向导真实服务', () => {
 
   it('testAi（云）：新 Key 只写草稿后端测试，绝不改已保存后端或默认翻译；通过 = translate 阶段且译文非空', async () => {
     const patchConfig = vi.fn<AiServices['patchConfig']>(async () => ({}));
-    const testBackend = vi.fn<AiServices['testBackend']>(async () => ({ ok: true, ms: 900, error: null }));
+    const testBackend = vi.fn<AiServices['testBackend']>(async () => ({ ok: true, ms: 900, error: null, cloud_asr: null }));
     const s = createWizardServices(fakeApi(), fakeAi({ patchConfig, testBackend }));
     const r = await s.testAi({ choice: 'cloud', provider: 'deepseek', apiKey: 'sk-test' });
     expect(r).toEqual({ stage: 'translate', ok: true, translated_nonempty: true });
@@ -253,7 +253,7 @@ describe('向导真实服务', () => {
 
   it('testAi（云）测不通：草稿也清空，不写 tasks，不碰已保存后端', async () => {
     const patchConfig = vi.fn<AiServices['patchConfig']>(async () => ({}));
-    const testBackend = vi.fn(async () => ({ ok: false, ms: 1, error: { code: 'E_X', user_message: 'Key 不对', buttons: [], retryable: true, detail: null } }));
+    const testBackend = vi.fn(async () => ({ ok: false, ms: 1, error: { code: 'E_X', user_message: 'Key 不对', buttons: [], retryable: true, detail: null }, cloud_asr: null }));
     const s = createWizardServices(fakeApi(), fakeAi({ patchConfig, testBackend }));
     const r = await s.testAi({ choice: 'cloud', provider: 'deepseek', apiKey: 'sk-bad' });
     expect(r.ok).toBe(false);
@@ -266,7 +266,7 @@ describe('向导真实服务', () => {
 
   it('testAi（云）Key 留空：直接用已保存后端测试，一个字都不写', async () => {
     const patchConfig = vi.fn<AiServices['patchConfig']>(async () => ({}));
-    const testBackend = vi.fn<AiServices['testBackend']>(async () => ({ ok: true, ms: 5, error: null }));
+    const testBackend = vi.fn<AiServices['testBackend']>(async () => ({ ok: true, ms: 5, error: null, cloud_asr: null }));
     const s = createWizardServices(fakeApi(), fakeAi({ patchConfig, testBackend }));
     await s.testAi({ choice: 'cloud', provider: 'deepseek', apiKey: '' });
     expect(patchConfig).not.toHaveBeenCalled();
@@ -274,7 +274,7 @@ describe('向导真实服务', () => {
   });
 
   it('testAi 失败但后端没给原因：兜底一句白话，不留空白', async () => {
-    const testBackend = vi.fn(async () => ({ ok: false, ms: 1, error: null }));
+    const testBackend = vi.fn(async () => ({ ok: false, ms: 1, error: null, cloud_asr: null }));
     const s = createWizardServices(fakeApi(), fakeAi({ testBackend }));
     const r = await s.testAi({ choice: 'cloud', provider: 'deepseek', apiKey: 'sk-bad' });
     expect(r.ok).toBe(false);
@@ -283,7 +283,7 @@ describe('向导真实服务', () => {
 
   it('testAi（云）：向导里的“openai_compat”对应 AI 服务页的 openai（草稿沿用它的 kind/地址）', async () => {
     const patchConfig = vi.fn<AiServices['patchConfig']>(async () => ({}));
-    const testBackend = vi.fn<AiServices['testBackend']>(async () => ({ ok: true, ms: 1, error: null }));
+    const testBackend = vi.fn<AiServices['testBackend']>(async () => ({ ok: true, ms: 1, error: null, cloud_asr: null }));
     const s = createWizardServices(fakeApi(), fakeAi({ patchConfig, testBackend }));
     await s.testAi({ choice: 'cloud', provider: 'openai_compat', apiKey: 'sk-x' });
     const draft = patchConfig.mock.calls[0]?.[0] as { llm: { backends: Record<string, { kind?: string }> } };
@@ -296,6 +296,7 @@ describe('向导真实服务', () => {
       ok: false,
       ms: 300,
       error: { code: 'E_X', user_message: 'Key 不对，请检查后重填。', buttons: [], retryable: true, detail: null },
+      cloud_asr: null,
     }));
     const s = createWizardServices(fakeApi(), fakeAi({ testBackend }));
     const r = await s.testAi({ choice: 'cloud', provider: 'deepseek', apiKey: 'sk-bad' });
@@ -305,7 +306,7 @@ describe('向导真实服务', () => {
 
   it('commitTranslation（本机）：写 backend + llm.local.primary + 两方向 scheme=local，不写 llm.tasks.translate（P1-1 / 票 14）', async () => {
     const patchConfig = vi.fn<AiServices['patchConfig']>(async () => ({}));
-    const testBackend = vi.fn<AiServices['testBackend']>(async () => ({ ok: true, ms: 1, error: null }));
+    const testBackend = vi.fn<AiServices['testBackend']>(async () => ({ ok: true, ms: 1, error: null, cloud_asr: null }));
     const probeLocal = vi.fn<AiServices['probeLocal']>(async () => ({
       reachable: true,
       state: 'ready',
@@ -345,7 +346,7 @@ describe('向导真实服务', () => {
 
   it('commitTranslation（云端文字）：写真实后端 + primary + 两方向 scheme=text 并等测试；失败抛错', async () => {
     const patchConfig = vi.fn<AiServices['patchConfig']>(async () => ({}));
-    const testBackend = vi.fn<AiServices['testBackend']>(async () => ({ ok: true, ms: 1, error: null }));
+    const testBackend = vi.fn<AiServices['testBackend']>(async () => ({ ok: true, ms: 1, error: null, cloud_asr: null }));
     const s = createWizardServices(fakeApi(), fakeAi({ patchConfig, testBackend }));
     await s.commitTranslation?.({ choice: 'cloud', provider: 'deepseek', apiKey: 'sk-new', baseUrl: 'https://x/v1/', model: 'm' });
     const patch = patchConfig.mock.calls[0]?.[0] as {
@@ -360,7 +361,7 @@ describe('向导真实服务', () => {
     const bad = createWizardServices(
       fakeApi(),
       fakeAi({
-        testBackend: async () => ({ ok: false, ms: 1, error: { code: 'E_TR_AUTH', user_message: 'Key 不对', buttons: [], retryable: false, detail: null } }),
+        testBackend: async () => ({ ok: false, ms: 1, error: { code: 'E_TR_AUTH', user_message: 'Key 不对', buttons: [], retryable: false, detail: null }, cloud_asr: null }),
       }),
     );
     await expect(bad.commitTranslation?.({ choice: 'cloud', provider: 'deepseek', apiKey: 'x' })).rejects.toThrow('Key 不对');
@@ -393,7 +394,7 @@ describe('向导真实服务', () => {
     }));
     const s = createWizardServices(
       fakeApi(),
-      fakeAi({ patchConfig, getConfig: async () => cfg, probeLocal, testBackend: async () => ({ ok: true, ms: 1, error: null }) }),
+      fakeAi({ patchConfig, getConfig: async () => cfg, probeLocal, testBackend: async () => ({ ok: true, ms: 1, error: null, cloud_asr: null }) }),
     );
     const schemeOf = () => (cfg.link as { listen: { scheme: string }; speak: { scheme: string } });
     const expectSchemes = (scheme: string) =>
@@ -424,7 +425,7 @@ describe('向导真实服务', () => {
 
   it('本机探测未通过时只收敛 scheme（applySchemesOnly）：不写后端 / 路由，也不冒充测试', async () => {
     const patchConfig = vi.fn<AiServices['patchConfig']>(async () => ({}));
-    const testBackend = vi.fn<AiServices['testBackend']>(async () => ({ ok: true, ms: 1, error: null }));
+    const testBackend = vi.fn<AiServices['testBackend']>(async () => ({ ok: true, ms: 1, error: null, cloud_asr: null }));
     const s = createWizardServices(fakeApi(), fakeAi({ patchConfig, testBackend }));
     await s.commitTranslation?.({ choice: 'local', provider: 'ollama', apiKey: '', applySchemesOnly: true });
     expect(patchConfig).toHaveBeenCalledWith({ link: { listen: { scheme: 'local' }, speak: { scheme: 'local' } } });

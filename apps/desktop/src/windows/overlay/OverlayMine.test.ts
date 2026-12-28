@@ -156,12 +156,48 @@ describe('确认流程（票 06）：放弃 / 发送 / 无倒计时 / 顶替 / �
     chains.speak = 'await_confirm';
     ask(store, '33');
     await tick();
-    store.draft(draft('34', { raw: '下一句' }));
+    store.confirmEnd('33', 'rerecord');
     chains.speak = 'capturing';
+    store.draft(draft('34', { raw: '下一句' }));
     await tick();
     expect(screen.queryByTestId('confirm-send')).toBeNull();
     expect(screen.getByTestId('mine-fixed')).toHaveTextContent('下一句');
     expect(screen.getByTestId('mine-notice')).toHaveTextContent(zh['overlay.mine.superseded']);
+  });
+
+  it('云端分段后续 draft/final 到达时，不清空当前确认窗与发送/放弃按钮', async () => {
+    const { store } = await setup();
+    chains.speak = 'await_confirm';
+    ask(store, '330', { raw: '第一段', translated: 'Part 1' });
+    await tick();
+    store.draft(draft('331', { raw: '第二段' }));
+    store.final(final('331', { raw: '第二段', translated: 'Part 2' }));
+    await tick();
+    expect(screen.getByTestId('confirm-send')).toBeInTheDocument();
+    expect(screen.getByTestId('confirm-discard')).toBeInTheDocument();
+    expect(screen.getByTestId('mine-fixed')).toHaveTextContent('第一段');
+  });
+
+  it('点发送后在正式定稿前固定区仍保留文本，收到 final 后移入滚动区带小对勾', async () => {
+    const { f, store } = await setup();
+    chains.speak = 'await_confirm';
+    ask(store, '332', { raw: '准备发送', translated: 'Ready to send' });
+    await tick();
+    await fireEvent.click(screen.getByTestId('confirm-send'));
+    expect(f.api.confirmSend).toHaveBeenCalledWith(332, 'Ready to send');
+    chains.speak = 'outputting';
+    await tick();
+    expect(screen.queryByTestId('confirm-send')).toBeNull();
+    expect(screen.getByTestId('mine-fixed')).toHaveTextContent('准备发送');
+    expect(screen.queryByTestId('subtitle-row')).toBeNull();
+
+    store.final(final('332', { raw: '准备发送', translated: 'Ready to send' }));
+    chains.speak = 'idle';
+    await tick();
+    expect(screen.queryByTestId('mine-fixed')).toBeNull();
+    const row = screen.getByTestId('subtitle-row');
+    expect(row).toHaveAttribute('data-utt', '332');
+    expect(screen.getByTestId('sent-check')).toBeInTheDocument();
   });
 
   it('处理中再按说话：固定区提示「上一句还在处理」，不换句', async () => {

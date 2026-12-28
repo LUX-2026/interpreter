@@ -30,6 +30,7 @@
     view,
     ready,
     patch,
+    part = 'all',
     onOpenModels = undefined,
     modelsStatus = async () => unwrap(await commands.modelsStatus()) ?? [],
     modelsSetPreference = async (slot: string, model: string) => unwrap(await commands.modelsSetPreference(slot, model)),
@@ -43,6 +44,7 @@
     view: ConfigView | null;
     ready: boolean;
     patch: PatchFn;
+    part?: 'all' | 'voice' | 'vad';
     onOpenModels?: () => void;
     modelsStatus?: () => Promise<VoiceModelRow[]>;
     modelsSetPreference?: (slot: string, model: string) => Promise<VoiceModelRow[]>;
@@ -68,8 +70,16 @@
     }
   }
 
+  $effect(() => {
+    if (part === 'vad') return;
+    void modelsEpoch;
+    void loadModels(false);
+    const onFocus = () => void loadModels(true);
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  });
+
   onMount(() => {
-    void loadModels(true);
     let disposed = false;
     let unlistenPlayback: (() => void) | null = null;
     let unlistenSpeakFailed: (() => void) | null = null;
@@ -242,9 +252,7 @@
   const subtitleDensity = $derived((getPath(view, 'listen.vad.subtitle_density') as string) ?? 'dense');
 </script>
 
-<div class="border-t border-[var(--line)] pt-2" data-testid="set-local-speech-section">
-  <div class="pb-1 text-small font-medium" style="color: var(--ink-2)">{t('settings.v3.devices.local_pipeline')}</div>
-
+{#snippet speechContent()}
   {#snippet voiceSlotRow(lang: 'zh' | 'en', slot: VoiceSlotState, testid: string, path: string)}
     {@const rowPreviewKey = inlinePreviewKey(lang)}
     {@const isPlaying = playingKey === rowPreviewKey}
@@ -268,7 +276,7 @@
         <Button
           size="sm"
           variant="ghost"
-          {disabled}
+          disabled={disabled || (!isPlaying && !slot.previewTarget)}
           data-testid="{testid}-preview"
           onclick={() =>
             isPlaying
@@ -314,73 +322,86 @@
     </SettingRow>
   {/snippet}
 
-  {@render voiceSlotRow('zh', zhSlot, 'set-voice-zh', 'voice.zh_engine,voice.zh_kokoro_voice')}
-  {@render voiceSlotRow('en', enSlot, 'set-voice-en', 'voice.en_engine,voice.en_kokoro_voice,voice.vctk_sid')}
+  {#if part !== 'vad'}
+    {@render voiceSlotRow('zh', zhSlot, 'set-voice-zh', 'voice.zh_engine,voice.zh_kokoro_voice')}
+    {@render voiceSlotRow('en', enSlot, 'set-voice-en', 'voice.en_engine,voice.en_kokoro_voice,voice.vctk_sid')}
 
-  <SettingRow title={t('settings.voice.speed.row')} help={t('settings.voice.speed.desc')} testid="set-voice-speed" path="voice.speed" applies="next">
-    <div class="flex w-full min-w-[200px] max-w-xs items-center gap-3">
-      <Slider
-        label={t('settings.voice.speed.row')}
-        hideLabel
-        min={0.8}
-        max={1.3}
-        step={0.05}
-        value={speedShown}
-        format={(v: number) => `${v.toFixed(2)}×`}
-        disabled={disabled}
-        onchange={(v: number) => (speedDraft = v)}
-        oncommit={(v: number) => {
-          speedDraft = null;
-          void patch('voice.speed', Math.round(v * 100) / 100, 'set-voice-speed');
-        }}
-        data-testid="set-voice-speed-slider"
+    <SettingRow title={t('settings.voice.speed.row')} testid="set-voice-speed" path="voice.speed">
+      <div class="flex w-full min-w-[200px] max-w-xs items-center gap-3">
+        <Slider
+          label={t('settings.voice.speed.row')}
+          hideLabel
+          min={0.8}
+          max={1.3}
+          step={0.05}
+          value={speedShown}
+          format={(v: number) => `${v.toFixed(2)}×`}
+          disabled={disabled}
+          onchange={(v: number) => (speedDraft = v)}
+          oncommit={(v: number) => {
+            speedDraft = null;
+            void patch('voice.speed', Math.round(v * 100) / 100, 'set-voice-speed');
+          }}
+          data-testid="set-voice-speed-slider"
+        />
+      </div>
+    </SettingRow>
+  {/if}
+
+  {#if part !== 'voice'}
+    <SettingRow
+      title={t('settings.v3.row.response_speed')}
+      help={t('settings.v3.row.response_speed_desc')}
+      testid="set-more-response-speed"
+      path="listen.vad.response_speed"
+    >
+      <Segmented
+        label={t('settings.v3.row.response_speed')}
+        options={[
+          { value: 'fast', label: t('settings.v3.response_speed.fast') },
+          { value: 'balanced', label: t('settings.v3.response_speed.balanced') },
+          { value: 'accurate', label: t('settings.v3.response_speed.accurate') },
+        ]}
+        value={responseSpeed}
+        controlled
+        onchange={(v) => void patch('listen.vad.response_speed', v, 'set-more-response-speed')}
+        data-testid="set-more-response-speed-seg"
+        {disabled}
       />
-    </div>
-  </SettingRow>
+    </SettingRow>
 
-  <SettingRow
-    title={t('settings.v3.row.response_speed')}
-    help={t('settings.v3.row.response_speed_desc')}
-    testid="set-more-response-speed"
-    path="listen.vad.response_speed"
-    applies="next"
-  >
-    <Segmented
-      label={t('settings.v3.row.response_speed')}
-      options={[
-        { value: 'fast', label: t('settings.v3.response_speed.fast') },
-        { value: 'balanced', label: t('settings.v3.response_speed.balanced') },
-        { value: 'accurate', label: t('settings.v3.response_speed.accurate') },
-      ]}
-      value={responseSpeed}
-      controlled
-      onchange={(v) => void patch('listen.vad.response_speed', v, 'set-more-response-speed')}
-      {...{ 'data-testid': 'set-more-response-speed-seg', disabled }}
-    />
-  </SettingRow>
+    <SettingRow
+      title={t('settings.v3.row.subtitle_density')}
+      help={t('settings.v3.row.subtitle_density_desc')}
+      testid="set-more-subtitle-density"
+      path="listen.vad.subtitle_density"
+    >
+      <Segmented
+        label={t('settings.v3.row.subtitle_density')}
+        options={[
+          { value: 'dense', label: t('settings.v3.subtitle_density.dense') },
+          { value: 'sparse', label: t('settings.v3.subtitle_density.sparse') },
+        ]}
+        value={subtitleDensity}
+        controlled
+        onchange={(v) => void patch('listen.vad.subtitle_density', v, 'set-more-subtitle-density')}
+        data-testid="set-more-subtitle-density-seg"
+        {disabled}
+      />
+    </SettingRow>
+  {/if}
+{/snippet}
 
-  <SettingRow
-    title={t('settings.v3.row.subtitle_density')}
-    help={t('settings.v3.row.subtitle_density_desc')}
-    testid="set-more-subtitle-density"
-    path="listen.vad.subtitle_density"
-    applies="next"
-  >
-    <Segmented
-      label={t('settings.v3.row.subtitle_density')}
-      options={[
-        { value: 'dense', label: t('settings.v3.subtitle_density.dense') },
-        { value: 'sparse', label: t('settings.v3.subtitle_density.sparse') },
-      ]}
-      value={subtitleDensity}
-      controlled
-      onchange={(v) => void patch('listen.vad.subtitle_density', v, 'set-more-subtitle-density')}
-      {...{ 'data-testid': 'set-more-subtitle-density-seg', disabled }}
-    />
-  </SettingRow>
-</div>
+{#if part === 'all'}
+  <div class="border-t border-[var(--line)] pt-2" data-testid="set-local-speech-section">
+    <div class="pb-1 text-small font-medium" style="color: var(--ink-2)">{t('settings.v3.devices.local_pipeline')}</div>
+    {@render speechContent()}
+  </div>
+{:else}
+  {@render speechContent()}
+{/if}
 
-{#if pickerLang !== null}
+{#if part !== 'vad' && pickerLang !== null}
   {@const activeSlot = pickerLang === 'zh' ? zhSlot : enSlot}
   <VoicePicker
     open={true}

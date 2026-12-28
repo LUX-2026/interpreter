@@ -1,8 +1,22 @@
 // AI 服务设置页的数据形状与服务接口。命令与结果类型来自 bindings（tauri-specta 生成，不手改）。
-import type { LlmModelsResult, LlmTestResult, LocalLlmProbe, SystemMtPrepareDto, SystemMtStatusDto } from '$lib/bindings';
+import type {
+  CloudAsrStatusDto,
+  LlmModelsResult,
+  LlmTestResult,
+  LocalLlmProbe,
+  SystemMtPrepareDto,
+  SystemMtStatusDto,
+} from '$lib/bindings';
 import type { ConfigView } from '../types';
 
-export type { LlmModelsResult, LlmTestResult, LocalLlmProbe, SystemMtPrepareDto, SystemMtStatusDto };
+export type {
+  CloudAsrStatusDto,
+  LlmModelsResult,
+  LlmTestResult,
+  LocalLlmProbe,
+  SystemMtPrepareDto,
+  SystemMtStatusDto,
+};
 
 /** 翻译接口响应档位（`capability_report.translate_response`）。 */
 export type TranslateResponseGrade = 'fast' | 'normal' | 'slow';
@@ -31,6 +45,8 @@ export interface AiServices {
   patchConfig(patch: Record<string, unknown>): Promise<ConfigView>;
   /** llm_test：用该后端真翻一句固定样例句。 */
   testBackend(backend: string): Promise<LlmTestResult>;
+  /** llm_audio_test：用户手动触发，用短探测音实测云端听音接口与权限。 */
+  testCloudAsr?(backend: string): Promise<CloudAsrStatusDto>;
   /** llm_list_models：按**已保存**的 kind / 地址 / Key 列模型；只读，不接受前端传入地址或 Key。 */
   listModels(backend: string): Promise<LlmModelsResult>;
   /** local_llm_probe：只检测与引导，不下载。 */

@@ -27,6 +27,7 @@
     speakModeBlocked = false,
     devicesService = realAutoServices,
     sharedDevices = undefined,
+    sharedDevicesPhase = undefined,
   }: {
     view: ConfigView | null;
     ready: boolean;
@@ -36,6 +37,7 @@
     /** 设备候选与自听守卫（测试可注入）。 */
     devicesService?: Pick<typeof realAutoServices, 'devices'>;
     sharedDevices?: AudioDevicesDto | null;
+    sharedDevicesPhase?: 'loading' | 'ready' | 'failed';
   } = $props();
 
   const disabled = $derived(!ready);
@@ -84,7 +86,13 @@
     }
     return fetchedDevices;
   });
-  const effectiveDevicesLoaded = $derived(sharedDevices !== undefined ? sharedDevices !== null : devicesLoaded);
+  const effectiveDevicesLoaded = $derived(
+    sharedDevices !== undefined
+      ? sharedDevicesPhase !== undefined
+        ? sharedDevicesPhase !== 'loading'
+        : sharedDevices !== null
+      : devicesLoaded,
+  );
   const monitorAllowed = $derived(devices?.selfMonitor?.allowed ?? false);
   const monitorNote = $derived(
     !effectiveDevicesLoaded
@@ -132,12 +140,12 @@
   const guardOn = $derived(guardMaster && rulesOn.some(Boolean));
   const allRulesOn = Object.fromEntries(RULES.map((r) => [r.key, true]));
 
-  // 票 08：总开关 + 五条规则合并成一次补丁、一次等待——避免并发写导致「已保存」只反映最后一条。
+  // 票 08：总开关保留用户各条规则的原有选择，仅在五条全关时恢复全开避免无操作。
   function setGuardMaster(v: boolean) {
-    if (v) {
+    if (v && !rulesOn.some(Boolean)) {
       void patch('speak', { auto_send_guard: true, guard: allRulesOn }, 'set-speak-guard');
     } else {
-      void patch('speak', { auto_send_guard: false }, 'set-speak-guard');
+      void patch('speak', { auto_send_guard: v }, 'set-speak-guard');
     }
   }
 
@@ -156,11 +164,11 @@
     description={mode === 'hold' ? tf('settings.v3.hold.key', { key: holdKey }) : mode === 'auto' ? t('home.speak.auto_reason') : ''}
     testid="set-speak-mode"
     path="speak.mode"
-    applies="next"
   >
     <Segmented
       label={t('settings.v3.row.speak_mode')}
       value={mode as 'off' | 'hold' | 'auto'}
+      controlled
       options={[...modeOptions]}
       data-testid="set-speak-mode-seg"
       disabled={disabled}
@@ -170,8 +178,6 @@
   {#if speakModeBlocked}
     <VmicMissingNotice testid="set-speak-mode-blocked" onInstall={installVirtualMic} />
   {/if}
-
-  <SettingRow title={t('settings.v3.row.baseline')} description={t('settings.v3.row.baseline_desc')} testid="set-speak-baseline" />
 
   <!-- 票 23：发言直通（speak.passthrough）三态，各写一句后果；auto 缺省与后端一致。 -->
   <SettingRow
@@ -196,7 +202,6 @@
     description={!speakActive ? t('settings.v3.speak.inactive_note') : ''}
     testid="set-speak-confirm"
     path="speak.confirm"
-    applies="next"
   >
     <Switch
       label={t('settings.v3.row.confirm')}
@@ -213,18 +218,17 @@
     description={!speakActive ? t('settings.v3.speak.inactive_note') : confirmOn ? t('settings.v3.speak.guard_overridden') : ''}
     testid="set-speak-guard"
     path="speak.auto_send_guard"
-    applies="next"
   >
-    <div class="flex flex-col items-end gap-2" class:opacity-60={!speakActive || confirmOn}>
-      <Switch
-        label={t('settings.v3.row.guard')}
-        controlled
-        checked={guardOn}
-        {disabled}
-        data-testid="set-speak-guard-switch"
-        onchange={setGuardMaster}
-      />
-      <div class="flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
+    <Switch
+      label={t('settings.v3.row.guard')}
+      controlled
+      checked={guardOn}
+      {disabled}
+      data-testid="set-speak-guard-switch"
+      onchange={setGuardMaster}
+    />
+    {#snippet below()}
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1" class:opacity-60={!speakActive || confirmOn}>
         {#each RULES as rule, i (rule.key)}
           <span class="flex items-center gap-1.5">
             <span class="text-small" style="color: var(--ink-2)">{t(rule.label)}</span>
@@ -239,7 +243,7 @@
           </span>
         {/each}
       </div>
-    </div>
+    {/snippet}
   </SettingRow>
 
   <!-- 票 23：自我监听（speak.self_monitor）进「说话方式」；外放/无耳机输出时置灰并写原因。 -->

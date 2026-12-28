@@ -2,6 +2,7 @@
   // 快捷面板 · 出口组 · 同网络看字幕（见 `docs/design/DESIGN.md`；ADR-0022）：
   // 与主窗口设置·更多是同一个开关、同一份后端状态（`lan_captions.enabled` + `lan_captions_state`），不另存本地开态。
   import { onDestroy, onMount, untrack } from 'svelte';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { t, tf } from '$lib/i18n';
   import Button from '$lib/components/Button.svelte';
   import Switch from '$lib/components/Switch.svelte';
@@ -42,7 +43,18 @@
 
 <div class="lan-row" data-testid="panel-lan">
   <div class="row">
-    <button type="button" class="name" data-testid="panel-lan-name" onclick={onName}>{title}</button>
+    <button
+      type="button"
+      class="name inline-flex items-center gap-1"
+      aria-expanded={flow.on ? expanded : undefined}
+      data-testid="panel-lan-name"
+      onclick={onName}
+    >
+      <span>{title}</span>
+      {#if flow.on}
+        <ChevronRight size={13} class="transition-transform {expanded ? 'rotate-90' : ''}" aria-hidden="true" />
+      {/if}
+    </button>
     <Switch
       label={title}
       controlled

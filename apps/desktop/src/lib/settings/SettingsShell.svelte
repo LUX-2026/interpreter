@@ -194,6 +194,11 @@
         (f ? document.getElementById(f) ?? document.querySelector<HTMLElement>(`[data-testid="${f}"]`) : null) ??
         (id ? document.getElementById(`sec-${id}`) : null);
       if (!targetEl) return;
+      let parentDetails = targetEl.closest('details');
+      while (parentDetails) {
+        parentDetails.open = true;
+        parentDetails = parentDetails.parentElement?.closest('details') ?? null;
+      }
       targetEl.scrollIntoView?.({ block: f ? 'center' : 'start' });
       targetEl.classList.add('settings-section-hl');
       setTimeout(() => targetEl.classList.remove('settings-section-hl'), 1200);
@@ -247,7 +252,7 @@
       }}
     >
       <Dialog.Content
-        class="flex max-h-[82vh] max-w-3xl flex-col overflow-hidden sm:max-w-3xl"
+        class="flex max-h-[86vh] w-[min(768px,94vw)] max-w-[min(768px,94vw)] flex-col overflow-hidden sm:max-w-[min(768px,94vw)]"
         data-testid={`settings-modal-${activeModal}`}
       >
         <Dialog.Header>
@@ -293,7 +298,7 @@
   /* 深链高亮（03 §0.1）：分区边框闪一下，reduced-motion 下不做动画仅保留描边 */
   :global(.settings-section-hl) {
     outline: 2px solid var(--focus-ring);
-    outline-offset: 4px;
+    outline-offset: -2px;
     border-radius: var(--radius);
   }
 </style>

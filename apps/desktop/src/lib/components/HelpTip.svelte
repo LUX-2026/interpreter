@@ -24,23 +24,29 @@
   }
 
   $effect(() => {
-    if (!pinned) return;
-    function onDocPointerDown(e: PointerEvent) {
-      if (triggerEl && e.target instanceof Node && triggerEl.contains(e.target)) return;
+    if (!open) return;
+    function closeTip() {
       pinned = false;
       open = false;
     }
+    function onDocPointerDown(e: PointerEvent) {
+      if (triggerEl && e.target instanceof Node && triggerEl.contains(e.target)) return;
+      closeTip();
+    }
     function onDocKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
-        pinned = false;
-        open = false;
+        closeTip();
       }
     }
-    document.addEventListener('pointerdown', onDocPointerDown, true);
-    document.addEventListener('keydown', onDocKeyDown, true);
+    if (pinned) {
+      document.addEventListener('pointerdown', onDocPointerDown, true);
+      document.addEventListener('keydown', onDocKeyDown, true);
+    }
+    window.addEventListener('scroll', closeTip, true);
     return () => {
       document.removeEventListener('pointerdown', onDocPointerDown, true);
       document.removeEventListener('keydown', onDocKeyDown, true);
+      window.removeEventListener('scroll', closeTip, true);
     };
   });
 </script>
@@ -64,11 +70,11 @@
       data-testid={testid}
       aria-describedby="{uid}-d"
       onclick={handleTriggerClick}
-      class="inline-flex size-7 shrink-0 -m-1 items-center justify-center rounded-full text-[var(--ink-3)] hover:text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--focus-ring)]"
+      class="inline-flex size-7 shrink-0 -m-1 items-center justify-center rounded-full text-[var(--ink-3)] hover:text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--focus-ring)]"
     >
       <CircleHelp size={14} aria-hidden="true" />
     </Tooltip.Trigger>
     <span id="{uid}-d" class="sr-only" data-testid="{testid}-text">{text}</span>
-    <Tooltip.Content {side} sideOffset={6} class="pointer-events-none" data-testid="{testid}-content">{text}</Tooltip.Content>
+    <Tooltip.Content {side} sideOffset={6} collisionPadding={12} class="pointer-events-none" data-testid="{testid}-content">{text}</Tooltip.Content>
   </Tooltip.Root>
 </Tooltip.Provider>

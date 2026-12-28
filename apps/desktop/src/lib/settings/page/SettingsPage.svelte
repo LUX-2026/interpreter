@@ -49,11 +49,15 @@
   } = $props();
 
   let sharedDevices = $state<AudioDevicesDto | null>(null);
+  let sharedDevicesPhase = $state<'loading' | 'ready' | 'failed'>('loading');
   async function loadSharedDevices(): Promise<void> {
     try {
-      sharedDevices = unwrap(await commands.audioDevicesList()) ?? null;
+      const next = unwrap(await commands.audioDevicesList()) ?? null;
+      sharedDevices = next;
+      sharedDevicesPhase = next ? 'ready' : 'failed';
     } catch {
       sharedDevices = null;
+      sharedDevicesPhase = 'failed';
     }
   }
   onMount(() => {
@@ -75,10 +79,10 @@
   {#if sessionRunning}
     <p class="m-0 px-1 text-small" style="color: var(--ink-2)" role="status" data-testid="settings-session-note">{t('settings.lock.hot_switch')}</p>
   {/if}
-  <MoreGroup part="devices" {view} {ready} {patch} {onNavigate} {modelsEpoch} {sharedDevices} />
-  <LanguageGroup {view} {ready} {patch} {languages} {sessionRunning} {cloudStatus} {onRecheckCloud} {section} {onNavigate} {modelsEpoch} />
+  <MoreGroup part="devices" {view} {ready} {patch} {onNavigate} {modelsEpoch} {sharedDevices} {sharedDevicesPhase} />
+  <LanguageGroup {view} {ready} {patch} {languages} {sessionRunning} {cloudStatus} {onRecheckCloud} {section} {onNavigate} />
   <SubtitleGroup {view} {ready} {patch} {controller} {onNavigate} />
-  <SpeakGroup {view} {ready} {patch} {onSpeakMode} {speakModeBlocked} {sharedDevices} />
+  <SpeakGroup {view} {ready} {patch} {onSpeakMode} {speakModeBlocked} {sharedDevices} {sharedDevicesPhase} />
   <MoreGroup part="tools" {view} {ready} {patch} {onNavigate} />
   <MoreGroup part="about" {view} {ready} {patch} {onNavigate} />
 </div>

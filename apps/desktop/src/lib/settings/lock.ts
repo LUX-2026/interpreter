@@ -1,29 +1,20 @@
 // 会话中设置分级锁定（票 08）：共享派生层唯一判断，不在每个控件里各写一遍。
-// - 链路类（翻译路由 / 输出设备）：会话中不可改，写「下次开始生效」。
+// - 启动期键（`perf.diarization` / `perf.tier_override`）：会话中不可改，写「重开应用后生效」。
+// - 翻译服务与路由（`llm.*`）：后端 `LlmLifecycle::configure` / `SwappableTranslator` 已支持热重建，会话中照常可改、下一句生效。
 // - 云端方案/供应商/凭据（`link.*`）：票 10 起热切换，会话中照常可改、按句边界生效。
 // - 显示类（字号 / 颜色 / 行数）：随时可改、即时生效，永不锁定。
 // 判据只读路径字符串；组件传入 `sessionRunning` 得到一次 lock 视图，所有行复用。
 
 export type LockClass = 'link' | 'display';
 
-/** 会话期间仍按「本场不重建」锁定的键（票 10 起 `link.*` 已热切，不再锁定/不再要求重开）。 */
-const LINK_PATHS: readonly string[] = [
-  // 翻译服务（票 74）：本场会话按旧后端/旧 Key 建连，改动下一次开始生效。
-  'llm.backends',
-  'llm.local.primary',
-  'llm.local.system_mt_fallback',
-  'llm.tasks.translate.mode',
-  'llm.tasks.translate.primary',
-  'llm.tasks.translate.fallback',
-  'llm.tasks.minutes.mode',
-  'llm.tasks.minutes.primary',
-  'llm.tasks.minutes.fallback',
-  'llm.tasks.minutes.follow',
-  'llm.never_cloud_fallback',
-  'llm.fallback.system_mt',
-  // 音频输出设备不在此列：后端 `PipelineHandle::configure` 即时应用，正在说的那句按原设备收尾、
-  // 下一句用新设备（主窗口 §2.5 设备切换边界）；会话中照常可改。
-];
+/**
+ * 会话期间按「本场不重建」锁定的键。
+ *
+ * 当前除 `RESTART_PATHS`（需重开应用）外，其余链路与翻译服务键（`link.*`、`llm.*`、`devices.tts_out`）
+ * 均已由后端 `PipelineHandle::configure`（`LlmLifecycle` / `CloudLifecycle`）热更新，下一句即生效，
+ * 会话中不再锁定（避免配置写错模型名或 Key 时卡死在只读弹框里无法修正）。
+ */
+const LINK_PATHS: readonly string[] = [];
 
 /** 显示类键：会话中照常可改、即时生效。 */
 const DISPLAY_PATHS: readonly string[] = [

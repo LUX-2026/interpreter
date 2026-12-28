@@ -113,8 +113,7 @@ describe('设置单页六组', () => {
     render(SettingsShell, { props: { config: cfg(), languages: langs, onPatch: vi.fn(async () => undefined) } });
     const g = screen.getByTestId('settings-group-speak');
     const rows = Array.from(g.querySelectorAll<HTMLElement>('[data-setting-row]'));
-    expect(rows).toHaveLength(6);
-    expect(within(g).getByTestId('set-speak-baseline')).toHaveTextContent('默认原声送出');
+    expect(rows).toHaveLength(5);
     // 票 23：原声直通（speak.passthrough）进「说话方式」，三态下拉。
     expect(within(g).getByTestId('set-speak-passthrough')).toHaveTextContent('原声送出');
     expect(within(g).getByTestId('set-speak-passthrough-select')).toBeInTheDocument();
@@ -167,7 +166,7 @@ describe('设置单页六组', () => {
       devices.querySelectorAll('[data-setting-row]').length +
       tools.querySelectorAll('[data-setting-row]').length +
       about.querySelectorAll('[data-setting-row]').length;
-    expect(totalRows).toBe(19);
+    expect(totalRows).toBe(25);
     for (const id of ['models', 'shortcuts', 'scenes', 'terms', 'phrases', 'advanced']) {
       expect(within(tools).getByTestId(`set-more-entry-${id}`)).toBeInTheDocument();
     }
@@ -183,8 +182,8 @@ describe('设置单页六组', () => {
     for (const id of ['set-voice-volume', 'set-voice-catchup-rate', 'set-more-skip-old']) {
       expect(within(readaloud).getByTestId(id)).toBeInTheDocument();
     }
-    expect(within(devices).queryByTestId('set-voice-zh')).toBeNull();
-    expect(within(devices).queryByTestId('set-voice-speed')).toBeNull();
+    expect(within(readaloud).getByTestId('set-voice-zh')).toBeInTheDocument();
+    expect(within(readaloud).getByTestId('set-voice-speed')).toBeInTheDocument();
     // 票 09：同网络看字幕就地开关，默认关（后端状态读不到也不误报已开）。
     expect(within(about).getByTestId('set-more-lan')).toHaveTextContent('同网络看字幕');
     expect(within(about).getByTestId('set-more-lan-switch')).toBeInTheDocument();

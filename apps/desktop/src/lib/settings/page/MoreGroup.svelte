@@ -13,7 +13,6 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { getPath, getString } from '../logic';
   import { commands, events, type AudioDevicesDto, type TapCapsDto } from '$lib/bindings';
-  import { tauriQuickEvents } from '$lib/quick/api';
   import { unwrap } from '$lib/ipc';
   import { friendlyMessage } from '$lib/privacy/logic';
   import type { VoiceModelRow } from '$lib/panel/voice-slots';
@@ -37,6 +36,7 @@
   import { modeOf, readLinkConfig } from '$lib/link/scheme';
   import LanCaptionsSettingsRow from '$lib/lan-captions/LanCaptionsSettingsRow.svelte';
   import AppScopeRow from './AppScopeRow.svelte';
+  import LocalSpeechSection from '../dialogs/LocalSpeechSection.svelte';
   import SettingsGroupSection from './SettingsGroupSection.svelte';
 
   // 设置页分组（主窗口 §4.5）：设备与声音 / 工具与高级设置 / 关于与网络。
@@ -52,6 +52,7 @@
     openInstaller = () => realSubpageServices.openInstaller(),
     audioDevices = async () => unwrap(await commands.audioDevicesList()) ?? null,
     sharedDevices = undefined,
+    sharedDevicesPhase = undefined,
     modelsStatus = async () => unwrap(await commands.modelsStatus()) ?? [],
     modelsEpoch = 0,
   }: {
@@ -68,6 +69,7 @@
     openInstaller?: () => Promise<void>;
     audioDevices?: () => Promise<AudioDevicesDto | null>;
     sharedDevices?: AudioDevicesDto | null;
+    sharedDevicesPhase?: 'loading' | 'ready' | 'failed';
     modelsStatus?: () => Promise<VoiceModelRow[]>;
     modelsEpoch?: number;
   } = $props();
@@ -98,13 +100,14 @@
   const outputFollowLabel = $derived(t('home.device.follow_output'));
   const inputDefaultName = $derived(isDevices ? (devices?.inputs?.[0]?.name ?? '') : '');
   const outputDefaultName = $derived(isDevices ? (devices?.auto_selected_output?.name ?? '') : '');
+  const devicesReady = $derived(sharedDevices !== undefined ? sharedDevicesPhase !== 'loading' : true);
   const inputDefaultDesc = $derived(
-    isDevices && getString(view, 'devices.mic') === '' && inputDefaultName
+    isDevices && devicesReady && getString(view, 'devices.mic') === '' && inputDefaultName
       ? tf('settings.v3.devices.default_current', { name: inputDefaultName })
       : '',
   );
   const outputDefaultDesc = $derived(
-    isDevices && getString(view, 'devices.tts_out') === '' && outputDefaultName
+    isDevices && devicesReady && getString(view, 'devices.tts_out') === '' && outputDefaultName
       ? tf('settings.v3.devices.default_current', { name: outputDefaultName })
       : '',
   );
@@ -118,6 +121,7 @@
   const speakScheme = $derived(linkView.speakScheme);
   const speakMode = $derived(getString(view, 'speak.mode', 'off'));
   const speakActive = $derived(speakMode !== 'off');
+  const bothCloud = $derived(listenScheme === 'cloud' && speakScheme === 'cloud');
 
   // ---- 说话人区分精度（perf.diarization，主归属第 1 组「设备与声音」） ----
   let autoTierState = $state<AutoTier | null>(null);
@@ -196,61 +200,8 @@
     }
   }
 
-  let modelRows = $state<VoiceModelRow[]>([]);
-  let modelsSeq = 0;
-  let modelsMounted = false;
-  /** 活跃下载进度覆写：防止在途 `loadModels()` 返回陈旧快照把进度条冲回下载前状态。 */
-  let progressOverrides = $state<Record<string, { status: string; job: VoiceModelRow['job'] }>>({});
-
-  function applyProgressOverrides(rows: readonly VoiceModelRow[]): VoiceModelRow[] {
-    const keys = Object.keys(progressOverrides);
-    if (keys.length === 0) return [...rows];
-    return rows.map((r) => {
-      const ov = progressOverrides[r.id];
-      return ov ? { ...r, status: ov.status, job: ov.job } : r;
-    });
-  }
-
-  async function loadModels(): Promise<void> {
-    const seq = ++modelsSeq;
-    try {
-      const rows = await modelsStatus();
-      if (seq !== modelsSeq) return;
-      modelRows = applyProgressOverrides(rows ?? []);
-    } catch {
-      if (seq !== modelsSeq) return;
-    }
-  }
-
-  const voicePrefFingerprint = $derived(
-    isDevices
-      ? JSON.stringify([
-          getPath(view, 'models.preferences'),
-          getString(view, 'voice.zh_engine'),
-          getString(view, 'voice.en_engine'),
-          modelsEpoch,
-        ])
-      : '',
-  );
-
-  let lastVoicePrefFingerprint: string | undefined;
-  $effect(() => {
-    const fp = voicePrefFingerprint;
-    if (!modelsMounted || !isDevices) return;
-    if (lastVoicePrefFingerprint === undefined) {
-      lastVoicePrefFingerprint = fp;
-      return;
-    }
-    if (fp !== lastVoicePrefFingerprint) {
-      lastVoicePrefFingerprint = fp;
-      void loadModels();
-    }
-  });
-
   onMount(() => {
     if (!isDevices) return;
-    lastVoicePrefFingerprint = voicePrefFingerprint;
-    modelsMounted = true;
     void checkVirtualMic();
     if (sharedDevices === undefined) {
       void audioDevices()
@@ -261,7 +212,6 @@
           fetchedDevices = null;
         });
     }
-    void loadModels();
     void probeTapCaps();
     void realAutoServices
       .autoTier()
@@ -283,48 +233,18 @@
           // 事件通道不可用（例如浏览器测试）：保留首读结果。
         });
     };
-    bind(events.deviceChanged.listen(() => void probeTapCaps()));
+    bind(
+      events.deviceChanged.listen(() => {
+        void probeTapCaps();
+        void checkVirtualMic();
+      }),
+    );
     bind(
       events.tapCaps.listen((e) => {
         tapCapsSeq += 1;
         tapCaps = e.payload.data;
       }),
     );
-    if (events.downloadProgress?.listen) {
-      bind(
-        events.downloadProgress.listen((e) => {
-          const data = e.payload.data;
-          if (data.state === 'done' || data.state === 'failed' || data.state === 'cancelled') {
-            const rest = { ...progressOverrides };
-            delete rest[data.model];
-            progressOverrides = rest;
-            void loadModels();
-            return;
-          }
-          const nextState = data.state === 'verifying' ? 'verifying' : 'downloading';
-          const nextJob = {
-            state: data.state,
-            done_bytes: data.done_bytes,
-            total_bytes: data.total_bytes,
-          };
-          progressOverrides = {
-            ...progressOverrides,
-            [data.model]: { status: nextState, job: nextJob },
-          };
-          modelRows = applyProgressOverrides(modelRows);
-        }),
-      );
-    }
-    if (tauriQuickEvents.configChanged) {
-      bind(
-        tauriQuickEvents.configChanged((p) => {
-          const paths = p?.paths ?? [];
-          if (paths.some((x) => x.startsWith('models.preferences') || x.startsWith('voice.'))) {
-            void loadModels();
-          }
-        }),
-      );
-    }
     return () => {
       disposed = true;
       for (const un of unlisteners) un();
@@ -405,7 +325,7 @@
   let restoreAsk = $state(false);
 
   function toggleIdle(on: boolean) {
-    void patch('perf.idle_unload_min', on ? 10 : 0, 'set-more-perf');
+    void patch('perf.idle_unload_min', on ? 10 : 0, 'set-more-perf-idle');
   }
   function restorePerf() {
     restoreAsk = false;
@@ -497,7 +417,7 @@
 
   <SettingRow
     title={t('home.device.auto_default_input')}
-    description={roomBlocked ? t('home.device.auto_default_input_room') : autoDefaultInputOn ? t('home.device.auto_default_input_auto') : t('home.device.auto_default_input_manual')}
+    description={roomBlocked ? t('home.device.auto_default_input_room') : ''}
     help={t('home.device.auto_default_input_desc')}
     testid="set-device-auto-default-input"
     path="devices.auto_default_input"
@@ -601,7 +521,6 @@
       help={t('settings.voice.catchup.desc')}
       testid="set-voice-catchup-rate"
       path="voice.catchup.max_rate"
-      applies="next"
     >
       <NumberField
         value={num('voice.catchup.max_rate', 1.3)}
@@ -616,7 +535,12 @@
       />
     </SettingRow>
 
-    <SettingRow title={t('settings.v3.row.skip_old')} testid="set-more-skip-old" path="voice.catchup.skip_to_latest" applies="next">
+    <SettingRow
+      title={t('settings.v3.row.skip_old')}
+      help={t('settings.v3.row.skip_old_help')}
+      testid="set-more-skip-old"
+      path="voice.catchup.skip_to_latest"
+    >
       <Switch
         label={t('settings.v3.row.skip_old')}
         controlled
@@ -626,6 +550,18 @@
         onchange={(v) => void patch('voice.catchup.skip_to_latest', v, 'set-more-skip-old')}
       />
     </SettingRow>
+
+    {#if !bothCloud}
+      <LocalSpeechSection
+        part="voice"
+        {view}
+        {ready}
+        {patch}
+        onOpenModels={onNavigate ? () => onNavigate('settings?modal=models') : undefined}
+        {modelsStatus}
+        {modelsEpoch}
+      />
+    {/if}
   </div>
 
   <details class="adv-fold border-t border-[var(--line)]" data-testid="set-more-devices-advanced">
@@ -634,12 +570,15 @@
       <span class="adv-chev inline-flex text-[var(--ink-2)]" aria-hidden="true"><ChevronRight size={15} /></span>
     </summary>
     <div class="pb-1">
+      {#if !bothCloud}
+        <LocalSpeechSection part="vad" {view} {ready} {patch} />
+      {/if}
+
       <SettingRow
         title={t('settings.sub.trim_mic.row')}
         help={t('settings.sub.trim_mic.help')}
         testid="set-subtitle-trim-mic"
         path="link.listen.trim_output_mic_channels"
-        applies="next"
       >
         {#if tapCaps === null || tapCaps.state === 'unprobed'}
           <span class="text-small" style="color: var(--ink-2)" data-testid="set-subtitle-trim-mic-checking">
@@ -665,7 +604,6 @@
         help={t('settings.sub.aec.help')}
         testid="set-subtitle-aec"
         path="link.listen.aec"
-        applies="next"
       >
         <Switch
           label={t('settings.sub.aec.row')}
@@ -692,37 +630,31 @@
 
       <!-- 主窗口 §4.8：省内存模式 / 空闲时释放只在开始会议时快照，下一场会议生效（会中不换识别槽）。 -->
       <SettingRow
-        title={t('settings.v3.row.perf')}
+        title={t('settings.v3.perf.share')}
+        help={t('settings.adv.share.row_desc')}
         testid="set-more-perf"
-        path="perf.asr_share,perf.idle_unload_min"
+        path="perf.asr_share"
         applies="session"
       >
-        <div class="flex w-full max-w-xl flex-col items-end gap-3">
-          <div class="flex flex-wrap items-center justify-end gap-2">
-            <span class="text-small" style="color: var(--ink-2)">{t('settings.v3.perf.share')}</span>
-            <Segmented
-              label={t('settings.v3.perf.share')}
-              options={[
-                { value: 'auto', label: t('settings.v3.perf.share.auto') },
-                { value: 'on', label: t('settings.v3.perf.share.on') },
-                { value: 'off', label: t('settings.v3.perf.share.off') },
-              ]}
-              value={share}
-              onchange={(v) => void patch('perf.asr_share', v, 'set-more-perf')}
-              {...{ 'data-testid': 'set-more-perf-share', disabled }}
-            />
-          </div>
-          <div class="flex flex-wrap items-center justify-end gap-2">
-            <span class="text-small" style="color: var(--ink-2)">{t('settings.v3.perf.idle')}</span>
-            <Switch
-              label={t('settings.v3.perf.idle')}
-              controlled
-              checked={idleMin > 0}
-              {disabled}
-              data-testid="set-more-perf-idle-switch"
-              onchange={toggleIdle}
-            />
-          </div>
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <Segmented
+            label={t('settings.v3.perf.share')}
+            options={[
+              { value: 'auto', label: t('settings.v3.perf.share.auto') },
+              { value: 'on', label: t('settings.v3.perf.share.on') },
+              { value: 'off', label: t('settings.v3.perf.share.off') },
+            ]}
+            value={share}
+            controlled
+            onchange={(v) => void patch('perf.asr_share', v, 'set-more-perf')}
+            data-testid="set-more-perf-share"
+            {disabled}
+          />
+          <Button size="sm" variant="secondary" data-testid="set-more-perf-restore" {disabled} onclick={() => (restoreAsk = true)}>
+            {t('settings.v3.perf.restore')}
+          </Button>
+        </div>
+        {#snippet below()}
           {#if restoreAsk}
             <InlineConfirm
               prompt={t('settings.v3.perf.restore.prompt')}
@@ -731,12 +663,26 @@
               onconfirm={restorePerf}
               oncancel={() => (restoreAsk = false)}
             />
-          {:else}
-            <Button size="sm" variant="secondary" data-testid="set-more-perf-restore" {disabled} onclick={() => (restoreAsk = true)}>
-              {t('settings.v3.perf.restore')}
-            </Button>
           {/if}
-        </div>
+        {/snippet}
+      </SettingRow>
+
+      <SettingRow
+        title={t('settings.v3.perf.idle')}
+        description={share === 'off' ? t('settings.v3.perf.idle.off_hint') : ''}
+        help={t('settings.v3.perf.idle_help')}
+        testid="set-more-perf-idle"
+        path="perf.idle_unload_min"
+        applies="session"
+      >
+        <Switch
+          label={t('settings.v3.perf.idle')}
+          controlled
+          checked={idleMin > 0}
+          disabled={disabled || share === 'off'}
+          data-testid="set-more-perf-idle-switch"
+          onchange={toggleIdle}
+        />
       </SettingRow>
     </div>
   </details>
@@ -762,17 +708,26 @@
 {#if part === 'all' || part === 'tools'}
 <SettingsGroupSection title={t('settings.v3.group.tools')} testid="settings-group-tools" id="sec-tools">
   {#each TOOL_ENTRIES as entry (entry.id)}
-    <SettingRow title={t(entry.title)} capPill={toolCapPill(entry.id)} testid={`set-more-entry-${entry.id}`}>
-      <Button
-        size="sm"
-        variant="ghost"
-        data-testid={`set-more-entry-${entry.id}-go`}
-        aria-label={tf('settings.v3.entry.aria', { name: t(entry.title) })}
-        onclick={() => onNavigate?.(entry.route)}
-      >
-        <ChevronRight size={16} aria-hidden="true" />
-      </Button>
-    </SettingRow>
+    <div
+      role="none"
+      class={onNavigate ? 'cursor-pointer' : ''}
+      onclick={(e) => {
+        if (!onNavigate || (e.target as Element | null)?.closest('button, a')) return;
+        onNavigate(entry.route);
+      }}
+    >
+      <SettingRow title={t(entry.title)} capPill={toolCapPill(entry.id)} testid={`set-more-entry-${entry.id}`}>
+        <Button
+          size="sm"
+          variant="ghost"
+          data-testid={`set-more-entry-${entry.id}-go`}
+          aria-label={tf('settings.v3.entry.aria', { name: t(entry.title) })}
+          onclick={() => onNavigate?.(entry.route)}
+        >
+          <ChevronRight size={16} aria-hidden="true" />
+        </Button>
+      </SettingRow>
+    </div>
   {/each}
 </SettingsGroupSection>
 {/if}
@@ -781,17 +736,26 @@
 <SettingsGroupSection title={t('settings.v3.group.about')} testid="settings-group-about" id="sec-about">
   <!-- 票 09：同网络看字幕（ADR-0022）。 -->
   <LanCaptionsSettingsRow />
-  <SettingRow title={t(ABOUT_ENTRY.title)} testid={`set-more-entry-${ABOUT_ENTRY.id}`}>
-    <Button
-      size="sm"
-      variant="ghost"
-      data-testid={`set-more-entry-${ABOUT_ENTRY.id}-go`}
-      aria-label={tf('settings.v3.entry.aria', { name: t(ABOUT_ENTRY.title) })}
-      onclick={() => onNavigate?.(ABOUT_ENTRY.route)}
-    >
-      <ChevronRight size={16} aria-hidden="true" />
-    </Button>
-  </SettingRow>
+  <div
+    role="none"
+    class={onNavigate ? 'cursor-pointer' : ''}
+    onclick={(e) => {
+      if (!onNavigate || (e.target as Element | null)?.closest('button, a')) return;
+      onNavigate(ABOUT_ENTRY.route);
+    }}
+  >
+    <SettingRow title={t(ABOUT_ENTRY.title)} testid={`set-more-entry-${ABOUT_ENTRY.id}`}>
+      <Button
+        size="sm"
+        variant="ghost"
+        data-testid={`set-more-entry-${ABOUT_ENTRY.id}-go`}
+        aria-label={tf('settings.v3.entry.aria', { name: t(ABOUT_ENTRY.title) })}
+        onclick={() => onNavigate?.(ABOUT_ENTRY.route)}
+      >
+        <ChevronRight size={16} aria-hidden="true" />
+      </Button>
+    </SettingRow>
+  </div>
 </SettingsGroupSection>
 {/if}
 

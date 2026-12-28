@@ -316,10 +316,10 @@ export class OverlayStore {
   }
 
   draft(e: DraftEvent): void {
-    // 确认窗里被新句顶替：旧句按放弃处理，固定区只留最新一句，给一句短提示（票 06）。
+    // 云端分段触发多条 draft 时，若当前已在等待用户确认（且未收到 ConfirmEnd/rerecord），
+    // 不得用后续分段清空 this.confirm 或顶掉固定区，否则确认按钮会消失且界面卡死。
     if (e.chain === 'speak' && this.confirm !== null && this.confirm.id !== e.id) {
-      this.confirm = null;
-      this.setNotice(t('overlay.mine.superseded'));
+      return;
     }
     this.model.draft(e, this.clock());
     this.mineModel.draft(e);
@@ -327,16 +327,10 @@ export class OverlayStore {
     this.bump();
   }
   final(e: FinalEvent): void {
-    // 云端预定稿 SubtitleFinal 与 SpeakActor 的 ConfirmRequest 异步并发到达：
-    // 若当前句已在确认窗等待用户处理，不得让随后到达的 SubtitleFinal 清空 confirm 或把未发送句提前移出固定区。
-    if (e.chain === 'speak' && this.confirm !== null && this.confirm.id === e.id) {
-      this.mineModel.confirm(
-        e.id,
-        e.raw || this.confirm.raw,
-        e.translated ?? this.confirm.translated,
-      );
-      this.mineRev += 1;
-      this.bump();
+    // 若当前句已在确认窗等待用户处理，忽略其它 id 的云端分段定稿（不得写入滚动区或清空 confirm）；
+    // 同 id 的定稿代表后端已完成发送（本地/云端文字的 SpeakFinal 或云端同传确认后的 CloudSpeakFinal），
+    // 放行写入主字幕滚动区并清空 confirm。
+    if (e.chain === 'speak' && this.confirm !== null && this.confirm.id !== e.id) {
       return;
     }
     this.model.final(e, this.clock());
@@ -460,14 +454,10 @@ export class OverlayStore {
     this.offPrompt = show;
     this.bump();
   }
-  /** 确认结束（发送/放弃/被顶替）：撤掉确认按钮。 */
+  /** 确认结束（发送/放弃/被顶替）：撤掉确认按钮；已送出后等正式 `subtitle_final` 把当前句移入滚动区。 */
   confirmEnd(id: string, reason?: 'sent' | 'cancelled' | 'rerecord'): void {
     if (this.confirm !== null && this.confirm.id !== id) return;
     this.confirm = null;
-    if (reason === 'sent') {
-      this.mineModel.confirmSent(id);
-      this.mineRev += 1;
-    }
     if (reason === 'rerecord') this.setNotice(t('overlay.mine.superseded'));
     this.bump();
   }

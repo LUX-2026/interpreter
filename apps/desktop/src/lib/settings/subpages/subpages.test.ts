@@ -58,7 +58,7 @@ describe('设置二级页·关于（§4.6.5）', () => {
     expect(screen.getByTestId('about-product')).toHaveTextContent('同传箱');
     expect(screen.getByTestId('about-version-loading')).toBeInTheDocument();
     expect(await screen.findByTestId('about-version')).toHaveTextContent('版本 1.2.3 (abc1234)');
-    expect(screen.getByTestId('about-privacy')).toHaveTextContent('会议里的声音只在这台电脑上处理，不上传。');
+    expect(screen.getByTestId('about-privacy')).toHaveTextContent('本地模式下，会议里的声音只在这台电脑上处理');
     expect(screen.getByTestId('about-privacy')).toHaveTextContent('翻译和生成总结时，只有文字会发给你选的翻译服务。');
     // 验收 41：关于页能看到包型、计划与每槽来源。
     expect(await screen.findByTestId('about-pack-plan-type')).toHaveTextContent('推荐包');

@@ -7,10 +7,12 @@
   import LastMeetingRow from './LastMeetingRow.svelte';
 
   let {
+    displaySeq = 0,
     onOpenMain,
     onOpenLast,
     onQuit,
   }: {
+    displaySeq?: number;
     onOpenMain: () => void;
     /** 点「上次会议」：宿主带 `hist?session=<id>` 直达该场并收起面板。 */
     onOpenLast: (sessionId: number) => void;
@@ -20,7 +22,7 @@
 
 <Group id="exit" title={t('panel.exit.title')}>
   <LanCaptionsRow />
-  <LastMeetingRow onOpen={onOpenLast} />
+  <LastMeetingRow {displaySeq} onOpen={onOpenLast} />
   <button type="button" class="exit-btn" data-variant="primary" data-testid="panel-open-main" onclick={onOpenMain}>
     {t('panel.open_main')}
   </button>

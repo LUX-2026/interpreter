@@ -186,7 +186,7 @@ describe('云端未配置', () => {
       anyCloudActive: true,
       status: status({ gemini: { available: false, reason: 'location_unsupported' } }),
     });
-    expect(screen.getByTestId('scheme-listen-reason').textContent).toContain('区域只支持 global');
+    expect(screen.getByTestId('scheme-listen-reason').textContent).toContain('区域格式无效');
     expect(screen.getByTestId('scheme-listen-configure')).toBeInTheDocument();
   });
 });
