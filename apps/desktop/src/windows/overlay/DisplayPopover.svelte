@@ -247,10 +247,10 @@
   .body {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: 6px;
     width: 256px; /* 弹层宽 280 − 内边距 12×2 */
     max-width: 100%;
-    max-height: 420px;
+    max-height: min(420px, calc(100vh - 56px));
     overflow-y: auto;
   }
   .row {
@@ -278,7 +278,7 @@
   .act,
   .more {
     min-height: 0;
-    height: 28px;
+    height: 26px;
     padding: 0 var(--space-2);
     border: 0;
     border-radius: var(--hud-r-sm);
