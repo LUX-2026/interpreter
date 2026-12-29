@@ -749,22 +749,19 @@ describe('出口', () => {
     expect(onQuit).toHaveBeenCalledTimes(1);
   });
 
-  it('上次会议在打开主窗口之上；退出隔开并降权，点上次会议带 session id 回调（票 06）', async () => {
+  it('上次会议在打开主窗口之上；两个按钮同一行、退出降权，点上次会议带 session id 回调（票 06）', async () => {
     const onOpenLast = vi.fn();
     render(PanelBody, props({ onOpenLast }));
 
     const last = await screen.findByTestId('panel-last-meeting');
     const openMain = screen.getByTestId('panel-open-main');
-    const separator = screen.getByTestId('panel-exit-separator');
     const exit = screen.getByTestId('panel-exit');
 
     const follows = (a: HTMLElement, b: HTMLElement) =>
       (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
     expect(follows(last, openMain)).toBe(true);
-    expect(follows(openMain, separator)).toBe(true);
-    expect(follows(separator, exit)).toBe(true);
-    expect(separator.tagName).toBe('HR');
-    expect(screen.getByRole('separator')).toBe(separator);
+    expect(follows(openMain, exit)).toBe(true);
+    expect(openMain.parentElement).toBe(exit.parentElement);
     expect(openMain.getAttribute('data-variant')).not.toBe('quiet');
     expect(exit.getAttribute('data-variant')).toBe('quiet');
     // 票 21：退出恢复描边次级按钮，仍低于「打开主窗口」的主按钮权重。

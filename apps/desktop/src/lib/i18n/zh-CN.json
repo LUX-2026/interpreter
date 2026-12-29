@@ -1,6 +1,5 @@
 {
-  "home.run.on": "同传运行中",
-  "home.run.off": "同传已停止",
+  "history.summary.regenerate": "重新生成总结",
   "home.run.start": "开始同传",
   "home.run.stop": "停止同传",
   "settings.v3.more.privacy": "隐私与数据",

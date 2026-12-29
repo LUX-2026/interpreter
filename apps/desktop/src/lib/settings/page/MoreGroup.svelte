@@ -499,7 +499,7 @@
     </div>
 
     <SettingRow title={t('settings.voice.volume.row')} help={t('settings.voice.volume.desc')} testid="set-voice-volume" path="listen.voice_volume">
-      <div class="flex w-full min-w-[200px] max-w-xs items-center gap-3">
+      <div class="flex w-64 max-w-full items-center gap-3">
         <Slider
           label={t('settings.voice.volume.row')}
           hideLabel

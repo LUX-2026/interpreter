@@ -23,13 +23,14 @@
 <Group id="exit" title={t('panel.exit.title')}>
   <LanCaptionsRow />
   <LastMeetingRow {displaySeq} onOpen={onOpenLast} />
-  <button type="button" class="exit-btn" data-variant="primary" data-testid="panel-open-main" onclick={onOpenMain}>
-    {t('panel.open_main')}
-  </button>
-  <hr class="separator" data-testid="panel-exit-separator" />
-  <button type="button" class="exit-btn panel-secondary" data-variant="quiet" data-testid="panel-exit" onclick={onQuit}>
-    {t('panel.exit')}
-  </button>
+  <div class="exit-actions" data-testid="panel-exit-actions">
+    <button type="button" class="exit-btn" data-variant="primary" data-testid="panel-open-main" onclick={onOpenMain}>
+      {t('panel.open_main')}
+    </button>
+    <button type="button" class="exit-btn panel-secondary" data-variant="quiet" data-testid="panel-exit" onclick={onQuit}>
+      {t('panel.exit')}
+    </button>
+  </div>
 </Group>
 
 <style>
@@ -72,10 +73,9 @@
     color: var(--ink);
   }
 
-  .separator {
-    width: 100%;
-    margin: 2px 0 0;
-    border: 0;
-    border-top: 1px solid var(--line);
+  .exit-actions {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
   }
 </style>
