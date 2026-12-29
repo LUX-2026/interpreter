@@ -49,6 +49,7 @@
     onBackToLatest,
     onRun,
     onRetryMine,
+    onRetryTranslation,
   }: {
     listEl?: HTMLElement | undefined;
     quick?: OverlayQuick;
@@ -85,6 +86,7 @@
     onBackToLatest?: () => void;
     onRun: (cmd: string) => void;
     onRetryMine: (id: string) => void;
+    onRetryTranslation: (id: string) => void;
   } = $props();
 
   interface TurnGroup {
@@ -236,6 +238,7 @@
           sent={row.chain === 'speak' && sentIds.has(row.id)}
           failed={row.chain === 'speak' && failedRow(row.id)}
           onretry={onRetryMine}
+          onretrytranslation={onRetryTranslation}
         />
       {/each}
     {/if}

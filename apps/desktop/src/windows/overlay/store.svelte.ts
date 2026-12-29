@@ -35,7 +35,7 @@ export interface FeedHandlers {
   /** 说话人标签晚到（`subtitle_patch{field:"speaker"}`）：只更新称呼，文本/译文不变。 */
   onSpeaker?(id: string, label: string, uncertain: boolean, chain?: Chain): void;
   /** 回填通道的失败终态（逃生口句最终没有译文）：清待补、落「这句没翻成」，不写正文。 */
-  onTranslationFailed?(id: string, chain?: Chain): void;
+  onTranslationFailed?(id: string, chain?: Chain, failCode?: string): void;
   onBacklog(level: string, lagSubS: number): void;
   onUnspoken(id: string, chain?: Chain): void;
   /** `subtitle_unread`：N / 最早未念句 / 暂停原因 / 本次播放成功句（后端唯一持有 N）。 */
@@ -243,7 +243,7 @@ export class OverlayStore {
       onRaw: (id, t, chain) => this.raw(id, t, chain),
       onTranslation: (id, t, chain) => this.translation(id, t, chain),
       onSpeaker: (id, label, uncertain, chain) => this.speaker(id, label, uncertain, chain),
-      onTranslationFailed: (id, chain) => this.translationFailed(id, chain),
+      onTranslationFailed: (id, chain, failCode) => this.translationFailed(id, chain, failCode),
       onBacklog: (l, s) => this.backlog(l, s),
       onUnspoken: (id, chain) => this.unspoken(id, chain),
       onUnread: (e) => this.setUnread(e),
@@ -364,8 +364,8 @@ export class OverlayStore {
     this.model.speaker(id, label, uncertain, this.clock(), chain);
     this.bump();
   }
-  translationFailed(id: string, chain?: Chain): void {
-    this.model.translationFailed(id, this.clock(), chain);
+  translationFailed(id: string, chain?: Chain, failCode?: string): void {
+    this.model.translationFailed(id, this.clock(), chain, failCode);
     this.bump();
   }
   backlog(level: string, lagSubS: number): void {

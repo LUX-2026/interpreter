@@ -150,6 +150,12 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
     try { await quick.controller.api.speakRetry(Number(id), raw === '' ? null : raw, dst === '' ? null : dst); }
     catch { store.speakFailed(id, f?.retryable ?? true); quick.controller.toasts.push(t('overlay.mine.retry_failed'), { tone: 'warn' }); }
   }
+  async function retryTranslation(id: string): Promise<void> {
+    if (!quick) return;
+    const r = await commands.retrySystemMt('listen', Number(id));
+    if (r.status === 'error') quick.controller.toasts.push(errorText(r.error), { tone: 'warn' });
+    else quick.controller.toasts.push(t('overlay.retry_started'));
+  }
   async function sendConfirm(id: string): Promise<void> {
     const c = store.confirm;
     if (!quick || !c || c.id !== id) return;
@@ -615,6 +621,7 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
       onKeyDown={(e) => follow.onKeyDown(e, listEl)}
       onBackToLatest={() => follow.resume(listEl)} onRun={run}
       onRetryMine={(id) => void retryMine(id)}
+      onRetryTranslation={(id) => void retryTranslation(id)}
     />
     <OverlayBottomBar
       {quick} {store} {listEl} {mine} speakPhase={chains.speak}
@@ -624,7 +631,8 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
       micReady={store.micReady} undoKeyHint={undoKeyHint(hotkeys.confirm_discard)}
       {cloudDegrades} {provider} {geminiAuth} {fallbackLocal} {compactBottom}
       {speakMode} {autoSend} {cloudGemini}
-      onRetryMine={(id) => void retryMine(id)} onAbandonMine={(id) => store.mineAbandon(id)}
+      onRetryMine={(id) => void retryMine(id)}
+      onAbandonMine={(id) => store.mineAbandon(id)}
       onSendConfirm={(id) => void sendConfirm(id)} onDiscardConfirm={(id) => void discardConfirm(id)}
       onSpeakAction={speakAction} onOffChoice={offChoice}
       onToggleCloudDegrade={(dir) => store.toggleCloudDegrade(dir)} onRun={run}

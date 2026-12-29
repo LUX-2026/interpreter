@@ -231,6 +231,11 @@ async fn two_final_translate_failures_mark_translate_broken_and_one_success_clea
         wait_until(5, || rig.sink.healths().iter().any(|h| h.translate_broken)).await,
         "连续 2 句最终失败 → 降级"
     );
+    let failed = rig.sink.finals();
+    assert!(
+        failed.iter().all(|f| f.ext.fail_code == Some("E_TR_AUTH")),
+        "失败定稿带错误码，界面据此显示原因：{failed:?}"
+    );
     let broken = rig
         .sink
         .healths()

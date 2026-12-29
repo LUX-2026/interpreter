@@ -747,6 +747,7 @@ mod tests {
 
     fn final_data(utt_id: u64, raw: &str, translated: Option<&str>) -> SubtitleFinalData {
         SubtitleFinalData {
+            fail_code: None,
             utt_id,
             chain: crate::ipc::ChainTag::Listen,
             speaker: String::new(),
@@ -771,6 +772,7 @@ mod tests {
 
     fn patch_data(utt_id: u64, text: &str) -> SubtitlePatchData {
         SubtitlePatchData {
+            fail_code: None,
             utt_id,
             field: "translated".into(),
             text: text.into(),

@@ -639,9 +639,13 @@ impl Actor {
                         ext: SubtitleExtras::default(),
                     });
                 }
+                let err = AppError::from(e);
+                if !will_retry {
+                    u.fail_code = Some(err.code.as_str());
+                }
                 self.fb(Event::TrErr {
                     utt_id: UtteranceId(utt),
-                    err: AppError::from(e),
+                    err,
                     will_retry,
                 });
                 if !will_retry {

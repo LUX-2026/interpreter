@@ -46,6 +46,8 @@ export interface Utt {
   late: boolean;
   /** 逃生口定稿：译文待补（等 `subtitle_patch`），不是失败。 */
   translationPending: boolean;
+  /** 翻译终局失败的错误码：失败行显示原因并给「重试」。 */
+  failCode: string | null;
   /** 落盘补识别后回填的句子（后端 `late:true`）：按 `utt_id` 原位插入并标「补录」。 */
   backfill: boolean;
   /** 预留的译文行数（单调不减）：译文晚到时不改行高。 */
@@ -129,6 +131,8 @@ export interface FinalEvent {
    * 不是失败；缺省且 `translated=null` = 管道明确判定这句没翻成。
    */
   translationPending?: boolean;
+  /** 翻译终局失败的错误码（`fail_code`）。 */
+  failCode?: string;
 }
 
 /** `pending` = 译文还在路上（逃生口定稿或草稿，等 patch/定稿）；`failed` = 管道明确判定这一句没翻成。 */
@@ -150,6 +154,7 @@ export interface RowView {
   /** 当前页译文（行以 \n 连接，含续行标记）；无译文为空串。 */
   transText: string;
   transState: TransState;
+  failCode: string | null;
   /** 原文（至多 showRawLines 行，超出加省略号）。 */
   rawText: string;
   /** 完整原文（复制原文/加入热词预填用，不折行不截断）。 */
@@ -318,6 +323,7 @@ export class SubtitleModel {
     if (e.translated !== null) u.translated = e.translated;
     // 逃生口定稿：无译文但“还在路上”（等 patch），与明确失败区分。
     u.translationPending = e.translationPending === true;
+    u.failCode = e.failCode ?? null;
     // 这里维持原语义：定稿事件缺省 `same_lang`/`engine` 就按 false/null 落库；
     // 「缺省 = 保留旧值」只属于幂等判定（`sameFinalSnapshot`），不扩散到状态更新。
     u.sameLang = e.sameLang === true;
@@ -382,6 +388,7 @@ export class SubtitleModel {
     u.translated = text;
     // patch 到达即不再待补：行切正文（逃生口定稿的收尾）。
     u.translationPending = false;
+    u.failCode = null;
     if (u.stage === 'final') u.late = true;
     u.updatedAtMs = now;
     this.touchActivity(now);
@@ -405,12 +412,13 @@ export class SubtitleModel {
    * 回填通道的失败终态（`subtitle_patch.status="failed"`）：逃生口先行定稿的句子最终没有译文。
    * 清掉「待补」并落成「这句没翻成」，**不写正文**；未知 id 忽略。
    */
-  translationFailed(id: string, now: number, chain?: Chain): void {
+  translationFailed(id: string, now: number, chain?: Chain, failCode?: string): void {
     const k = this.resolveKey(id, chain);
     const u = k ? this.utts.get(k) : undefined;
     if (!u) return;
     u.translated = null;
     u.translationPending = false;
+    u.failCode = failCode ?? null;
     u.updatedAtMs = now;
     this.touchActivity(now);
     this.settle(now);
@@ -713,6 +721,7 @@ export class SubtitleModel {
         unspoken: false,
         late: false,
         translationPending: false,
+        failCode: null,
         backfill: false,
         // 译文尚未到：先预留 1 行，之后按原文长度估算（见 slotLines）；译文到达时行高尽量不变
         reserved: reserve ? 1 : 0,
@@ -945,6 +954,7 @@ export class SubtitleModel {
       stage: u.stage,
       transText,
       transState: this.transState(u),
+      failCode: u.failCode,
       rawText: this.rawPreview(u.raw, u.stage, live),
       fullRaw: u.raw,
       slotLines: this.slotLines(u),

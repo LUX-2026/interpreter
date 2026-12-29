@@ -463,6 +463,8 @@ pub(super) struct Utt {
     pub(super) tr_first_shown: bool,
     /// 本句实时翻译已因不可重试/未配置/鉴权/额度/系统翻译不支持而终局失败：落库直接记 `Stage::Failed`，不阻塞纪要摄取。
     pub(super) tr_failed: bool,
+    /// 实时翻译终局失败的错误码：随失败事件带给界面显示原因。
+    pub(super) fail_code: Option<&'static str>,
     /// 逐句判方向（`lang.per_sentence`）判定这句已是我的语言：不调翻译，原文直接作译文。
     pub(super) same_lang: bool,
     /// 该句实际使用的翻译引擎（`Some("system_mt")` = 系统翻译兜底）；一旦标出不被后续补译改写。
@@ -3685,6 +3687,7 @@ impl Actor {
                 prompt_wait_deadline: None,
                 tr_first_shown: false,
                 tr_failed: false,
+                fail_code: None,
                 same_lang: false,
                 engine: None,
                 seg_start_sample: s.start_sample,
@@ -4344,6 +4347,7 @@ impl Actor {
                     prompt_wait_deadline: None,
                     tr_first_shown: false,
                     tr_failed: false,
+                    fail_code: None,
                     same_lang: false,
                     engine: None,
                     seg_start_sample: 0,
@@ -5217,6 +5221,13 @@ impl Actor {
         });
     }
 
+    fn fail_extras(&self, utt: u64) -> SubtitleExtras {
+        SubtitleExtras {
+            fail_code: self.utts.get(&utt).and_then(|u| u.fail_code),
+            ..SubtitleExtras::default()
+        }
+    }
+
     /// 译文后到的原位补回（逃生口定稿 / 补译共用）。
     fn emit_patch(&self, utt: u64, text: &str) {
         self.d.sink.subtitle_patch(SubtitlePatch {
@@ -5240,7 +5251,7 @@ impl Actor {
             text: Secret(String::new()),
             status: PatchStatus::Failed,
             speaker_uncertain: None,
-            ext: SubtitleExtras::default(),
+            ext: self.fail_extras(utt),
         });
     }
 
@@ -5284,7 +5295,11 @@ impl Actor {
             interrupted: p.interrupted,
             late,
             translation_pending,
-            ext: SubtitleExtras::default(),
+            ext: if p.translated.is_none() && !translation_pending {
+                self.fail_extras(utt)
+            } else {
+                SubtitleExtras::default()
+            },
         });
         // 定稿后槽只等晚到的标签（用来发 patch）；标签已到或标注已结束即可清掉。
         if let Some(slot) = self.diar.get_mut(&utt) {
@@ -6069,6 +6084,7 @@ mod helper_tests {
             prompt_wait_deadline: None,
             tr_first_shown: false,
             tr_failed: false,
+            fail_code: None,
             same_lang: false,
             engine: None,
             seg_start_sample: 0,
