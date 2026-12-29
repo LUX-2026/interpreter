@@ -238,7 +238,7 @@ describe('听组两个可见性开关各写对键（票 05 / D4）', () => {
 });
 
 describe('8 段固定顺序', () => {
-  it('DOM 顺序 = 运行 → 设备 → 听 → 说 → 记 → 语言 → 术语表 → 出口', () => {
+  it('DOM 顺序 = 运行 → 听 → 说 → 设备 → 记 → 语言 → 术语表 → 出口', () => {
     render(PanelBody, props());
     const groups = [...screen.getByTestId('panel-shell').querySelectorAll('[data-group]')].map(
       (el) => el.getAttribute('data-group'),
@@ -964,7 +964,7 @@ describe('窗口高度随内容，上限 = 屏幕可用高 − 48', () => {
     expect(clampPanelHeight(Number.NaN, 800)).toBe(1);
   });
 
-  it('运行 + 设备固定在滚动区外，听…术语表在滚动区内，出口固定在底部（U-25）', () => {
+  it('只有运行固定在滚动区外，听…术语表在滚动区内，出口固定在底部（U-25）', () => {
     render(PanelBody, props({ maxHeight: 560 }));
     const shell = screen.getByTestId('panel-shell');
     const top = screen.getByTestId('panel-fixed-top');
@@ -980,15 +980,15 @@ describe('窗口高度随内容，上限 = 屏幕可用高 − 48', () => {
     expect(screen.getByTestId('panel-scroll-wrap')).toContainElement(scroll);
 
     expect(top.querySelector('[data-group="run"]')).not.toBeNull();
-    expect(top.querySelector('[data-group="device"]')).not.toBeNull();
-    for (const id of ['listen', 'speak', 'record', 'language', 'glossary']) {
+    expect(top.querySelector('[data-group="device"]')).toBeNull();
+    for (const id of ['listen', 'speak', 'device', 'record', 'language', 'glossary']) {
       expect(scroll.querySelector(`[data-group="${id}"]`)).not.toBeNull();
       expect(top.querySelector(`[data-group="${id}"]`)).toBeNull();
     }
     expect(bottom.querySelector('[data-group="exit"]')).not.toBeNull();
     expect(scroll.querySelector('[data-group="exit"]')).toBeNull();
-    // 固定组不在滚动容器里：滚动只带走中间 5 段。
-    for (const id of ['run', 'device', 'exit']) {
+    // 固定组不在滚动容器里：滚动只带走中间 6 段。
+    for (const id of ['run', 'exit']) {
       expect(scroll.querySelector(`[data-group="${id}"]`)).toBeNull();
     }
   });
@@ -1003,11 +1003,11 @@ describe('窗口高度随内容，上限 = 屏幕可用高 − 48', () => {
     expect(screen.getByTestId('panel-shell').style.maxHeight).toBe('100vh');
   });
 
-  it('滚动容器只负责中间 5 段，自成一个滚动层（class = scroller）', () => {
+  it('滚动容器只负责中间 6 段，自成一个滚动层（class = scroller）', () => {
     render(PanelBody, props({ maxHeight: 560 }));
     const scroll = screen.getByTestId('panel-scroll');
     expect(scroll.classList.contains('scroller')).toBe(true);
-    expect(scroll.querySelectorAll('[data-group]')).toHaveLength(5);
+    expect(scroll.querySelectorAll('[data-group]')).toHaveLength(6);
   });
 
   it('内容高度报告给宿主（窗口据此 setSize）', async () => {

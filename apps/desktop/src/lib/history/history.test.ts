@@ -150,6 +150,13 @@ function mount(props: Record<string, unknown> = {}) {
   return { onToggleRecord, notify, api, unmount: rendered.unmount, rerender: rendered.rerender };
 }
 
+/** 展开原文（没有总结的场次默认已展开）。 */
+async function showTranscript(): Promise<void> {
+  const toggle = await screen.findByTestId('hp-transcript-toggle');
+  await waitFor(() => expect(screen.queryByTestId('hp-detail-loading')).toBeNull());
+  if (toggle.getAttribute('aria-expanded') !== 'true') await fireEvent.click(toggle);
+}
+
 describe('左列分组与行内容（§3.2–§3.3）', () => {
   it('今天 / 昨天 / 更早按月分组；组内新→旧；默认选中最新一场', async () => {
     const groups = groupSessions(ALL, NOW);
@@ -912,7 +919,7 @@ describe('查看原文只读（§3.6）', () => {
     });
     mount({ api });
     await screen.findAllByTestId('hp-session');
-    await fireEvent.click(await screen.findByTestId('hp-transcript-toggle'));
+    await showTranscript();
     expect(screen.getByTestId('hist-failed')).toHaveTextContent('这句没翻成');
     expect(screen.getAllByTestId('hist-raw')[0]).toHaveTextContent('Revenue is up twelve percent');
     expect(screen.queryByTestId('hist-edit-input')).toBeNull();
@@ -1073,7 +1080,7 @@ describe('说话人配色受配置约束（subtitle.speaker_colors）', () => {
     );
     mount();
     await screen.findAllByTestId('hp-session');
-    await fireEvent.click(await screen.findByTestId('hp-transcript-toggle'));
+    await showTranscript();
     const badges = await screen.findAllByTestId('speaker-badge');
     expect(badges.length).toBeGreaterThan(0);
     await waitFor(() => {
@@ -1209,7 +1216,7 @@ describe('逐句改译文与撤销（ADR-0021，票 12）', () => {
   async function openTranscript() {
     await screen.findAllByTestId('hp-session');
     await waitFor(() => expect(screen.queryByTestId('hp-loading')).toBeNull());
-    await fireEvent.click(screen.getByTestId('hp-transcript-toggle'));
+    await showTranscript();
     return await screen.findAllByTestId('hist-row');
   }
 
@@ -1405,7 +1412,7 @@ describe('同词全篇替换（ADR-0021，票 13）', () => {
     mount({ api });
     await screen.findAllByTestId('hp-session');
     await waitFor(() => expect(screen.queryByTestId('hp-loading')).toBeNull());
-    await fireEvent.click(screen.getByTestId('hp-transcript-toggle'));
+    await showTranscript();
     const line = (await screen.findAllByTestId('hist-row'))[0]!;
     expect(within(line).getByTestId('hist-translation')).toHaveTextContent('收入增长了百分之十二');
 

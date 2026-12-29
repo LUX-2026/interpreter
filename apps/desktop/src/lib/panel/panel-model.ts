@@ -6,9 +6,9 @@ import type { SharedDerivedState } from '$lib/stores/shared-derived';
 /** 8 段固定顺序（快捷面板 §3）：运行 → 设备 → 听 → 说 → 记 → 语言 → 术语表 → 出口。 */
 export const PANEL_GROUP_ORDER = [
   'run',
-  'device',
   'listen',
   'speak',
+  'device',
   'record',
   'language',
   'glossary',

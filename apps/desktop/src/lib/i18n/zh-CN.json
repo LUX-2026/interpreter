@@ -1,4 +1,8 @@
 {
+  "home.run.on": "同传运行中",
+  "home.run.off": "同传已停止",
+  "home.run.start": "开始同传",
+  "home.run.stop": "停止同传",
   "settings.v3.more.privacy": "隐私与数据",
   "settings.v3.group.content": "常用内容",
   "settings.v3.group.minutes": "纪要与会议背景",

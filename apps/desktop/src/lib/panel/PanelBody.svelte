@@ -338,7 +338,7 @@
       {/if}
     </div>
   {:else}
-  <!-- 固定区上部（§8 / U-25）：运行与设备两组在任意滚动位置都不滚出视野。 -->
+  <!-- 固定区上部：只有运行一组，听与说留在首屏。 -->
   <div class="pin" data-testid="panel-fixed-top" bind:this={pinTopEl}>
     <RunGroup
       runEnabled={derived.runEnabled}
@@ -352,25 +352,9 @@
       onGoFix={onGoFix}
       {onRestart}
     />
-
-    <DeviceGroup
-      runEnabled={derived.runEnabled}
-      {deviceTouched}
-      {inputName}
-      {outputName}
-      {inputs}
-      {outputs}
-      {mic}
-      {ttsOut}
-      {warnings}
-      {defaultInput}
-      onSetInput={onSetInput}
-      onSetOutput={onSetOutput}
-      onFixWarnings={onFixWarnings}
-    />
   </div>
 
-  <!-- 滚动区（§8 / U-25）：听 → 说 → 记 → 语言 → 术语表；只在需要时出现纵向滚动条，永不横向滚动。 -->
+  <!-- 滚动区：听 → 说 → 设备 → 记 → 语言 → 术语表；只在需要时出现纵向滚动条，永不横向滚动。 -->
   <div class="scroll-wrap" data-testid="panel-scroll-wrap">
     <div class="scroller" data-testid="panel-scroll" bind:this={scrollerEl} onscroll={updateFade}>
     <div
@@ -444,6 +428,21 @@
       />
     </div>
 
+    <DeviceGroup
+      runEnabled={derived.runEnabled}
+      {deviceTouched}
+      {inputName}
+      {outputName}
+      {inputs}
+      {outputs}
+      {mic}
+      {ttsOut}
+      {warnings}
+      {defaultInput}
+      onSetInput={onSetInput}
+      onSetOutput={onSetOutput}
+      onFixWarnings={onFixWarnings}
+    />
     <div
       class="muted-wrap"
       class:muted={groupMuted(derived.runEnabled, 'record')}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '$lib/components/Button.svelte';
   import { onMount } from 'svelte';
   import { t, tf } from '$lib/i18n';
   import DeviceChecks from '$lib/status/DeviceChecks.svelte';
@@ -36,6 +37,18 @@
 
   const config = $derived(home.config);
   const runOn = $derived(cfgBool(config, 'run.enabled', true));
+
+  // 首页的开始 / 停止：与面板「运行」开关写同一个键 `run.enabled`。
+  let runBusy = $state(false);
+  async function toggleRun(): Promise<void> {
+    if (runBusy) return;
+    runBusy = true;
+    try {
+      await home.patchConfig({ run: { enabled: !runOn } });
+    } finally {
+      runBusy = false;
+    }
+  }
 
   // 系统通知被真拒过（N-1173）：页顶给一次「通知没开 · 去系统设置打开」，不弹窗；切回窗口时重新核对真值。
   let notifyDenied = $state(false);
@@ -170,6 +183,14 @@
       {/if}
     </div>
   {/if}
+  {#if config}
+    <div class="run-bar" data-testid="home-run-bar">
+      <span class="run-state" data-testid="home-run-state">{runOn ? t('home.run.on') : t('home.run.off')}</span>
+      <Button variant={runOn ? 'secondary' : 'primary'} disabled={runBusy} data-testid="home-run-toggle" onclick={() => void toggleRun()}>
+        {runOn ? t('home.run.stop') : t('home.run.start')}
+      </Button>
+    </div>
+  {/if}
   {#if selftest && selfTestActions}
     <DeviceChecks
       {selftest}
@@ -185,6 +206,23 @@
 </div>
 
 <style>
+  .run-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+  }
+  .run-state {
+    font-size: var(--fs-title-sm, 15px);
+    font-weight: 600;
+    color: var(--ink);
+  }
+
   /* 引导未走完 · 页顶继续设置（§2.10）：一行事实 + 一个动作，不抢结论行。 */
   .onboarding {
     display: flex;
