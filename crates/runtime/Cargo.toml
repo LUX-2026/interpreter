@@ -24,7 +24,7 @@ ptt-link = { path = "../link" }
 ptt-capability = { path = "../capability" }
 rubato = "=5.1.1"
 hound = "3.5"
-sha2 = "0.10"
+sha2 = "0.11"
 tracing = "0.1"
 thiserror = { workspace = true }
 serde = { version = "1.0.229", features = ["derive"] }
