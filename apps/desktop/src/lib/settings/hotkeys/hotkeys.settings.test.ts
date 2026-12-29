@@ -150,7 +150,7 @@ describe('settings 热键规则（镜像 hotkey_logic.rs）', () => {
     const z = checkHotkeyConfig({ panic: 'Cmd+Shift+A' });
     expect(z.some((i) => i.key === 'panic' && i.kind === 'reserved' && i.detail.includes('Zoom'))).toBe(true);
     expect(checkHotkeyConfig({ panic: 'X' })).toContainEqual({ key: 'panic', kind: 'invalid', detail: 'no_modifier' });
-    // 撞固定的快捷短语键位 ⌃⌥1；撞新增的 scene_next / cancel 默认键
+    // 撞固定的常用语键位 ⌃⌥1；撞新增的 scene_next / cancel 默认键
     expect(checkHotkeyConfig({ panic: 'Ctrl+Alt+1' })).toContainEqual({ key: 'panic', kind: 'app', detail: 'phrase_1' });
     expect(checkHotkeyConfig({ panic: 'Ctrl+Alt+G' })).toContainEqual({ key: 'panic', kind: 'app', detail: 'scene_next' });
     expect(checkHotkeyConfig({ panic: 'Ctrl+Alt+C' })).toContainEqual({ key: 'panic', kind: 'app', detail: 'cancel' });
@@ -264,7 +264,7 @@ describe('settings 热键逻辑', () => {
     expect(issueText({ key: 'panic', kind: 'reserved', detail: 'Spotlight' })).toBe('与系统快捷键『Spotlight』冲突，换一个。');
     expect(issueText({ key: 'panic', kind: 'invalid', detail: 'no_modifier' })).toContain('Control');
     expect(issueText({ key: 'panic', kind: 'invalid', detail: 'option_only' })).toBe(zh['settings.hotkeys.invalid.option_only']);
-    expect(issueText({ key: 'panic', kind: 'app', detail: 'phrase_3' })).toContain('快捷短语 3');
+    expect(issueText({ key: 'panic', kind: 'app', detail: 'phrase_3' })).toContain('常用语 3');
     expect(issueText({ key: 'panic', kind: 'app', detail: 'scene_next' })).toContain('切到下一个常用方案');
     expect(issueText({ key: 'panic', kind: 'app', detail: 'cancel' })).toContain('取消本次发言');
   });

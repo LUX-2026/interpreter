@@ -454,7 +454,7 @@ function systemConfig(): ConfigView {
 
 
 describe('translateInlineState 按方案判定（N-1298）', () => {
-  it('双方向云端实时：已配置且已同意时不判 missing_key；缺状态/密钥时如实拦截', () => {
+  it('双方向云端音到音：已配置且已同意时不判 missing_key；缺状态/密钥时如实拦截', () => {
     const cfg = merge(defaults() as Record<string, unknown>, {
       link: {
         listen: { scheme: 'cloud' },
@@ -472,7 +472,7 @@ describe('translateInlineState 按方案判定（N-1298）', () => {
     expect(translateInlineState(cfg, false, okCloud)).toEqual({
       kind: 'in_use',
       reason: 'ready',
-      text: '云端实时 · 不需要本地翻译服务',
+      text: '云端音到音 · 不需要本地翻译服务',
     });
   });
 
@@ -483,7 +483,7 @@ describe('translateInlineState 按方案判定（N-1298）', () => {
     expect(translateInlineState(listen)).toMatchObject({
       kind: 'missing_key',
       reason: 'local_unset',
-      text: '云端实时（旁听）· 发言仍需本地翻译服务',
+      text: '云端音到音（旁听）· 发言仍需本地翻译服务',
     });
     const speak = merge(defaults() as Record<string, unknown>, {
       link: { listen: { scheme: 'local' }, speak: { scheme: 'cloud' } },
@@ -491,7 +491,7 @@ describe('translateInlineState 按方案判定（N-1298）', () => {
     expect(translateInlineState(speak)).toMatchObject({
       kind: 'missing_key',
       reason: 'local_unset',
-      text: '云端实时（发言）· 旁听仍需本地翻译服务',
+      text: '云端音到音（发言）· 旁听仍需本地翻译服务',
     });
   });
 
@@ -520,7 +520,7 @@ describe('translateInlineState 按方案判定（N-1298）', () => {
     expect(translateInlineState(cfg, false, okCloud)).toEqual({
       kind: 'in_use',
       reason: 'ready',
-      text: '云端实时（旁听）· 发言仍需本地翻译服务',
+      text: '云端音到音（旁听）· 发言仍需本地翻译服务',
     });
   });
 });

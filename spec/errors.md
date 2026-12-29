@@ -49,11 +49,11 @@
 | E_TR_SYSMT_PACK | 系统翻译兜底/直选时语言包未安装（`system_mt_status.state=supported`；detail 记 `pair=<src>>dst`） | 系统翻译的语言包还没下载，字幕先显示原文 | 下载语言包 / 去设置 | 否 |
 | E_TR_SYSMT_UNSUPPORTED | 系统翻译不支持该语言对或系统版本不足（`state=unsupported`；detail.reason: pair_unsupported / os_too_old，detail 记 `pair=<src>>dst`） | 这台电脑不支持系统翻译 | 换翻译方式 | 否 |
 | E_TR_SYSMT_UNAVAILABLE | 系统翻译 helper 不可用（detail.reason: helper_missing / helper_crashed / timeout） | 系统翻译没能启动，字幕先显示原文 | 重试 / 换翻译方式 | 是 1 次 |
-| E_LINK_AUTH | 云端同传凭据被拒（401 / 升级被拒 / ADC 或 API Key 无效；detail 只放供应商与阶段代号，不含 Key/token；设置 · 云端服务） | 云端同传的密钥无效，已停在句边界 | 去设置 / 回本地 | 否 |
-| E_LINK_UNCONFIGURED | 云端同传凭据**从未填写**（豆包 API Key 与 App Key + Access Key 都没填；建连前即判定，**不联网、不重试**；detail 只放供应商代号；设置 · 云端服务）。与 `E_LINK_AUTH`（服务端拒绝已提交的凭据）严格区分 | 云端同传还没填写 Key，暂未开始 | 去设置 / 回本地 | 否 |
-| E_LINK_OFFLINE | 云端同传建连失败：离线 / DNS / TLS / 代理 / 超时（detail.reason: offline / dns / tls / proxy / timeout）；回本地由 `link.cloud.fallback_local` 决定 | 连不上云端同传服务，请检查网络 | 重试 / 回本地 | 否 |
-| E_LINK_RATE | 云端同传 429 限流（detail.attempt 记本场第几次；本场继续，超 3 次回本地——第 4 次 429 即降级） | 云端同传请求过多，正在稍后重试 | 回本地 | 是(退避) |
-| E_LINK_DROP | 云端同传连接被服务端断开 / 心跳超时，重连阶梯耗尽（detail.reason: closed / timeout / exhausted；阶梯为固定常量，**不开放配置**：单轮预算 30 秒、每分钟最多 10 次、本场最多 100 次；心跳周期取 `link.cloud.keepalive_ms`（缺省 15 秒），连续 2 个周期无入站判死） | 云端同传连接断了 | 回本地 / 重试 | 是(3) |
+| E_LINK_AUTH | 云端音到音凭据被拒（401 / 升级被拒 / ADC 或 API Key 无效；detail 只放供应商与阶段代号，不含 Key/token；设置 · 云端服务） | 云端音到音的密钥无效，已停在句边界 | 去设置 / 回本地 | 否 |
+| E_LINK_UNCONFIGURED | 云端音到音凭据**从未填写**（豆包 API Key 与 App Key + Access Key 都没填；建连前即判定，**不联网、不重试**；detail 只放供应商代号；设置 · 云端服务）。与 `E_LINK_AUTH`（服务端拒绝已提交的凭据）严格区分 | 云端音到音还没填写 Key，暂未开始 | 去设置 / 回本地 | 否 |
+| E_LINK_OFFLINE | 云端音到音建连失败：离线 / DNS / TLS / 代理 / 超时（detail.reason: offline / dns / tls / proxy / timeout）；回本地由 `link.cloud.fallback_local` 决定 | 连不上云端音到音服务，请检查网络 | 重试 / 回本地 | 否 |
+| E_LINK_RATE | 云端音到音 429 限流（detail.attempt 记本场第几次；本场继续，超 3 次回本地——第 4 次 429 即降级） | 云端音到音请求过多，正在稍后重试 | 回本地 | 是(退避) |
+| E_LINK_DROP | 云端音到音连接被服务端断开 / 心跳超时，重连阶梯耗尽（detail.reason: closed / timeout / exhausted；阶梯为固定常量，**不开放配置**：单轮预算 30 秒、每分钟最多 10 次、本场最多 100 次；心跳周期取 `link.cloud.keepalive_ms`（缺省 15 秒），连续 2 个周期无入站判死） | 云端音到音连接断了 | 回本地 / 重试 | 是(3) |
 | E_LINK_AUDIO | 云端译音写入播放设备 / 虚拟麦克风失败（detail.reason: device / vmic；不换源，云腿保持 `live`、字幕照常；出口=设备状态页） | 云端译音送不到设备，字幕还在 | 检查设备 | 否 |
 | E_LAN_CAPTIONS_FAIL | 局域网字幕页（同网络看字幕）本地服务起不来：端口被占用 / 找不到局域网地址 / 绑定被拒 / 其它绑定失败 / 访问令牌生成失败；`detail.reason` 取 `port_in_use` / `no_lan_address` / `bind_denied` / `bind_failed` / `token_failed` | 同网络看字幕没能打开 | 重试 | 否 |
 | E_INTERNAL | 其它 | 出了点问题 | 导出诊断 | 否 |
@@ -92,7 +92,7 @@
 
 注（`E_TR_RATE` 终态按链路）：表内默认句只描述**退避重试窗口**（`translate.max_retries` 内），不得用作重试耗尽后的终态横幅。终态逐字：发言（重试预算耗尽、句子保留、唯一出口是失败句红点手动重发）`翻译接口请求过多，这句没翻成；点红点重试`；旁听（该句标「这句没翻成」、后台按 `bf_retry_at` 定时自动补译、成功后原位换译文）`翻译接口请求过多，稍后补齐译文`。两串由 `AppErrorDto::for_chain_code` 按链路给出；i18n 兜底键 `quick.err.tr_rate.speak` / `quick.err.tr_rate.listen`（后端文案不可用时前端按 `error` 事件的 `chain` 取）。
 
-注（`E_LINK_*` 的界面去处）：五个码只在云端同传腿（`link.*.scheme=cloud`）产生，本地腿不得复用。显示位置统一为字幕窗底栏一行短提示（会议中不弹模态，见 `spec/ui.md`）：
+注（`E_LINK_*` 的界面去处）：五个码只在云端音到音腿（`link.*.scheme=cloud`）产生，本地腿不得复用。显示位置统一为字幕窗底栏一行短提示（会议中不弹模态，见 `spec/ui.md`）：
 - `E_LINK_UNCONFIGURED` → 设置 · 云端服务：同一凭据项，字幕窗只给「去填写 Key」（不给重登 / 重试）；豆包 API Key 与 App Key + Access Key 都没填时建连前即判定（与 `E_LINK_AUTH` 区分）。
 - `E_LINK_AUTH` → 设置 · 云端服务：凭据项（Gemini 的 `project` / `api_key`，豆包的凭据三选一）；
 - `E_LINK_OFFLINE` / `E_LINK_DROP` → 同一提示行的 [重试] 或 [回本地]；`fallback_local=true` 时由链路在句边界自动回本地并提示，无独立设置页；

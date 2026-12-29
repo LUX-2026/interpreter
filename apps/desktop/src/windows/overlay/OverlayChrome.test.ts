@@ -148,7 +148,7 @@ describe('顶栏只读状态位（GD-3 / UX-7）', () => {
     render(OverlayWindow, { store: new OverlayStore({ clock: () => 0 }), quick });
     await waitFor(() => expect(screen.getByTestId('subtitle-top-status')).toHaveTextContent(zh['overlay.status.subtitle_off']));
     const status = screen.getByTestId('subtitle-top-status');
-    // 票 #134 6.1：状态行固定「字幕：开|关 · 相位」两项，记录不再作为第三项塞进来。
+    // 票 #134 6.1：状态行固定「翻译对方：开|关 · 相位」两项，记录不再作为第三项塞进来。
     expect(status.textContent).not.toContain(zh['overlay.switch.record']);
     expect(status.tagName).toBe('SPAN');
     expect(screen.queryByTestId('rec-badge')).toBeNull();
@@ -364,7 +364,7 @@ describe('单顶栏（D2 / 票 05）', () => {
     expect(screen.queryByTestId('statusbar')).toBeNull();
   });
 
-  it('四开关写各自的键：翻译字幕 / 听译文 / 总结 / 记录', async () => {
+  it('四开关写各自的键：翻译对方 / 朗读译文 / 总结 / 记录', async () => {
     const { f } = await setup(meeting, { llm: configuredAiLlm });
     await fireEvent.click(screen.getByRole('switch', { name: zh['overlay.switch.translate'] }));
     expect(f.api.setConfig).toHaveBeenCalledWith({ listen: { enabled: true } });

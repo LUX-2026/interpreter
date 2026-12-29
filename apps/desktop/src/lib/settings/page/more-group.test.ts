@@ -121,7 +121,7 @@ describe('P1-4：性能两键标注下一场会议生效', () => {
 });
 
 describe('票 23：更多 · 公用朗读与播放小节', () => {
-  it('听译文音量滑块：全渠道公用，松手按两位小数写 listen.voice_volume', async () => {
+  it('朗读译文音量滑块：全渠道公用，松手按两位小数写 listen.voice_volume', async () => {
     const { patch } = mount({ ...cfg(), listen: { voice_volume: 1 } });
     const section = screen.getByTestId('set-more-readaloud');
     expect(section).toHaveTextContent('朗读');

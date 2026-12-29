@@ -240,8 +240,8 @@ fn describe(e: &Change) -> Option<String> {
     Some(match e.key.as_str() {
         "lang.peer" => format!("对方语言 {}", lang_name(&s(&e.after))),
         "lang.mine" => format!("我的语言 {}", lang_name(&s(&e.after))),
-        "listen.enabled" => format!("翻译字幕 {}", on_off(&e.after)),
-        "listen.voice" => format!("听译文 {}", on_off(&e.after)),
+        "listen.enabled" => format!("翻译对方 {}", on_off(&e.after)),
+        "listen.voice" => format!("朗读译文 {}", on_off(&e.after)),
         "speak.trigger" => match e.after.as_str() {
             Some("off") => "发言 关".to_string(),
             Some("hold") => "发言 按住说话".to_string(),
@@ -283,7 +283,7 @@ fn summarize(changes: &[Change]) -> String {
     out
 }
 
-/// 两方向是否走云端实时（N-1298）：双方向云端时不依赖本地 LLM 的翻译后端。
+/// 两方向是否走云端音到音（N-1298）：双方向云端时不依赖本地 LLM 的翻译后端。
 fn cloud_schemes(cfg: &Config) -> (bool, bool) {
     (
         cfg.get_str(ptt_core::cfg_keys::LINK_LISTEN_SCHEME) == Some("cloud"),
@@ -409,7 +409,7 @@ pub(crate) fn cloud_text_configured(cfg: &Config) -> bool {
 /// 与 `SchemeTranslator` 的分派同源——`local` 看 `llm.local.primary`，`text` 看
 /// `llm.tasks.translate.primary`，`cloud`（音到音）不依赖本地翻译服务。
 pub(crate) fn ai_configured(cfg: &Config) -> bool {
-    // 双方向都走云端实时：本地翻译服务不是必设项，不能判成「翻译未配置」。
+    // 双方向都走云端音到音：本地翻译服务不是必设项，不能判成「翻译未配置」。
     let (listen_cloud, speak_cloud) = cloud_schemes(cfg);
     if listen_cloud && speak_cloud {
         return true;
@@ -1022,7 +1022,7 @@ impl AppState {
         });
 
         let (listen_cloud, speak_cloud) = cloud_schemes(&cfg);
-        // 双方向云端实时时本地 LLM 的配置问题不影响翻译，不再借此报「翻译未配置」。
+        // 双方向云端音到音时本地 LLM 的配置问题不影响翻译，不再借此报「翻译未配置」。
         let ai_problem = if listen_cloud && speak_cloud {
             None
         } else {
@@ -1820,7 +1820,7 @@ impl AppState {
             "cmd.window.permissions" => self.done(wizard_open("wizard/permissions")),
             // 缺模型横幅的出路：设置 → 模型页（B364②）。
             "cmd.window.models" => self.done(open("settings/models")),
-            // 票 06 / 票 22：E_LINK_AUTH 的「去填写 Key」——设置单页的「云端实时」组。
+            // 票 06 / 票 22：E_LINK_AUTH 的「去填写 Key」——设置单页的「云端音到音」组。
             // 云端组只在 `#/settings`（不是 `settings/translate`）；`section=link-cloud` 让落地页滚到该组并高亮。
             "cmd.window.cloud" => self.done(open("settings?section=link-cloud")),
             // 票 06：E_LINK_OFFLINE/DROP 的「重试云端」——重开同一条云腿（未确认告知时不建连，fail-closed）。

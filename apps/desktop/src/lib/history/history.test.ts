@@ -689,7 +689,7 @@ describe('会后总结（§3.6 / §3.8）', () => {
     expect(screen.getByTestId('hp-session-summary-status')).toHaveTextContent('已总结');
   });
 
-  it('没有会后总结但有及时总结条目：先只读展示条目（带出处、可跳原文）并给「生成一整篇」', async () => {
+  it('没有会后总结但有实时纪要条目：先只读展示条目（带出处、可跳原文）并给「生成一整篇」', async () => {
     const items: MinutesItemDto[] = [
       { id: 1, kind: 'point', text: '及时条目：路线图下月定', state: 'open', src_seg_ids: [21], at_ms: TODAY.started_at + 5000, speaker_id: 11, pinned: false, user_edited: false },
     ];
@@ -769,7 +769,7 @@ describe('会后总结（§3.6 / §3.8）', () => {
   });
 });
 
-describe('复制及时总结（§3.6 / 票 15）', () => {
+describe('复制纪要（§3.6 / 票 15）', () => {
   const items: MinutesItemDto[] = [
     { id: 1, kind: 'point', text: '及时条目：路线图下月定', state: 'open', src_seg_ids: [21], at_ms: TODAY.started_at + 5000, speaker_id: 11, pinned: false, user_edited: false },
     { id: 2, kind: 'todo', text: '补发会议材料', state: 'done', src_seg_ids: [23], at_ms: TODAY.started_at + 9000, speaker_id: 12, pinned: false, user_edited: false },
@@ -787,7 +787,7 @@ describe('复制及时总结（§3.6 / 票 15）', () => {
     expect(copySuccessText({ html: true, rtfd: false, text: false })).toBe('已复制（富文本）');
   });
 
-  it('只有右列在展示及时条目时给「复制及时总结」；没有条目、或已有会后总结时不给', async () => {
+  it('只有右列在展示及时条目时给「复制纪要」；没有条目、或已有会后总结时不给', async () => {
     mount();
     await screen.findAllByTestId('hp-session');
     expect(await screen.findByTestId('hp-summary-empty')).toBeTruthy();
@@ -798,7 +798,7 @@ describe('复制及时总结（§3.6 / 票 15）', () => {
     mount({ api });
     await screen.findAllByTestId('hp-session');
     expect(await screen.findByTestId('hp-timely')).toHaveTextContent('及时条目：路线图下月定');
-    expect(screen.getByTestId('hp-summary-copy')).toHaveTextContent('复制及时总结');
+    expect(screen.getByTestId('hp-summary-copy')).toHaveTextContent('复制纪要');
 
     cleanup();
     const withSummary = fakeApi([{ ...TODAY, has_summary: true }], {
@@ -826,7 +826,7 @@ describe('复制及时总结（§3.6 / 票 15）', () => {
     expect(await screen.findByTestId('hp-copy-notice')).toHaveTextContent('已复制（富文本与 Markdown）');
     expect(screen.getByTestId('hp-copy-notice')).toHaveAttribute('data-failed', 'false');
     expect(screen.getByTestId('hp-summary-copy')).not.toBeDisabled();
-    expect(screen.getByTestId('hp-summary-copy')).toHaveTextContent('复制及时总结');
+    expect(screen.getByTestId('hp-summary-copy')).toHaveTextContent('复制纪要');
   });
 
   it('成功提示 10 秒后自动收起；收起前离开页面不报错', async () => {
@@ -860,7 +860,7 @@ describe('复制及时总结（§3.6 / 票 15）', () => {
     }
   });
 
-  it('条目已空：就地写「没有及时总结可复制」，不给重试', async () => {
+  it('条目已空：就地写「没有纪要可复制」，不给重试', async () => {
     const api = fakeApi([TODAY], {
       getMinutes: vi.fn(() => ok({ items })),
       minutesCopy: vi.fn(() => copyError('invalid:no_minutes')),
@@ -868,7 +868,7 @@ describe('复制及时总结（§3.6 / 票 15）', () => {
     mount({ api });
     await screen.findAllByTestId('hp-session');
     await fireEvent.click(await screen.findByTestId('hp-summary-copy'));
-    expect(await screen.findByTestId('hp-copy-notice')).toHaveTextContent('没有及时总结可复制');
+    expect(await screen.findByTestId('hp-copy-notice')).toHaveTextContent('没有纪要可复制');
     expect(screen.getByTestId('hp-copy-notice')).toHaveAttribute('data-failed', 'false');
     expect(screen.queryByTestId('hp-copy-retry')).toBeNull();
   });
@@ -1184,8 +1184,8 @@ describe('下拉统一（票 77）：方案筛选选项与默认值逐项锁定'
     expect(Array.from(sel.options).map((o) => o.value)).toEqual(['all', 'local', 'cloud', 'mixed']);
     expect(Array.from(sel.options).map((o) => o.textContent?.trim() ?? '')).toEqual([
       '全部',
-      '本地方案',
-      '云端方案',
+      '本地',
+      '云端',
       '本地+云端',
     ]);
     expect(sel.value).toBe('all');

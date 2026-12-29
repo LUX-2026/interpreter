@@ -1,4 +1,4 @@
-// 票 06：云端同传降级提示（`cloud-degrade`，底栏上方一行）。
+// 票 06：云端音到音降级提示（`cloud-degrade`，底栏上方一行）。
 // 走真实 OverlayWindow + OverlayStore + 真实 createOverlayQuick（只替换 IPC/事件的替身）：
 //   - 措辞真值 `link.cloud.fallback_local`：已回本地 / 已停；
 //   - 同一失败连续发生只刷新同一条（不堆叠）；点开看原因与出路；
@@ -54,7 +54,7 @@ describe('cloud-degrade：措辞与出路', () => {
     // 点开前不显示原因/出路
     expect(screen.queryByTestId('cloud-degrade-reason')).toBeNull();
     await fireEvent.click(line);
-    expect(screen.getByTestId('cloud-degrade-reason')).toHaveTextContent('云端同传登录失效或未配置');
+    expect(screen.getByTestId('cloud-degrade-reason')).toHaveTextContent('云端音到音登录失效或未配置');
     await fireEvent.click(screen.getByTestId('cloud-degrade-fix'));
     await waitFor(() => expect(f.api.quickRun).toHaveBeenCalledWith('cmd.window.cloud', undefined));
   });
@@ -63,9 +63,9 @@ describe('cloud-degrade：措辞与出路', () => {
     const { f, store } = await setup({ link: { cloud: { fallback_local: false } } });
     store.setCloudDegraded('E_LINK_OFFLINE');
     await tick();
-    expect(screen.getByTestId('cloud-degrade-line')).toHaveTextContent('云端同传已停');
+    expect(screen.getByTestId('cloud-degrade-line')).toHaveTextContent('云端音到音已停');
     await fireEvent.click(screen.getByTestId('cloud-degrade-line'));
-    expect(screen.getByTestId('cloud-degrade-reason')).toHaveTextContent('连不上云端同传');
+    expect(screen.getByTestId('cloud-degrade-reason')).toHaveTextContent('连不上云端音到音');
     await fireEvent.click(screen.getByTestId('cloud-degrade-retry'));
     await waitFor(() => expect(f.api.quickRun).toHaveBeenCalledWith('cmd.link.retry', undefined));
     // spec/errors.md：不自动回本地时必须给「回本地」出口（写本方向 scheme=local）。
@@ -86,7 +86,7 @@ describe('cloud-degrade：措辞与出路', () => {
     store.setCloudDegraded('E_LINK_AUDIO');
     await tick();
     await fireEvent.click(screen.getByTestId('cloud-degrade-line'));
-    expect(screen.getByTestId('cloud-degrade-reason')).toHaveTextContent('云端同传音频出错');
+    expect(screen.getByTestId('cloud-degrade-reason')).toHaveTextContent('云端音到音音频出错');
     await fireEvent.click(screen.getByTestId('cloud-degrade-devices'));
     await waitFor(() => expect(f.api.quickRun).toHaveBeenCalledWith('cmd.window.main', undefined));
     expect(screen.queryByTestId('cloud-degrade-retry')).toBeNull();

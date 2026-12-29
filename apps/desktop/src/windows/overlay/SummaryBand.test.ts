@@ -130,7 +130,7 @@ describe('SummaryBand（总结带）', () => {
     expect(await screen.findByTestId('minutes-live-text')).toHaveTextContent('改过的总结');
   });
 
-  it('更新失败：已有条目不动，顶栏「总结更新断了 · 重试」，点它重试', async () => {
+  it('更新失败：已有条目不动，顶栏「纪要更新断了 · 重试」，点它重试', async () => {
     const api = fakeApi([item(1), item(2)]);
     vi.mocked(api.refresh).mockRejectedValueOnce(new Error('boom'));
     const { rerender } = render(SummaryBand, { props: { api, finalCount: 0 } });
@@ -138,7 +138,7 @@ describe('SummaryBand（总结带）', () => {
     // 3 条新字幕的真实触发点；刷新失败不得清掉已有条目。
     await rerender({ api, finalCount: 3 });
     const retry = await screen.findByTestId('minutes-live-retry');
-    expect(retry).toHaveTextContent('总结更新断了 · 重试');
+    expect(retry).toHaveTextContent('纪要更新断了 · 重试');
     expect(screen.getAllByTestId('minutes-live-item')).toHaveLength(2);
     await fireEvent.click(retry);
     await waitFor(() => expect(api.refresh).toHaveBeenCalledTimes(2));

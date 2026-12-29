@@ -197,7 +197,7 @@ describe('引导第 3 步本机 AI 真实探测（2026-11-25）', () => {
   });
 });
 
-describe('引导第 3 步「云端同传」（票 03）', () => {
+describe('引导第 3 步「云端音到音」（票 03）', () => {
   const realtime = (over: Partial<RealtimeView> = {}): RealtimeView => ({
     provider: 'gemini',
     auth: 'adc',

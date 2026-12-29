@@ -385,7 +385,7 @@ describe('听不到声音分类提示（F5）', () => {
     expect(screen.getByTestId('subtitle-empty-action-keys')).toHaveTextContent('按住');
   });
 
-  it('翻译字幕打开后空态不再显示引导', async () => {
+  it('翻译对方打开后空态不再显示引导', async () => {
     const { f } = await setup(meeting, { config: { subtitle: { show: 'both', font_size: 20 }, listen: { enabled: true } } });
     f.emit.health({ kind: 'idle', since_ms: 3500 });
     await tick();

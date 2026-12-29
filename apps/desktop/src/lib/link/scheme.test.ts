@@ -104,8 +104,8 @@ describe('运行中方案以 link_state 为准', () => {
 });
 
 describe('字幕窗方案标识（唯一一处常驻结论）', () => {
-  it('两方向都本地 → 本地方案；两方向都云端模型 → 云端模型', () => {
-    expect(badgeText(DEFAULT_LINK_CONFIG)).toBe('本地方案');
+  it('两方向都本地 → 本地；两方向都云端模型 → 云端模型', () => {
+    expect(badgeText(DEFAULT_LINK_CONFIG)).toBe('本地');
     expect(badgeText(readLinkConfig(cfg({ listen: { scheme: 'text' }, speak: { scheme: 'text' } })))).toBe('云端模型');
   });
 
@@ -159,7 +159,7 @@ describe('字幕窗方案标识（唯一一处常驻结论）', () => {
 
   it('配置云端但运行时已回本地 → 显示本地，不停留在云端待开始', () => {
     const view = readLinkConfig(cfg({ listen: { scheme: 'cloud' } }));
-    expect(badgeText(view, { listen: state({ scheme: 'local', phase: 'live' }), speak: null })).toBe('本地方案');
+    expect(badgeText(view, { listen: state({ scheme: 'local', phase: 'live' }), speak: null })).toBe('本地');
   });
 
   it('发言运行时报了云端、听为本地 → 并列标明两方向', () => {

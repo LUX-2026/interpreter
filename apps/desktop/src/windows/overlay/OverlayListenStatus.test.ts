@@ -21,7 +21,7 @@ import { OverlayStore } from './store.svelte';
 const base = trayIdle as unknown as TrayState;
 const config = { listen: { enabled: true } };
 
-// #134 合并后状态行是「字幕：开|关 · 相位」，不再承载在听结论；
+// #134 合并后状态行是「翻译对方：开|关 · 相位」，不再承载在听结论；
 // 本文件的托盘快照都是 idle，所以相位取 `status.idle`，用 i18n 键拼，不写死整句。
 const topLine = (subtitleOn: boolean) =>
   `${subtitleOn ? zh['overlay.status.subtitle_on'] : zh['overlay.status.subtitle_off']} · ${zh['status.idle']}`;
@@ -44,7 +44,7 @@ beforeEach(() => chains.reset());
 afterEach(cleanup);
 
 describe('#153 S1 / S2：系统音频权限缺失', () => {
-  it('AUD-1：not_determined + 0 帧 → 顶栏「受限」、状态行「字幕：关 · 相位」、常驻行「听不到系统声音」+ 去授权', async () => {
+  it('AUD-1：not_determined + 0 帧 → 顶栏「受限」、状态行「翻译对方：关 · 相位」、常驻行「听不到系统声音」+ 去授权', async () => {
     await setup({
       health: 'ok',
       permission: { system_audio: 'not_determined' },
@@ -92,7 +92,7 @@ describe('#153 S1 / S2：系统音频权限缺失', () => {
 });
 
 describe('#153 S1 / S2：麦克风兜底（both）', () => {
-  it('AUD-4：顶栏「只收麦克风」、状态行「字幕：开 · 相位」、常驻行「系统声音没在录，现在只收麦克风」+ 去授权，且不出现「受限」', async () => {
+  it('AUD-4：顶栏「只收麦克风」、状态行「翻译对方：开 · 相位」、常驻行「系统声音没在录，现在只收麦克风」+ 去授权，且不出现「受限」', async () => {
     await setup({
       health: 'ok',
       permission: { system_audio: 'denied' },
@@ -116,7 +116,7 @@ describe('#153 S1 / S2：麦克风兜底（both）', () => {
   });
 
   // AUD-3：系统声音权限掉线（perm_lost）不得改写兜底：仍是在听 + 只收麦克风，不置受限。
-  it('AUD-3：perm_lost + 兜底腿在收 → 状态行「字幕：开 · 相位」，仍是「只收麦克风」，不出现「受限」', async () => {
+  it('AUD-3：perm_lost + 兜底腿在收 → 状态行「翻译对方：开 · 相位」，仍是「只收麦克风」，不出现「受限」', async () => {
     await setup({
       health: 'perm_lost',
       permission: { system_audio: 'denied' },
@@ -135,7 +135,7 @@ describe('#153 S1 / S2：麦克风兜底（both）', () => {
     expect(screen.getByTestId('subtitle-restricted-action')).toHaveTextContent('去授权');
   });
 
-  it('AUD-4：兜底时来源腿自己静音超阈值 → 状态行「字幕：关 · 相位」，回到「没在听 + 受限」，兜底行让位给受限', async () => {
+  it('AUD-4：兜底时来源腿自己静音超阈值 → 状态行「翻译对方：关 · 相位」，回到「没在听 + 受限」，兜底行让位给受限', async () => {
     await setup({
       health: 'silent_frames',
       permission: { system_audio: 'denied' },
@@ -152,7 +152,7 @@ describe('#153 S1 / S2：麦克风兜底（both）', () => {
 describe('#153 AUD-4：room 听源', () => {
   // 用户自己选了麦克风：权限字段固定 not_applicable，既不算权限缺失也不算兜底，
   // 因此不能出现权限行、兜底行或「去授权」——否则会把一个不需要的授权要求摆到用户面前。
-  it('AUD-4：not_applicable + 麦克风在收 → 状态行「字幕：开 · 相位」，且不出现权限行、兜底行与去授权', async () => {
+  it('AUD-4：not_applicable + 麦克风在收 → 状态行「翻译对方：开 · 相位」，且不出现权限行、兜底行与去授权', async () => {
     await setup({
       health: 'ok',
       permission: { system_audio: 'not_applicable' },

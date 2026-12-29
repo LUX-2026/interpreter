@@ -367,7 +367,7 @@ describe('向导真实服务', () => {
     await expect(bad.commitTranslation?.({ choice: 'cloud', provider: 'deepseek', apiKey: 'x' })).rejects.toThrow('Key 不对');
   });
 
-  it('回退改选：先云端同传再改本机 / 云端文字，两方向 scheme 收敛到最新选择（撤销未使用的 cloud）', async () => {
+  it('回退改选：先云端音到音再改本机 / 云端文字，两方向 scheme 收敛到最新选择（撤销未使用的 cloud）', async () => {
     let cfg: Record<string, unknown> = {
       llm: { backends: {}, tasks: { translate: { mode: 'cloud', primary: 'deepseek', fallback: null } } },
     };

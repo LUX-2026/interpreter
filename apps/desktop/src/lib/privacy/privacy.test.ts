@@ -77,7 +77,7 @@ describe('privacy 数据去向', () => {
     expect(screen.getByTestId('privacy-unlisted')).toHaveTextContent('evil.example.net');
     expect(destinationLabel({ ...localDest, host: '192.168.1.2', remote_local_warning: true })).toContain('192.168.1.2');
   });
-  it('开启云端实时同传且已授权时明确告知音频出境与目标域名', () => {
+  it('开启云端音到音且已授权时明确告知音频出境与目标域名', () => {
     const r = report({
       audio_leaves_device: true,
       summary: 'audio_and_text_to_cloud',
@@ -97,11 +97,11 @@ describe('privacy 数据去向', () => {
     expect(audioStatusText(r)).toContain('us-central1-aiplatform.googleapis.com');
     expect(summaryText(r)).toContain('会议音频与文字会发往：us-central1-aiplatform.googleapis.com');
     render(PrivacyPanel, { report: r });
-    expect(screen.getByTestId('privacy-audio')).toHaveTextContent('已开启云端实时同传，会议音频将发往：us-central1-aiplatform.googleapis.com');
+    expect(screen.getByTestId('privacy-audio')).toHaveTextContent('已开启云端音到音，会议音频将发往：us-central1-aiplatform.googleapis.com');
     expect(screen.getByTestId('privacy-realtime-listen')).toHaveTextContent('云端（已授权）· us-central1-aiplatform.googleapis.com');
     expect(screen.getByTestId('privacy-realtime-speak')).toHaveTextContent('本机处理');
   });
-  it('选了云端实时但未确认授权时提示暂不上传，不报已出境', () => {
+  it('选了云端音到音但未确认授权时提示暂不上传，不报已出境', () => {
     const r = report({
       audio_leaves_device: false,
       realtime: {

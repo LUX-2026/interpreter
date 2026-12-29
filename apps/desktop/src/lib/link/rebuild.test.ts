@@ -43,12 +43,12 @@ describe('staleRebuildText', () => {
   it('逐字前缀 + 白话原因，不含错误码', () => {
     const text = staleRebuildText('E_LINK_AUTH');
     expect(text).toContain('新配置没建成，仍用旧链路：');
-    expect(text).toContain('云端同传登录失效或未配置');
+    expect(text).toContain('云端音到音登录失效或未配置');
     expect(text).not.toContain('E_LINK_');
   });
 
   it('未知代号用兜底白话', () => {
-    expect(staleRebuildText('E_LINK_SOMETHING')).toContain('云端同传出了点问题');
+    expect(staleRebuildText('E_LINK_SOMETHING')).toContain('云端音到音出了点问题');
   });
 });
 

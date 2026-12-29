@@ -350,7 +350,7 @@ describe('一直说失败句（票 07）：红点可重发、顶替后仍在滚�
     expect(f.api.speakRetry).toHaveBeenCalledWith(42, '第一句', null);
   });
 
-  it('翻译字幕关闭时，「我说的」定稿仍进字幕并带小对勾', async () => {
+  it('翻译对方关闭时，「我说的」定稿仍进字幕并带小对勾', async () => {
     const { quick, store } = await setup({ config: { listen: { enabled: false }, subtitle: { show: 'both' } } });
     await waitFor(() => expect(quick.settings.listenEnabled).toBe(false));
     store.final(final('44', { raw: '我说的', translated: 'What I said' }));

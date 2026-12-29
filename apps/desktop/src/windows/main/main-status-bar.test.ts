@@ -191,7 +191,7 @@ describe('「去修」落到设备状态页并聚焦第一处问题行', () => {
     );
   });
 
-  it('N-1298：双方向云端实时 + 旧 no_key 自测 → 状态条可以开会了，翻译行写云端实时', async () => {
+  it('N-1298：双方向云端音到音 + 旧 no_key 自测 → 状态条可以开会了，翻译行写云端音到音', async () => {
     const { f, home } = await mount({
       last: result({
         verdict: 'fail',
@@ -229,7 +229,7 @@ describe('「去修」落到设备状态页并聚焦第一处问题行', () => {
     await tick();
     await fireEvent.click(screen.getByTestId('checks-detail-trigger'));
     await tick();
-    expect(screen.getByTestId('check-fact-translate')).toHaveTextContent('云端实时 · 不需要本地翻译服务');
+    expect(screen.getByTestId('check-fact-translate')).toHaveTextContent('云端音到音 · 不需要本地翻译服务');
     expect(screen.queryByTestId('check-fix-translate')).toBeNull();
   });
 

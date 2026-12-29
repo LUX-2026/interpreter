@@ -579,7 +579,7 @@ describe('Home 重构：就绪摘要卡、待办卡片与事件驱动刷新', ()
     expect(screen.getByTestId('home-ready-listen')).toHaveTextContent('本地');
     expect(screen.getByTestId('home-ready-speak')).toHaveTextContent('本地');
     expect(screen.getByTestId('home-ready-speak')).not.toHaveTextContent('按住说话');
-    expect(screen.getByTestId('home-ready-card')).toHaveTextContent('说译');
+    expect(screen.getByTestId('home-ready-card')).toHaveTextContent('我发言');
     expect(screen.getByTestId('home-ready-card')).not.toHaveTextContent('不说话');
     expect(screen.queryByTestId('home-todo-list')).toBeNull();
     expect(screen.getByTestId('checks-detail')).not.toBeVisible();

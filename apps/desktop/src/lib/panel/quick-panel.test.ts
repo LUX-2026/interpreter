@@ -181,7 +181,7 @@ describe('票 13：面板配置读不到', () => {
 });
 
 describe('听组两个可见性开关各写对键（票 05 / D4）', () => {
-  it('「翻译字幕」写 listen.enabled，「打开/收起字幕」写 subtitle.enabled，两行各自读自己的值', async () => {
+  it('「翻译对方」写 listen.enabled，「打开/收起字幕」写 subtitle.enabled，两行各自读自己的值', async () => {
     const onToggleTranslate = vi.fn();
     const onToggleSubtitle = vi.fn();
     render(PanelBody, props({ translateOn: false, subtitleOn: true, onToggleTranslate, onToggleSubtitle }));
@@ -200,7 +200,7 @@ describe('听组两个可见性开关各写对键（票 05 / D4）', () => {
     expect(onToggleTranslate).toHaveBeenCalledTimes(1);
   });
 
-  it('关翻译字幕时听译文在跑：先就地确认「一起关」，确认后一并关闭依赖', async () => {
+  it('关翻译对方时朗读译文在跑：先就地确认「一起关」，确认后一并关闭依赖', async () => {
     const onToggleTranslate = vi.fn();
     const onToggleListenVoice = vi.fn();
     render(
@@ -220,7 +220,7 @@ describe('听组两个可见性开关各写对键（票 05 / D4）', () => {
     expect(onToggleListenVoice).toHaveBeenCalledWith(false);
   });
 
-  it('打开及时总结时「打开/收起字幕」仍可主动点击切换', async () => {
+  it('打开实时纪要时「打开/收起字幕」仍可主动点击切换', async () => {
     const onToggleSubtitle = vi.fn();
     render(PanelBody, props({ minutesOn: true, subtitleOn: true, onToggleSubtitle }));
     const sw = within(screen.getByTestId('panel-subtitle-row')).getByRole('switch');
@@ -229,7 +229,7 @@ describe('听组两个可见性开关各写对键（票 05 / D4）', () => {
     expect(onToggleSubtitle).toHaveBeenCalledWith(false);
   });
 
-  it('写入补丁：翻译字幕只动 listen.enabled，字幕窗可见性只动 subtitle.enabled', () => {
+  it('写入补丁：翻译对方只动 listen.enabled，字幕窗可见性只动 subtitle.enabled', () => {
     expect(visibilityPatch('translate', true)).toEqual({ listen: { enabled: true } });
     expect(visibilityPatch('translate', false)).toEqual({ listen: { enabled: false } });
     expect(visibilityPatch('subtitle', true)).toEqual({ subtitle: { enabled: true } });
@@ -425,7 +425,7 @@ describe('结论行与主状态合并', () => {
     expect(switchRow).toHaveTextContent('运行中');
     expect(switchRow).not.toContainElement(readonly);
     expect(readonly).toContainElement(conclusion);
-    expect(conclusion).toHaveTextContent('正在接收对方声音（系统声音）→ 翻译字幕');
+    expect(conclusion).toHaveTextContent('正在接收对方声音（系统声音）→ 翻译对方');
     expect(screen.queryByTestId('panel-run-status')).toBeNull();
     expect(screen.queryByTestId('panel-run-listen')).toBeNull();
     expect(screen.queryByTestId('panel-run-phase')).toBeNull();
@@ -549,12 +549,12 @@ describe('听、说、记', () => {
     const onToggleSubtitle = vi.fn();
     const onToggleListenVoice = vi.fn();
     render(PanelBody, props({ onToggleSubtitle, onToggleListenVoice }));
-    expect(screen.getByTestId('panel-translate-row')).toHaveTextContent('翻译对方说话');
+    expect(screen.getByTestId('panel-translate-row')).toHaveTextContent('翻译对方');
     expect(screen.getByTestId('panel-subtitle-row')).toHaveTextContent('字幕窗');
-    expect(screen.getByTestId('panel-listen-row')).toHaveTextContent('听译文');
+    expect(screen.getByTestId('panel-listen-row')).toHaveTextContent('朗读译文');
     await fireEvent.click(screen.getByRole('switch', { name: zh['panel.subtitle.switch_aria'] }));
     expect(onToggleSubtitle).toHaveBeenCalledWith(true);
-    await fireEvent.click(screen.getByRole('switch', { name: '听译文开关' }));
+    await fireEvent.click(screen.getByRole('switch', { name: '朗读译文开关' }));
     expect(onToggleListenVoice).toHaveBeenCalledWith(true);
   });
 
@@ -602,16 +602,16 @@ describe('听、说、记', () => {
     expect(onOpenPhrases).toHaveBeenCalledTimes(1);
   });
 
-  it('记组：记录中写「会议记录 / 正在记录」，及时总结独立开关', async () => {
+  it('记组：记录中写「会议记录 / 正在记录」，实时纪要独立开关', async () => {
     const onToggleRecord = vi.fn();
     const onToggleMinutes = vi.fn();
     render(PanelBody, props({ recording: true, minutesOn: true, onToggleRecord, onToggleMinutes }));
     expect(screen.getByTestId('panel-record-row')).toHaveTextContent('会议记录');
     expect(screen.getByTestId('panel-record-status')).toHaveTextContent('正在记录');
-    expect(screen.getByTestId('panel-minutes-row')).toHaveTextContent('及时总结');
+    expect(screen.getByTestId('panel-minutes-row')).toHaveTextContent('实时纪要');
     await fireEvent.click(screen.getByRole('switch', { name: '记录开关' }));
     expect(onToggleRecord).toHaveBeenCalledWith(false);
-    await fireEvent.click(screen.getByRole('switch', { name: '及时总结开关' }));
+    await fireEvent.click(screen.getByRole('switch', { name: '实时纪要开关' }));
     expect(onToggleMinutes).toHaveBeenCalledWith(false);
 
     cleanup();
@@ -833,7 +833,7 @@ describe('听组方案行（票 06）', () => {
     onSetRoomMic: vi.fn(),
   };
 
-  it('方案在听源与翻译字幕之前，且支持三选一（不渲染冗长后果段落）', () => {
+  it('方案在听源与翻译对方之前，且支持三选一（不渲染冗长后果段落）', () => {
     render(PanelBody, props({ link: { ...DEFAULT_LINK_CONFIG }, ...sourceProps }));
 
     const group = screen.getByTestId('panel-listen-group');

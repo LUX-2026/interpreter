@@ -115,7 +115,7 @@
     if (!effectiveNarrow) overflowOpen = false;
   });
 
-  /** 票 134 6.1：状态行「字幕：开|关 · 相位」。字幕开 = 在听且翻译字幕开着（运行关 / 受限时一律关）。 */
+  /** 票 134 6.1：状态行「翻译对方：开|关 · 相位」。开 = 在听且翻译链路在跑（listen.enabled、朗读、纪要任一开着；运行关 / 受限时一律关）。 */
   const subtitleOn = $derived(listenActive && translateOn);
   // 只读降级 / 受限事实：在听原因已由四开关派生，这里不再重复「记录中 / 在听」，
   // 只保留旧顶栏里「能不能用」的那一项（翻译服务断了 / 受限）与 票 153 的「只收麦克风」。
@@ -289,7 +289,7 @@
       data-tone={statusTone}
       aria-hidden="true"
     ></span>
-    <!-- 票 134 6.1：状态行 =「字幕：开|关 · 相位」，两项用「·」分隔；相位与托盘 tooltip 同一份 TrayState.phase。 -->
+    <!-- 票 134 6.1：状态行 =「翻译对方：开|关 · 相位」，两项用「·」分隔；相位与托盘 tooltip 同一份 TrayState.phase。 -->
     <span class="status-text" bind:this={statusTextEl}
       >{subtitleOn ? t('overlay.status.subtitle_on') : t('overlay.status.subtitle_off')}<span
         class="status-sep"

@@ -15,7 +15,7 @@ function rustSettingsSource(): string {
 }
 
 describe('会话中锁定', () => {
-  it('云端方案/凭据等 link.* 已热切：会话中照常可改，不锁、不提示重开', () => {
+  it('云端/凭据等 link.* 已热切：会话中照常可改，不锁、不提示重开', () => {
     const l = sessionLock(true);
     for (const p of ['link.cloud.provider', 'link.listen.scheme', 'link.speak.scheme', 'link.cloud.gemini.api_key', 'link.cloud.doubao.access_key', 'link.cloud.keepalive_ms']) {
       expect(l.locked(p), p).toBe(false);

@@ -42,7 +42,7 @@ describe('结论优先级（受限 > 翻译断了 > 还差一步 > 正在检查 
     expect(deriveStatusBar({ checking: false, items: [setup()] }).level).toBe('setup_incomplete');
   });
 
-  it('N-1298：纯云端实时的实时三态为 in_use，旧 no_key/unset 项不再压成还差一步', async () => {
+  it('N-1298：纯云端音到音的实时三态为 in_use，旧 no_key/unset 项不再压成还差一步', async () => {
     const { deriveTranslateRealtime } = await import('$lib/settings/ai/logic');
     const config = {
       link: {
@@ -63,7 +63,7 @@ describe('结论优先级（受限 > 翻译断了 > 还差一步 > 正在检查 
         doubao: { available: false, reason: null },
       },
     });
-    expect(rt).toEqual({ kind: 'in_use', reason: 'ready', text: '云端实时 · 不需要本地翻译服务' });
+    expect(rt).toEqual({ kind: 'in_use', reason: 'ready', text: '云端音到音 · 不需要本地翻译服务' });
     expect(deriveStatusBar({ checking: false, items, translateKind: rt?.kind })).toMatchObject({
       level: 'ready',
       text: '可以开会了',

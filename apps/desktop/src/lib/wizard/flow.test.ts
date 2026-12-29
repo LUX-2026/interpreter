@@ -158,7 +158,7 @@ describe('第 2 步：翻译与 Key', () => {
   });
 });
 
-describe('云端同传凭据判定（票 03）', () => {
+describe('云端音到音凭据判定（票 03）', () => {
   const base = {
     provider: 'gemini' as const,
     auth: 'adc' as const,

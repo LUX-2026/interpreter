@@ -549,7 +549,7 @@ fn translate_reach(c: &Collected) -> CheckItem {
     let t = "翻译服务联通";
     let go = fix("去设置", "open_route:settings/translate");
     let cloud = c.cloud_schemes.unwrap_or_default();
-    // 云端实时生效时，本地翻译往返测不到云端腿：把这句话如实标在结论里（N-1298）。
+    // 云端音到音生效时，本地翻译往返测不到云端腿：把这句话如实标在结论里（N-1298）。
     let with_cloud_note = |mut item: CheckItem| {
         if cloud.any() {
             item.message.push_str("本次没测云端腿。");
@@ -564,7 +564,7 @@ fn translate_reach(c: &Collected) -> CheckItem {
             "cloud_untested",
             "status",
             t,
-            "两个方向都走云端实时；",
+            "两个方向都走云端音到音；",
             None,
         ));
     }
@@ -648,7 +648,7 @@ fn translate_reach(c: &Collected) -> CheckItem {
             "cloud_untested",
             "status",
             t,
-            "云端实时已开启；",
+            "云端音到音已开启；",
             None,
         ),
     })
@@ -815,7 +815,7 @@ fn setup_items(c: &Collected) -> Vec<CheckItem> {
     let mut v = Vec::new();
     // 翻译服务与 Key
     if c.cloud_schemes.is_some_and(CloudSchemes::both) {
-        // 双方向都走云端实时：本地翻译服务不是必设项，也不能说成「还没设置」。
+        // 双方向都走云端音到音：本地翻译服务不是必设项，也不能说成「还没设置」。
         v.push(it(
             "setup.translate",
             "setup",
@@ -823,7 +823,7 @@ fn setup_items(c: &Collected) -> Vec<CheckItem> {
             "cloud_only",
             "status",
             "翻译服务与 Key",
-            "两个方向都走云端实时，不需要本地翻译服务。",
+            "两个方向都走云端音到音，不需要本地翻译服务。",
             None,
         ));
     } else {
@@ -1093,7 +1093,7 @@ mod tests {
         assert_eq!(overlay_verdict("ok", &v), "fail");
     }
 
-    /// N-1298：双方向云端实时时本地翻译服务不是必设项，也不能说成「还没设置」。
+    /// N-1298：双方向云端音到音时本地翻译服务不是必设项，也不能说成「还没设置」。
     #[test]
     fn both_cloud_marks_translate_untested_instead_of_unset() {
         let mut c = healthy();

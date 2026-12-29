@@ -66,7 +66,7 @@ describe('settings 逻辑', () => {
     const toast = presetToast('listen_voice', changes);
     expect(toast.message).toBe('已切换到「听+朗读」· 下一句生效');
     expect(toast.lines).toHaveLength(MAX_DIFF_LINES);
-    expect(toast.lines[0]).toBe('听译文：关 → 开');
+    expect(toast.lines[0]).toBe('朗读译文：关 → 开');
     expect(toast.lines[2]).toBe('发送前确认：开 → 关');
     expect(toast.more).toBe(1);
     expect(changeText(changes[2]!)).toBe('发送前确认：开 → 关');
@@ -213,7 +213,7 @@ describe('settings 备份与恢复', () => {
     const onConfig = vi.fn();
     render(BackupPanel, { props: { onRestore, onConfig } });
     await fireEvent.click(screen.getByTestId('backup-restore'));
-    expect(screen.getByTestId('backup-restore-confirm')).toHaveTextContent('Key、云端方案与听源、历史、热词');
+    expect(screen.getByTestId('backup-restore-confirm')).toHaveTextContent('Key、云端与听源、历史、热词');
     // 语言与界面设置保持不变，二次确认不能再写“回到默认”。
     expect(screen.getByTestId('backup-restore-confirm')).toHaveTextContent('语言、界面');
     expect(screen.getByTestId('backup-restore-confirm')).not.toHaveTextContent('回到默认');

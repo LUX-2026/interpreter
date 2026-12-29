@@ -129,7 +129,7 @@ describe('票 26：字幕窗名字来源', () => {
     expect(store.view.speakerNums.get('spk0')).toBeUndefined();
   });
 
-  it('云端方案无 diarization：显示「当前方案不区分说话人」，只写「对方」，不出现「发言人 1」', async () => {
+  it('云端无 diarization：显示「当前方案不区分说话人」，只写「对方」，不出现「发言人 1」', async () => {
     const { store, link } = await setup();
     link({ direction: 'listen', scheme: 'cloud', provider: 'gemini', mode: 'translate', phase: 'live' });
     await tick();

@@ -31,18 +31,18 @@ pub fn hotkey_run_gate(run_enabled: bool, auto_open_run: bool) -> HotkeyRunGate 
     }
 }
 
-/// 听侧消费者（翻译字幕 / 听译文 / 记录 / 及时总结）。顺序即「在听」原因行的固定顺序。
+/// 听侧消费者（翻译对方 / 朗读译文 / 记录 / 及时总结）。顺序即「在听」原因行的固定顺序。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Consumers {
-    /// `listen.enabled`：翻译字幕的手动意愿（intent，默认关，UX-8）。
+    /// `listen.enabled`：翻译对方的手动意愿（intent，默认关，UX-8）。
     pub listen: bool,
-    /// `listen.voice`：听译文（默认关）。
+    /// `listen.voice`：朗读译文（默认关）。
     pub listen_voice: bool,
     pub record: bool,
     pub minutes: bool,
 }
 
-/// 翻译字幕依赖：听译文 / 及时总结任一在跑就强制打开翻译字幕（反向不成立）。
+/// 翻译对方依赖：朗读译文 / 及时总结任一在跑就强制打开翻译对方（反向不成立）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SubtitleDeps {
     pub voice: bool,
@@ -55,23 +55,23 @@ impl SubtitleDeps {
     }
 }
 
-/// 翻译字幕的真值：用户手动意愿 ∨ 听译文 ∨ 及时总结（2026-11-25「说话并入字幕」）。
+/// 翻译对方的真值：用户手动意愿 ∨ 朗读译文 ∨ 及时总结（2026-11-25「说话并入字幕」）。
 pub fn subtitle_effective(intent: bool, voice: bool, minutes: bool) -> bool {
     intent || voice || minutes
 }
 
-/// 用户点「翻译字幕」开关的处置（纯决策）。
+/// 用户点「翻译对方」开关的处置（纯决策）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SubtitleToggle {
     /// 直接写入新的手动意愿（依赖全关，或用户要打开）。
     SetIntent(bool),
-    /// 依赖（听译文 / 及时总结）仍在跑：不直接关，先就地提示「要一起关吗」。
+    /// 依赖（朗读译文 / 及时总结）仍在跑：不直接关，先就地提示「要一起关吗」。
     NeedsCascade(SubtitleDeps),
 }
 
-/// 点「翻译字幕」：关而依赖在跑 → 先给「一起关」；其余直接更新意愿。
+/// 点「翻译对方」：关而依赖在跑 → 先给「一起关」；其余直接更新意愿。
 ///
-/// 「强制打开期间用户手动改翻译字幕视为更新意图」：依赖在跑时开关显示为开，用户再点（要关）
+/// 「强制打开期间用户手动改翻译对方视为更新意图」：依赖在跑时开关显示为开，用户再点（要关）
 /// 走 `NeedsCascade`；确认一起关后意愿写 false、依赖写 false，依赖全关后按最新意愿回落。
 pub fn toggle_subtitle_intent(
     _current_intent: bool,
@@ -88,7 +88,7 @@ pub fn toggle_subtitle_intent(
 }
 
 impl Consumers {
-    /// 翻译字幕的实际取值（手动意愿被依赖强制打开）。
+    /// 翻译对方的实际取值（手动意愿被依赖强制打开）。
     pub fn subtitle_effective(self) -> bool {
         subtitle_effective(self.listen, self.listen_voice, self.minutes)
     }
@@ -195,12 +195,12 @@ mod tests {
 
     #[test]
     fn subtitle_is_forced_on_by_voice_or_minutes_and_falls_back_to_intent() {
-        // 依赖任一在跑 → 翻译字幕真值开，即使手动意愿关。
+        // 依赖任一在跑 → 翻译对方真值开，即使手动意愿关。
         assert!(subtitle_effective(false, true, false));
         assert!(subtitle_effective(false, false, true));
         assert!(subtitle_effective(true, false, false));
         assert!(!subtitle_effective(false, false, false));
-        // Consumers 的并集：仅翻译字幕意愿、听译文、总结都会拉起采集。
+        // Consumers 的并集：仅翻译对方意愿、朗读译文、总结都会拉起采集。
         for c in [
             Consumers {
                 listen: true,
@@ -233,7 +233,7 @@ mod tests {
         assert_eq!(
             toggle_subtitle_intent(true, false, deps),
             SubtitleToggle::NeedsCascade(deps),
-            "听译文还开着：先给「一起关」，不直接关"
+            "朗读译文还开着：先给「一起关」，不直接关"
         );
         assert_eq!(
             toggle_subtitle_intent(

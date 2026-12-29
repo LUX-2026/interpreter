@@ -111,7 +111,7 @@ fn tray_state_default_matches_fixture_shape_and_has_no_text_or_secrets() {
     assert!(r.state.tray_state().banner.is_none());
 }
 
-/// N-1298：双方向云端实时不依赖本地翻译服务，不能报「翻译未配置」；单方向云端时提示要带方向。
+/// N-1298：双方向云端音到音不依赖本地翻译服务，不能报「翻译未配置」；单方向云端时提示要带方向。
 #[test]
 fn tray_cloud_schemes_do_not_report_local_translate_unconfigured() {
     let r = rig();
@@ -119,9 +119,9 @@ fn tray_cloud_schemes_do_not_report_local_translate_unconfigured() {
     let st = r.state.tray_state();
     assert!(
         !st.ai_unconfigured,
-        "双方向云端实时：没填本地翻译 Key 也不算未配置"
+        "双方向云端音到音：没填本地翻译 Key 也不算未配置"
     );
-    assert!(st.banner.is_none(), "双方向云端实时不应出翻译未配置横幅");
+    assert!(st.banner.is_none(), "双方向云端音到音不应出翻译未配置横幅");
 
     // 发言回到本地：发言腿仍要本地翻译服务，提示必须说明是哪个方向。
     r.patch(json!({"link": {"speak": {"scheme": "local"}}}));
@@ -129,7 +129,7 @@ fn tray_cloud_schemes_do_not_report_local_translate_unconfigured() {
     assert!(st.ai_unconfigured);
     let banner = st.banner.expect("单方向云端时本地腿未配置应提示");
     assert_eq!(banner.kind, crate::quick::BannerKind::Ai);
-    assert_eq!(banner.text, "云端实时（旁听）· 发言仍需本地翻译服务");
+    assert_eq!(banner.text, "云端音到音（旁听）· 发言仍需本地翻译服务");
 }
 
 /// R-B1：配了 Key 但云后端地址是 http://（局域网网关）→ 翻译装配失败；托盘/设置页提示要说明“地址需用 https”，

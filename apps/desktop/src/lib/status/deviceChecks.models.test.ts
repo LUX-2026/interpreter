@@ -189,7 +189,7 @@ describe('模型行缺项按 models_status.role 归因（V4 / U-20）', () => {
     expect(modelsFocusTarget(null)).toBe('models-listen');
   });
 
-  it('双方向云端实时（即使 fallback_local=true）：modelsRow 为 ok 且带云端事实，不阻塞 Home 就绪', () => {
+  it('双方向云端音到音（即使 fallback_local=true）：modelsRow 为 ok 且带云端事实，不阻塞 Home 就绪', () => {
     const cfg = {
       speak: { mode: 'hold' },
       listen: { voice: true },
@@ -207,7 +207,7 @@ describe('模型行缺项按 models_status.role 归因（V4 / U-20）', () => {
     });
     const mr = rows.find((r) => r.key === 'models')!;
     expect(mr.state).toBe('ok');
-    expect(mr.fact).toBe('云端实时 · 无需本地模型');
+    expect(mr.fact).toBe('云端音到音 · 无需本地模型');
     const readiness = deriveHomeReadiness({ hasResult: true, config: cfg }, rows);
     expect(readiness.todos.some((t) => t.key === 'models')).toBe(false);
   });

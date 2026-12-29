@@ -8,10 +8,10 @@
 |---|---|---|---|---|
 | **Home（首页）** | `apps/desktop/src/lib/home/HomePage.svelte` | **仅负责**运行状态、硬件/权限自检与诊断 | 顶部操作横幅（`onboarding`、`notifyDenied`、`recovery`）；`DeviceChecks`（全部就绪时展示「实时就绪摘要卡」+ 3 格微摘要；有缺口时按「授权 → 翻译 → 模型与虚拟麦」优先级展示可行动待办卡片；诊断详情默认收进 `CollapsibleSection`，含 6 项基线、重新校验环境、实时麦克风电平条、独立测试音、`MicRoutingFacts`、动态方案 `LatencyCard`、`CapabilityCard`、`CloudUsage`） | 持久化配置分组、音色选择、翻译方案配置、会中总开关、静态图例表与大段风险/原因说明 |
 | **Settings（设置）** | `apps/desktop/src/lib/settings/SettingsShell.svelte`、`apps/desktop/src/lib/settings/page/SettingsPage.svelte` | 所有持久化偏好、设备、翻译后端、模型、热键的**唯一完整配置中心**（无二级/三级页面与搜索框） | 按**设备与声音 → 语言与翻译 → 字幕 → 说话方式 → 工具与高级设置 → 关于与网络**排序，各组细分旋钮收纳在各自的「高级」折叠区；「本机模型 / 快捷键 / 常用方案 / 术语表 / 常用语 / 高级设置 / 关于」统一通过居中 Modal 弹框打开；全局「高级设置」弹窗仅保留本机能力/内存门、防休眠、重引导与备份恢复 | 独立二级/三级页面路由（`settings/sub/*`、`settings/adv`）、设置搜索框（`SettingsSearch`）、独立 `MicGuidePage`、模型「推荐组合 / 更改组合 / 组合内」概念、常用语「重播上一句」、说教式「音频/文字去云端」说明文案 |
-| **Panel（面板）** | `apps/desktop/src/windows/panel/PanelWindow.svelte`、`apps/desktop/src/lib/panel/PanelBody.svelte` | **会中**轻量运行期开关与状态 | `run.enabled` 开关 + 状态/结论；轻量 3 路翻译方式切换（按方向切换 `纯本地` / `云端文字` / `云端音到音`）；`listen.enabled`、`listen.voice`、`link.listen.source`、`link.listen.room_mic`、`speak.mode`、`llm.tasks.minutes.enabled`、`record` 运行期开关；只读设备/语言摘要 + 深链至 Settings | 服务商/模式/API Key 表单；音色选择器与模型下载；持久化设备选择器（深链至 Settings） |
+| **Panel（面板）** | `apps/desktop/src/windows/panel/PanelWindow.svelte`、`apps/desktop/src/lib/panel/PanelBody.svelte` | **会中**轻量运行期开关与状态 | `run.enabled` 开关 + 状态/结论；轻量 3 路翻译方式切换（按方向切换 `本地` / `云端模型` / `云端音到音`）；`listen.enabled`、`listen.voice`、`link.listen.source`、`link.listen.room_mic`、`speak.mode`、`llm.tasks.minutes.enabled`、`record` 运行期开关；只读设备/语言摘要 + 深链至 Settings | 服务商/模式/API Key 表单；音色选择器与模型下载；持久化设备选择器（深链至 Settings） |
 | **History（历史）** | `apps/desktop/src/lib/history/HistoryPage.svelte` | 会话归档、逐字稿回看、说话人命名、回放与导出 | 会话列表、搜索、逐字稿视图、说话人改名/合并（`SpeakersPanel`）、`ReplayPanel`、`SummaryCard`、`ExportMenu` | 写入 `perf.diarization` 的控件（仅只读 `perf.diarization !== 'off'`） |
 | **Overlay（字幕浮窗）** | `apps/desktop/src/windows/overlay/OverlayWindow.svelte`、`DisplayPopover.svelte`、`SubtitleTopBar.svelte` | 会中实时字幕与纪要展示 | 窗口显隐（`subtitle.enabled`）、折叠（`subtitle.collapsed`）、位置/尺寸（`subtitle.pos`、`subtitle.size`）及 `DisplayPopover`（`subtitle.show`、`subtitle.font_size`、`subtitle.opacity`）；只读状态/延迟指示；委托至 Panel/运行期命令的操作按钮（`listen.enabled`、`listen.voice`、`llm.tasks.minutes.enabled`、`record`） | 持久化音频/设备/翻译/模型设置；直接写入 `speak.confirm` 或 `link.*.scheme`（深链至 Settings/Panel） |
-| **Wizard（向导）** | `apps/desktop/src/windows/wizard/WizardWindow.svelte`、`StepAuthorize.svelte`、`StepTranslate.svelte`、`StepFinish.svelte` | **仅负责**首次启动引导（`onboarding.*`） | 第 1 步欢迎；第 2 步权限 + 虚拟麦克风安装/复检 + 模型包选择；第 3 步对齐的 3 路翻译选择（`纯本地` / `云端文字` / `云端音到音`）；完成页结论与缺项引导操作 | `vmicStatus.state === 'ready'` 时的 `openSoundSettings` 按钮；权限后果说明段落；完整设置编辑 |
+| **Wizard（向导）** | `apps/desktop/src/windows/wizard/WizardWindow.svelte`、`StepAuthorize.svelte`、`StepTranslate.svelte`、`StepFinish.svelte` | **仅负责**首次启动引导（`onboarding.*`） | 第 1 步欢迎；第 2 步权限 + 虚拟麦克风安装/复检 + 模型包选择；第 3 步对齐的 3 路翻译选择（`本地` / `云端模型` / `云端音到音`）；完成页结论与缺项引导操作 | `vmicStatus.state === 'ready'` 时的 `openSoundSettings` 按钮；权限后果说明段落；完整设置编辑 |
 
 ### 界面职责与统一规则
 
@@ -19,8 +19,8 @@
 2. **Settings 全弹窗化与分组结构**：取消所有设置二级/三级页面与设置搜索框，主窗口左侧导航恒定保留 `设备状态 / 历史记录 / 设置` 3 项；主设置页包含「设备与声音」「语言与翻译」「字幕」「说话方式」「工具与高级设置」「关于与网络」，各组细分旋钮收纳在各自的「高级」折叠区，全局「高级设置」弹窗仅保留本机能力/内存门、防休眠、重引导与备份恢复。
 3. **Settings 子弹窗与音色/模型/快捷键/常用语收敛**：`朗读` 下支持直接列表选择中文/英文声音；`ModelsPage` 移除「推荐组合 / 更改组合 / 组合内」概念，仅提供「一键下载推荐模型」与单项「推荐 / 可选」标记，且仅对就绪模型显示「设为首选」；`KeysTab` 内「等你确认时（临时键）」可在快捷键页直接自定义；`PhrasesPage` 仅保留每条常用语的播放按钮，移除「重播上一句」。
 4. **翻译方式统一（3 路选择）**：所有出现翻译方式的位置（Settings、Panel、Wizard）统一使用单组 3 路选择：
-   - `local` → **纯本地**
-   - `text` → **云端文字**
+   - `local` → **本地**
+   - `text` → **云端模型**
    - `cloud` → **云端音到音**
    Panel 仅渲染 3 路切换（不放行内服务商/模式/密钥表单；未配置的云端选项深链至 Settings）。
 5. **Wizard 就绪态守卫**：在 `StepAuthorize.svelte` / `VmicStatusBlock.svelte` 中，当 `vmicStatus.state === 'ready'` 时不渲染 `onOpenSoundSettings`（`vmic-open-sound`）。
@@ -65,8 +65,21 @@
 ## 3. 精简文案规则
 
 1. **禁止说教式云端/隐私文案**：不渲染解释音频或文字发往何处的说教或冗余说明（如「在这台 Mac 上翻译，不联网」「文字发给云端翻译，音频不出本机」「音频直接进云端，边说边译；需要网络」）。
-2. **自明 3 路标签**：Settings、Panel、Wizard 统一使用 `纯本地`、`云端文字`、`云端音到音` 作为唯一方式标签。云端选项未配置时，仅显示单行状态（`未配置`）+ 操作（`去配置`），不写多行解释。
+2. **自明 3 路标签**：Settings、Panel、Wizard 统一使用 `本地`、`云端模型`、`云端音到音` 作为唯一方式标签。云端选项未配置时，仅显示单行状态（`未配置`）+ 操作（`去配置`），不写多行解释。
 3. **零堆叠 `note` 与大段说明**：
    - 状态异常或受阻时，每行最多保留一条短状态行；状态正常时零解释段落。
    - 不使用 `原因：` / `风险：` 成对说明及静态图例表。
    - 权限行已写明状态与操作按钮（`去授权`）时，不附带 `consequence` 副行。
+
+### 统一术语
+
+界面文案同一件事只用一个名字：
+
+| 名称 | 含义（配置键） |
+|---|---|
+| 翻译对方 | `listen.enabled` |
+| 朗读译文 | `listen.voice` |
+| 实时纪要 / 纪要 | `llm.tasks.minutes.enabled`，会中定时整理 |
+| 会后总结 | 会议结束后对整场生成 |
+| 字幕窗 | `subtitle.enabled`，只指浮窗显隐 |
+| 本地 / 云端模型 / 云端音到音 | `link.*.scheme` = `local` / `text` / `cloud` |
