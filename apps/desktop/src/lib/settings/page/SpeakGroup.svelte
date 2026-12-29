@@ -267,7 +267,7 @@
 
   {#if speakActive}
     <details class="adv-fold border-t border-[var(--line)]" data-testid="set-speak-advanced">
-      <summary class="adv-summary flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 py-2 text-title-sm font-medium text-[var(--ink-2)]">
+      <summary class="adv-summary flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 py-2 text-title-sm font-medium text-[var(--ink)]">
         <span>{t('settings.cloud.advanced')}</span>
         <span class="adv-chev inline-flex text-[var(--ink-2)]" aria-hidden="true"><ChevronRight size={15} /></span>
       </summary>

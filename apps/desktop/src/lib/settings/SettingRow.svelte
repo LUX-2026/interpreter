@@ -67,7 +67,7 @@
       {#if help}<HelpTip text={help} testid="help-{testid}" />{/if}
     </span>
   </div>
-  <div class="row-description min-w-0 text-small" style="color: var(--ink-2)" data-row-description>
+  <div class="row-description min-w-0 text-small" class:is-empty={!descriptionSnippet && !description && !applies} style="color: var(--ink-2)" data-row-description>
     {#if descriptionSnippet}
       {@render descriptionSnippet()}
       {#if applies}&nbsp;<span data-testid="applies-{testid}">{t(applies === 'restart' ? 'settings.applies_restart' : applies === 'session' ? 'settings.applies_session' : 'settings.applies_next')}</span>{/if}
@@ -84,8 +84,8 @@
     </div>
   {/if}
   <!-- 行内保存状态（03 §0.3）：右侧一行，读屏礼貌播报；失败附 [重试]，控件已由外壳回滚 -->
-  <!-- 无状态时高 0，用 -mt-2 抵掉 flex 的行间距，行底不多出一截空白（N-963）；区域始终在 DOM 里，读屏才能播报后来出现的状态 -->
-  <div class="col-span-full w-full text-right text-small {shown ? '' : '-mt-2'}" role="status" aria-live="polite" data-testid="save-state-{testid}">
+  <!-- 无状态时高 0，用 -mt-0.5 抵掉行间距，行底不多出一截空白（N-963）；区域始终在 DOM 里，读屏才能播报后来出现的状态 -->
+  <div class="col-span-full w-full text-right text-small {shown ? '' : '-mt-0.5'}" role="status" aria-live="polite" data-testid="save-state-{testid}">
     {#if shown?.s === 'saving'}
       <span style="color: var(--ink-2)">{t('common.saving')}</span>
     {:else if shown?.s === 'saved'}
@@ -98,19 +98,23 @@
 </div>
 
 <style>
-  /* 紧凑三区（票 09/12，L4-02r）：标签 → 一句人话 → 控件；标签列取自然宽（短标签约 64px），
-     控件在行尾列对齐，中间列吸收多余空白。行高按定调图收紧到约 44px。 */
+  /* 两列（03 §0.2）：左列标题在上、说明在下，右列控件垂直居中。说明单独一行，不和标题连读。 */
   .setting-row {
     display: grid;
-    grid-template-columns: minmax(64px, max-content) minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: start;
+    align-content: center;
     column-gap: 1rem;
-    row-gap: 0.5rem;
-    padding: 0.375rem 0;
+    row-gap: 0.125rem;
+    min-height: 44px;
+    padding: 0.5rem 0;
     border-bottom: 1px solid var(--line);
     /* 评审 P1-6：按行自身宽度切换两行，而不是按视口——弹框（520）与设置页（更宽）同屏共存。 */
     container-type: inline-size;
     container-name: setting-row;
+  }
+  [data-row-label] {
+    grid-column: 1;
   }
   .cap-pill {
     display: inline-flex;
@@ -135,29 +139,53 @@
     border-bottom: 0;
   }
   .row-description {
-    padding-top: 1px;
+    grid-column: 1;
     line-height: 1.45;
+  }
+  .row-description.is-empty {
+    display: none;
+  }
+  /* 没有说明时标题与控件同一行居中。 */
+  @container setting-row (min-width: 561px) {
+    [data-row-label]:has(+ .row-description.is-empty) {
+      grid-row: 1 / span 2;
+      align-self: center;
+    }
   }
   .control-col {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
+    align-self: center;
     gap: 0.5rem;
     min-width: 0;
     max-width: 100%;
-    grid-column: 3;
+    grid-column: 2;
+    grid-row: 1 / span 2;
   }
-  /* 窄容器（配置弹框 520 宽、窄窗口）：控件独占第二行，说明列留在第一行，不再被挤成一字一行。 */
+  /* 窄容器（配置弹框 520 宽、窄窗口）：控件独占说明下面一行，说明不再被挤成一字一行。 */
   @container setting-row (max-width: 560px) {
+    [data-row-label],
+    .row-description {
+      grid-column: 1 / -1;
+    }
     .control-col {
       grid-column: 1 / -1;
+      grid-row: auto;
       justify-content: flex-start;
+      margin-top: 0.25rem;
     }
     /* 开关很窄，留在标题行尾，不单独占一行。 */
+    [data-row-label]:has(~ .control-col > :global([role='switch'])),
+    .row-description:has(~ .control-col > :global([role='switch'])) {
+      grid-column: 1;
+    }
     .control-col:has(> :global([role='switch'])) {
-      grid-column: 3;
+      grid-column: 2;
+      grid-row: 1 / span 2;
       justify-content: flex-end;
+      margin-top: 0;
     }
   }
   /* 评审 P1-7：分段控件在行内允许换行，长选项不再撑破弹框右缘；只作用于设置行内，不动共享组件本身。 */

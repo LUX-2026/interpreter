@@ -475,14 +475,14 @@
 
   {#if speakActive}
     <div data-testid="set-more-vmic-group">
-      <div class="flex items-center justify-between border-b border-[var(--line)] pb-1 pt-3 text-small font-medium" style="color: var(--ink-2)">
+      <div class="flex items-center justify-between border-b border-[var(--line)] pb-1 pt-4 text-small font-semibold" style="color: var(--ink)">
         <span>{t('settings.v3.devices.vmic_section')}</span>
       </div>
       {@render vmicRow()}
     </div>
   {:else}
     <details class="adv-fold border-t border-[var(--line)]" data-testid="set-more-mic-fold">
-      <summary class="adv-summary flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 py-2 text-small font-medium text-[var(--ink-2)]">
+      <summary class="adv-summary flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 py-2 text-small font-semibold text-[var(--ink)]">
         <span>{t('settings.v3.devices.vmic_optional_fold')}</span>
         <span class="adv-chev inline-flex text-[var(--ink-2)]" aria-hidden="true"><ChevronRight size={15} /></span>
       </summary>
@@ -494,7 +494,7 @@
 
   <!-- 共享播放策略：听译文音量、追赶倍率、跳过旧句（本地与云端全渠道共用） -->
   <div data-testid="set-more-readaloud">
-    <div class="flex items-center justify-between border-b border-[var(--line)] pb-1 pt-3 text-small font-medium" style="color: var(--ink-2)">
+    <div class="flex items-center justify-between border-b border-[var(--line)] pb-1 pt-4 text-small font-semibold" style="color: var(--ink)">
       <span>{t('settings.v3.more.readaloud')}</span>
     </div>
 
@@ -568,7 +568,7 @@
   </div>
 
   <details class="adv-fold border-t border-[var(--line)]" data-testid="set-more-devices-advanced">
-    <summary class="adv-summary flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 py-2 text-title-sm font-medium text-[var(--ink-2)]">
+    <summary class="adv-summary flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 py-2 text-title-sm font-medium text-[var(--ink)]">
       <span>{t('settings.v3.devices.advanced')}</span>
       <span class="adv-chev inline-flex text-[var(--ink-2)]" aria-hidden="true"><ChevronRight size={15} /></span>
     </summary>

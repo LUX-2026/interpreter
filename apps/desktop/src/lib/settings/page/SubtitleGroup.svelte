@@ -327,12 +327,12 @@
   </SettingRow>
 
   <details class="adv-fold border-t border-[var(--line)]" data-testid="set-subtitle-advanced">
-    <summary class="adv-summary flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 py-2 text-title-sm font-medium text-[var(--ink-2)]">
+    <summary class="adv-summary flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 py-2 text-title-sm font-medium text-[var(--ink)]">
       <span>{t('settings.cloud.advanced')}</span>
       <span class="adv-chev inline-flex text-[var(--ink-2)]" aria-hidden="true"><ChevronRight size={15} /></span>
     </summary>
     <div class="pb-1">
-      <div class="border-b border-[var(--line)] pb-1 pt-2 text-small font-medium" style="color: var(--ink-2)">
+      <div class="border-b border-[var(--line)] pb-1 pt-2 text-small font-semibold" style="color: var(--ink)">
         {t('settings.sub.adv.rhythm_group')}
       </div>
       <SettingRow title={t('settings.sub.rhythm.row')} help={t('settings.sub.rhythm.desc')} testid="set-subtitle-rhythm" path="subtitle.rhythm.listen,subtitle.rhythm.speak">
@@ -406,7 +406,7 @@
         />
       </SettingRow>
 
-      <div class="border-b border-[var(--line)] pb-1 pt-3 text-small font-medium" style="color: var(--ink-2)">
+      <div class="border-b border-[var(--line)] pb-1 pt-3 text-small font-semibold" style="color: var(--ink)">
         {t('settings.sub.adv.layout_group')}
       </div>
       <SettingRow title={t('settings.sub.lines.row')} help={t('settings.sub.lines.desc')} testid="set-subtitle-max-lines" path="subtitle.max_lines">
@@ -486,7 +486,7 @@
         <Switch label={t('settings.sub.fade.row')} checked={flag('subtitle.auto_fade', false)} controlled disabled={subDisabled} onchange={(v) => void patch('subtitle.auto_fade', v, 'set-subtitle-fade')} />
       </SettingRow>
 
-      <div class="border-b border-[var(--line)] pb-1 pt-3 text-small font-medium" style="color: var(--ink-2)">
+      <div class="border-b border-[var(--line)] pb-1 pt-3 text-small font-semibold" style="color: var(--ink)">
         {t('settings.sub.adv.speaker_group')}
       </div>
       <SettingRow title={t('settings.sub.color.row')} help={t('settings.sub.color.desc')} testid="set-subtitle-speaker-colors" path="subtitle.speaker_colors">
