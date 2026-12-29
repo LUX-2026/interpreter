@@ -8,17 +8,20 @@
     title,
     testid,
     id = undefined,
+    open = true,
     children,
   }: {
     title: string;
     testid: string;
     /** 分区锚点（`settings?section=more` 返回时滚到这里）；不传则不设 id。 */
     id?: string;
+    /** 默认是否展开。 */
+    open?: boolean;
     children?: Snippet;
   } = $props();
 </script>
 
-<details open class="group" {id} data-testid={testid} data-setting-group>
+<details {open} class="group" {id} data-testid={testid} data-setting-group>
   <summary class="group-summary">
     <span>{title}</span>
     <span class="chev" aria-hidden="true"><ChevronRight size={16} /></span>

@@ -40,17 +40,20 @@ const langs = [
 
 const groups = (root: HTMLElement) => Array.from(root.querySelectorAll<HTMLElement>('[data-setting-group]'));
 
-describe('设置单页六组', () => {
-  it('分组顺序固定：设备与声音 → 语言与翻译 → 字幕 → 说话方式 → 工具与高级设置 → 关于与网络；云端技术项不在默认页', () => {
+describe('设置单页分组', () => {
+  it('分组顺序固定：设备与声音 → 语言与翻译 → 字幕 → 说话方式 → 识别与说话人 → 纪要 → 常用内容 → 模型与高级 → 关于与网络；云端技术项不在默认页', () => {
     const onPatch = vi.fn(async () => undefined);
     const { container } = render(SettingsShell, { props: { config: cfg(), languages: langs, onPatch } });
     const page = screen.getByTestId('settings-page');
-    expect(page).toHaveAttribute('data-group-count', '6');
+    expect(page).toHaveAttribute('data-group-count', '9');
     expect(groups(container).map((g) => g.dataset.testid)).toEqual([
       'settings-group-devices',
       'settings-group-language',
       'settings-group-subtitle',
       'settings-group-speak',
+      'settings-group-recognition',
+      'settings-group-minutes',
+      'settings-group-content',
       'settings-group-tools',
       'settings-group-about',
     ]);
@@ -162,20 +165,17 @@ describe('设置单页六组', () => {
     const devices = screen.getByTestId('settings-group-devices');
     const tools = screen.getByTestId('settings-group-tools');
     const about = screen.getByTestId('settings-group-about');
-    const totalRows =
-      devices.querySelectorAll('[data-setting-row]').length +
-      tools.querySelectorAll('[data-setting-row]').length +
-      about.querySelectorAll('[data-setting-row]').length;
-    expect(totalRows).toBe(25);
-    for (const id of ['models', 'shortcuts', 'scenes', 'terms', 'phrases', 'advanced']) {
-      expect(within(tools).getByTestId(`set-more-entry-${id}`)).toBeInTheDocument();
-    }
+    const content = screen.getByTestId('settings-group-content');
+    for (const id of ['models', 'shortcuts', 'advanced']) expect(within(tools).getByTestId(`set-more-entry-${id}`)).toBeInTheDocument();
+    for (const id of ['scenes', 'terms', 'phrases']) expect(within(content).getByTestId(`set-more-entry-${id}`)).toBeInTheDocument();
+    expect(within(about).getByTestId('set-more-entry-privacy')).toHaveTextContent('隐私与数据');
     expect(within(about).getByTestId('set-more-entry-about')).toBeInTheDocument();
     expect(screen.queryByTestId('set-more-entry-mic-guide')).toBeNull();
     for (const id of ['mic', 'auto-default-input', 'tts-out']) expect(within(devices).getByTestId(`set-device-${id}`)).toBeInTheDocument();
-    expect(within(tools).getByTestId('set-more-entry-scenes')).toHaveTextContent('常用方案');
+    expect(within(content).getByTestId('set-more-entry-scenes')).toHaveTextContent('常用方案');
     expect(within(tools).getByTestId('set-more-entry-advanced')).toHaveTextContent('高级设置');
-    for (const id of ['mic', 'skip-old', 'perf']) expect(within(devices).getByTestId(`set-more-${id}`)).toBeInTheDocument();
+    expect(within(devices).queryByTestId('set-more-perf')).toBeNull();
+    for (const id of ['mic', 'skip-old']) expect(within(devices).getByTestId(`set-more-${id}`)).toBeInTheDocument();
     // 票 23：朗读小节收拢语速 / 追赶倍率 / 跳过旧句。
     const readaloud = within(devices).getByTestId('set-more-readaloud');
     expect(readaloud).toHaveTextContent('朗读');
@@ -320,7 +320,7 @@ describe('票 08：会话锁说明', () => {
 });
 
 describe('票 20：更多组行尾动作', () => {
-  it('同传箱麦克风未装时的「去安装」与「恢复推荐」是描边次级按钮', async () => {
+  it('同传箱麦克风未装时的「去安装」是描边次级按钮', async () => {
     const onPatch = vi.fn(async () => undefined);
     render(SettingsShell, {
       props: {
@@ -330,7 +330,7 @@ describe('票 20：更多组行尾动作', () => {
       },
     });
     await waitFor(() => expect(screen.getByTestId('set-more-mic-install')).toBeInTheDocument());
-    for (const id of ['set-more-mic-install', 'set-more-perf-restore']) {
+    for (const id of ['set-more-mic-install']) {
       const el = screen.getByTestId(id);
       expect(el.className).toContain('border-[var(--line-strong)]');
       expect(el.className).toContain('h-7');

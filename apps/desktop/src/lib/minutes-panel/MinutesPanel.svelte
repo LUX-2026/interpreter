@@ -491,7 +491,6 @@
       <Button size="sm" data-testid="minutes-export-md" onclick={() => doSave('md')}>{t('export.md')}</Button>
       <Button size="sm" data-testid="minutes-export-txt" onclick={() => doSave('txt')}>{t('export.txt')}</Button>
       <Button size="sm" data-testid="minutes-copy" onclick={doCopy}>{t('export.copy')}</Button>
-      <Button size="sm" disabled title={t('minutes.polish_not_ready')} data-testid="minutes-polish">{t('minutes.polish')}</Button>
       <span class="flex-1"></span>
       <span class="text-small text-[var(--ink-2)]">{t('minutes.edit_hint')}</span>
     </div>

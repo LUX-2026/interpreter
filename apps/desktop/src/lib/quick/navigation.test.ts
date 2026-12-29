@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 describe('主窗口路由解析（07 §C-19 / G21）', () => {
-  it('新路由全集（Modal 化：settings 默认单页 / 7 个居中弹窗 / adv 二分区）', () => {
+  it('新路由全集（Modal 化：settings 默认单页 / 8 个居中弹窗 / adv 二分区）', () => {
     expect(parseRoute('home')).toEqual(R('home'));
     expect(parseRoute('hist')).toEqual(R('hist'));
     expect(parseRoute('hist/minutes')).toEqual(R('hist', { sub: 'minutes' }));
@@ -38,7 +38,7 @@ describe('主窗口路由解析（07 §C-19 / G21）', () => {
     expect(parseRoute('prep?selftest=run')).toEqual(R('home'));
     expect(parseRoute('settings')).toEqual(R('settings'));
     expect(SETTINGS_TABS).toEqual(['adv']);
-    expect(SETTINGS_MODALS).toEqual(['models', 'keys', 'scenes', 'terms', 'phrases', 'adv', 'about']);
+    expect(SETTINGS_MODALS).toEqual(['models', 'keys', 'scenes', 'terms', 'phrases', 'adv', 'about', 'privacy']);
 
     // Modal 路由
     for (const m of SETTINGS_MODALS) {

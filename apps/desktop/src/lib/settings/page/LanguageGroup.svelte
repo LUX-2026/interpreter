@@ -44,7 +44,6 @@
   import LocalConfigDialog from '../dialogs/LocalConfigDialog.svelte';
   import CloudTextConfigDialog from '../dialogs/CloudTextConfigDialog.svelte';
   import CloudS2SDialog from '../dialogs/CloudS2SDialog.svelte';
-  import SessionMemorySection from '../tabs/adv/SessionMemorySection.svelte';
 
   // 组一「语言与翻译」（主窗口 §4.3，票 09 改版）：
   // - 语言对（我说 / 对方说 / 对调）不变；
@@ -634,6 +633,20 @@
     {/if}
   </div>
 
+  {#if showNeverCloudFallback}
+    <SettingRow title={t('settings.tr.never_cloud.row')} description={t('settings.tr.never_cloud.desc')} help={t('settings.tr.never_cloud.help')} testid="set-adv-local-never-cloud" path="llm.never_cloud_fallback">
+      <Switch
+        label={t('settings.tr.never_cloud.row')}
+        checked={getPath(view, 'llm.never_cloud_fallback') === true}
+        controlled
+        {disabled}
+        data-testid="set-adv-local-never-cloud-switch"
+        onchange={(v) => void patch('llm.never_cloud_fallback', v, 'set-adv-local-never-cloud')}
+      />
+    </SettingRow>
+  {/if}
+
+
   <details class="adv-fold border-t border-[var(--line)]" data-testid="set-lang-advanced">
     <summary class="adv-summary flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 py-2 text-title-sm font-medium text-[var(--ink-2)]">
       <span>{t('settings.cloud.advanced')}</span>
@@ -656,20 +669,6 @@
         />
       </SettingRow>
 
-      {#if showNeverCloudFallback}
-        <SettingRow title={t('settings.tr.never_cloud.row')} description={t('settings.tr.never_cloud.desc')} help={t('settings.tr.never_cloud.help')} testid="set-adv-local-never-cloud" path="llm.never_cloud_fallback">
-          <Switch
-            label={t('settings.tr.never_cloud.row')}
-            checked={getPath(view, 'llm.never_cloud_fallback') === true}
-            controlled
-            {disabled}
-            data-testid="set-adv-local-never-cloud-switch"
-            onchange={(v) => void patch('llm.never_cloud_fallback', v, 'set-adv-local-never-cloud')}
-          />
-        </SettingRow>
-      {/if}
-
-      <SessionMemorySection {view} {ready} {patch} {languages} />
     </div>
   </details>
 </SettingsGroupSection>

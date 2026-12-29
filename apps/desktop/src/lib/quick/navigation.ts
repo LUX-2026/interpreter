@@ -10,7 +10,7 @@ export const ADV_SECTIONS = ['local', 'general'] as const;
 export type AdvSection = (typeof ADV_SECTIONS)[number];
 
 /** 设置页 Modal 标识（统一居中弹窗，不再使用全屏二级页/高级页）。 */
-export const SETTINGS_MODALS = ['models', 'keys', 'scenes', 'terms', 'phrases', 'adv', 'about'] as const;
+export const SETTINGS_MODALS = ['models', 'keys', 'scenes', 'terms', 'phrases', 'adv', 'about', 'privacy'] as const;
 export type SettingsModalId = (typeof SETTINGS_MODALS)[number];
 export function isSettingsModal(s: string): s is SettingsModalId {
   return (SETTINGS_MODALS as readonly string[]).includes(s);

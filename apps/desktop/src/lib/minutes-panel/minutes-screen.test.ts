@@ -305,7 +305,7 @@ describe('纪要标签（V2-12，02 §6.6）：顶卡/状态/出处/整理版', 
     await waitFor(() => expect(screen.getByTestId('minutes-flow')).toHaveTextContent('数据去向暂时读不到'));
   });
 
-  it('条目：状态文字标签、已编辑冻结标记；失败静默灰条（不红）；「生成整理版…」置灰并说明（缺后端命令）', async () => {
+  it('条目：状态文字标签、已编辑冻结标记；失败静默灰条（不红）；不渲染永远点不了的按钮', async () => {
     const a = api({ minutesGet: vi.fn(() => ok(minutes([dto(1, { user_edited: true }), dto(2, { state: 'closed' })], { fail_streak: 2 }))) });
     render(MinutesScreen, { props: { enabled: true, api: a } });
     await screen.findAllByTestId('minutes-item');
@@ -314,7 +314,7 @@ describe('纪要标签（V2-12，02 §6.6）：顶卡/状态/出处/整理版', 
     const failing = screen.getByTestId('minutes-failing');
     expect(failing).toHaveTextContent('上次整理失败，稍后重试');
     expect(failing.getAttribute('role')).toBe('status'); // 不是 alert：静默
-    expect(screen.getByTestId('minutes-polish')).toBeDisabled();
+    expect(screen.queryByTestId('minutes-polish')).toBeNull();
   });
 
   it('出处展开后可「在对话中查看」：带上记录 id 与句 id', async () => {

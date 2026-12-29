@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { t, tf } from '$lib/i18n';
+  import { t, tf, type MessageKey } from '$lib/i18n';
   import Button from '$lib/components/Button.svelte';
   import * as Dialog from '$lib/components/ui/dialog';
   import InlineConfirm from '$lib/components/InlineConfirm.svelte';
@@ -56,7 +56,7 @@
     modelsStatus = async () => unwrap(await commands.modelsStatus()) ?? [],
     modelsEpoch = 0,
   }: {
-    part?: 'all' | 'devices' | 'tools' | 'about';
+    part?: 'all' | 'devices' | 'recognition' | 'memory' | 'content' | 'tools' | 'about';
     view: ConfigView | null;
     ready: boolean;
     patch: PatchFn;
@@ -75,14 +75,17 @@
   } = $props();
 
   const disabled = $derived(!ready);
-  const TOOL_ENTRIES = [
-    { id: 'models', title: 'settings.v3.more.models', route: 'settings?modal=models' },
-    { id: 'shortcuts', title: 'settings.v3.more.shortcuts', route: 'settings?modal=keys' },
+  const CONTENT_ENTRIES = [
     { id: 'scenes', title: 'settings.v3.more.scenes', route: 'settings?modal=scenes' },
     { id: 'terms', title: 'settings.v3.more.terms', route: 'settings?modal=terms' },
     { id: 'phrases', title: 'settings.v3.more.phrases', route: 'settings?modal=phrases' },
+  ] as const;
+  const TOOL_ENTRIES = [
+    { id: 'models', title: 'settings.v3.more.models', route: 'settings?modal=models' },
+    { id: 'shortcuts', title: 'settings.v3.more.shortcuts', route: 'settings?modal=keys' },
     { id: 'advanced', title: 'settings.v3.more.advanced', route: 'settings?modal=adv' },
   ] as const;
+  const PRIVACY_ENTRY = { id: 'privacy', title: 'settings.v3.more.privacy', route: 'settings?modal=privacy' } as const;
   const ABOUT_ENTRY = { id: 'about', title: 'settings.v3.more.about', route: 'settings?modal=about' } as const;
 
   // ---- 音频设备（输入 / 自动切换默认输入 / 输出）----
@@ -570,10 +573,6 @@
       <span class="adv-chev inline-flex text-[var(--ink-2)]" aria-hidden="true"><ChevronRight size={15} /></span>
     </summary>
     <div class="pb-1">
-      {#if !bothCloud}
-        <LocalSpeechSection part="vad" {view} {ready} {patch} />
-      {/if}
-
       <SettingRow
         title={t('settings.sub.trim_mic.row')}
         help={t('settings.sub.trim_mic.help')}
@@ -614,6 +613,56 @@
         />
       </SettingRow>
 
+    </div>
+  </details>
+
+</SettingsGroupSection>
+
+{#if micGuideOpen}
+  <Dialog.Root bind:open={micGuideOpen}>
+    <Dialog.Content class="max-w-md" data-testid="set-more-mic-guide-dialog">
+      <Dialog.Header>
+        <Dialog.Title>{t('settings.v3.more.mic_guide')}</Dialog.Title>
+      </Dialog.Header>
+      <ol class="m-0 flex list-decimal flex-col gap-2 pl-5 text-small" style="color: var(--ink-2)" data-testid="set-more-mic-steps">
+        {#each micStatus?.steps ?? [] as step, i (i)}
+          <li>{step}</li>
+        {/each}
+      </ol>
+    </Dialog.Content>
+  </Dialog.Root>
+{/if}
+{/if}
+
+{#snippet entryRow(entry: { id: string; title: MessageKey; route: string })}
+    <div
+      role="none"
+      class={onNavigate ? 'cursor-pointer' : ''}
+      onclick={(e) => {
+        if (!onNavigate || (e.target as Element | null)?.closest('button, a')) return;
+        onNavigate(entry.route);
+      }}
+    >
+      <SettingRow title={t(entry.title)} capPill={toolCapPill(entry.id)} testid={`set-more-entry-${entry.id}`}>
+        <Button
+          size="sm"
+          variant="ghost"
+          data-testid={`set-more-entry-${entry.id}-go`}
+          aria-label={tf('settings.v3.entry.aria', { name: t(entry.title) })}
+          onclick={() => onNavigate?.(entry.route)}
+        >
+          <ChevronRight size={16} aria-hidden="true" />
+        </Button>
+      </SettingRow>
+    </div>
+{/snippet}
+
+{#if part === 'all' || part === 'recognition'}
+<SettingsGroupSection title={t('settings.v3.group.recognition')} testid="settings-group-recognition" id="sec-recognition" open={false}>
+      {#if !bothCloud}
+        <LocalSpeechSection part="vad" {view} {ready} {patch} />
+      {/if}
+
       <SettingRow title={t('auto.perf.diarization')} testid="set-adv-cap-perf-diarization" path="perf.diarization" applies="restart">
         <AutoOverrideField
           testid="auto-perf-diarization"
@@ -628,6 +677,11 @@
         />
       </SettingRow>
 
+</SettingsGroupSection>
+{/if}
+
+{#if part === 'all' || part === 'memory'}
+<div data-testid="set-adv-perf-group">
       <!-- 主窗口 §4.8：省内存模式 / 空闲时释放只在开始会议时快照，下一场会议生效（会中不换识别槽）。 -->
       <SettingRow
         title={t('settings.v3.perf.share')}
@@ -684,50 +738,21 @@
           onchange={toggleIdle}
         />
       </SettingRow>
-    </div>
-  </details>
-
-</SettingsGroupSection>
-
-{#if micGuideOpen}
-  <Dialog.Root bind:open={micGuideOpen}>
-    <Dialog.Content class="max-w-md" data-testid="set-more-mic-guide-dialog">
-      <Dialog.Header>
-        <Dialog.Title>{t('settings.v3.more.mic_guide')}</Dialog.Title>
-      </Dialog.Header>
-      <ol class="m-0 flex list-decimal flex-col gap-2 pl-5 text-small" style="color: var(--ink-2)" data-testid="set-more-mic-steps">
-        {#each micStatus?.steps ?? [] as step, i (i)}
-          <li>{step}</li>
-        {/each}
-      </ol>
-    </Dialog.Content>
-  </Dialog.Root>
+</div>
 {/if}
+
+{#if part === 'all' || part === 'content'}
+<SettingsGroupSection title={t('settings.v3.group.content')} testid="settings-group-content" id="sec-content">
+  {#each CONTENT_ENTRIES as entry (entry.id)}
+    {@render entryRow(entry)}
+  {/each}
+</SettingsGroupSection>
 {/if}
 
 {#if part === 'all' || part === 'tools'}
 <SettingsGroupSection title={t('settings.v3.group.tools')} testid="settings-group-tools" id="sec-tools">
   {#each TOOL_ENTRIES as entry (entry.id)}
-    <div
-      role="none"
-      class={onNavigate ? 'cursor-pointer' : ''}
-      onclick={(e) => {
-        if (!onNavigate || (e.target as Element | null)?.closest('button, a')) return;
-        onNavigate(entry.route);
-      }}
-    >
-      <SettingRow title={t(entry.title)} capPill={toolCapPill(entry.id)} testid={`set-more-entry-${entry.id}`}>
-        <Button
-          size="sm"
-          variant="ghost"
-          data-testid={`set-more-entry-${entry.id}-go`}
-          aria-label={tf('settings.v3.entry.aria', { name: t(entry.title) })}
-          onclick={() => onNavigate?.(entry.route)}
-        >
-          <ChevronRight size={16} aria-hidden="true" />
-        </Button>
-      </SettingRow>
-    </div>
+    {@render entryRow(entry)}
   {/each}
 </SettingsGroupSection>
 {/if}
@@ -736,6 +761,7 @@
 <SettingsGroupSection title={t('settings.v3.group.about')} testid="settings-group-about" id="sec-about">
   <!-- 票 09：同网络看字幕（ADR-0022）。 -->
   <LanCaptionsSettingsRow />
+  {@render entryRow(PRIVACY_ENTRY)}
   <div
     role="none"
     class={onNavigate ? 'cursor-pointer' : ''}
