@@ -2153,6 +2153,7 @@
   "home.group.record": "记",
   "home.group.language": "语言",
   "home.run.on": "运行中",
+  "home.run.off": "同传已停止",
   "home.run.scope_idle": "运行中 · 待命：还没有任何通道在跑。",
   "home.run.scope_on": "在跑：{paths}",
   "home.run.scope_off": "关着：不采集、不翻译、不显示；设备仍可先选好。",
