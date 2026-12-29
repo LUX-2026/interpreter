@@ -45,11 +45,12 @@
   } = $props();
 
   const capturing = $derived(phase === 'capturing' || phase === 'locked');
+  const showText = $derived(!view.unrecognized && (view.raw !== '' || view.translated !== ''));
   // 固定区出现的条件：有当前句，或发言链路正走（录音/识别/翻译/合成/播放——松手后先出这一行，等识别补文本）。
   const active = $derived(
     view.utt !== null ||
       confirm !== null ||
-      capturing ||
+      (capturing && showText) ||
       phase === 'recognizing' ||
       phase === 'translating' ||
       phase === 'await_confirm' ||
@@ -65,7 +66,6 @@
     if (capturing) return t('overlay.mine.recording');
     return t('overlay.mine.sending');
   });
-  const showText = $derived(!view.unrecognized && (view.raw !== '' || view.translated !== ''));
   const transPending = $derived(!view.failed && !view.unrecognized && view.translated === '');
 </script>
 

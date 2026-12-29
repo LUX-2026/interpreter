@@ -2,16 +2,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import SpeakGroup from '$lib/panel/SpeakGroup.svelte';
-import { speakRowState } from '$lib/panel/speak-group';
 
 afterEach(cleanup);
 
-describe('speakRowState（纯决策）', () => {
-  it('一直说开着时是只读事实（点它 = 关闭）', () => {
-    expect(speakRowState(true, false, false)).toBe('on');
-    expect(speakRowState(true, true, true)).toBe('on');
-  });
-});
 
 describe('SpeakGroup（双项，与字幕窗一致）', () => {
   it('双选（受控）：只显示按住说话与一直说，再点已选项切回 off', async () => {

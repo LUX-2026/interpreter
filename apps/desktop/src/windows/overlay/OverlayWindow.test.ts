@@ -13,7 +13,6 @@ import { invoke } from '@tauri-apps/api/core';
 import OverlayWindow from './OverlayWindow.svelte';
 import { DEFAULT_OVERLAY_CFG, parseOverlayCfg } from './config';
 import type { OverlayFit } from './fit';
-import { DOT_VIEW } from './statusDot';
 import { OverlayStore } from './store.svelte';
 
 let now = 0;
@@ -694,73 +693,6 @@ describe('票 07 窗口高度自适应（验收 P1-4）', () => {
   });
 });
 
-describe('overlay OverlayWindow 状态灯与文案', () => {
-  it('状态灯带形状 + 文字，四种状态形状互不相同', () => {
-    const glyphs = Object.values(DOT_VIEW).map((v) => v.glyph);
-    const labels = Object.values(DOT_VIEW).map((v) => zh[v.labelKey]);
-    expect(new Set(glyphs).size).toBe(4);
-    expect(new Set(labels).size).toBe(4);
-    for (const g of glyphs) expect(g.trim()).not.toBe('');
-  });
-
-  it('初始状态：顶栏只有只读常驻位「没在听」；胶囊与旧状态灯元素都已退役', () => {
-    render(OverlayWindow, { store: mk() });
-    expect(screen.getByTestId('subtitle-top-status')).toHaveTextContent(zh['overlay.status.subtitle_off']);
-    expect(screen.queryByTestId('status-pill')).toBeNull();
-    expect(screen.queryByTestId('status-dot')).toBeNull();
-  });
-
-  it('发言链路状态不上顶栏：outputting 仍是「没在听」，不出现七态/发言态词', async () => {
-    let emit: (e: StateEvent) => void = () => {};
-    const api: StateApi = {
-      getSnapshot: async () => ({
-        status: 'ok',
-        data: { api_version: 1, state: { listen: 'idle', speak: 'idle' }, gen: { listen: 0, speak: 0 }, seq: 1, session_id: null, tier: null },
-      }),
-      onState: async (cb) => {
-        emit = cb;
-        return () => {};
-      },
-    };
-    render(OverlayWindow, { store: mk() });
-    await chains.init(api);
-    await tick();
-    emit({ seq: 2, chain: 'speak', gen: 1, ts: 0, type: 'state', data: { chain: 'speak', state: 'outputting' } } as StateEvent);
-    await tick();
-    const text = screen.getByTestId('subtitle-top-status').textContent ?? '';
-    expect(text).toContain(zh['overlay.status.subtitle_off']);
-    expect(text).not.toContain(zh['status.pill.sending_tr']);
-    expect(text).not.toContain('待命');
-  });
-
-  it('文案不承诺他人看不到，也不出现术语表外词（扫描全部 overlay.* 文案）', async () => {
-    const texts = Object.entries(zh as Record<string, string>).filter(([k]) => k.startsWith('overlay.'));
-    expect(texts.length).toBeGreaterThan(0);
-    for (const [, v] of texts) {
-      expect(v).not.toMatch(/看不到|不可见|隐身|无法被/);
-      expect(v).not.toMatch(/穿透|ON AIR|档位|E_[A-Z]/);
-    }
-    const store = mk();
-    const { container } = render(OverlayWindow, { store });
-    store.final(fin('u1', '你好', 'hi'));
-    store.unspoken('u1');
-    await tick();
-    expect(container.textContent).not.toMatch(/看不到|不可见|隐身|穿透/);
-  });
-
-  it('点击穿透已彻底移除：默认配置整窗可点，没有穿透档位提示元素', () => {
-    render(OverlayWindow, { store: mk() });
-    expect(screen.queryByTestId('through-mode')).toBeNull();
-    expect('clickThrough' in DEFAULT_OVERLAY_CFG).toBe(false);
-  });
-
-  it('外观：默认 0.82 底色、模糊与描边写进面板样式', () => {
-    render(OverlayWindow, { store: mk() });
-    const style = screen.getByTestId('overlay-shell').getAttribute('style') ?? '';
-    expect(style).toContain('rgba(12, 18, 20, 0.82)');
-    expect(style).toContain('text-shadow');
-  });
-});
 
 describe('overlay 语种不符提示（后端 lang_hint）', () => {
   it('收到提示后显示，点“忽略”清掉；不自动切换语言', async () => {

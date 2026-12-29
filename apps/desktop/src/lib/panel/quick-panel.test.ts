@@ -1135,7 +1135,7 @@ describe('听源（ADR-0023 / 票 A4）：面板与首页同一控件、同一�
   it('标签固定不换行，下拉框收缩以放下最长选项', () => {
     render(PanelBody, props({ listenSource: { source: 'both', roomMic: 'm1' }, onSetListenSource: vi.fn(), onSetRoomMic: vi.fn() }));
     const label = screen.getByTestId('listen-source').querySelector('.label') as HTMLElement;
-    expect(label).toHaveTextContent('听源');
+    expect(label).toHaveTextContent('听哪里的声音');
     // The select must shrink (min-w-0) and take the rest (flex-1), capped so the home page row
     // does not stretch across the whole window, instead of overflowing at the longest option.
     const select = screen.getByTestId('listen-source-select');
@@ -1190,7 +1190,7 @@ describe('听源（ADR-0023 / 票 A4）：面板与首页同一控件、同一�
     render(PanelBody, props({ listenSource: { source: 'both', roomMic: 'm1' }, onSetListenSource: vi.fn(), onSetRoomMic: vi.fn() }));
     const note = screen.getByTestId('panel-speak-room-blocked');
     expect(note).toHaveTextContent('同室收音中');
-    expect(note).toHaveTextContent('要说话先把听源切回系统声音');
+    expect(note).toHaveTextContent('要说话，先改回听系统声音');
     const controls = screen.getByTestId('panel-speak-mode').closest('.controls') as HTMLElement;
     expect(controls.classList.contains('muted')).toBe(false);
     expect(controls.inert).toBe(true);

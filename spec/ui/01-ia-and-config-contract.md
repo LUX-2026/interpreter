@@ -6,17 +6,17 @@
 
 | 界面 | 入口 / 根文件 | 主职责 | 允许的控件 | 明确排除 |
 |---|---|---|---|---|
-| **Home（首页）** | `apps/desktop/src/lib/home/HomePage.svelte` | **仅负责**运行状态、硬件/权限自检与诊断 | 顶部操作横幅（`onboarding`、`notifyDenied`、`recovery`）；`DeviceChecks`（全部就绪时展示「实时就绪摘要卡」+ 3 格微摘要；有缺口时按「授权 → 翻译 → 模型与虚拟麦」优先级展示可行动待办卡片；诊断详情默认收进 `CollapsibleSection`，含 6 项基线、重新校验环境、实时麦克风电平条、独立测试音、`MicRoutingFacts`、动态方案 `LatencyCard`、`CapabilityCard`、`CloudUsage`） | 持久化配置分组、音色选择、翻译方案配置、会中总开关、静态图例表与大段风险/原因说明 |
-| **Settings（设置）** | `apps/desktop/src/lib/settings/SettingsShell.svelte`、`apps/desktop/src/lib/settings/page/SettingsPage.svelte` | 所有持久化偏好、设备、翻译后端、模型、热键的**唯一完整配置中心**（无二级/三级页面与搜索框） | 按**设备与声音 → 语言与翻译 → 字幕 → 说话方式 → 工具与高级设置 → 关于与网络**排序，各组细分旋钮收纳在各自的「高级」折叠区；「本机模型 / 快捷键 / 常用方案 / 术语表 / 常用语 / 高级设置 / 关于」统一通过居中 Modal 弹框打开；全局「高级设置」弹窗仅保留本机能力/内存门、防休眠、重引导与备份恢复 | 独立二级/三级页面路由（`settings/sub/*`、`settings/adv`）、设置搜索框（`SettingsSearch`）、独立 `MicGuidePage`、模型「推荐组合 / 更改组合 / 组合内」概念、常用语「重播上一句」、说教式「音频/文字去云端」说明文案 |
-| **Panel（面板）** | `apps/desktop/src/windows/panel/PanelWindow.svelte`、`apps/desktop/src/lib/panel/PanelBody.svelte` | **会中**轻量运行期开关与状态 | `run.enabled` 开关 + 状态/结论；轻量 3 路翻译方式切换（按方向切换 `本地` / `云端模型` / `云端音到音`）；`listen.enabled`、`listen.voice`、`link.listen.source`、`link.listen.room_mic`、`speak.mode`、`llm.tasks.minutes.enabled`、`record` 运行期开关；只读设备/语言摘要 + 深链至 Settings | 服务商/模式/API Key 表单；音色选择器与模型下载；持久化设备选择器（深链至 Settings） |
+| **Home（首页）** | `apps/desktop/src/lib/home/HomePage.svelte` | 运行状态与开始 / 停止、硬件/权限自检与诊断 | 顶部操作横幅（`onboarding`、`notifyDenied`、`recovery`）；开始 / 停止同传（写 `run.enabled`）；`DeviceChecks`（全部就绪时展示「实时就绪摘要卡」+ 3 格微摘要；有缺口时按「授权 → 翻译 → 模型与虚拟麦」优先级展示可行动待办卡片；诊断详情默认收进 `CollapsibleSection`，含 6 项基线、重新校验环境、实时麦克风电平条、独立测试音、`MicRoutingFacts`、动态方案 `LatencyCard`、`CloudUsage`） | 持久化配置分组、音色选择、翻译方案配置、会中总开关、静态图例表与大段风险/原因说明 |
+| **Settings（设置）** | `apps/desktop/src/lib/settings/SettingsShell.svelte`、`apps/desktop/src/lib/settings/page/SettingsPage.svelte` | 所有持久化偏好、设备、翻译后端、模型、热键的**唯一完整配置中心**（无二级/三级页面与搜索框） | 按**设备与声音 → 语言与翻译 → 字幕 → 说话方式 → 识别与说话人 → 纪要与会议背景 → 常用内容 → 模型、快捷键与高级 → 关于与网络**排序（识别与说话人、纪要默认收起）；「本机模型 / 快捷键 / 常用方案 / 术语表 / 常用语 / 高级设置 / 隐私与数据 / 关于」统一通过居中 Modal 弹框打开；全局「高级设置」弹窗含本机能力/内存门、省内存与空闲释放、防休眠、重引导与备份恢复 | 独立二级/三级页面路由（`settings/sub/*`、`settings/adv`）、设置搜索框（`SettingsSearch`）、独立 `MicGuidePage`、模型「推荐组合 / 更改组合 / 组合内」概念、常用语「重播上一句」、说教式「音频/文字去云端」说明文案 |
+| **Panel（面板）** | `apps/desktop/src/windows/panel/PanelWindow.svelte`、`apps/desktop/src/lib/panel/PanelBody.svelte` | **会中**轻量运行期开关与状态 | `run.enabled` 开关 + 状态/结论；轻量 3 路翻译方式切换（按方向切换 `本地` / `云端模型` / `云端音到音`）；`listen.enabled`、`listen.voice`、`link.listen.source`、`link.listen.room_mic`、`speak.mode`、`llm.tasks.minutes.enabled`、`record` 运行期开关；输入 / 输出设备快速切换；只读语言摘要 + 深链至 Settings | 服务商/模式/API Key 表单；音色选择器与模型下载 |
 | **History（历史）** | `apps/desktop/src/lib/history/HistoryPage.svelte` | 会话归档、逐字稿回看、说话人命名、回放与导出 | 会话列表、搜索、逐字稿视图、说话人改名/合并（`SpeakersPanel`）、`ReplayPanel`、`SummaryCard`、`ExportMenu` | 写入 `perf.diarization` 的控件（仅只读 `perf.diarization !== 'off'`） |
 | **Overlay（字幕浮窗）** | `apps/desktop/src/windows/overlay/OverlayWindow.svelte`、`DisplayPopover.svelte`、`SubtitleTopBar.svelte` | 会中实时字幕与纪要展示 | 窗口显隐（`subtitle.enabled`）、折叠（`subtitle.collapsed`）、位置/尺寸（`subtitle.pos`、`subtitle.size`）及 `DisplayPopover`（`subtitle.show`、`subtitle.font_size`、`subtitle.opacity`）；只读状态/延迟指示；委托至 Panel/运行期命令的操作按钮（`listen.enabled`、`listen.voice`、`llm.tasks.minutes.enabled`、`record`） | 持久化音频/设备/翻译/模型设置；直接写入 `speak.confirm` 或 `link.*.scheme`（深链至 Settings/Panel） |
 | **Wizard（向导）** | `apps/desktop/src/windows/wizard/WizardWindow.svelte`、`StepAuthorize.svelte`、`StepTranslate.svelte`、`StepFinish.svelte` | **仅负责**首次启动引导（`onboarding.*`） | 第 1 步欢迎；第 2 步权限 + 虚拟麦克风安装/复检 + 模型包选择；第 3 步对齐的 3 路翻译选择（`本地` / `云端模型` / `云端音到音`）；完成页结论与缺项引导操作 | `vmicStatus.state === 'ready'` 时的 `openSoundSettings` 按钮；权限后果说明段落；完整设置编辑 |
 
 ### 界面职责与统一规则
 
-1. **Home 仅负责诊断**：`HomePage.svelte` 只渲染顶部横幅（`home-onboarding`、`home-notify-denied`、`home-recovery`）与 `DeviceChecks`（就绪摘要卡 / 优先级待办卡片 + 默认折叠的诊断详情含 `MicRoutingFacts`、`LatencyCard`），不承载配置分组。
-2. **Settings 全弹窗化与分组结构**：取消所有设置二级/三级页面与设置搜索框，主窗口左侧导航恒定保留 `设备状态 / 历史记录 / 设置` 3 项；主设置页包含「设备与声音」「语言与翻译」「字幕」「说话方式」「工具与高级设置」「关于与网络」，各组细分旋钮收纳在各自的「高级」折叠区，全局「高级设置」弹窗仅保留本机能力/内存门、防休眠、重引导与备份恢复。
+1. **Home 负责开始与诊断**：`HomePage.svelte` 渲染顶部横幅（`home-onboarding`、`home-notify-denied`、`home-recovery`）、开始 / 停止条（`home-run-bar`）与 `DeviceChecks`（就绪摘要卡 / 优先级待办卡片 + 默认折叠的诊断详情含 `MicRoutingFacts`、`LatencyCard`），不承载配置分组。
+2. **Settings 全弹窗化与分组结构**：取消所有设置二级/三级页面与设置搜索框，主窗口左侧导航恒定保留 `设备状态 / 历史记录 / 设置` 3 项；主设置页分组顺序见上表；「本地失败时也不要用云」在语言组直接可见，不收进折叠区。面板只固定「运行」组，其余按 听 → 说 → 设备 → 记 → 语言 → 术语表 滚动。
 3. **Settings 子弹窗与音色/模型/快捷键/常用语收敛**：`朗读` 下支持直接列表选择中文/英文声音；`ModelsPage` 移除「推荐组合 / 更改组合 / 组合内」概念，仅提供「一键下载推荐模型」与单项「推荐 / 可选」标记，且仅对就绪模型显示「设为首选」；`KeysTab` 内「等你确认时（临时键）」可在快捷键页直接自定义；`PhrasesPage` 仅保留每条常用语的播放按钮，移除「重播上一句」。
 4. **翻译方式统一（3 路选择）**：所有出现翻译方式的位置（Settings、Panel、Wizard）统一使用单组 3 路选择：
    - `local` → **本地**
@@ -33,11 +33,11 @@
 
 | 配置域 / 键 | 唯一可写界面 | 只读消费者 | 约束与备注 |
 |---|---|---|---|
-| `devices.mic`、`devices.mic_uid` | **Settings** | Home（`MicRoutingFacts`、`DeviceChecks`）、Panel（`DeviceGroup` 摘要） | 仅在 Settings 修改；Home 与 Panel 只读展示并深链 |
+| `devices.mic`、`devices.mic_uid` | **Settings** | Home（`MicRoutingFacts`、`DeviceChecks`）、Panel（`DeviceGroup` 摘要） | Settings 与 Panel 可改；Home 只读展示并深链 |
 | `devices.auto_default_input` | **Settings** | Home、Panel | 仅在 Settings 修改 |
 | `devices.tts_out`、`devices.tts_out_uid` | **Settings** | Home（`DeviceChecks`）、Panel（`DeviceGroup` 摘要） | 归属 Settings（`LocalServiceSection` / 设备区） |
 | `devices.virtual_mic`、`devices.virtual_mic_uid`、`devices.virtual_mic_ack`、`devices.allow_same_device_with_cooldown`、`devices.mic_prefer_builtin`、`devices.sys_out_uid` | **Settings** | Home（`DeviceChecks`）、Panel（`SpeakGroup`）、Wizard（仅首启） | 归属 Settings 虚拟麦克风行；Wizard 仅首次引导可写 |
-| `perf.diarization` | **Settings**（第 1 组「设备与声音」） | Home（`DeviceChecks`）、History（`HistoryPage` / `SpeakersSection`）、Overlay（`SubtitleRow`） | 唯一写入口在 Settings 第 1 组高级区；其余界面一律只读 |
+| `perf.diarization` | **Settings**（「识别与说话人」组） | Home（`DeviceChecks`）、History（`HistoryPage` / `SpeakersSection`）、Overlay（`SubtitleRow`） | 唯一写入口在 Settings「识别与说话人」组；其余界面一律只读 |
 | `perf.denoise` | **Settings**（第 4 组「说话方式」） | Home（`DeviceChecks`） | 仅 `speak.mode !== 'off'` 时在 Settings 第 4 组显示（标 `[仅发言麦克风]`） |
 | `perf.*`（其余全部键：`tier_override`、`asr_share`、`idle_unload_min`、`draft_asr`、`accelerator`、`adaptive`、`self_recognition`、`subtitle_refresh`、`threads`） | **Settings** | Home（`DeviceChecks` 卡顿提示深链至 `settings?section=more`）、Overlay | 仅在 Settings 修改 |
 | `listen.enabled` | **Panel**（会中开关） | Overlay（`SubtitleTopBar` 反映状态；点击调用运行期切换）、Home（状态）、Settings | **区分 `subtitle.enabled` 与 `listen.enabled`**：`listen.enabled` = 翻译管线开/关 |
@@ -46,7 +46,7 @@
 | `subtitle.enabled` | **Overlay**（窗口显隐） | Panel（读状态 / 触发显隐）、Settings（`SubtitleTab` 展示只读状态 + 重置/恢复窗口操作）、Home | **区分 `subtitle.enabled` 与 `listen.enabled`**：`subtitle.enabled` = 字幕浮窗开/关，不启动翻译 |
 | `subtitle.show`、`subtitle.font_size`、`subtitle.opacity`、`subtitle.collapsed`、`subtitle.pos`、`subtitle.size` | **Overlay**（`DisplayPopover` / 窗口边框） | Settings（`SubtitleTab` 读取当前值）、Panel | 实时视觉呈现控件归属 Overlay |
 | `subtitle.*`（其余全部键：`anchor`、`auto_fade`、`auto_jump_s`、`bar.*`、`bg_mode`、`blur`、`clear_after_s`、`fade_after_s`、`finalize_anim_ms`、`font_size_raw`、`hide_when_sharing`、`lag_hint_s`、`max_cpl`、`max_hold_s`、`max_lines`、`min_hold_s`、`mode`、`page_lines`、`read_cps_*`、`review_*`、`rhythm.*`、`screen_follow`、`show_raw_lines`、`speaker_colors`、`speaker_style`、`trans_stream`） | **Settings**（`SubtitleTab`） | Overlay、History（`speaker_style`） | 持久化字幕行为与排版 |
-| `run.enabled` | **Panel**（会中总开关） | Home（状态栏）、Overlay（`StatusPill`）、Settings | 仅在 Panel 控制 |
+| `run.enabled` | **Panel**（会中总开关）与 Home（开始 / 停止条） | Overlay（`StatusPill`）、Settings | Panel 与 Home 控制 |
 | `speak.mode` | **Panel**（会中 `off` / `hold` / `auto`） | Home（状态）、Overlay（状态胶囊/进度）、Settings（`SpeakGroup` 只读或深链） | Panel 内唯一发言模式运行期控件 |
 | `speak.*`（其余全部键：`confirm`、`guard.*`、`passthrough`、`self_monitor`、`disclosure*`、`max_rate`、`max_record_s`、`undo_window_ms`、`voice` 等） | **Settings**（`SpeakGroup`） | Panel、Overlay | 持久化发言行为与保护参数，仅在 Settings 修改 |
 | `link.listen.scheme`、`link.speak.scheme` | **Panel**（会中 3 路切换） | Settings（`LanguageGroup` 读取生效方案）、Home、Overlay | 轻量 3 路切换（`local` / `text` / `cloud`） |

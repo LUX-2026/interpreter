@@ -47,12 +47,11 @@ beforeEach(() => chains.reset());
 afterEach(cleanup);
 
 describe('固定区：松手即出、流式更新', () => {
-  it('录音中先出现固定区；原文先出、译文随增量补', async () => {
+  it('录音中还没有文字时不出固定区（进度条已在说录音中）；原文先出、译文随增量补', async () => {
     const { store } = await setup();
     chains.speak = 'capturing';
     await tick();
-    expect(screen.getByTestId('mine-fixed')).toHaveAttribute('data-status', 'recording');
-    expect(screen.getByTestId('mine-status')).toHaveTextContent(zh['overlay.mine.recording']);
+    expect(screen.queryByTestId('mine-fixed')).toBeNull();
 
     store.draft(draft('21', { raw: '你' }));
     await tick();
