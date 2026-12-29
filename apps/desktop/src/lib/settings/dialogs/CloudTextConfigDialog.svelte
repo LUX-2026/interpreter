@@ -11,7 +11,7 @@
   import { modelListCacheKey } from '../ai/modelList';
   import { realAiServices } from '../ai/services';
   import { providerById } from '../ai/providers';
-  import { backendEntry, nowUsingLine, providerForDisplay, testFailKey } from '../ai/logic';
+  import { backendEntry, nowUsingLine, providerForDisplay } from '../ai/logic';
   import { pickMixBackends } from '../page/translateRouteMatch';
   import { realTranslateRouteServices, type TranslateRouteServices } from '../page/translateRoute';
   import type { AiServices, CloudAsrStatusDto, LlmTestResult, TranslateResponseInfo } from '../ai/types';
@@ -25,7 +25,6 @@
     type AsrModeOverride,
     type TextConfigDraft,
   } from '../page/translateSettings';
-  import type { FailureStrategy } from '../page/translateLayers';
   import ConfigDialog from './ConfigDialog.svelte';
 
   // 票 09：云端文字配置弹框。草稿隔离：Key 输入框失焦不保存，只有「保存」才组一个 llm 补丁。
@@ -140,11 +139,6 @@
     { id: 'qwen', label: t('settings.ai.presets.qwen'), baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1/', model: 'qwen-plus' },
     { id: 'zhipu', label: t('settings.ai.presets.zhipu'), baseUrl: 'https://open.bigmodel.cn/api/paas/v4/', model: 'glm-4-flash' },
   ] as const);
-  const failureOptions = $derived([
-    { value: 'single', label: t('settings.v3.fail.single'), disabled: false },
-    { value: 'cloud_primary', label: t('settings.v3.fail.cloud_primary'), disabled: mixed === null },
-    { value: 'local_primary', label: t('settings.v3.fail.local_primary'), disabled: mixed === null },
-  ]);
   const responseText = $derived.by(() => {
     const r = response;
     if (!r?.grade) return t('settings.v3.response.never');
@@ -471,7 +465,7 @@
     </p>
   {/if}
 
-  <SettingRow title={t('settings.ai.presets.label')} testid="set-lang-text-presets">
+  <SettingRow title={t('settings.v3.row.provider')} testid="set-lang-text-presets">
     <div class="flex flex-wrap gap-1.5">
       {#each TEXT_PRESETS as preset (preset.id)}
         <Button
@@ -589,8 +583,8 @@
             {t('settings.v3.test.running')}
           {:else if testState === 'ok'}
             {t('settings.v3.test.ok')}
-          {:else if testState === 'fail'}
-            {t(testFailKey(testResult?.error?.code) as MessageKey)}
+          {:else if testState === 'idle' && response?.grade}
+            <span data-testid="set-lang-response-value">{responseText}</span>
           {/if}
         </span>
         {#if testState === 'fail'}
@@ -606,31 +600,27 @@
       disabled={locked || (dirty && !onautosave) || (!hasSavedKey && !keyInput) || testState === 'running'}
       loading={testState === 'running'}
       onclick={runTest}
-    >{t('settings.v3.row.test')}</Button>
+    >{dirty && onautosave ? t('settings.v3.row.save_test') : t('settings.v3.row.test')}</Button>
   </SettingRow>
 
-  <SettingRow title={t('settings.v3.row.response')} testid="set-lang-response">
-    {#snippet descriptionSnippet()}
-      <span data-testid="set-lang-response-value">{responseText}</span>
-    {/snippet}
-  </SettingRow>
-
-  <SettingRow
-    title={t('settings.v3.fail.row')}
-    description={mixed ? '' : t('settings.v3.fail.missing')}
-    testid="set-translate-mix"
-    path="llm.tasks.translate.mode,llm.tasks.translate.primary,llm.tasks.translate.fallback"
-  >
-    <Segmented
-      label={t('settings.v3.fail.row')}
-      options={failureOptions}
-      value={draft.failure}
-      controlled
-      disabled={locked}
-      onchange={(v) => (draft.failure = v as FailureStrategy)}
-      data-testid="set-translate-mix-seg"
-    />
-  </SettingRow>
+  <!-- 只有配好了本机模型（或配置里已经是主备）才有得选；没有就不摆一个点不了的控件。 -->
+  {#if mixed !== null || draft.failure !== 'single'}
+    <SettingRow
+      title={t('settings.v3.fail.row')}
+      description={draft.failure === 'local_primary' ? t('settings.v3.fail.local_primary') : t('settings.v3.fail.desc')}
+      testid="set-translate-mix"
+      path="llm.tasks.translate.mode,llm.tasks.translate.primary,llm.tasks.translate.fallback"
+    >
+      <Switch
+        label={t('settings.v3.fail.row')}
+        checked={draft.failure !== 'single'}
+        controlled
+        disabled={locked}
+        data-testid="set-translate-mix-switch"
+        onchange={(v) => (draft.failure = v ? 'cloud_primary' : 'single')}
+      />
+    </SettingRow>
+  {/if}
 
   <SettingRow
     title={t('settings.tr.sysmt_fallback.row')}
@@ -647,50 +637,13 @@
     />
   </SettingRow>
 
-  <SettingRow
-    title={t('settings.v3.text.cloud_asr.row')}
-    description={t('settings.v3.text.cloud_asr.desc')}
-    help={t('settings.v3.text.cloud_asr.help')}
-    testid="set-translate-cloud-asr"
-    path="speak.cloud_asr"
-  >
-    <Switch
-      label={t('settings.v3.text.cloud_asr.row')}
-      checked={draft.speakCloudAsr}
-      controlled
-      disabled={locked}
-      onchange={(v) => (draft.speakCloudAsr = v)}
-    />
-  </SettingRow>
-
-  {#if draft.speakCloudAsr && (audioTestError !== null || cloudAsrSummary !== null || (draft.asrMode !== 'off' && services.testCloudAsr))}
-    <div
-      class="mt-1 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--line)] px-3 py-2 text-small"
-      style:color={audioTestError ? 'var(--bad)' : 'var(--ink-2)'}
-      data-testid="set-lang-text-asr-status"
-    >
-      <span data-testid="set-lang-text-asr-summary">{audioTestError ?? cloudAsrSummary ?? ''}</span>
-      {#if draft.asrMode !== 'off' && services.testCloudAsr}
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={locked || (dirty && !onautosave) || (!hasSavedKey && !draft.apiKey.trim()) || audioTestRunning || testState === 'running'}
-          data-testid="set-lang-text-asr-test"
-          onclick={() => void runAudioTest()}
-        >
-          {audioTestRunning ? t('settings.v3.text.asr_test.running') : t('settings.v3.text.asr_test.btn')}
-        </Button>
-      {/if}
-    </div>
-  {/if}
-
   <details class="rounded-md border border-[var(--line)] px-3 py-1.5" bind:open={advOpen} data-testid="set-lang-text-advanced">
     <summary class="cursor-pointer select-none text-small" style="color: var(--ink-2)">{t('settings.v3.text.advanced_section')}</summary>
-    <SettingRow title={t('settings.v3.row.provider')} testid="set-lang-provider" path="llm.tasks.translate.primary">
+    <SettingRow title={t('settings.v3.row.api_kind')} testid="set-lang-provider" path="llm.tasks.translate.primary">
       <SelectField
         id="set-lang-provider-select"
         class="w-56"
-        aria-label={t('settings.v3.row.provider')}
+        aria-label={t('settings.v3.row.api_kind')}
         data-testid="set-lang-provider-select"
         disabled={locked}
         value={draft.providerId}
@@ -755,5 +708,42 @@
         {/if}
       </SettingRow>
     {/if}
+
+  <SettingRow
+    title={t('settings.v3.text.cloud_asr.row')}
+    description={t('settings.v3.text.cloud_asr.desc')}
+    help={t('settings.v3.text.cloud_asr.help')}
+    testid="set-translate-cloud-asr"
+    path="speak.cloud_asr"
+  >
+    <Switch
+      label={t('settings.v3.text.cloud_asr.row')}
+      checked={draft.speakCloudAsr}
+      controlled
+      disabled={locked}
+      onchange={(v) => (draft.speakCloudAsr = v)}
+    />
+  </SettingRow>
+
+  {#if draft.speakCloudAsr && (audioTestError !== null || cloudAsrSummary !== null || (draft.asrMode !== 'off' && services.testCloudAsr))}
+    <div
+      class="mt-1 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--line)] px-3 py-2 text-small"
+      style:color={audioTestError ? 'var(--bad)' : 'var(--ink-2)'}
+      data-testid="set-lang-text-asr-status"
+    >
+      <span data-testid="set-lang-text-asr-summary">{audioTestError ?? cloudAsrSummary ?? ''}</span>
+      {#if draft.asrMode !== 'off' && services.testCloudAsr}
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={locked || (dirty && !onautosave) || (!hasSavedKey && !draft.apiKey.trim()) || audioTestRunning || testState === 'running'}
+          data-testid="set-lang-text-asr-test"
+          onclick={() => void runAudioTest()}
+        >
+          {audioTestRunning ? t('settings.v3.text.asr_test.running') : t('settings.v3.text.asr_test.btn')}
+        </Button>
+      {/if}
+    </div>
+  {/if}
   </details>
 </ConfigDialog>

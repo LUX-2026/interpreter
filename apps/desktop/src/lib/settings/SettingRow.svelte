@@ -154,6 +154,11 @@
       grid-column: 1 / -1;
       justify-content: flex-start;
     }
+    /* 开关很窄，留在标题行尾，不单独占一行。 */
+    .control-col:has(> :global([role='switch'])) {
+      grid-column: 3;
+      justify-content: flex-end;
+    }
   }
   /* 评审 P1-7：分段控件在行内允许换行，长选项不再撑破弹框右缘；只作用于设置行内，不动共享组件本身。 */
   .control-col :global(.ptt-seg) {

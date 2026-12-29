@@ -66,10 +66,11 @@
   </div>
 
   {#if flow.on}
-    <p class="address" data-testid="panel-lan-address">
-      {t('lan.address')} <span class="link">{flow.address}</span>
-    </p>
+    <!-- 地址带访问令牌，且很长：展开才显示。 -->
     {#if expanded}
+      <p class="address" data-testid="panel-lan-address">
+        {t('lan.address')} <span class="link">{flow.address}</span>
+      </p>
       <LanCaptionsDetails {flow} showState={false} showAddress={false} />
     {/if}
   {:else if flow.failed}

@@ -8,10 +8,11 @@ export const PANEL_GROUP_ORDER = [
   'run',
   'listen',
   'speak',
-  'device',
   'record',
+  'device',
   'language',
   'glossary',
+  'share',
   'exit',
 ] as const;
 export type PanelGroup = (typeof PANEL_GROUP_ORDER)[number];

@@ -4,7 +4,7 @@
 //! 2026-11-27 票 76：系统原生托盘菜单从未展示（左/右键都打开快捷面板），整层菜单模型/原生菜单/点击转发已删除；
 //! 本模块只保留图标真正消费的纯函数与真实托盘薄转发：
 //! - 状态灯：形状 + 文字 + 色调三重编码（ux-principles §3，色盲下靠形状与文字区分），同时只显示优先级最高的一个主状态；
-//! - 窗口全隐时的重开逻辑（Dock 点击 Reopen / 第二次启动）、开机启动可见性、托盘创建失败时回落 Regular；
+//! - 窗口全隐时的重开逻辑（Dock 点击 Reopen / 第二次启动）、开机启动可见性、应用常驻程序坞（Regular 激活策略）；
 //! - 经 `ptt_platform::TrayService` trait 驱动（测试用 `MockTray`，真实实现 `TauriTray` 只做薄转发）；
 //! - single-instance 经 [`InstanceGuard`] trait（插件实现见 `integration.rs`，接线要点见 docs/pitfalls.md），
 //!   判定复用 `ptt_core::session::instance::decide_instance`。
@@ -276,22 +276,6 @@ pub fn startup_windows_for(guided: bool) -> Vec<WindowKind> {
     crate::windows::startup_windows(guided)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ActivationPolicyKind {
-    Regular,
-    Accessory,
-}
-
-/// 激活策略：托盘创建成功 → Accessory（无 Dock 图标，浮层可盖全屏）；托盘创建失败 → 回落 Regular，
-/// 保住 Dock 图标这个唯一入口，绝不出现“既无菜单栏图标也无 Dock 图标”。
-pub fn activation_policy(tray_ok: bool) -> ActivationPolicyKind {
-    if tray_ok {
-        ActivationPolicyKind::Accessory
-    } else {
-        ActivationPolicyKind::Regular
-    }
-}
-
 // ---------------------------------------------------------------- single-instance（trait + 插件实现）
 
 /// 单实例守卫。真实实现 = `integration::PluginInstanceGuard`（tauri-plugin-single-instance 已在 Builder 阶段拦截二次启动）；
@@ -376,7 +360,7 @@ fn on_tray_icon_event<R: Runtime>(tray: &TrayIcon<R>, event: TrayIconEvent) {
 }
 
 impl<R: Runtime> TauriTray<R> {
-    /// 创建托盘图标；失败由调用方回落 Regular 激活策略（[`activation_policy`]）。
+    /// 创建托盘图标；失败时程序坞图标仍是入口。
     /// 不安装系统菜单，也不监听菜单点击：左右键都走快捷面板。
     pub fn create(app: &AppHandle<R>, tooltip: String) -> tauri::Result<Self> {
         let events = broadcast::channel(ptt_platform::EVENT_CHANNEL_CAP).0;
@@ -626,12 +610,6 @@ mod tests {
             5,
             "只有 main/overlay/wizard/panel/close-hint 五个窗口（panel 票 08、close-hint 票 41 加入；确认窗票 17、说话条票 08/speak-inline 退役）"
         );
-    }
-
-    #[test]
-    fn tray_activation_policy_falls_back_to_regular_when_tray_fails() {
-        assert_eq!(activation_policy(true), ActivationPolicyKind::Accessory);
-        assert_eq!(activation_policy(false), ActivationPolicyKind::Regular);
     }
 
     struct FakeProcs(Option<ProcInfo>);

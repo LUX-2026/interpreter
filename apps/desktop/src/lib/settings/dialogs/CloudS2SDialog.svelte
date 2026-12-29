@@ -443,7 +443,7 @@
         data-testid="set-s2s-auth-select"
         value={gemini.auth}
         options={[
-          { value: 'adc', label: 'ADC' },
+          { value: 'adc', label: t('settings.cloud.auth.adc_option') },
           { value: 'api_key', label: 'API Key' },
         ]}
         onchange={(e) => {

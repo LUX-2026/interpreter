@@ -505,8 +505,8 @@ pub(crate) fn show_quit_confirm(app: &AppHandle, decision: &ipc::QuitDecisionDto
     sync_tray(app);
 }
 
-/// 创建菜单栏托盘；返回是否成功。失败时由激活策略回落 Regular，保住 Dock 入口。
-fn setup_tray(app: &tauri::App) -> bool {
+/// 创建菜单栏托盘；失败时程序坞图标仍是入口。
+fn setup_tray(app: &tauri::App) {
     let tooltip = match app.try_state::<AppState>() {
         Some(s) => tray::icon_spec_of(&s.tray_state()).1,
         None => crate::tray::text("tray.tooltip")
@@ -516,11 +516,9 @@ fn setup_tray(app: &tauri::App) -> bool {
         Ok(_) => {
             // 立刻按完整状态刷新图标与 tooltip。
             sync_tray(app.handle());
-            true
         }
         Err(e) => {
             tracing::warn!(target: "ptt::app", err = %e, "tray create failed");
-            false
         }
     }
 }
@@ -951,23 +949,21 @@ pub fn run() -> tauri::Result<()> {
                 }
             }
         }
-        let tray_ok = setup_tray(app);
-        if let Err(e) =
-            platform::set_activation_policy(app.handle(), tray::activation_policy(tray_ok))
-        {
-            tracing::warn!(target: "ptt::app", err = %e, "set activation policy failed");
-        }
+        setup_tray(app);
         let guided = onboarding_guided(app.handle());
-        // N-1167：冷启动一律不弹主窗口（登录项 / Dock / 应用图标同一条路径）；只在首启创建向导。
+        // 手动打开应用（Dock / 应用图标）直接给主窗口；开机自启保持安静；首启只出向导。
         tracing::info!(
             target: "ptt::app",
             source = if login_launch { "login" } else { "manual" },
             state = if guided { "guided" } else { "first_run" },
-            "startup windows: main window stays closed until user summons it"
+            "startup windows"
         );
         for k in tray::startup_windows_for(guided) {
             // F1：字幕窗只创建对象；是否显示由下一段的 `subtitle.enabled` 决定（2026-11-25 起默认显示）。
             windows::open_at_startup(app.handle(), k)?;
+        }
+        if guided && !login_launch {
+            reopen(app.handle(), ReopenTrigger::AppReopen);
         }
         // 2026-11-25「说话并入字幕」：字幕窗默认显示（`subtitle.enabled` schema 默认 true）。
         // 启动即无焦点显示（不抢会议软件焦点）；用户此前显式收起（false）则不显示。

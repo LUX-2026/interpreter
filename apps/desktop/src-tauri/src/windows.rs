@@ -594,6 +594,8 @@ pub fn toggle_panel<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     if crate::platform::panel_visible(app) {
         crate::platform::hide_panel(app);
         Ok(())
+    } else if crate::platform::panel_just_dismissed() {
+        Ok(())
     } else {
         crate::platform::show_panel(app)
     }

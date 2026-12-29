@@ -89,6 +89,7 @@
 
 ### 7.1 超时与重试
 
+- **helper 不得抢前台**：`status` 每次用 `--status-only` 一次性进程，不创建 `NSApplication`；翻译长驻进程激活策略为 prohibited，仅 `prepare` 弹系统确认时放开。长驻进程首次误报语言包未装时，平台层换新进程再试一次。
 - **平台 helper 往返**：`status` / `translate` 每请求 12 s；`prepare` 含用户点系统确认与下载，最长 15 min（不能用 12 s 掐断下载）。
 - **helper 侧**：等隐藏宿主 session 10 s；`prepare` 的 `prepareTranslation()` 10 min。超时按 `unavailable` 返回。
 - **业务层**：系统翻译单次调用（status/translate）另有 15 s 上限，作为 helper 卡死时的第二道保险。

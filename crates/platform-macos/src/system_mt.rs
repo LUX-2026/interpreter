@@ -166,8 +166,11 @@ fn worker(
                 // 长驻 helper 仍可能报 supported）。状态查询每次用新进程，拿到的才是当前事实；
                 // 长期进程只留给 prepare / translate。
                 let mut fresh: Option<HelperProc> = None;
-                let r = proc_roundtrip(&mut fresh, &req, forced.as_deref(), call_timeout)
-                    .and_then(parse_status);
+                let r = spawn_helper(forced.as_deref(), &["--status-only"]).and_then(|p| {
+                    fresh = Some(p);
+                    proc_roundtrip(&mut fresh, &req, forced.as_deref(), call_timeout)
+                        .and_then(parse_status)
+                });
                 if let Some(mut p) = fresh {
                     p.shutdown();
                 }
@@ -188,10 +191,17 @@ fn worker(
                 resp,
             } => {
                 let req = json!({"op":"translate","id":id,"text":text,"src":src,"dst":dst});
-                let _ = resp.send(
-                    proc_roundtrip(&mut proc, &req, forced.as_deref(), call_timeout)
-                        .and_then(parse_translate),
-                );
+                let mut r = proc_roundtrip(&mut proc, &req, forced.as_deref(), call_timeout)
+                    .and_then(parse_translate);
+                // 长驻进程可能拿着过期的语言包状态，首次调用误报“未安装”：换新进程再试一次。
+                if matches!(r, Err(PlatformError::SystemMtPack)) {
+                    if let Some(mut p) = proc.take() {
+                        p.shutdown();
+                    }
+                    r = proc_roundtrip(&mut proc, &req, forced.as_deref(), call_timeout)
+                        .and_then(parse_translate);
+                }
+                let _ = resp.send(r);
             }
         }
     }
@@ -207,7 +217,7 @@ fn proc_roundtrip(
     timeout: Duration,
 ) -> PResult<Value> {
     if proc.is_none() {
-        *proc = Some(spawn_helper(forced)?);
+        *proc = Some(spawn_helper(forced, &[])?);
     }
     let p = proc.as_mut().ok_or_else(|| helper_unavailable("spawn"))?;
     match p.call(req, timeout) {
@@ -226,12 +236,13 @@ fn helper_unavailable(reason: &str) -> PlatformError {
     PlatformError::SystemMtUnavailable(reason.to_string())
 }
 
-fn spawn_helper(forced: Option<&Path>) -> PResult<HelperProc> {
+fn spawn_helper(forced: Option<&Path>, args: &[&str]) -> PResult<HelperProc> {
     let path = match forced {
         Some(p) if p.is_file() => p.to_path_buf(),
         _ => resolve_helper().ok_or_else(|| helper_unavailable("helper_missing"))?,
     };
     let mut child = Command::new(&path)
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

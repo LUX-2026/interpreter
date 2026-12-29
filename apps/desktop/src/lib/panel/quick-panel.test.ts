@@ -1000,11 +1000,11 @@ describe('窗口高度随内容，上限 = 屏幕可用高 − 48', () => {
     expect(screen.getByTestId('panel-shell').style.maxHeight).toBe('100vh');
   });
 
-  it('滚动容器只负责中间 6 段，自成一个滚动层（class = scroller）', () => {
+  it('滚动容器只负责中间 7 段，自成一个滚动层（class = scroller）', () => {
     render(PanelBody, props({ maxHeight: 560 }));
     const scroll = screen.getByTestId('panel-scroll');
     expect(scroll.classList.contains('scroller')).toBe(true);
-    expect(scroll.querySelectorAll('[data-group]')).toHaveLength(6);
+    expect(scroll.querySelectorAll('[data-group]')).toHaveLength(7);
   });
 
   it('内容高度报告给宿主（窗口据此 setSize）', async () => {

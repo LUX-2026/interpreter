@@ -202,6 +202,8 @@ func prepare(src: String, dst: String) async -> (String, String) {
     let before = await queryStatus(src: src, dst: dst)
     if before == "unsupported" { return ("unsupported", before) }
     if before == "installed" { return ("installed", before) }
+    // 系统下载确认要能显示出来，这一步才允许本进程成为可激活应用。
+    await MainActor.run { _ = NSApplication.shared.setActivationPolicy(.accessory) }
     do {
         let s = try await HiddenHost.shared.session(src: src, dst: dst)
         try await withTimeout(PREPARE_TIMEOUT_SECONDS) {
@@ -259,11 +261,14 @@ func handle(_ obj: [String: Any]) async {
 
 @MainActor
 func startApplication() {
-    let app = NSApplication.shared
-    app.setActivationPolicy(.accessory)
-    HiddenHost.shared.ensureWindow()
-    // 允许接收翻译下载确认窗口（系统 sheet）而不抢焦点。
-    app.finishLaunching()
+    // 状态查询是一次性进程：绝不创建 NSApplication。注册成应用会抢走主程序的前台，
+    // 主窗口重新获焦又触发查询，形成窗口闪烁、被压到后面的死循环。
+    let statusOnly = CommandLine.arguments.contains("--status-only")
+    if !statusOnly {
+        // 翻译进程同样不许激活；只有弹系统下载确认时（prepare）才临时放开。
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        NSApplication.shared.finishLaunching()
+    }
 
     DispatchQueue.global(qos: .userInitiated).async {
         while let line = readLine(strippingNewline: true) {
@@ -280,7 +285,10 @@ func startApplication() {
         }
         exit(0)
     }
-    app.run()
+    if statusOnly {
+        dispatchMain()
+    }
+    NSApplication.shared.run()
 }
 
 MainActor.assumeIsolated { startApplication() }
