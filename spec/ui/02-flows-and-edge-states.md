@@ -23,7 +23,7 @@
 ### 旅程 A：首次启动向导（`WizardWindow`）
 
 1. **目标**
-   在 4 个步骤内（`WIZARD_TOTAL_STEPS = 4`：`welcome` -> `permissions` -> `translate` -> `language_pair`，外加完成页，见 `apps/desktop/src/lib/wizard/flow.ts` 与 `apps/desktop/src/windows/wizard/WizardWindow.svelte`），引导首次使用的用户从冷启动到达可用的翻译基线（权限、翻译服务、语言对）。
+   在 4 个步骤内（`WIZARD_TOTAL_STEPS = 4`：`welcome` -> `permissions` -> `language_pair` -> `translate`，外加完成页，见 `apps/desktop/src/lib/wizard/flow.ts` 与 `apps/desktop/src/windows/wizard/WizardWindow.svelte`），引导首次使用的用户从冷启动到达可用的翻译基线（权限、语言对、翻译服务）。
 
 2. **上下文与分支**
    - **安装包类型（`packStatus.plan`）**：推荐包跳过可选模型下载（`modelBlock === 'hidden'`）；精简包在第 2 步展示 `wizard-model` 的下载/稍后选项。
@@ -36,12 +36,12 @@
      - 检查系统音频、麦克风、虚拟麦（`VmicStatusBlock.svelte`）及模型（仅精简包）。
      - *分支 — `vmicStatus.state === 'ready'`*：展示就绪状态、设备选择器（`vmic-select`）与「重新检查」（`vmic-recheck`）。**当 `vmicStatus.state === 'ready'` 时严禁渲染 `vmic-open-sound`（`onOpenSoundSettings`）**；仅在确实需要用户前往系统声音设置操作时（例如 `out_is_bh` / 路由修复）才展示 `onOpenSound`。
      - *恢复 — 权限被拒绝*：点击授权时先隐藏任何悬浮面板，再打开对应权限的系统设置面板，并在窗口重新获得焦点时自动重检。
-   - **第 3 步 — 翻译服务（`StepTranslate.svelte`）**：
+   - **第 3 步 — 语言对（`StepLanguage.svelte`）**：
+     - 用户选择 `mine` 与 `peer`（或 `auto` -> `per_sentence: true`）。通过 `flushLanguage()` 串行化保存以防止乱序覆盖；若保存失败，回滚 UI 选中态并阻止点击完成，直到保存成功。
+   - **第 4 步 — 翻译服务（`StepTranslate.svelte`）**：
      - 用户选择 `local` / `cloud` / `system_mt` / `realtime` / `later`。
      - *分支 — 填写 API Key 与「获取 Key / 打开官网」（`wizard-key-site`）*：点击 `onOpenSite`（`WizardWindow.svelte` 中的 `openSite()`）通过 Tauri opener / `open_url` **在系统默认浏览器中打开对应服务商的 Key 控制台 URL**（若 `Panel` 可见则先隐藏），同时保留行内站点提示（`wizard.tr.site_hint` / `notice`）作为 OS opener 失败时的兜底。
      - *恢复 — Key 校验失败*：保留已输入的 `keyValue`、`trBaseUrl`、`trModel` 不清空；展示行内错误与「重试」（`retryKey()`）。
-   - **第 4 步 — 语言对（`StepLanguage.svelte`）**：
-     - 用户选择 `mine` 与 `peer`（或 `auto` -> `per_sentence: true`）。通过 `flushLanguage()` 串行化保存以防止乱序覆盖；若保存失败，回滚 UI 选中态并阻止点击完成，直到保存成功。
    - **完成（`onCompletion`）**：
      - 评估 4 项基础能力（`system_audio`、`microphone`、`translate`、`models`；依据 `WA-1`/`WA-3`，虚拟麦不计入完成门槛）。
      - 若全部 4 项通过：写入 `onboarding.done = true` 与 `onboarding.guided = true`，提供「试一试」（`trialState`）或「进入主界面」（`Main`）。
@@ -52,8 +52,8 @@
 | 时机 | 行为 | 时序 |
 |---|---|---|
 | 步骤切换（`1 -> 2 -> 3 -> 4 -> Finish`） | 持久化 `onboarding.step`，将步骤容器滚动至顶部，并聚焦步骤标题。 | 切步时立即执行 |
-| 第 3 步点击 `openSite()` | 调用系统浏览器打开 `trProviderObj` URL；若 opener 报错则回退展示 `notice`。 | 点击后立即执行 |
-| `flushLanguage()` 保存 | 对连续选择做防抖/串行化处理；当 `langSaving` 进行中时禁用「完成」按钮。 | 异步串行队列 |
+| 第 4 步点击 `openSite()` | 调用系统浏览器打开 `trProviderObj` URL；若 opener 报错则回退展示 `notice`。 | 点击后立即执行 |
+| `flushLanguage()` 保存 | 对连续选择做防抖/串行化处理；当 `langSaving` 进行中时禁用「下一步」按钮。 | 异步串行队列 |
 
 ---
 

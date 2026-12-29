@@ -1,4 +1,4 @@
-// 首次引导（票 35）：4 步流程（欢迎 / 权限 / 翻译服务 / 语言对）、进度「第 N 步，共 4 步」、
+// 首次引导（票 35）：4 步流程（欢迎 / 权限 / 语言对 / 翻译服务）、进度「第 N 步，共 4 步」、
 // done 只看四项地基、done-degraded 不写完成标记、关闭/Esc 即暂停、权限被拒与自动复查、Key 三阶段。
 // 外部能力全部注入假服务（WizardServices）。
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
@@ -153,34 +153,34 @@ async function start() {
   await expectStep('2');
 }
 
-async function toStep3() {
+/** 第 3 步：语言对。 */
+async function toLanguage() {
   await start();
   await fireEvent.click(screen.getByTestId('wizard-next'));
   await expectStep('3');
 }
 
-async function toStep4() {
-  await toStep3();
-  await fireEvent.click(screen.getByTestId('wizard-tr-local'));
+/** 第 4 步：翻译服务。 */
+async function toTranslate() {
+  await toLanguage();
   await fireEvent.click(screen.getByTestId('wizard-next'));
   await expectStep('4');
 }
 
 async function toCompletion() {
-  await toStep4();
+  await toTranslate();
+  await fireEvent.click(screen.getByTestId('wizard-tr-local'));
   await fireEvent.click(screen.getByTestId('wizard-next'));
   await screen.findByTestId('wizard-completion');
 }
 
 /**
  * PERM-8 后第 2 步缺权限不可前进，缺权限的完成页场景改为「已过第 2 步的用户续走」
- * （例如授权后被系统撤回）：从保存的 step=3 继续，不再假装能带着缺口点过权限步。
+ * （例如授权后被系统撤回）：从保存的 step=4 继续，不再假装能带着缺口点过权限步。
  */
 async function resumeToCompletion() {
-  expect(await screen.findByTestId('wizard-step-3')).toBeInTheDocument();
+  expect(await screen.findByTestId('wizard-step-4')).toBeInTheDocument();
   await fireEvent.click(screen.getByTestId('wizard-tr-local'));
-  await fireEvent.click(screen.getByTestId('wizard-next'));
-  await expectStep('4');
   await fireEvent.click(screen.getByTestId('wizard-next'));
   await screen.findByTestId('wizard-completion');
 }
@@ -352,11 +352,11 @@ describe('首启四步骨架（票 35）', () => {
     expect(screen.getByTestId('wizard-next')).toBeDisabled();
   });
 
-  it('翻译服务 → 语言对：新装预选「中文 / 自动识别」，进度「第 4 步，共 4 步」', async () => {
+  it('权限 → 语言对：新装预选「中文 / 自动识别」，进度「第 3 步，共 4 步」', async () => {
     mount(fakeServices().s);
-    await toStep4();
-    expect(screen.getByTestId('wizard-step-4')).toBeInTheDocument();
-    expect(screen.getByTestId('wizard-progress')).toHaveTextContent('第 4 步，共 4 步');
+    await toLanguage();
+    expect(screen.getByTestId('wizard-step-3')).toBeInTheDocument();
+    expect(screen.getByTestId('wizard-progress')).toHaveTextContent('第 3 步，共 4 步');
     expect(screen.getByTestId('wizard-lang-mine')).toHaveValue('zh');
     expect(screen.getByTestId('wizard-lang-peer')).toHaveValue('auto');
   });
@@ -364,7 +364,7 @@ describe('首启四步骨架（票 35）', () => {
   it('新装不操作直接下一步：把预选的「自动识别」真正写入 per_sentence=true', async () => {
     const { s } = fakeServices();
     mount(s);
-    await toStep4();
+    await toLanguage();
     expect(s.setLanguages).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByTestId('wizard-next'));
     await waitFor(() => expect(s.setLanguages).toHaveBeenLastCalledWith({ per_sentence: true }));
@@ -373,7 +373,7 @@ describe('首启四步骨架（票 35）', () => {
   it('新装只改「我说」：预选的自动识别仍要在下一步落盘 per_sentence=true（票 15 P1-2）', async () => {
     const { s } = fakeServices();
     mount(s);
-    await toStep4();
+    await toLanguage();
     await fireEvent.change(screen.getByTestId('wizard-lang-mine'), { target: { value: 'en' } });
     expect(s.setLanguages).toHaveBeenLastCalledWith({ mine: 'en' });
     await fireEvent.click(screen.getByTestId('wizard-next'));
@@ -383,7 +383,7 @@ describe('首启四步骨架（票 35）', () => {
   it('改语言对只提交改动的一侧；自动识别写 per_sentence=true，不写 peer=auto（P1-5 / P1-6）', async () => {
     const { s } = fakeServices();
     mount(s);
-    await toStep4();
+    await toLanguage();
     await fireEvent.change(screen.getByTestId('wizard-lang-mine'), { target: { value: 'en' } });
     expect(s.setLanguages).toHaveBeenLastCalledWith({ mine: 'en' });
     await fireEvent.change(screen.getByTestId('wizard-lang-peer'), { target: { value: 'zh' } });
@@ -402,20 +402,20 @@ describe('首启四步骨架（票 35）', () => {
       });
     const on = withLang(true);
     mount(on.s);
-    await toStep4();
+    await toLanguage();
     expect(screen.getByTestId('wizard-lang-mine')).toHaveValue('en');
     expect(screen.getByTestId('wizard-lang-peer')).toHaveValue('auto');
     await fireEvent.click(screen.getByTestId('wizard-next'));
-    await screen.findByTestId('wizard-completion');
+    await expectStep('4');
     expect(on.s.setLanguages).not.toHaveBeenCalled();
     cleanup();
 
     const off = withLang(false);
     mount(off.s);
-    await toStep4();
+    await toLanguage();
     expect(screen.getByTestId('wizard-lang-peer')).toHaveValue('zh');
     await fireEvent.click(screen.getByTestId('wizard-next'));
-    await screen.findByTestId('wizard-completion');
+    await expectStep('4');
     expect(off.s.setLanguages).not.toHaveBeenCalled();
   });
 
@@ -472,7 +472,7 @@ describe('首启四步骨架（票 35）', () => {
         perm('microphone', 'denied'),
         perm('system_audio', 'granted'),
       ]),
-      loadPersisted: vi.fn(async () => persisted({ step: 3, ai_choice: 'later' })),
+      loadPersisted: vi.fn(async () => persisted({ step: 4, ai_choice: 'later' })),
     });
     mount(s);
     await resumeToCompletion();
@@ -483,16 +483,14 @@ describe('首启四步骨架（票 35）', () => {
     expect(screen.queryByTestId('wizard-verdict-ready')).toBeNull();
   });
 
-  it('翻译服务「稍后再填」：进入第 4 步语言对，完成第 4 步后到完成页（done=false、resume=3）', async () => {
+  it('翻译服务「稍后再填」：直接到完成页（done=false、resume=4）', async () => {
     const { s } = fakeServices();
     mount(s);
-    await toStep3();
+    await toTranslate();
     await fireEvent.click(screen.getByTestId('wizard-tr-later'));
-    await expectStep('4');
-    await fireEvent.click(screen.getByTestId('wizard-next'));
     await screen.findByTestId('wizard-completion');
     await waitFor(() =>
-      expect(s.saveProgress).toHaveBeenCalledWith(expect.objectContaining({ done: false, flow_finished: true, step: 3 })),
+      expect(s.saveProgress).toHaveBeenCalledWith(expect.objectContaining({ done: false, flow_finished: true, step: 4 })),
     );
     expect(screen.getByTestId('wizard-verdict-todo')).toHaveTextContent('还差 1 项设置');
     expect(screen.getByTestId('wizard-missing-translate')).toHaveTextContent('翻译服务还没接上');
@@ -501,13 +499,13 @@ describe('首启四步骨架（票 35）', () => {
   });
 
   it('续走：保存的未完成步骤在重开时恢复并显示对应进度', async () => {
-    const { s } = fakeServices({ loadPersisted: vi.fn(async (): Promise<Persisted | null> => persisted({ step: 3, ai_choice: 'later' })) });
+    const { s } = fakeServices({ loadPersisted: vi.fn(async (): Promise<Persisted | null> => persisted({ step: 4, ai_choice: 'later' })) });
     mount(s);
-    expect(await screen.findByTestId('wizard-step-3')).toBeInTheDocument();
-    expect(screen.getByTestId('wizard-progress')).toHaveTextContent('第 3 步，共 4 步');
+    expect(await screen.findByTestId('wizard-step-4')).toBeInTheDocument();
+    expect(screen.getByTestId('wizard-progress')).toHaveTextContent('第 4 步，共 4 步');
     await fireEvent.click(screen.getByTestId('wizard-back'));
-    await expectStep('2');
-    expect(s.saveProgress).toHaveBeenLastCalledWith(expect.objectContaining({ step: 2, done: false }));
+    await expectStep('3');
+    expect(s.saveProgress).toHaveBeenLastCalledWith(expect.objectContaining({ step: 3, done: false }));
   });
 
   it('Esc = 暂停：保存进度并关窗（不标记完成）', async () => {
@@ -563,10 +561,10 @@ describe('窗口与吸底布局（票 73 / N-253）', () => {
     expect(screen.getByTestId('wizard-next')).toHaveTextContent('开始');
   });
 
-  it('最小窗口尺寸下第 3 步与完成页的出口仍在页脚', async () => {
+  it('最小窗口尺寸下第 4 步与完成页的出口仍在页脚', async () => {
     setViewport(480, 480);
     mount(fakeServices().s);
-    await toStep3();
+    await toTranslate();
     let { dialog, footer } = parts();
     expect(dialog.lastElementChild).toBe(footer);
     const later = screen.getByTestId('wizard-tr-later');
@@ -574,12 +572,10 @@ describe('窗口与吸底布局（票 73 / N-253）', () => {
     expect(footer).toContainElement(later);
     expect(footer).toContainElement(screen.getByTestId('wizard-next'));
     await fireEvent.click(later);
-    await expectStep('4');
-    await fireEvent.click(screen.getByTestId('wizard-next'));
     await screen.findByTestId('wizard-completion');
     ({ dialog, footer } = parts());
     expect(dialog.lastElementChild).toBe(footer);
-    // 第 3 步稍后再填 → 完成页有阻塞：去修 / 稍后再说都必须留在吸底页脚。
+    // 第 4 步稍后再填 → 完成页有阻塞：去修 / 稍后再说都必须留在吸底页脚。
     expect(footer).toContainElement(screen.getByTestId('wizard-done-fix'));
     expect(footer).toContainElement(screen.getByTestId('wizard-done-later'));
   });
@@ -589,7 +585,7 @@ describe('窗口与吸底布局（票 73 / N-253）', () => {
       testAi: vi.fn(async (): Promise<AiTestOutcome> => ({ stage: 'auth', ok: false, translated_nonempty: false, message: 'x' })),
     });
     mount(s);
-    await toStep3();
+    await toTranslate();
     await fireEvent.click(screen.getByTestId('wizard-tr-cloud'));
     await fireEvent.input(screen.getByTestId('wizard-key-input'), { target: { value: 'sk-wrong-0002' } });
     const msg = await screen.findByText('验证失败：这个 Key 不对，请检查后重新粘贴', {}, { timeout: 2000 });
@@ -602,11 +598,11 @@ describe('窗口与吸底布局（票 73 / N-253）', () => {
   });
 });
 
-describe('引导第 3 步本机 AI 探测与完成页判定（2026-11-25）', () => {
+describe('引导第 4 步本机 AI 探测与完成页判定（2026-11-25）', () => {
   it('选本机 AI 就按所选后端探测；可用时写「可以用」+ 当前模型', async () => {
     const { s } = fakeServices();
     mount(s);
-    await toStep3();
+    await toTranslate();
     await fireEvent.click(screen.getByTestId('wizard-tr-local'));
     await waitFor(() => expect(s.probeLocal).toHaveBeenCalledWith('ollama', null));
     expect(await screen.findByTestId('wizard-local-state')).toHaveTextContent('可以用');
@@ -618,7 +614,7 @@ describe('引导第 3 步本机 AI 探测与完成页判定（2026-11-25）', ()
       probeLocal: vi.fn(async () => ({ reachable: false, state: 'not_running', models: [], hint: '' })),
     });
     mount(s);
-    await toStep3();
+    await toTranslate();
     await fireEvent.click(screen.getByTestId('wizard-tr-local'));
     await fireEvent.change(screen.getByTestId('wizard-local-provider'), { target: { value: 'lmstudio' } });
     await waitFor(() => expect(s.probeLocal).toHaveBeenCalledWith('lmstudio', null));
@@ -636,18 +632,18 @@ describe('引导第 3 步本机 AI 探测与完成页判定（2026-11-25）', ()
     expect(screen.getByTestId('wizard-fix-translate-local')).toHaveTextContent('查看下载方法');
     expect(screen.getByTestId('wizard-local-later')).toHaveTextContent('也可以稍后再说，之后在设置里补上。');
     await waitFor(() =>
-      expect(s.saveProgress).toHaveBeenCalledWith(expect.objectContaining({ done: false, flow_finished: true, step: 3 })),
+      expect(s.saveProgress).toHaveBeenCalledWith(expect.objectContaining({ done: false, flow_finished: true, step: 4 })),
     );
     await fireEvent.click(screen.getByTestId('wizard-done-later'));
     await waitFor(() => expect(s.closeWindow).toHaveBeenCalled());
   });
 });
 
-describe('引导第 3 步云端音到音（票 03）', () => {
+describe('引导第 4 步云端音到音（票 03）', () => {
   it('选云端音到音即读真实配置；确认告知后才可下一步，保存写真实方案并完成页显示「Gemini 实时同传」', async () => {
     const { s } = fakeServices();
     mount(s);
-    await toStep3();
+    await toTranslate();
     await fireEvent.click(screen.getByTestId('wizard-tr-realtime'));
     await waitFor(() => expect(s.realtimeState).toHaveBeenCalled());
     expect(await screen.findByTestId('wizard-tr-realtime-box')).toBeInTheDocument();
@@ -663,8 +659,6 @@ describe('引导第 3 步云端音到音（票 03）', () => {
         expect.objectContaining({ provider: 'gemini', auth: 'adc', project: 'proj-1', geminiKey: '' }),
       ),
     );
-    await expectStep('4');
-    await fireEvent.click(screen.getByTestId('wizard-next'));
     await screen.findByTestId('wizard-completion');
     expect(screen.getByTestId('wizard-current-translate')).toHaveTextContent('现在用：Gemini 实时同传');
     expect(screen.queryByTestId('wizard-verdict-todo')).toBeNull();
@@ -685,7 +679,7 @@ describe('引导第 3 步云端音到音（票 03）', () => {
       })),
     });
     mount(s);
-    await toStep3();
+    await toTranslate();
     await fireEvent.click(screen.getByTestId('wizard-tr-realtime'));
     await waitFor(() => expect(s.realtimeState).toHaveBeenCalled());
     expect(screen.getByTestId('wizard-next')).toBeDisabled();
@@ -1120,7 +1114,7 @@ describe('翻译服务步（Key 三阶段）', () => {
   it('Key 满 8 位自动验证，通过后显示「✓ 验证通过」并可下一步；Key 不落盘', async () => {
     const { s } = fakeServices();
     mount(s);
-    await toStep3();
+    await toTranslate();
     await fireEvent.click(screen.getByTestId('wizard-tr-cloud'));
     await fireEvent.input(screen.getByTestId('wizard-key-input'), { target: { value: 'sk-test-0001' } });
     expect(await screen.findByText('✓ 验证通过', {}, { timeout: 2000 })).toBeInTheDocument();
@@ -1142,7 +1136,7 @@ describe('翻译服务步（Key 三阶段）', () => {
       testAi: vi.fn(async (): Promise<AiTestOutcome> => ({ stage: 'auth', ok: false, translated_nonempty: false, message: 'x' })),
     });
     mount(s);
-    await toStep3();
+    await toTranslate();
     await fireEvent.click(screen.getByTestId('wizard-tr-cloud'));
     await fireEvent.input(screen.getByTestId('wizard-key-input'), { target: { value: 'sk-wrong-0002' } });
     expect(await screen.findByText('验证失败：这个 Key 不对，请检查后重新粘贴', {}, { timeout: 2000 })).toBeInTheDocument();
@@ -1158,7 +1152,7 @@ describe('翻译服务步（Key 三阶段）', () => {
     );
     const { s } = fakeServices({ testAi });
     mount(s);
-    await toStep3();
+    await toTranslate();
     await fireEvent.click(screen.getByTestId('wizard-tr-cloud'));
     await fireEvent.input(screen.getByTestId('wizard-key-input'), { target: { value: 'sk-retry-0001' } });
     expect(await screen.findByText('验证失败：这个 Key 不对，请检查后重新粘贴', {}, { timeout: 2000 })).toBeInTheDocument();
@@ -1204,7 +1198,7 @@ describe('完成页四分支与关窗轻提示（票 37）', () => {
         perm('microphone', 'granted'),
       ]),
       loadPersisted: vi.fn(async () =>
-        persisted({ step: 3, done: false, ai_choice: 'system_mt', flow_finished: true, guided: false }),
+        persisted({ step: 4, done: false, ai_choice: 'system_mt', flow_finished: true, guided: false }),
       ),
     });
 
@@ -1396,7 +1390,7 @@ describe('完成页 D5 分支语义（07 票）', () => {
       ]),
       // PERM-4：系统声音未授权时第 2 步不放行；用续走落点回到完成页测它自己的缺口呈现。
       loadPersisted: vi.fn(async () =>
-        persisted({ step: 3, done: false, ai_choice: 'system_mt', flow_finished: true, guided: false }),
+        persisted({ step: 4, done: false, ai_choice: 'system_mt', flow_finished: true, guided: false }),
       ),
     });
   const localNoModel = () =>
@@ -1430,7 +1424,7 @@ describe('完成页 D5 分支语义（07 票）', () => {
         perm('microphone', 'denied', false),
       ]),
       loadPersisted: vi.fn(async () =>
-        persisted({ step: 3, done: false, ai_choice: 'system_mt', flow_finished: true, guided: false }),
+        persisted({ step: 4, done: false, ai_choice: 'system_mt', flow_finished: true, guided: false }),
       ),
     });
     mount(s);
@@ -1505,9 +1499,9 @@ describe('完成页 D5 分支语义（07 票）', () => {
     await waitFor(() => expect(s.closeWindow).toHaveBeenCalled());
   });
 
-  it('跳过翻译步（稍后再填）进入第 4 步，完成页进度写「第 4 步，共 4 步」，不是 4/4', async () => {
+  it('跳过翻译步（稍后再填）直接到完成页，完成页进度写「第 4 步，共 4 步」，不是 4/4', async () => {
     mount(fakeServices().s);
-    await toStep3();
+    await toTranslate();
     await fireEvent.click(screen.getByTestId('wizard-tr-later'));
     await expectStep('4');
     expect(screen.getByTestId('wizard-progress')).toHaveTextContent('第 4 步，共 4 步');
@@ -1528,7 +1522,7 @@ describe('配置真值（票 07）', () => {
   it('本机 AI 点下一步：与设置页同源落盘并等待结果（P1-1）', async () => {
     const { s } = fakeServices();
     mount(s);
-    await toStep3();
+    await toTranslate();
     await fireEvent.click(screen.getByTestId('wizard-tr-local'));
     await waitFor(() => expect(s.probeLocal).toHaveBeenCalledWith('ollama', null));
     await fireEvent.click(screen.getByTestId('wizard-next'));
@@ -1571,10 +1565,8 @@ describe('配置真值（票 07）', () => {
       ),
     });
     mount(s);
-    await toStep3();
+    await toTranslate();
     await fireEvent.click(screen.getByTestId('wizard-tr-later'));
-    await expectStep('4');
-    await fireEvent.click(screen.getByTestId('wizard-next'));
     await screen.findByTestId('wizard-completion');
     expect(screen.getByTestId('wizard-current-translate')).toHaveTextContent('现在用：还没设置');
   });
@@ -1584,7 +1576,7 @@ describe('配置真值（票 07）', () => {
       probeLocal: vi.fn(async () => ({ reachable: false, state: 'no_model', models: [], hint: '' })),
     });
     mount(s);
-    await toStep3();
+    await toTranslate();
     await fireEvent.click(screen.getByTestId('wizard-tr-local'));
     await waitFor(() => expect(s.probeLocal).toHaveBeenCalled());
     await fireEvent.click(screen.getByTestId('wizard-next'));
@@ -1605,7 +1597,7 @@ describe('配置真值（票 07）', () => {
       JSON.stringify({ provider: 'openai', fingerprint: keyFingerprint('openai', '********') }),
     );
     const { s } = fakeServices({
-      loadPersisted: vi.fn(async () => persisted({ step: 3, ai_choice: 'cloud', done_steps: ['ai'] })),
+      loadPersisted: vi.fn(async () => persisted({ step: 4, ai_choice: 'cloud', done_steps: ['ai'] })),
       loadConfig: vi.fn(async () =>
         cfgWith({
           llm: {
@@ -1616,7 +1608,7 @@ describe('配置真值（票 07）', () => {
       ),
     });
     mount(s);
-    await expectStep('3');
+    await expectStep('4');
     await fireEvent.click(screen.getByTestId('wizard-tr-cloud'));
     expect(await screen.findByTestId('wizard-key-status')).toHaveTextContent('✓ 验证通过');
     await waitFor(() => expect(screen.getByTestId('wizard-next')).not.toBeDisabled());
@@ -1630,7 +1622,7 @@ describe('配置真值（票 07）', () => {
     );
     const testAi = vi.fn(async (): Promise<AiTestOutcome> => ok());
     const { s } = fakeServices({
-      loadPersisted: vi.fn(async () => persisted({ step: 3, ai_choice: 'cloud', done_steps: ['ai'] })),
+      loadPersisted: vi.fn(async () => persisted({ step: 4, ai_choice: 'cloud', done_steps: ['ai'] })),
       loadConfig: vi.fn(async () =>
         cfgWith({
           llm: {
@@ -1642,18 +1634,18 @@ describe('配置真值（票 07）', () => {
       testAi,
     });
     mount(s);
-    await expectStep('3');
+    await expectStep('4');
     await fireEvent.click(screen.getByTestId('wizard-tr-cloud'));
     await waitFor(() => expect(testAi).toHaveBeenCalledWith(expect.objectContaining({ provider: 'openai', apiKey: '' })));
   });
 
-  it('第 3 步按真实配置初始化地址/模型，不回到预设（P1-3）', async () => {
+  it('第 4 步按真实配置初始化地址/模型，不回到预设（P1-3）', async () => {
     const { s } = fakeServices({
-      loadPersisted: vi.fn(async () => persisted({ step: 3, ai_choice: 'cloud' })),
+      loadPersisted: vi.fn(async () => persisted({ step: 4, ai_choice: 'cloud' })),
       loadConfig: vi.fn(async () => cfgWith()),
     });
     mount(s);
-    await expectStep('3');
+    await expectStep('4');
     await fireEvent.click(screen.getByTestId('wizard-tr-cloud'));
     expect(screen.getByTestId('wizard-provider')).toHaveValue('openai');
     expect(screen.getByTestId('wizard-base-url')).toHaveValue('https://custom/v1/');
@@ -1670,10 +1662,8 @@ describe('配置真值（票 07）', () => {
       ),
     });
     mount(s);
-    await toStep3();
+    await toTranslate();
     await fireEvent.click(screen.getByTestId('wizard-tr-local'));
-    await fireEvent.click(screen.getByTestId('wizard-next'));
-    await expectStep('4');
     await fireEvent.click(screen.getByTestId('wizard-next'));
     await screen.findByTestId('wizard-completion');
     await waitFor(() => expect(screen.getByTestId('wizard-verdict-todo')).toBeInTheDocument());
@@ -1701,9 +1691,9 @@ describe('配置真值（票 07）', () => {
     await screen.findByTestId('wizard-perm-restart');
     await fireEvent.click(screen.getByTestId('wizard-next'));
     await expectStep('3');
-    await fireEvent.click(screen.getByTestId('wizard-tr-local'));
     await fireEvent.click(screen.getByTestId('wizard-next'));
     await expectStep('4');
+    await fireEvent.click(screen.getByTestId('wizard-tr-local'));
     await fireEvent.click(screen.getByTestId('wizard-next'));
     await screen.findByTestId('wizard-completion');
     expect(screen.getByTestId('wizard-missing-system_audio')).toHaveTextContent('重启同传箱后字幕才可用');
@@ -1764,7 +1754,7 @@ describe('配置真值（票 07）', () => {
   it('选云端后切走：400ms 延迟验证被取消，慢结果不写状态（P2-3）', async () => {
     const { s } = fakeServices();
     mount(s);
-    await toStep3();
+    await toTranslate();
     await fireEvent.click(screen.getByTestId('wizard-tr-cloud'));
     await fireEvent.input(screen.getByTestId('wizard-key-input'), { target: { value: 'sk-test-0009' } });
     await fireEvent.click(screen.getByTestId('wizard-tr-local'));
@@ -1779,7 +1769,7 @@ describe('配置真值（票 07）', () => {
       }),
     });
     mount(s);
-    await toStep4();
+    await toLanguage();
     await fireEvent.change(screen.getByTestId('wizard-lang-peer'), { target: { value: 'zh' } });
     await waitFor(() => expect(s.setLanguages).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByTestId('wizard-lang-peer')).toHaveValue('auto'));
@@ -1791,11 +1781,11 @@ describe('配置真值（票 07）', () => {
   it('改语言对后重查系统翻译语言包状态（P2-8）', async () => {
     const { s } = fakeServices();
     mount(s);
-    await toStep3();
+    await toTranslate();
     await fireEvent.click(screen.getByTestId('wizard-tr-system-mt'));
     await waitFor(() => expect(s.systemMtStatus).toHaveBeenCalled());
-    await fireEvent.click(screen.getByTestId('wizard-next'));
-    await expectStep('4');
+    await fireEvent.click(screen.getByTestId('wizard-back'));
+    await expectStep('3');
     const before = s.systemMtStatus.mock.calls.length;
     await fireEvent.change(screen.getByTestId('wizard-lang-peer'), { target: { value: 'zh' } });
     await waitFor(() => expect(s.systemMtStatus.mock.calls.length).toBeGreaterThan(before));
@@ -1807,10 +1797,10 @@ describe('配置真值（票 07）', () => {
       loadConfig: vi.fn(async () => ({ lang: { mine: 'zh', peer: 'en', per_sentence: false } })),
     });
     mount(s);
-    await toStep4();
+    await toLanguage();
     expect(screen.getByTestId('wizard-lang-peer')).toHaveValue('en');
     await fireEvent.click(screen.getByTestId('wizard-next'));
-    await screen.findByTestId('wizard-completion');
+    await expectStep('4');
     expect(s.setLanguages).not.toHaveBeenCalled();
   });
 
@@ -1918,7 +1908,7 @@ describe('完成页试一试与完成互不阻塞（票 22）', () => {
         perm('system_audio', 'granted'),
         perm('microphone', 'denied'),
       ]),
-      loadPersisted: vi.fn(async () => persisted({ step: 3, ai_choice: 'later' })),
+      loadPersisted: vi.fn(async () => persisted({ step: 4, ai_choice: 'later' })),
     });
     mount(s);
     await resumeToCompletion();
@@ -1936,7 +1926,7 @@ describe('完成页试一试与完成互不阻塞（票 22）', () => {
     const { s, setPerms } = fakeServices({
       // 旧值 live 在后端读作 auto；这里以后端已归一的 auto 表示「含发言」。
       getSpeakMode: vi.fn(async () => 'auto' as const),
-      loadPersisted: vi.fn(async () => persisted({ step: 3, ai_choice: 'later' })),
+      loadPersisted: vi.fn(async () => persisted({ step: 4, ai_choice: 'later' })),
     });
     setPerms([
       perm('system_audio', 'granted'),
@@ -1955,7 +1945,7 @@ describe('完成页试一试与完成互不阻塞（票 22）', () => {
   it('PERM-3：完成页拒绝麦克风后缺口行仍在，旁听侧不欠权限，仍可「稍后再说」离开引导', async () => {
     const { s, setPerms } = fakeServices({
       getSpeakMode: vi.fn(async () => 'hold' as const),
-      loadPersisted: vi.fn(async () => persisted({ step: 3, ai_choice: 'later' })),
+      loadPersisted: vi.fn(async () => persisted({ step: 4, ai_choice: 'later' })),
     });
     setPerms([
       perm('system_audio', 'granted'),
@@ -1979,10 +1969,8 @@ describe('完成页试一试与完成互不阻塞（票 22）', () => {
   it('翻译服务缺：试卡收起，缺口行给「去设置」；页脚「去修 / 稍后再说」照常', async () => {
     const { s } = fakeServices();
     mount(s);
-    await toStep3();
+    await toTranslate();
     await fireEvent.click(screen.getByTestId('wizard-tr-later'));
-    await expectStep('4');
-    await fireEvent.click(screen.getByTestId('wizard-next'));
     await screen.findByTestId('wizard-completion');
     // 票 31 P2-4：缺口行已有「去设置」，不再重复试卡里的同一句话与动作。
     expect(screen.queryByTestId('wizard-try')).toBeNull();
@@ -2002,7 +1990,7 @@ describe('完成页试一试与完成互不阻塞（票 22）', () => {
       ]),
       // PERM-4：从续走落点进入完成页（上次已走完、系统声音后来被收回）。
       loadPersisted: vi.fn(async () =>
-        persisted({ step: 3, done: false, ai_choice: 'system_mt', flow_finished: true, guided: false }),
+        persisted({ step: 4, done: false, ai_choice: 'system_mt', flow_finished: true, guided: false }),
       ),
     });
     mount(s);
@@ -2019,6 +2007,8 @@ describe('完成页试一试与完成互不阻塞（票 22）', () => {
       await start();
       await fireEvent.click(screen.getByTestId('wizard-next'));
       await expectStep('3');
+      await fireEvent.click(screen.getByTestId('wizard-next'));
+      await expectStep('4');
       await fireEvent.click(screen.getByTestId('wizard-tr-cloud'));
       await fireEvent.click(screen.getByTestId('wizard-key-site'));
       expect(openSpy).toHaveBeenCalledWith('https://platform.deepseek.com', '_blank', 'noopener,noreferrer');

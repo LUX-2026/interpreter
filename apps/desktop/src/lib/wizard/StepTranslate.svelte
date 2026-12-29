@@ -266,7 +266,7 @@
   }
 </script>
 
-<section class="flex flex-col gap-3" data-testid="wizard-step-3">
+<section class="flex flex-col gap-3" data-testid="wizard-step-4">
   <div role="radiogroup" aria-label={t('wizard.tr.title')} class="flex flex-col gap-2" tabindex="-1" onkeydown={onChoiceKeydown}>
     <div class="opt-card {choice === 'cloud' ? 'on' : ''}">
       <button

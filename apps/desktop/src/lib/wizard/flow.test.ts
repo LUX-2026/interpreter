@@ -39,9 +39,9 @@ const perm = (kind: PermKind, state: PermState, required = true): PermEntry => (
 });
 
 describe('四步骨架（票 35）', () => {
-  it('只有 4 步：欢迎 → 权限 → 翻译服务 → 语言对', () => {
+  it('只有 4 步：欢迎 → 权限 → 语言对 → 翻译服务', () => {
     expect(WIZARD_TOTAL_STEPS).toBe(4);
-    expect(WIZARD_STEP_IDS).toEqual(['welcome', 'permissions', 'translate', 'language_pair']);
+    expect(WIZARD_STEP_IDS).toEqual(['welcome', 'permissions', 'language_pair', 'translate']);
   });
 
   it('落盘值缺省/非法 = 第 1 步；合法 1..4 原样', () => {
@@ -77,11 +77,11 @@ describe('四项地基与 done / done-degraded（WA-1 / WA-3 / G13）', () => {
     }
   });
 
-  it('续走：第一个未满足的地基所在步（翻译→3，其余→2）；全通→4', () => {
+  it('续走：第一个未满足的地基所在步（翻译→4，其余→2）；全通→4', () => {
     expect(foundationCompletion({ ...all, systemAudio: false }, false).resume).toBe(2);
     expect(foundationCompletion({ ...all, microphone: false }, false).resume).toBe(2);
     expect(foundationCompletion({ ...all, models: false }, false).resume).toBe(2);
-    expect(foundationCompletion({ ...all, translate: false }, false).resume).toBe(3);
+    expect(foundationCompletion({ ...all, translate: false }, false).resume).toBe(4);
   });
 
   it('权限地基：granted / not_applicable 算通', () => {

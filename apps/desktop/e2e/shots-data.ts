@@ -95,9 +95,9 @@ export const SHOTS: Record<string, Shot[]> = {
     { name: 'step-1', query: '&wiz=1' },
     { name: 'step-2', query: '&wiz=2' },
     { name: 'step-3', query: '&wiz=3' },
-    { name: 'step-3-local', query: '&wiz=3&wizchoice=local' },
-    { name: 'step-3-later', query: '&wiz=3&wizchoice=later' },
     { name: 'step-4', query: '&wiz=4' },
+    { name: 'step-4-local', query: '&wiz=4&wizchoice=local' },
+    { name: 'step-4-later', query: '&wiz=4&wizchoice=later' },
   ],
   overlay: [
     ...SCENARIOS.map((s) => ({ name: s, query: `&st=${s}` })),

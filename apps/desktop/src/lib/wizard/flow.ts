@@ -28,7 +28,7 @@ export const WIZARD_TOTAL_STEPS = 4 as const;
 export type WizardStepNo = 1 | 2 | 3 | 4;
 
 /** 四个步骤的稳定标识（与 Rust `OnboardingStep::as_str` 一致）。 */
-export const WIZARD_STEP_IDS = ['welcome', 'permissions', 'translate', 'language_pair'] as const;
+export const WIZARD_STEP_IDS = ['welcome', 'permissions', 'language_pair', 'translate'] as const;
 export type WizardStepId = (typeof WIZARD_STEP_IDS)[number];
 
 /** 旧 V1 步骤号 → 四步号（02 §5.3；`onboarding.step` 迁移，v3→v4 在 Rust 侧做一次，这里只用于兜底与测试对照）。 */
@@ -85,7 +85,7 @@ export interface OnboardingCompletion {
   /** 四项地基全通：写 `onboarding.done`；虚拟麦装没装都不参与（WA-1 / WA-3）。 */
   done: boolean;
   missing: FoundationKey[];
-  /** 下次启动的续走步骤：第一个未满足的地基所在步；全通则回到语言对。 */
+  /** 下次启动的续走步骤：第一个未满足的地基所在步；全通则回到最后一步翻译服务。 */
   resume: WizardStepNo;
 }
 
@@ -101,7 +101,7 @@ export function foundationCompletion(f: Foundations, _virtualMicInstalled = fals
   ];
   const missing = pairs.filter(([, ok]) => !ok).map(([k]) => k);
   const first = missing[0];
-  const resume: WizardStepNo = first === 'translate' ? 3 : first ? 2 : 4;
+  const resume: WizardStepNo = first === 'translate' || !first ? 4 : 2;
   return { done: missing.length === 0, missing, resume };
 }
 
@@ -878,15 +878,15 @@ export async function fetchRealtimeView(services: Pick<WizardServices, 'realtime
 export const WIZARD_TITLES = {
   1: 'wizard.welcome.title',
   2: 'wizard.perm.heading',
-  3: 'wizard.tr.heading',
-  4: 'wizard.lang.heading',
+  3: 'wizard.lang.heading',
+  4: 'wizard.tr.heading',
 } as const;
 
 export const WIZARD_DESCS = {
   1: 'wizard.welcome.tip',
   2: 'wizard.perm.desc',
-  3: 'wizard.tr.desc',
-  4: 'wizard.lang.desc',
+  3: 'wizard.lang.desc',
+  4: 'wizard.tr.desc',
 } as const;
 
 export async function attachWindowCloseGuard(
