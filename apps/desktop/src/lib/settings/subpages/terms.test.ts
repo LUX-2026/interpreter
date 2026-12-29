@@ -224,7 +224,7 @@ describe('设置二级页·术语表（§4.6.1）', () => {
     render(TermsPage, { services: svc });
     await screen.findByTestId('terms-columns');
     await fireEvent.click(screen.getByTestId('terms-open-g1'));
-    // 缺译名的行不会投递（同 lib/link/glossary.ts 的 project）：合计 0 条，不该吓唬用户「超过 200」。
+    // 缺译名的行不会投递（同 crates/link/src/glossary.rs 的 project）：合计 0 条，不该吓唬用户「超过 200」。
     expect(screen.queryByTestId('terms-combined-hint')).not.toBeInTheDocument();
   });
 

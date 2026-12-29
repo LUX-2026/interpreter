@@ -67,12 +67,12 @@ describe('持续卡顿只提示并给跳转', () => {
     await waitFor(() => expect(screen.getByTestId('stutter-hint')).toHaveTextContent('这台电脑有点吃力 · 调整性能设置'));
   });
 
-  it('点提示进设置 · 更多 · 性能，且不写任何用户选项', async () => {
+  it('点提示进设置 · 高级 · 本机服务，且不写任何用户选项', async () => {
     const { q, h, navigate } = await mount();
     h.emit.perfWarning('latency');
     await waitFor(() => expect(screen.getByTestId('stutter-hint')).toBeTruthy());
     await fireEvent.click(screen.getByTestId('stutter-hint'));
-    expect(navigate).toHaveBeenCalledWith('settings?section=more');
+    expect(navigate).toHaveBeenCalledWith('settings?modal=adv&section=local');
     expect(q.api.setConfig).not.toHaveBeenCalled();
   });
 });

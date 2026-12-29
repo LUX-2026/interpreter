@@ -204,6 +204,7 @@ func prepare(src: String, dst: String) async -> (String, String) {
     if before == "installed" { return ("installed", before) }
     // 系统下载确认要能显示出来，这一步才允许本进程成为可激活应用。
     await MainActor.run { _ = NSApplication.shared.setActivationPolicy(.accessory) }
+    defer { Task { @MainActor in _ = NSApplication.shared.setActivationPolicy(.prohibited) } }
     do {
         let s = try await HiddenHost.shared.session(src: src, dst: dst)
         try await withTimeout(PREPARE_TIMEOUT_SECONDS) {

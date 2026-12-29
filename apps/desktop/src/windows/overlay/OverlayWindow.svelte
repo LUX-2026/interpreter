@@ -152,9 +152,12 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
   }
   async function retryTranslation(id: string): Promise<void> {
     if (!quick) return;
+    const code = store.translationRetrying(id);
     const r = await commands.retrySystemMt('listen', Number(id));
-    if (r.status === 'error') quick.controller.toasts.push(errorText(r.error), { tone: 'warn' });
-    else quick.controller.toasts.push(t('overlay.retry_started'));
+    if (r.status === 'error') {
+      store.translationFailed(id, 'listen', code ?? undefined);
+      quick.controller.toasts.push(errorText(r.error), { tone: 'warn' });
+    }
   }
   async function sendConfirm(id: string): Promise<void> {
     const c = store.confirm;

@@ -406,7 +406,7 @@ describe('「现在用：{服务商}」标准句（2026-11-27）', () => {
       llm: { backends: { deepseek: { api_key: 'sk-x' } } },
     });
     expect(currentTranslateName(realtime)).toBe('DeepSeek');
-    expect(currentTranslateMethodName(realtime)).toBe('豆包 实时同传');
+    expect(currentTranslateMethodName(realtime)).toBe('豆包 云端音到音');
     // 只有文字方式时仍按文字后端显示。
     expect(currentTranslateMethodName(defaults())).toBeNull();
     const text = merge(defaults(), {
@@ -433,8 +433,8 @@ describe('「现在用：{服务商}」标准句（2026-11-27）', () => {
     expect(wizardTranslateName('local')).toBe('Ollama（本机）');
     expect(wizardTranslateName('local', 'lmstudio')).toBe('LM Studio（本机）');
     expect(wizardTranslateName('system_mt')).toBe('系统翻译');
-    expect(wizardTranslateName('realtime', 'gemini')).toBe('Gemini 实时同传');
-    expect(wizardTranslateName('realtime', 'doubao')).toBe('豆包 实时同传');
+    expect(wizardTranslateName('realtime', 'gemini')).toBe('Gemini 云端音到音');
+    expect(wizardTranslateName('realtime', 'doubao')).toBe('豆包 云端音到音');
     expect(currentTranslateName(systemConfig())).toBe('系统翻译');
     expect(translateLine(wizardTranslateName('later'))).toBe('现在用：还没设置');
     expect(translateLine(wizardTranslateName(null))).toBe('现在用：还没设置');

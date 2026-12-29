@@ -227,8 +227,8 @@ export function textDraft(view: ConfigView | null | undefined): TextConfigDraft 
     asrModel: form?.asrModel ?? '',
     hasKey: form?.hasKey ?? false,
     apiKey: '',
-    // 「云端模型」就是云端为主：旧的“本机为主”组合在这里按云端为主呈现，保存后归一。
-    failure: failureStrategyOf(view) === 'single' ? 'single' : 'cloud_primary',
+    // 已存的“本机为主”原样保留：只改别的字段时不得静默颠倒调用顺序。
+    failure: failureStrategyOf(view),
     sysmtFallback: getPath(view, 'llm.fallback.system_mt') !== false,
     speakCloudAsr: getPath(view, 'speak.cloud_asr') !== false && rawAsrMode !== 'off',
   };
@@ -261,7 +261,7 @@ export function cloudDraft(view: ConfigView | null | undefined): CloudConfigDraf
   };
 }
 
-function failureStrategyOf(view: ConfigView | null | undefined): FailureStrategy {
+export function failureStrategyOf(view: ConfigView | null | undefined): FailureStrategy {
   const mode = getString(view, 'llm.tasks.translate.mode', 'cloud');
   if (mode !== 'primary_fallback') return 'single';
   const primary = getString(view, 'llm.tasks.translate.primary');

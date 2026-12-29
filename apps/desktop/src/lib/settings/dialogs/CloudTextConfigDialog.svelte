@@ -22,6 +22,7 @@
     validateTextDraft,
     textSavePatch,
     normalizeAsrMode,
+    failureStrategyOf,
     type AsrModeOverride,
     type TextConfigDraft,
   } from '../page/translateSettings';
@@ -133,15 +134,19 @@
   const keyInput = $derived(draft.apiKey.trim() !== '');
   const showMask = $derived(hasSavedKey && !editingKey && !keyInput);
   const mixed = $derived(pickMixBackends(view));
-  const onFail = $derived(draft.failure !== 'single' ? 'local' : draft.sysmtFallback ? 'system' : 'none');
+  const onFail = $derived(draft.failure === 'local_primary' ? 'local_first' : draft.failure !== 'single' ? 'local' : draft.sysmtFallback ? 'system' : 'none');
+  // “本机优先”不在这里新建，只在用户已经这样配着时列出来，让下拉框说的是实情。
+  const savedLocalFirst = $derived(failureStrategyOf(view) === 'local_primary');
   const onFailOptions = $derived([
+    ...(savedLocalFirst ? [{ value: 'local_first', label: t('settings.v3.on_fail.local_first') }] : []),
     { value: 'system', label: t('settings.v3.on_fail.system') },
     ...(mixed !== null || draft.failure !== 'single' ? [{ value: 'local', label: t('settings.v3.on_fail.local') }] : []),
     { value: 'none', label: t('settings.v3.on_fail.none') },
   ]);
 
   function chooseOnFail(v: string) {
-    draft = { ...draft, failure: v === 'local' ? 'cloud_primary' : 'single', sysmtFallback: v !== 'none' };
+    const failure = v === 'local_first' ? 'local_primary' : v === 'local' ? 'cloud_primary' : 'single';
+    draft = { ...draft, failure, sysmtFallback: v !== 'none' };
   }
 
   const originOf = (u: string) => {
@@ -158,7 +163,9 @@
       const saved = backendEntry(view, id);
       return saved?.baseUrl !== undefined && originOf(saved.baseUrl) === originOf(preset.baseUrl);
     };
-    const id = [draft.providerId, 'openai', preset.slot].find(same) ?? preset.slot;
+    const spare = `${preset.slot}_official`;
+    const taken = !same(preset.slot) && backendEntry(view, preset.slot)?.baseUrl !== undefined;
+    const id = [draft.providerId, 'openai', preset.slot, spare].find(same) ?? (taken ? spare : preset.slot);
     const saved = same(id) ? backendEntry(view, id) : null;
     const keepKey = saved?.hasKey === true;
     draft = {

@@ -640,7 +640,7 @@ describe('引导第 4 步本机 AI 探测与完成页判定（2026-11-25）', ()
 });
 
 describe('引导第 4 步云端音到音（票 03）', () => {
-  it('选云端音到音即读真实配置；确认告知后才可下一步，保存写真实方案并完成页显示「Gemini 实时同传」', async () => {
+  it('选云端音到音即读真实配置；确认告知后才可下一步，保存写真实方案并完成页显示「Gemini 云端音到音」', async () => {
     const { s } = fakeServices();
     mount(s);
     await toTranslate();
@@ -660,7 +660,7 @@ describe('引导第 4 步云端音到音（票 03）', () => {
       ),
     );
     await screen.findByTestId('wizard-completion');
-    expect(screen.getByTestId('wizard-current-translate')).toHaveTextContent('现在用：Gemini 实时同传');
+    expect(screen.getByTestId('wizard-current-translate')).toHaveTextContent('现在用：Gemini 云端音到音');
     expect(screen.queryByTestId('wizard-verdict-todo')).toBeNull();
     await waitFor(() => expect(s.saveProgress).toHaveBeenCalledWith(expect.objectContaining({ done: true })));
   });

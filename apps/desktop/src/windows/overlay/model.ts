@@ -424,6 +424,18 @@ export class SubtitleModel {
     this.settle(now);
   }
 
+  /** 用户点了失败句的「重试」：回到待补，成败由 patch 收尾。返回原错误码供命令失败时还原。 */
+  translationRetrying(id: string, now: number): string | null {
+    const k = this.resolveKey(id, 'listen');
+    const u = k ? this.utts.get(k) : undefined;
+    if (!u) return null;
+    const code = u.failCode;
+    u.translationPending = true;
+    u.updatedAtMs = now;
+    this.settle(now);
+    return code;
+  }
+
   markUnspoken(id: string, unspoken = true, chain?: Chain): void {
     const k = this.resolveKey(id, chain);
     const u = k ? this.utts.get(k) : undefined;

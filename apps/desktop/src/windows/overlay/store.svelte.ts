@@ -364,6 +364,12 @@ export class OverlayStore {
     this.model.speaker(id, label, uncertain, this.clock(), chain);
     this.bump();
   }
+  translationRetrying(id: string): string | null {
+    const code = this.model.translationRetrying(id, this.clock());
+    this.bump();
+    return code;
+  }
+
   translationFailed(id: string, chain?: Chain, failCode?: string): void {
     this.model.translationFailed(id, this.clock(), chain, failCode);
     this.bump();

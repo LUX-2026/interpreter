@@ -5,7 +5,7 @@
 
 ## 4.1 焦点规则 F1–F6（既定前提）
 - **F1** H 类窗口（字幕窗、球）`show`、悬停、拖动、点按钮，都**不激活应用、不夺走会议软件的键盘焦点**。
-- **F2** 前端在**任何标了 `data-wants-key` 的元素**上 `pointerdown`（捕获阶段）时调 `window_request_key(label)`。Rust：记录当前前台应用 → 让本窗口可成为 key（`canBecomeKey=true`）→ 必要时激活应用（Accessory 下需要）→ `makeKeyAndOrderFront`，完成后发事件 `window_key_changed{label,key:true}`。失败返回 `E_WINDOW_KEY`（带原因：`no_activation_policy` / `window_missing` / `timeout`）。〔落地订正：实现为不抛错、返回 `key:false`+`reason`，没有新增错误码，见 13 号文件。〕
+- **F2** 前端在**任何标了 `data-wants-key` 的元素**上 `pointerdown`（捕获阶段）时调 `window_request_key(label)`。Rust：记录当前前台应用 → 让本窗口可成为 key（`canBecomeKey=true`）→ 必要时激活应用（应用在后台时需要）→ `makeKeyAndOrderFront`，完成后发事件 `window_key_changed{label,key:true}`。失败返回 `E_WINDOW_KEY`（带原因：`no_activation_policy` / `window_missing` / `timeout`）。〔落地订正：实现为不抛错、返回 `key:false`+`reason`，没有新增错误码，见 13 号文件。〕
 - **F3** 归还：前端在 Esc、发送后空闲 8 秒、窗口失焦 >400ms 时调 `window_release_key(label)`。Rust：窗口 `resignKey`、`canBecomeKey=false`、**把键盘还给 F2 时记录的应用**（用户若已主动点了别的应用，则不抢回）；发事件 `key:false`。
 - **F4** 全局热键与窗口焦点**无关**，任何时候可用（发言键与常用语热键即靠此）。
 - **F5** 输入法：取键后中文输入法候选窗应能正常弹出；前端 Enter 判定一律 `!e.isComposing`。（真机项）
@@ -27,7 +27,7 @@ interface HudDriver {
 ## 4.5 拖动与缩放细节 / 4.6 契约层验收
 - `data-tauri-drag-region` **只作用于带该属性的元素本身，不继承给子元素**：给手柄条容器与其中的纯文字/空白 span 加；按钮、滑块、chip 不加，故点击不会变成拖动。窗口内正文区不拖（避免与文字选择/回看滚动冲突）；锁定时手柄条不加拖动属性。
 - 缩放：右下 `◢` grip（16×16）调 `startResizeDragging('SouthEast')`；窗口 `resizable:true` 保留，边缘命中区由系统给。最小 360×80（胶囊为固定 360×36，不可缩放）。
-- 验收：Fake 驱动单测（pointerdown→请求；失败→兜底出现；Esc→释放；重复请求幂等）；Rust 侧单测（`interactive_regions` 并集与空回落；`window_request_key` 在 Accessory 策略下 key=true）；真机项：默认穿透档下点字幕窗内可编辑控件聚焦并能输入中文；Esc 后会议软件前台应用恢复；Zoom/Teams/飞书/腾讯会议全屏下同样成立；VoiceOver 下 `focus_overlay` 可达（逐项待真机验收）。
+- 验收：Fake 驱动单测（pointerdown→请求；失败→兜底出现；Esc→释放；重复请求幂等）；Rust 侧单测（`interactive_regions` 并集与空回落；`window_request_key` 在应用处于后台时 key=true）；真机项：默认穿透档下点字幕窗内可编辑控件聚焦并能输入中文；Esc 后会议软件前台应用恢复；Zoom/Teams/飞书/腾讯会议全屏下同样成立；VoiceOver 下 `focus_overlay` 可达（逐项待真机验收）。
 
 ## 03 窗口行为统一规则（评审检查项；逐窗口矩阵以本文为准，其中未落地的行为以 v2 为准）
 1. **非激活窗口里任何 pointerdown 都不得导致应用激活**，除非命中 `data-wants-key`。
