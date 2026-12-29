@@ -116,8 +116,8 @@
     cloudAsrStatus = null;
     audioTestRunning = false;
     audioTestError = null;
+    // 只有用了非预设地址或手动改过识别方式的人，才需要一打开就看到这一段。
     advOpen =
-      initial.providerId !== 'openai' ||
       !untrack(() => TEXT_PRESETS.some((p) => p.baseUrl === initial.baseUrl.trim())) ||
       initial.asrMode !== 'auto' ||
       initial.asrModel.trim() !== '';
@@ -133,11 +133,61 @@
   const keyInput = $derived(draft.apiKey.trim() !== '');
   const showMask = $derived(hasSavedKey && !editingKey && !keyInput);
   const mixed = $derived(pickMixBackends(view));
+  const onFail = $derived(draft.failure !== 'single' ? 'local' : draft.sysmtFallback ? 'system' : 'none');
+  const onFailOptions = $derived([
+    { value: 'system', label: t('settings.v3.on_fail.system') },
+    ...(mixed !== null || draft.failure !== 'single' ? [{ value: 'local', label: t('settings.v3.on_fail.local') }] : []),
+    { value: 'none', label: t('settings.v3.on_fail.none') },
+  ]);
+
+  function chooseOnFail(v: string) {
+    draft = { ...draft, failure: v === 'local' ? 'cloud_primary' : 'single', sysmtFallback: v !== 'none' };
+  }
+
+  const originOf = (u: string) => {
+    try {
+      return new URL(u.trim()).origin;
+    } catch {
+      return u.trim();
+    }
+  };
+
+  /** 每个服务商各占一个配置槽位，换服务商不覆盖别家的地址和 Key；已经存过这家地址的槽位优先复用。 */
+  function choosePreset(preset: { slot: string; baseUrl: string; model: string }) {
+    const same = (id: string) => {
+      const saved = backendEntry(view, id);
+      return saved?.baseUrl !== undefined && originOf(saved.baseUrl) === originOf(preset.baseUrl);
+    };
+    const id = [draft.providerId, 'openai', preset.slot].find(same) ?? preset.slot;
+    const saved = same(id) ? backendEntry(view, id) : null;
+    const keepKey = saved?.hasKey === true;
+    draft = {
+      ...draft,
+      providerId: id,
+      baseUrl: preset.baseUrl,
+      model: saved?.model ?? preset.model,
+      asrMode: 'auto',
+      asrModel: '',
+      hasKey: keepKey,
+      apiKey: '',
+    };
+    editingKey = !keepKey;
+    localError = null;
+    testState = 'idle';
+    testResult = null;
+    cloudAsrStatus = null;
+    audioTestRunning = false;
+    audioTestError = null;
+    verifyGen += 1;
+    keyState = 'saved';
+    keyReason = '';
+  }
+
   const TEXT_PRESETS = $derived([
-    { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1/', model: 'deepseek-chat' },
-    { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1/', model: 'gpt-4o-mini' },
-    { id: 'qwen', label: t('settings.ai.presets.qwen'), baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1/', model: 'qwen-plus' },
-    { id: 'zhipu', label: t('settings.ai.presets.zhipu'), baseUrl: 'https://open.bigmodel.cn/api/paas/v4/', model: 'glm-4-flash' },
+    { id: 'deepseek', slot: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1/', model: 'deepseek-chat' },
+    { id: 'openai', slot: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1/', model: 'gpt-4o-mini' },
+    { id: 'qwen', slot: 'aliyun', label: t('settings.ai.presets.qwen'), baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1/', model: 'qwen-plus' },
+    { id: 'zhipu', slot: 'bigmodel', label: t('settings.ai.presets.zhipu'), baseUrl: 'https://open.bigmodel.cn/api/paas/v4/', model: 'glm-4-flash' },
   ] as const);
   const responseText = $derived.by(() => {
     const r = response;
@@ -473,40 +523,7 @@
           variant={draft.baseUrl.trim() === preset.baseUrl ? 'primary' : 'secondary'}
           disabled={locked}
           data-testid={`set-lang-preset-${preset.id}`}
-          onclick={() => {
-            const originOf = (u: string) => {
-              try {
-                return new URL(u.trim()).origin;
-              } catch {
-                return u.trim();
-              }
-            };
-            const savedOpenAi = backendEntry(view, 'openai');
-            const keepKey =
-              draft.providerId === 'openai'
-                ? draft.hasKey && originOf(savedOpenAi?.baseUrl ?? draft.baseUrl) === originOf(preset.baseUrl)
-                : Boolean(savedOpenAi?.hasKey && savedOpenAi.baseUrl && originOf(savedOpenAi.baseUrl) === originOf(preset.baseUrl));
-            draft = {
-              ...draft,
-              providerId: 'openai',
-              baseUrl: preset.baseUrl,
-              model: preset.model,
-              asrMode: 'auto',
-              asrModel: '',
-              hasKey: keepKey,
-              apiKey: '',
-            };
-            editingKey = !keepKey;
-            localError = null;
-            testState = 'idle';
-            testResult = null;
-            cloudAsrStatus = null;
-            audioTestRunning = false;
-            audioTestError = null;
-            verifyGen += 1;
-            keyState = 'saved';
-            keyReason = '';
-          }}
+          onclick={() => choosePreset(preset)}
         >
           {preset.label}
         </Button>
@@ -603,39 +620,55 @@
     >{dirty && onautosave ? t('settings.v3.row.save_test') : t('settings.v3.row.test')}</Button>
   </SettingRow>
 
-  <!-- 只有配好了本机模型（或配置里已经是主备）才有得选；没有就不摆一个点不了的控件。 -->
-  {#if mixed !== null || draft.failure !== 'single'}
-    <SettingRow
-      title={t('settings.v3.fail.row')}
-      description={draft.failure === 'local_primary' ? t('settings.v3.fail.local_primary') : t('settings.v3.fail.desc')}
-      testid="set-translate-mix"
-      path="llm.tasks.translate.mode,llm.tasks.translate.primary,llm.tasks.translate.fallback"
-    >
-      <Switch
-        label={t('settings.v3.fail.row')}
-        checked={draft.failure !== 'single'}
-        controlled
-        disabled={locked}
-        data-testid="set-translate-mix-switch"
-        onchange={(v) => (draft.failure = v ? 'cloud_primary' : 'single')}
-      />
-    </SettingRow>
-  {/if}
-
-  <SettingRow
-    title={t('settings.tr.sysmt_fallback.row')}
-    description={t('settings.tr.sysmt_fallback.desc')}
-    testid="set-translate-sysmt-fallback"
-    path="llm.fallback.system_mt"
-  >
-    <Switch
-      label={t('settings.tr.sysmt_fallback.row')}
-      checked={draft.sysmtFallback}
-      controlled
+  <!-- 云端出问题时只问一件事：改用什么。没配本机模型就不给那个选项。 -->
+  <SettingRow title={t('settings.v3.on_fail.row')} testid="set-translate-on-fail" path="llm.tasks.translate.mode,llm.tasks.translate.primary,llm.tasks.translate.fallback,llm.fallback.system_mt">
+    <SelectField
+      class="w-56"
+      aria-label={t('settings.v3.on_fail.row')}
+      data-testid="set-translate-on-fail-select"
       disabled={locked}
-      onchange={(v) => (draft.sysmtFallback = v)}
+      value={onFail}
+      options={onFailOptions}
+      onchange={(e) => chooseOnFail(e.currentTarget.value)}
     />
   </SettingRow>
+
+  <SettingRow
+    title={t('settings.v3.text.cloud_asr.row')}
+    description={t('settings.v3.text.cloud_asr.desc')}
+    help={t('settings.v3.text.cloud_asr.help')}
+    testid="set-translate-cloud-asr"
+    path="speak.cloud_asr"
+  >
+    <Switch
+      label={t('settings.v3.text.cloud_asr.row')}
+      checked={draft.speakCloudAsr}
+      controlled
+      disabled={locked}
+      onchange={(v) => (draft.speakCloudAsr = v)}
+    />
+  </SettingRow>
+
+  {#if draft.speakCloudAsr && (audioTestError !== null || cloudAsrSummary !== null || (draft.asrMode !== 'off' && services.testCloudAsr))}
+    <div
+      class="my-1 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--line)] px-3 py-2 text-small"
+      style:color={audioTestError ? 'var(--bad)' : 'var(--ink-2)'}
+      data-testid="set-lang-text-asr-status"
+    >
+      <span data-testid="set-lang-text-asr-summary">{audioTestError ?? cloudAsrSummary ?? t('settings.v3.text.asr_status.ready_untested')}</span>
+      {#if draft.asrMode !== 'off' && services.testCloudAsr}
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={locked || (dirty && !onautosave) || (!hasSavedKey && !draft.apiKey.trim()) || audioTestRunning || testState === 'running'}
+          data-testid="set-lang-text-asr-test"
+          onclick={() => void runAudioTest()}
+        >
+          {audioTestRunning ? t('settings.v3.text.asr_test.running') : t('settings.v3.text.asr_test.btn')}
+        </Button>
+      {/if}
+    </div>
+  {/if}
 
   <details class="rounded-md border border-[var(--line)] px-3 py-1.5" bind:open={advOpen} data-testid="set-lang-text-advanced">
     <summary class="cursor-pointer select-none text-small" style="color: var(--ink-2)">{t('settings.v3.text.advanced_section')}</summary>
@@ -683,15 +716,13 @@
         />
       </SettingRow>
 
+      {#if !isDeepSeek}
       <SettingRow
         title={t('settings.v3.text.asr_model.row')}
-        description={isDeepSeek
-          ? t('settings.v3.text.asr_model.deepseek_hint')
-          : t('settings.v3.text.asr_model.desc')}
+        description={t('settings.v3.text.asr_model.desc')}
         testid="set-lang-text-asr-model"
         path="llm.backends"
       >
-        {#if !isDeepSeek}
           <Input
             class="w-64 max-w-full"
             type="text"
@@ -705,45 +736,8 @@
               cloudAsrStatus = null;
             }}
           />
-        {/if}
       </SettingRow>
-    {/if}
-
-  <SettingRow
-    title={t('settings.v3.text.cloud_asr.row')}
-    description={t('settings.v3.text.cloud_asr.desc')}
-    help={t('settings.v3.text.cloud_asr.help')}
-    testid="set-translate-cloud-asr"
-    path="speak.cloud_asr"
-  >
-    <Switch
-      label={t('settings.v3.text.cloud_asr.row')}
-      checked={draft.speakCloudAsr}
-      controlled
-      disabled={locked}
-      onchange={(v) => (draft.speakCloudAsr = v)}
-    />
-  </SettingRow>
-
-  {#if draft.speakCloudAsr && (audioTestError !== null || cloudAsrSummary !== null || (draft.asrMode !== 'off' && services.testCloudAsr))}
-    <div
-      class="mt-1 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--line)] px-3 py-2 text-small"
-      style:color={audioTestError ? 'var(--bad)' : 'var(--ink-2)'}
-      data-testid="set-lang-text-asr-status"
-    >
-      <span data-testid="set-lang-text-asr-summary">{audioTestError ?? cloudAsrSummary ?? ''}</span>
-      {#if draft.asrMode !== 'off' && services.testCloudAsr}
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={locked || (dirty && !onautosave) || (!hasSavedKey && !draft.apiKey.trim()) || audioTestRunning || testState === 'running'}
-          data-testid="set-lang-text-asr-test"
-          onclick={() => void runAudioTest()}
-        >
-          {audioTestRunning ? t('settings.v3.text.asr_test.running') : t('settings.v3.text.asr_test.btn')}
-        </Button>
       {/if}
-    </div>
-  {/if}
+    {/if}
   </details>
 </ConfigDialog>

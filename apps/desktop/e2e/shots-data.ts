@@ -72,9 +72,9 @@ export const SHOTS: Record<string, Shot[]> = {
     { name: 'toast-speak-off', query: '&toast=speak_off_hold' },
     { name: 'toast-run-off', query: '&toast=run_off' },
     { name: 'vmicblock', query: '&vmicblock=1' },
-    { name: 'dialog-local', query: '#/settings', click: '[data-testid="set-lang-config-local"]', check: '[data-testid="set-lang-dialog-local"]' },
-    { name: 'dialog-text', query: '#/settings', click: '[data-testid="set-lang-config-text"]', check: '[data-testid="set-lang-dialog-text"]' },
-    { name: 'dialog-s2s', query: '#/settings', click: '[data-testid="set-lang-config-s2s"]', check: '[data-testid="set-lang-dialog-cloud"]' },
+    { name: 'dialog-local', query: '&dlg=local#/settings', click: '[data-testid="set-lang-config-local"]', check: '[data-testid="set-lang-dialog-local"]' },
+    { name: 'dialog-text', query: '&dlg=text#/settings', click: '[data-testid="set-lang-config-text"]', check: '[data-testid="set-lang-dialog-text"]' },
+    { name: 'dialog-s2s', query: '&dlg=s2s#/settings', click: '[data-testid="set-lang-config-cloud"]', check: '[data-testid="set-lang-dialog-cloud"]' },
   ],
   panel: [
     { name: 'default', query: '' },

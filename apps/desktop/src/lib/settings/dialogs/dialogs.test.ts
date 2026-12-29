@@ -504,19 +504,48 @@ describe('云端模型设置弹框', () => {
     expect(screen.getByTestId('set-lang-dialog-text-title')).toHaveTextContent('云端模型设置');
     expect(screen.getByTestId('set-lang-text-asr-model-input')).toHaveValue('google/gemini-2.5-flash');
     await waitFor(() => {
-      expect(screen.getByTestId('set-lang-text-asr-summary')).toHaveTextContent('点「测试听音」可验权限');
+      expect(screen.getByTestId('set-lang-text-asr-summary')).toHaveTextContent('还没测过云端识别能不能用');
     });
     expect(testCloudAsr).not.toHaveBeenCalled();
 
     await fireEvent.click(screen.getByTestId('set-lang-text-asr-test'));
     await waitFor(() => expect(testCloudAsr).toHaveBeenCalledWith('openai'));
     await waitFor(() => {
-      expect(screen.getByTestId('set-lang-text-asr-summary')).toHaveTextContent('听音实测可用');
+      expect(screen.getByTestId('set-lang-text-asr-summary')).toHaveTextContent('云端识别可用');
     });
 
     await fireEvent.click(screen.getByTestId('set-lang-preset-deepseek'));
     expect(screen.queryByTestId('set-lang-text-asr-model-input')).toBeNull();
-    expect(screen.getByTestId('set-lang-text-asr-model')).toHaveTextContent('DeepSeek 固定走 /tools/asr');
+    // DeepSeek 没有可填的识别模型：整行不出现。
+    expect(screen.queryByTestId('set-lang-text-asr-model')).toBeNull();
+  });
+
+  it('换服务商存进各自的槽位，不覆盖已存的地址和 Key；「云端出问题时」只有一个选择', async () => {
+    const view = cfg({
+      llm: {
+        backends: {
+          openai: { kind: 'openai_compat', base_url: 'https://api.deepseek.com/v1/', model: 'deepseek-chat', api_key: '********' },
+        },
+        tasks: { translate: { mode: 'cloud', primary: 'openai', fallback: null } },
+      },
+    });
+    const onsave = vi.fn();
+    render(CloudTextConfigDialog, {
+      props: { open: true, initial: textDraft(view), view, services: services(), onsave, onclose: vi.fn() },
+    });
+    const select = screen.getByTestId('set-translate-on-fail-select') as HTMLSelectElement;
+    // 没配本机模型：不给「改用本机模型」。
+    expect([...select.options].map((o) => o.value)).toEqual(['system', 'none']);
+    await fireEvent.change(select, { target: { value: 'none' } });
+
+    await fireEvent.click(screen.getByTestId('set-lang-preset-qwen'));
+    await fireEvent.input(screen.getByTestId('set-lang-key-input'), { target: { value: 'test-key' } });
+    await fireEvent.click(screen.getByTestId('set-lang-dialog-text-save'));
+    expect(onsave).toHaveBeenLastCalledWith(expect.objectContaining({ providerId: 'aliyun', sysmtFallback: false }));
+
+    await fireEvent.click(screen.getByTestId('set-lang-preset-deepseek'));
+    await fireEvent.click(screen.getByTestId('set-lang-dialog-text-save'));
+    expect(onsave).toHaveBeenLastCalledWith(expect.objectContaining({ providerId: 'openai', hasKey: true, apiKey: '' }));
   });
 
   it('locked=true 时禁用测试连接；听音探测抛异常时显示失败提示不置空；S2S 选自定义区域保留状态', async () => {

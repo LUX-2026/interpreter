@@ -438,7 +438,7 @@
       <span class="text-small" style="color: var(--ink-2)">{t('settings.cloud.key.desc')}</span>
     {:else}
       <SelectField
-        class="w-32"
+        class="w-44"
         aria-label={t('settings.cloud.auth')}
         data-testid="set-s2s-auth-select"
         value={gemini.auth}

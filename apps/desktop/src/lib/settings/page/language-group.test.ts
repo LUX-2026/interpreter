@@ -193,7 +193,7 @@ describe('票 15 P2-7：同一配置快照 → 前端显示值 == 配置真值',
     expect(method('listen', '云端音到音')).toHaveAttribute('aria-checked', 'true');
     expect(method('speak', '云端模型')).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByTestId('set-lang-method-listen-mechanism')).toHaveTextContent('云端音到音直译');
-    expect(screen.getByTestId('set-lang-method-speak-mechanism')).toHaveTextContent('优先云端听音+翻译');
+    expect(screen.getByTestId('set-lang-method-speak-mechanism')).toHaveTextContent('云端识别+翻译');
     // 首页同一真值：主后端已存 Key → 现在用：云端 DeepSeek。
     expect(nowUsingLine(view)).toBe('现在用：云端 DeepSeek');
   });

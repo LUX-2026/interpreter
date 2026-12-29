@@ -201,9 +201,9 @@ describe('设备文案与声音下拉 + 高级折叠区', () => {
     const adv = screen.getByTestId('set-more-devices-advanced');
     expect(adv.tagName).toBe('DETAILS');
     expect(adv).toHaveTextContent('收音处理');
-    expect(within(adv).getByTestId('set-subtitle-trim-mic')).toHaveTextContent('去掉自己的麦克风声道');
+    expect(within(adv).getByTestId('set-subtitle-trim-mic')).toHaveTextContent('从会议声音里去掉我的麦克风');
     const aecRow = within(adv).getByTestId('set-subtitle-aec');
-    expect(aecRow).toHaveTextContent('房间麦克风回声消除');
+    expect(aecRow).toHaveTextContent('外放时消除回声');
     expect(within(adv).queryByTestId('set-more-perf')).toBeNull();
     expect(within(screen.getByTestId('set-adv-perf-group')).getByTestId('set-more-perf')).toBeInTheDocument();
 

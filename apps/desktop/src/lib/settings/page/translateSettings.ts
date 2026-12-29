@@ -227,7 +227,8 @@ export function textDraft(view: ConfigView | null | undefined): TextConfigDraft 
     asrModel: form?.asrModel ?? '',
     hasKey: form?.hasKey ?? false,
     apiKey: '',
-    failure: failureStrategyOf(view),
+    // 「云端模型」就是云端为主：旧的“本机为主”组合在这里按云端为主呈现，保存后归一。
+    failure: failureStrategyOf(view) === 'single' ? 'single' : 'cloud_primary',
     sysmtFallback: getPath(view, 'llm.fallback.system_mt') !== false,
     speakCloudAsr: getPath(view, 'speak.cloud_asr') !== false && rawAsrMode !== 'off',
   };
