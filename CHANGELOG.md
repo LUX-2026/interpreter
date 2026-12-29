@@ -4,6 +4,10 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-28
+
+Added OpenAI-compatible Cloud Model speech ASR / 1-Hop direct audio translation (`llm_audio_test` IPC, presets, local fallback) and C2/C3 disclosure alignment; fixed Cloud S2S deadlock, silence gate, overlay smoothness, home diagnostics, quick panel switches, settings dialogs/IA, and synced `tts_fixed` (Kokoro) manifest checksum.
+
 ## [0.0.2] - 2026-12-23
 
 - Raised minimum supported macOS version to macOS 26.0+ (System Translation / Xcode 26 SDK).
@@ -19,8 +23,6 @@ First downloadable release. Universal minimal and recommended DMGs for macOS 15+
 ## [1.0.0] - 2026-12-04
 
 First public release.
-
-### Added
 
 - 旁听与发言：系统声音 → VAD → 本地识别 → 翻译 → 双语字幕，可选朗读；按住说话 / 一直说 / 点击开始结束，本地合成后写入虚拟麦克风，支持确认后发送。
 - 说话人区分、内置多音色 TTS、术语表与常用语；历史记录与增量纪要，译文可修正；设备能力报告与一键体检；原声直通。

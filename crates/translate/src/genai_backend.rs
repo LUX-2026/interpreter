@@ -49,7 +49,7 @@ const LOCAL_PLACEHOLDER_KEY: &str = "local";
 /// 云后端允许跟随的同源重定向跳数上限。
 const CLOUD_MAX_SAME_HOST_REDIRECTS: usize = 3;
 
-/// genai 内部用的 reqwest 客户端（评审 P2 #6）。genai 0.7.1 默认的客户端 = reqwest 默认配置：
+/// genai 内部用的 reqwest 客户端（评审 P2 #6）。genai 0.7.7 默认的客户端 = reqwest 默认配置：
 /// 走系统/环境代理、跟随最多 10 次重定向（读 genai 源码 `client/builder.rs` + `web_config.rs` 确认，`WebConfig`
 /// 只能配超时/头/代理，没有重定向开关，所以改用 `ClientBuilder::with_reqwest` 传入自己的客户端）。
 ///

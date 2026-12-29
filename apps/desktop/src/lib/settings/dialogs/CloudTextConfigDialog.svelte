@@ -351,11 +351,6 @@
     cloudAsrStatus = null;
     audioTestRunning = false;
     audioTestError = null;
-    advOpen =
-      initial.providerId !== 'openai' ||
-      !untrack(() => TEXT_PRESETS.some((p) => p.baseUrl === initial.baseUrl.trim())) ||
-      initial.asrMode !== 'auto' ||
-      initial.asrModel.trim() !== '';
     verifyGen += 1;
     keyState = 'saved';
     keyReason = '';
@@ -389,11 +384,6 @@
     cloudAsrStatus = null;
     audioTestRunning = false;
     audioTestError = null;
-    advOpen =
-      initial.providerId !== 'openai' ||
-      !untrack(() => TEXT_PRESETS.some((p) => p.baseUrl === initial.baseUrl.trim())) ||
-      initial.asrMode !== 'auto' ||
-      initial.asrModel.trim() !== '';
     try {
       const r = await services.testBackend(draft.providerId);
       testResult = r;
@@ -518,6 +508,7 @@
             testResult = null;
             cloudAsrStatus = null;
             audioTestRunning = false;
+            audioTestError = null;
             verifyGen += 1;
             keyState = 'saved';
             keyReason = '';
