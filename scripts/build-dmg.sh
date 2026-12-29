@@ -802,6 +802,12 @@ EOF
     st_fail "最小包资源叠加"
   fi
 
+  # 6. macOS 宿主 / SDK 版本门禁
+  run_subshell_no_dry_run() { ( DRY_RUN=0; "$@" ); }
+  expect_ok "宿主 macOS 26 放行" run_subshell_no_dry_run check_macos_toolchain_versions 26.0 15.5
+  expect_ok "macOS 15 + Xcode 26 SDK 放行" run_subshell_no_dry_run check_macos_toolchain_versions 15.8.3 26.0
+  expect_fail "macOS 15 + SDK 15.5 拦截" run_subshell_no_dry_run check_macos_toolchain_versions 15.8.3 15.5
+
   if [ "$failures" -eq 0 ]; then
     printf 'selftest OK\n'
     return 0
@@ -1001,15 +1007,35 @@ install_built_app() {
 
 # ====================== 预检与主流程 ======================
 
+# 校验宿主系统与 macOS SDK 版本：至少其一 >= 26.0（宿主 < 26 且 SDK >= 26 允许跨版本打包）。
+check_macos_toolchain_versions() {
+  local ver="${1:-0}" sdk_ver="${2:-0}" major sdk_major
+  major="${ver%%.*}"
+  sdk_major="${sdk_ver%%.*}"
+  case "$major" in ''|*[!0-9]*) major=0 ;; esac
+  case "$sdk_major" in ''|*[!0-9]*) sdk_major=0 ;; esac
+  if [ "$major" -ge 26 ]; then
+    return 0
+  fi
+  if [ "$sdk_major" -ge 26 ]; then
+    warn "宿主系统 $ver 低于 26.0，已检测到 macOS SDK ${sdk_ver} (跨版本打包：产物仍要求 macOS 26.0+ 运行)。"
+    return 0
+  fi
+  pre_fail "系统 $ver 且当前 macOS SDK $sdk_ver 均低于 26.0（最低支持版本）。下一步：升级至 macOS 26.0+ 或切换到 Xcode 26 SDK (xcode-select / DEVELOPER_DIR)。"
+}
+
 # 通用预检（两包都跑；只读）。空跑只警告。
 preflight_common() {
   [ "$(uname -s)" = "Darwin" ] || pre_fail "只支持 macOS。"
   if [ "$(uname -s)" = "Darwin" ]; then
     ver="$(sw_vers -productVersion 2>/dev/null || echo 0)"
     major="${ver%%.*}"
-    if [ "${major:-0}" -lt 26 ]; then
-      pre_fail "系统 $ver 低于 26.0（最低支持版本）。"
+    case "$major" in ''|*[!0-9]*) major=0 ;; esac
+    sdk_ver=0
+    if [ "$major" -lt 26 ]; then
+      sdk_ver="$(xcrun --sdk macosx --show-sdk-version 2>/dev/null || echo 0)"
     fi
+    check_macos_toolchain_versions "$ver" "$sdk_ver"
   fi
   for tool in cargo pnpm codesign hdiutil security plutil shasum ditto file find; do
     command -v "$tool" >/dev/null 2>&1 || pre_fail "缺少命令：${tool}。"
