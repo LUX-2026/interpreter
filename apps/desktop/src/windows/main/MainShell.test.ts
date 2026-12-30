@@ -191,6 +191,16 @@ describe('旧页回退（F-09：不被占位顶掉）', () => {
     expect(screen.getByTestId('home-page')).toBeTruthy();
   });
 
+  it('旧深链 #/settings/advanced/memory 打开「纪要与记录」分组', async () => {
+    await mount();
+    location.hash = '#/settings/advanced/memory';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await waitFor(() => expect(page()).toBe('settings?section=minutes'));
+    const group = (await screen.findByTestId('settings-group-minutes')) as HTMLDetailsElement;
+    await waitFor(() => expect(group.open).toBe(true));
+    expect(screen.getByTestId('set-adv-memory-minutes-interval')).toBeTruthy();
+  });
+
   it('D3：深链 #/settings?section=link-cloud 直接打开云端音到音弹框（不再打开高级设置弹窗）', async () => {
     await mount();
     location.hash = '#/settings?section=link-cloud';

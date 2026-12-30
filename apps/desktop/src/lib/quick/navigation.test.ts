@@ -117,7 +117,11 @@ describe('主窗口路由解析（07 §C-19 / G21）', () => {
 
   it('旧高级分区：云端 / 本机 / 热键 / 字幕外观各有归一处；体检 / 模型等回设备状态', () => {
     expect(parseRoute('settings/adv/cloud')).toEqual(R('settings', { section: 'link-cloud' }));
-    expect(parseRoute('settings/adv/memory')).toEqual(R('settings', { section: 'language' }));
+    expect(parseRoute('settings/adv/memory')).toEqual(R('settings', { section: 'minutes' }));
+    expect(parseRoute('settings/advanced/memory')).toEqual(R('settings', { section: 'minutes' }));
+    for (const id of ['more', 'language', 'subtitle', 'speak', 'minutes', 'content', 'models', 'data', 'help']) {
+      expect(parseRoute(`settings?section=${id}`)).toEqual(R('settings', { section: id }));
+    }
     expect(parseRoute('settings/adv/auto')).toEqual(R('settings', { modal: 'adv', tab: 'adv', section: 'local' }));
     expect(parseRoute('settings/adv/hotkeys')).toEqual(R('settings', { modal: 'keys' }));
     expect(parseRoute('settings/adv/look')).toEqual(R('settings', { section: 'subtitle' }));

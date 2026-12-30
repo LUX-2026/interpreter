@@ -41,7 +41,21 @@ export interface MainRoute {
 
 const isAdvSection = (s: string): s is AdvSection => (ADV_SECTIONS as readonly string[]).includes(s);
 const isAdvPage = (s: string): boolean => s === 'adv' || s === 'advanced';
-const PAGE_SECTIONS = new Set(['more', 'lang-pack', 'link-text', 'link-cloud', 'language', 'subtitle']);
+/** 设置页分组锚点（`sec-<id>`）加上打开弹框的几个落点。 */
+const PAGE_SECTIONS = new Set([
+  'more',
+  'language',
+  'subtitle',
+  'speak',
+  'minutes',
+  'content',
+  'models',
+  'data',
+  'help',
+  'lang-pack',
+  'link-text',
+  'link-cloud',
+]);
 
 const route = (page: MainPageId, over: Partial<MainRoute> = {}): MainRoute => ({
   page,
@@ -70,7 +84,7 @@ function legacyAdvTarget(section: string, focus: string | null = null): MainRout
     case 'speakers':
       return route('settings', { section: 'subtitle', focus });
     case 'memory':
-      return route('settings', { section: 'language', focus });
+      return route('settings', { section: 'minutes', focus });
     case 'link-cloud':
     case 'cloud':
       return route('settings', { section: 'link-cloud', focus });
