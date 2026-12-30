@@ -605,16 +605,16 @@ pub(crate) fn set_patch_with_hotkey_preflight(
         .set_patch_checked(&expanded, |old, new| preflight_patch(services, old, new))
 }
 
-/// 同上，但只在场次代号仍是 `meeting` 时写（过期返回 `None`）。
-pub(crate) fn set_patch_if_meeting(
+/// 同上，调用方已持写入排队锁。
+pub(crate) fn set_patch_held_with_hotkey_preflight(
     services: &crate::composition::Services,
-    meeting: u64,
+    exclusive: &mut std::sync::MutexGuard<'_, ()>,
     patch: &Value,
-) -> Result<Option<Config>, AppError> {
+) -> Result<Config, AppError> {
     let expanded = expand_vad_user_presets(patch);
     services
         .config
-        .set_patch_if_meeting(meeting, &expanded, |old, new| {
+        .set_patch_held(exclusive, &expanded, |old, new| {
             preflight_patch(services, old, new)
         })
 }

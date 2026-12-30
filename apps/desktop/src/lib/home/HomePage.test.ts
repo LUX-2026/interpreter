@@ -323,7 +323,11 @@ describe('结束本场的重试只认原来那一场', () => {
   it('回执挂着时开了新的一场：重试不停它，并说明原因', async () => {
     const meetings = fakeMeetings();
     vi.mocked(invoke).mockImplementation(async (cmd, args) =>
-      cmd === 'meeting_end' ? meetings.end((args as { retry: number | null }).retry) : null,
+      cmd === 'meeting_end'
+        ? meetings.end()
+        : cmd === 'meeting_end_retry'
+          ? meetings.retry((args as { recordId: number | null }).recordId)
+          : null,
     );
     const s = await setup({ tray: tray({ record_on: true }), config: structuredClone(BASE_CONFIG) });
     await fireEvent.click(screen.getByTestId('meeting-end'));
@@ -331,8 +335,9 @@ describe('结束本场的重试只认原来那一场', () => {
     await waitFor(() => expect(screen.getByTestId('meeting-retry')).toBeInTheDocument());
     meetings.startNext();
     await fireEvent.click(screen.getByTestId('meeting-retry'));
-    await waitFor(() => expect(screen.getByTestId('meeting-receipt')).toHaveTextContent('又开始了新的一场'));
+    await waitFor(() => expect(screen.getByTestId('meeting-receipt')).toHaveTextContent('这里不会停它们'));
     expect(meetings.recording()).toBe(2);
+    expect(meetings.ends()).toBe(1);
     expect(screen.queryByTestId('meeting-retry')).toBeNull();
     expect(screen.getByTestId('meeting-open-record')).toBeInTheDocument();
     s.detach();

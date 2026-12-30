@@ -45,19 +45,15 @@ export function receiptLines(r: MeetingEndReceiptDto): ReceiptLine[] {
   return lines.filter((l): l is ReceiptLine => l !== null);
 }
 
-/** 重试回执只更新没完成的步骤：上一次已经做成的一行（含记录 id）保留。 */
+/** 重试只回答它做过的部分：其余各行（含没停掉的）保留上一次的事实。 */
 export function mergeReceipt(prev: MeetingEndReceiptDto, next: MeetingEndReceiptDto): MeetingEndReceiptDto {
-  // 已经是新的一场：旧回执只留事实，“还没停完”不再代表现在。
-  if (next.superseded) {
-    return { ...prev, capture: prev.capture === 'pending' ? 'skipped' : prev.capture, superseded: true };
-  }
-  const keep = (a: MeetingStep, b: MeetingStep): MeetingStep => (a === 'done' && b === 'skipped' ? 'done' : b);
-  const saved = prev.record === 'done' && next.record === 'skipped';
+  // 又有收听翻译在跑时，上一次的“还没停完”已经说不准了。
+  const stale = next.superseded && prev.capture === 'pending';
   return {
     ...next,
-    share: keep(prev.share, next.share),
-    capture: keep(prev.capture, next.capture),
-    ...(saved
+    share: next.share === 'skipped' ? prev.share : next.share,
+    capture: next.capture === 'skipped' ? (stale ? 'skipped' : prev.capture) : next.capture,
+    ...(next.record === 'skipped'
       ? { record: prev.record, record_id: prev.record_id, count: prev.count, duration_s: prev.duration_s }
       : {}),
   };

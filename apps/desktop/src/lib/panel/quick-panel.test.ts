@@ -69,6 +69,7 @@ vi.mock('$lib/bindings', async (importOriginal) => {
         ],
       })),
       meetingEnd: vi.fn(),
+      meetingEndRetry: vi.fn(),
       modelsSetPreference: vi.fn(async () => ({ status: 'ok', data: [] })),
       modelsDownload: vi.fn(async () => ({ status: 'ok', data: [] })),
       modelsCancel: vi.fn(async () => ({ status: 'ok', data: null })),
@@ -1498,15 +1499,17 @@ describe('B3-1 回归修复', () => {
 describe('面板里结束本场的重试', () => {
   it('回执挂着时开了新的一场：重试不停它', async () => {
     const meetings = fakeMeetings();
-    vi.mocked(commands.meetingEnd).mockImplementation(async (retry) => ({ status: 'ok', data: meetings.end(retry) }));
+    vi.mocked(commands.meetingEnd).mockImplementation(async () => ({ status: 'ok', data: meetings.end() }));
+    vi.mocked(commands.meetingEndRetry).mockImplementation(async (id) => ({ status: 'ok', data: meetings.retry(id) }));
     render(PanelBody, props({ speakMode: 'hold' }));
     await fireEvent.click(screen.getByTestId('meeting-end'));
     await fireEvent.click(screen.getByTestId('meeting-end-confirm'));
     await waitFor(() => expect(screen.getByTestId('meeting-retry')).toBeInTheDocument());
     meetings.startNext();
     await fireEvent.click(screen.getByTestId('meeting-retry'));
-    await waitFor(() => expect(screen.getByTestId('meeting-receipt')).toHaveTextContent('又开始了新的一场'));
+    await waitFor(() => expect(screen.getByTestId('meeting-receipt')).toHaveTextContent('这里不会停它们'));
     expect(meetings.recording()).toBe(2);
+    expect(meetings.ends()).toBe(1);
     expect(screen.queryByTestId('meeting-retry')).toBeNull();
   });
 });

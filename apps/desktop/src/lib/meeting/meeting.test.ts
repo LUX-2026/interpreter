@@ -17,7 +17,6 @@ const receipt = (over: Partial<MeetingEndReceiptDto> = {}): MeetingEndReceiptDto
   duration_s: 300,
   capture: 'done',
   original_voice: false,
-  meeting: 1,
   superseded: false,
   ...over,
 });
@@ -42,7 +41,7 @@ describe('结束本场回执', () => {
   it('部分失败逐项标出', () => {
     const lines = receiptLines(receipt({ record: 'failed', count: null, share: 'failed' }));
     expect(lines.filter((l) => l.failed).map((l) => l.text)).toEqual([
-      '字幕分享没有停掉',
+      '字幕分享没有停掉，请用分享开关关掉',
       '记录没有保存上',
     ]);
   });
@@ -55,9 +54,10 @@ describe('结束本场回执', () => {
 describe('MeetingEnd', () => {
   function mount(results: MeetingEndReceiptDto[], active = true) {
     const end = vi.fn(async () => results.shift()!);
+    const retry = vi.fn<(id: number | null) => Promise<MeetingEndReceiptDto>>(async () => results.shift()!);
     const onOpenRecord = vi.fn();
-    render(MeetingEnd, { active, onOpenRecord, api: { end } });
-    return { end, onOpenRecord };
+    render(MeetingEnd, { active, onOpenRecord, api: { end, retry } });
+    return { end, retry, onOpenRecord };
   }
 
   it('要先确认；取消不调用后端', async () => {
@@ -77,21 +77,22 @@ describe('MeetingEnd', () => {
   });
 
   it('记录没保存上：给重试，不给「查看」', async () => {
-    const { end } = mount([receipt({ record: 'failed', count: null }), receipt()]);
+    const { end, retry } = mount([receipt({ record: 'failed', count: null }), receipt()]);
     await fireEvent.click(screen.getByTestId('meeting-end'));
     await fireEvent.click(screen.getByTestId('meeting-end-confirm'));
     await waitFor(() => expect(screen.getByTestId('meeting-retry')).toBeInTheDocument());
     expect(screen.queryByTestId('meeting-open-record')).toBeNull();
     await fireEvent.click(screen.getByTestId('meeting-retry'));
     await waitFor(() => expect(screen.getByTestId('meeting-open-record')).toBeInTheDocument());
-    expect(end).toHaveBeenCalledTimes(2);
+    expect(end).toHaveBeenCalledTimes(1);
+    expect(retry).toHaveBeenCalledWith(7);
   });
 
   it('命令本身失败：一行白话，不出现成功回执', async () => {
     render(MeetingEnd, {
       active: true,
       onOpenRecord: vi.fn(),
-      api: { end: async () => Promise.reject(new Error('boom')) },
+      api: { end: async () => Promise.reject(new Error('boom')), retry: async () => Promise.reject(new Error('boom')) },
     });
     await fireEvent.click(screen.getByTestId('meeting-end'));
     await fireEvent.click(screen.getByTestId('meeting-end-confirm'));
@@ -113,21 +114,31 @@ describe('结束本场：停止中与重试', () => {
     expect(lines.map((l) => l.text).join()).not.toContain('已停止收听和翻译');
   });
 
-  it('重试只改没完成的步骤，已保存的记录行与「查看这一场」还在', async () => {
+  it('重试只改它做过的部分：已保存的记录行与「查看这一场」还在，没停掉的照实留着', async () => {
     const results = [
-      receipt({ share: 'failed' }),
-      receipt({ share: 'done', record: 'skipped', record_id: null, count: null, duration_s: null, capture: 'skipped' }),
+      receipt({ share: 'failed', capture: 'pending' }),
+      receipt({ share: 'skipped', record: 'skipped', record_id: null, count: null, duration_s: null, capture: 'done' }),
     ];
     const onOpenRecord = vi.fn();
-    render(MeetingEnd, { active: true, onOpenRecord, api: { end: async () => results.shift()! } });
+    render(MeetingEnd, { active: true, onOpenRecord, api: { end: async () => results.shift()!, retry: async () => results.shift()! } });
     await fireEvent.click(screen.getByTestId('meeting-end'));
     await fireEvent.click(screen.getByTestId('meeting-end-confirm'));
     await fireEvent.click(await screen.findByTestId('meeting-retry'));
-    await waitFor(() => expect(screen.getByTestId('meeting-receipt')).toHaveTextContent('字幕分享已停止'));
+    await waitFor(() => expect(screen.getByTestId('meeting-receipt')).toHaveTextContent('已停止收听和翻译'));
     const shown = screen.getByTestId('meeting-receipt');
     expect(shown).toHaveTextContent('记录已保存 12 句 · 5 分钟');
-    expect(shown).toHaveTextContent('已停止收听和翻译');
+    expect(shown).toHaveTextContent('字幕分享没有停掉');
+    expect(screen.queryByTestId('meeting-retry')).toBeNull();
     await fireEvent.click(screen.getByTestId('meeting-open-record'));
     expect(onOpenRecord).toHaveBeenCalledWith(7);
+  });
+
+  it('只有分享或收听没停掉时不给重试，指到对应开关', async () => {
+    const end = async () => receipt({ share: 'failed', capture: 'failed' });
+    render(MeetingEnd, { active: true, onOpenRecord: vi.fn(), api: { end, retry: end } });
+    await fireEvent.click(screen.getByTestId('meeting-end'));
+    await fireEvent.click(screen.getByTestId('meeting-end-confirm'));
+    expect(await screen.findByTestId('meeting-receipt')).toHaveTextContent('请用停止按钮关掉');
+    expect(screen.queryByTestId('meeting-retry')).toBeNull();
   });
 });

@@ -319,9 +319,9 @@ async fn e2e_wiring_speak_only_works_with_system_audio_denied() {
     assert!(r.wait(r.speak_phase(PhaseDto::Idle)).await);
     assert_eq!(r.mock.capture.start_count(), 0, "系统声音一次都不开");
     // 允许丢弃：第一次回执可能还在停设备，下面等到停完为止。
-    let _ = r.root.state.meeting_end(None);
+    let _ = r.root.state.meeting_end();
     assert!(
-        wait_until(8, || r.root.state.meeting_end(None).receipt.capture
+        wait_until(8, || r.root.state.meeting_end().receipt.capture
             == ptt_app::ipc_meeting::MeetingStep::Skipped)
         .await
     );
@@ -336,7 +336,7 @@ async fn e2e_wiring_meeting_end_waits_for_speak_to_take_the_run_off() {
     r.root.state.session_start().unwrap();
     assert!(r.mock.hotkey.press(HK_HOLD, 0));
     // 允许丢弃：回执另有用例覆盖，这里只看发言链有没有记上、有没有消掉。
-    let _ = r.root.state.meeting_end(None);
+    let _ = r.root.state.meeting_end();
     assert!(r.root.state.services().speak_run.pending());
     r.mock.hotkey.release(HK_HOLD, 0);
     assert!(wait_until(8, || !r.root.state.services().speak_run.pending()).await);

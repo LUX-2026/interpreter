@@ -5,9 +5,11 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, State};
 
+use ptt_core::Config;
 use ptt_runtime::pipeline::CaptureStatus;
 
 use crate::ipc::{emit_applied, AppState, Applied, Res};
+use crate::ipc_events::RecordSetResultDto;
 
 /// 一步的结果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -35,9 +37,7 @@ pub struct MeetingEndReceiptDto {
     pub capture: MeetingStep,
     /// 原声直通此刻仍在送出：结束本场后会议软件仍能经同传箱麦克风听到用户。
     pub original_voice: bool,
-    /// 这一场的代号；重试时原样带回。
-    pub meeting: u64,
-    /// 之后又开始了新的记录、分享或收听翻译：没做的步骤不再做，也不能重试。
+    /// 现在还有记录、分享或收听翻译在进行，回执之外的这些没有停、重试也不会停。
     pub superseded: bool,
 }
 
@@ -50,153 +50,152 @@ pub struct MeetingEnd {
 }
 
 impl AppState {
-    /// 结束本场。可重复调用：已完成的步骤记为 `skipped`。
-    /// `retry` 带上次回执的 `meeting`：那之后开过新的一场就什么都不动。
-    pub fn meeting_end(&self, retry: Option<u64>) -> MeetingEnd {
-        let (claim, now) = self.meeting_identity();
-        self.pause_point("meeting.identified");
-        let meeting = retry.unwrap_or(now);
-        self.meeting_end_claimed(claim, meeting)
-    }
-
-    pub(crate) fn meeting_end_claimed(
-        &self,
-        claim: crate::ipc::RecordClaim,
-        meeting: u64,
-    ) -> MeetingEnd {
+    /// 结束本场。认领记录和停分享、停收听翻译是同一个临界区里的一次写入：
+    /// 之后开始的任何东西都写在它后面，不会被它停掉。记录随后按认领的 id 收尾。
+    pub fn meeting_end(&self) -> MeetingEnd {
         let mut applied = self.dispatch_none();
+        let (claim, before, written) = {
+            let mut exclusive = self.services().config.exclusive();
+            let claim = self.record_claim();
+            self.forget_stopped_record();
+            self.pause_point("meeting.claimed");
+            let before = self.services().config.get();
+            let written = stop_patch(&before).map(|patch| {
+                crate::ipc_settings::set_patch_held_with_hotkey_preflight(
+                    self.services(),
+                    &mut exclusive,
+                    &patch,
+                )
+            });
+            (claim, before, written)
+        };
+        self.pause_point("meeting.stopped");
+
+        let (sharing, running) = (sharing_on(&before), run_on(&before));
         let mut keys = Vec::new();
-
-        if self.superseded(meeting) {
-            return MeetingEnd {
-                receipt: MeetingEndReceiptDto {
-                    share: MeetingStep::Skipped,
-                    record: MeetingStep::Skipped,
-                    record_id: None,
-                    count: None,
-                    duration_s: None,
-                    capture: MeetingStep::Skipped,
-                    original_voice: false,
-                    meeting,
-                    superseded: true,
-                },
-                applied,
-                keys,
-            };
-        }
-
-        {
-            let now = self.services().config.meeting_clock();
-            if *now == meeting {
-                self.forget_stopped_record();
-            }
-        }
-
-        self.pause_point("meeting.share");
-        let share = if self
-            .services()
-            .config
-            .get()
-            .get_bool(ptt_core::cfg_keys::LAN_CAPTIONS_ENABLED)
-            .unwrap_or(false)
-        {
-            match self.write_for_meeting(
-                meeting,
-                &serde_json::json!({"lan_captions": {"enabled": false}}),
-            ) {
-                Ok(Some((a, k))) => {
-                    merge(&mut applied, a);
-                    keys.extend(k);
+        let failed = match written {
+            Some(Ok(after)) => {
+                keys = crate::composition::config_svc::changed_keys(
+                    before.as_value(),
+                    after.as_value(),
+                );
+                merge(&mut applied, self.config_changed(keys.clone()));
+                if sharing {
                     merge(&mut applied, self.lan_captions_apply());
-                    MeetingStep::Done
                 }
-                Ok(None) => MeetingStep::Skipped,
-                Err(e) => {
-                    tracing::warn!(target: "ptt::app", code = ?e.code, "meeting_end: cannot stop sharing");
-                    MeetingStep::Failed
-                }
+                false
             }
-        } else {
-            MeetingStep::Skipped
+            Some(Err(e)) => {
+                tracing::warn!(target: "ptt::app", code = ?e.code, "meeting_end: cannot stop sharing and capture");
+                true
+            }
+            None => false,
+        };
+        let stopped = |was_on: bool| match (was_on, failed) {
+            (false, _) => MeetingStep::Skipped,
+            (true, false) => MeetingStep::Done,
+            (true, true) => MeetingStep::Failed,
         };
 
-        // 回执只说认下的那一场：期间别处停了它又开了新场，新场不动。
-        let (mut record_id, mut count, mut duration_s) = (claim.target, None, None);
-        let record = match claim.target {
-            None => MeetingStep::Skipped,
-            Some(_) => {
-                let (a, result) = self.finish_claimed(claim);
-                merge(&mut applied, a);
-                match result {
-                    Ok(r) if r.record_id.is_some() => {
-                        (record_id, count, duration_s) = (r.record_id, r.count, r.duration_s);
-                        MeetingStep::Done
-                    }
-                    Ok(_) => {
-                        record_id = None;
-                        MeetingStep::Skipped
-                    }
-                    Err(e) => {
-                        tracing::warn!(target: "ptt::app", code = ?e.code, "meeting_end: cannot save record");
-                        MeetingStep::Failed
-                    }
-                }
-            }
-        };
+        let (target, result) = self.finish_meeting_record(claim);
+        merge(&mut applied, result.0);
+        let (record, record_id, count, duration_s) = record_step(target, result.1);
 
-        // 以下每一步都在场次锁里比对代号再写：期间开了新场就写不进去。
-        self.pause_point("meeting.override");
-        // 本场的临时偏好到此为止，下一场回到长期默认值。
-        match self.clear_meeting_overrides_of(meeting) {
-            Ok(Some((a, k))) => {
-                merge(&mut applied, a);
-                keys.extend(k);
-            }
-            Ok(None) => {}
-            Err(e) => {
-                tracing::warn!(target: "ptt::app", code = ?e.code, "meeting_end: cannot reset meeting overrides");
-            }
-        }
-        self.pause_point("meeting.run");
-        let step = match self.stop_run_of(meeting) {
-            Ok(None) => MeetingStep::Skipped,
-            Ok(Some((a, k))) => {
-                merge(&mut applied, a);
-                keys.extend(k);
-                MeetingStep::Done
-            }
-            Err(e) => {
-                tracing::warn!(target: "ptt::app", code = ?e.code, "meeting_end: cannot stop capture");
-                MeetingStep::Failed
-            }
+        // 停采集是异步的：没停完不说停了。之后又开了收听，设备状态归它，不拿来评判本场。
+        let now = self.services().config.get();
+        let restarted = !failed && run_on(&now);
+        let capture = match stopped(running) {
+            MeetingStep::Failed => MeetingStep::Failed,
+            _ if restarted => MeetingStep::Skipped,
+            step => settled(step, self.capture_status()),
         };
-        // 停采集是异步的：没停完不说停了。开了新场之后设备状态归新场，不再拿来评判本场。
-        let capture = if !self.superseded(meeting) {
-            settled(step, self.capture_status())
-        } else if step == MeetingStep::Failed {
-            step
-        } else {
-            MeetingStep::Skipped
-        };
+        let other_record = self.open_record_id().is_some_and(|id| Some(id) != target);
 
         MeetingEnd {
             receipt: MeetingEndReceiptDto {
-                share,
+                share: stopped(sharing),
                 record,
                 record_id,
                 count,
                 duration_s,
                 capture,
-                original_voice: matches!(
-                    self.passthrough_state(),
-                    crate::speak::passthrough::PassState::Passing
-                ),
-                meeting,
-                superseded: self.superseded(meeting),
+                original_voice: self.original_voice(),
+                superseded: restarted || other_record || (!failed && sharing_on(&now)),
             },
             applied,
             keys,
         }
+    }
+
+    /// 重试一张回执：只把那张回执里的记录存下，并如实读一遍采集状态。
+    ///
+    /// 不写任何停止项、不起停服务：停分享、停收听翻译没做成时由用户用对应开关，
+    /// 因此迟到的重试不可能停掉后来开始的东西。
+    pub fn meeting_end_retry(&self, record_id: Option<u64>) -> MeetingEnd {
+        let mut applied = self.dispatch_none();
+        let (record, record_id, count, duration_s) = match record_id {
+            None => (MeetingStep::Skipped, None, None, None),
+            Some(id) => {
+                let (a, result) = self.retry_record(id);
+                merge(&mut applied, a);
+                record_step(Some(id), result)
+            }
+        };
+        let now = self.services().config.get();
+        let other_record = self
+            .open_record_id()
+            .is_some_and(|id| Some(id) != record_id);
+        let superseded = run_on(&now) || sharing_on(&now) || other_record;
+        let capture = if run_on(&now) {
+            MeetingStep::Skipped
+        } else {
+            settled(MeetingStep::Done, self.capture_status())
+        };
+        MeetingEnd {
+            receipt: MeetingEndReceiptDto {
+                share: MeetingStep::Skipped,
+                record,
+                record_id,
+                count,
+                duration_s,
+                capture,
+                original_voice: self.original_voice(),
+                superseded,
+            },
+            applied,
+            keys: Vec::new(),
+        }
+    }
+
+    fn finish_meeting_record(
+        &self,
+        claim: crate::ipc::RecordClaim,
+    ) -> (
+        Option<u64>,
+        (Applied, Result<RecordSetResultDto, ptt_core::AppError>),
+    ) {
+        let target = claim.target();
+        // 没有记录可收尾就不去排记录归属：它可能正被排队中的下一场占着。
+        let result = if target.is_none() {
+            (
+                self.dispatch_none(),
+                Ok(RecordSetResultDto {
+                    record_id: None,
+                    count: None,
+                    duration_s: None,
+                }),
+            )
+        } else {
+            self.finish_claimed(claim)
+        };
+        (target, result)
+    }
+
+    fn original_voice(&self) -> bool {
+        matches!(
+            self.passthrough_state(),
+            crate::speak::passthrough::PassState::Passing
+        )
     }
 
     /// 采集设备此刻的收尾状态。
@@ -210,63 +209,67 @@ impl AppState {
         }
     }
 
-    /// 启动时清掉上次留下的本场覆盖（此时没有别的开场可言）。
+    /// 启动时清掉上次留下的本场覆盖；没有覆盖 → `None`。
     pub(crate) fn clear_meeting_overrides(
         &self,
     ) -> Result<Option<(Applied, Vec<String>)>, ptt_core::AppError> {
-        self.clear_meeting_overrides_of(self.meeting_epoch())
-    }
-
-    /// 场次仍是 `meeting` 时写入并广播给链路；过期返回 `None`，什么都不改。
-    fn write_for_meeting(
-        &self,
-        meeting: u64,
-        patch: &serde_json::Value,
-    ) -> Result<Option<(Applied, Vec<String>)>, ptt_core::AppError> {
         let old = self.services().config.get();
-        let Some(new) = crate::ipc_settings::set_patch_if_meeting(self.services(), meeting, patch)?
-        else {
-            return Ok(None);
-        };
-        let keys = crate::composition::config_svc::changed_keys(old.as_value(), new.as_value());
-        Ok(Some((self.config_changed(keys.clone()), keys)))
-    }
-
-    /// 清掉只对本场有效的覆盖；没有覆盖 → `None`。
-    fn clear_meeting_overrides_of(
-        &self,
-        meeting: u64,
-    ) -> Result<Option<(Applied, Vec<String>)>, ptt_core::AppError> {
-        if self
-            .services()
-            .config
-            .get()
+        if old
             .get_bool(ptt_core::cfg_keys::SPEAK_CONFIRM_MEETING)
             .is_none()
         {
             return Ok(None);
         }
-        self.write_for_meeting(
-            meeting,
+        let new = crate::ipc_settings::set_patch_with_hotkey_preflight(
+            self.services(),
             &serde_json::json!({"speak": {"confirm_meeting": null}}),
-        )
+        )?;
+        let keys = crate::composition::config_svc::changed_keys(old.as_value(), new.as_value());
+        Ok(Some((self.config_changed(keys.clone()), keys)))
     }
+}
 
-    /// 写 `run.enabled=false`；本来就关着 → `None`。
-    fn stop_run_of(
-        &self,
-        meeting: u64,
-    ) -> Result<Option<(Applied, Vec<String>)>, ptt_core::AppError> {
-        if !self
-            .services()
-            .config
-            .get()
-            .get_bool(ptt_core::cfg_keys::RUN_ENABLED)
-            .unwrap_or(true)
-        {
-            return Ok(None);
+fn sharing_on(cfg: &Config) -> bool {
+    cfg.get_bool(ptt_core::cfg_keys::LAN_CAPTIONS_ENABLED)
+        .unwrap_or(false)
+}
+
+fn run_on(cfg: &Config) -> bool {
+    cfg.get_bool(ptt_core::cfg_keys::RUN_ENABLED)
+        .unwrap_or(true)
+}
+
+/// 结束本场要写的停止项（停分享、停收听翻译、清本场偏好）；都本来就停着 → `None`。
+fn stop_patch(cfg: &Config) -> Option<serde_json::Value> {
+    let mut patch = serde_json::Map::new();
+    if sharing_on(cfg) {
+        patch.insert("lan_captions".into(), serde_json::json!({"enabled": false}));
+    }
+    if run_on(cfg) {
+        patch.insert("run".into(), serde_json::json!({"enabled": false}));
+    }
+    if cfg
+        .get_bool(ptt_core::cfg_keys::SPEAK_CONFIRM_MEETING)
+        .is_some()
+    {
+        patch.insert("speak".into(), serde_json::json!({"confirm_meeting": null}));
+    }
+    (!patch.is_empty()).then(|| serde_json::Value::Object(patch))
+}
+
+/// 记录一步的回执。
+fn record_step(
+    target: Option<u64>,
+    result: Result<RecordSetResultDto, ptt_core::AppError>,
+) -> (MeetingStep, Option<u64>, Option<u32>, Option<u32>) {
+    match result {
+        _ if target.is_none() => (MeetingStep::Skipped, None, None, None),
+        Ok(r) if r.record_id.is_some() => (MeetingStep::Done, r.record_id, r.count, r.duration_s),
+        Ok(_) => (MeetingStep::Skipped, None, None, None),
+        Err(e) => {
+            tracing::warn!(target: "ptt::app", code = ?e.code, "meeting_end: cannot save record");
+            (MeetingStep::Failed, target, None, None)
         }
-        self.write_for_meeting(meeting, &serde_json::json!({"run": {"enabled": false}}))
     }
 }
 
@@ -288,16 +291,26 @@ fn merge(into: &mut Applied, more: Applied) {
 /// 结束本场：停分享、保存记录、停采集，返回逐项回执。
 #[tauri::command]
 #[specta::specta]
-pub async fn meeting_end(
+pub async fn meeting_end(app: AppHandle, state: State<'_, AppState>) -> Res<MeetingEndReceiptDto> {
+    Ok(deliver(&app, &state, state.meeting_end()).await)
+}
+
+/// 重试上一张回执里没做成的记录保存，并再确认一次采集状态。
+#[tauri::command]
+#[specta::specta]
+pub async fn meeting_end_retry(
     app: AppHandle,
     state: State<'_, AppState>,
-    retry: Option<u64>,
+    record_id: Option<u64>,
 ) -> Res<MeetingEndReceiptDto> {
-    let end = state.meeting_end(retry);
-    crate::ipc_settings::emit_config_changed(&app, &end.keys);
-    emit_applied(&app, &end.applied);
+    Ok(deliver(&app, &state, state.meeting_end_retry(record_id)).await)
+}
+
+/// 广播这次改动，再给采集一小段时间停干净。
+async fn deliver(app: &AppHandle, state: &AppState, end: MeetingEnd) -> MeetingEndReceiptDto {
+    crate::ipc_settings::emit_config_changed(app, &end.keys);
+    emit_applied(app, &end.applied);
     let mut receipt = end.receipt;
-    // 给采集一小段时间停干净，通常回执里直接是「已停止」。
     for _ in 0..CAPTURE_WAIT_STEPS {
         if receipt.capture != MeetingStep::Pending || state.capture_status() != CaptureStatus::Busy
         {
@@ -305,17 +318,16 @@ pub async fn meeting_end(
         }
         tokio::time::sleep(CAPTURE_WAIT_STEP).await;
     }
-    if state.inner().superseded(receipt.meeting) {
-        // 等设备期间开了新场：此刻的设备状态是新场的。
-        receipt.superseded = true;
-        if receipt.capture == MeetingStep::Pending {
+    if receipt.capture == MeetingStep::Pending {
+        if run_on(&state.services().config.get()) {
+            // 等设备期间又开了收听：此刻的设备状态是它的。
             receipt.capture = MeetingStep::Skipped;
+            receipt.superseded = true;
+        } else {
+            receipt.capture = settled(MeetingStep::Done, state.capture_status());
         }
     }
-    if receipt.capture == MeetingStep::Pending {
-        receipt.capture = settled(MeetingStep::Done, state.capture_status());
-    }
-    Ok(receipt)
+    receipt
 }
 
 const CAPTURE_WAIT_STEP: std::time::Duration = std::time::Duration::from_millis(50);

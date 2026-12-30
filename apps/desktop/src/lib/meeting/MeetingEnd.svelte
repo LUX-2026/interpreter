@@ -3,12 +3,14 @@
   import { unwrap } from '$lib/ipc';
 
   export interface MeetingApi {
-    /** `retry` 带上次回执的场次代号：之后开过新的一场就什么都不动。 */
-    end(retry: number | null): Promise<MeetingEndReceiptDto>;
+    end(): Promise<MeetingEndReceiptDto>;
+    /** 只把回执里那场记录存下、再确认一次采集状态；不停任何东西。 */
+    retry(recordId: number | null): Promise<MeetingEndReceiptDto>;
   }
 
   const tauriMeetingApi: MeetingApi = {
-    end: async (retry) => unwrap(await commands.meetingEnd(retry)),
+    end: async () => unwrap(await commands.meetingEnd()),
+    retry: async (recordId) => unwrap(await commands.meetingEndRetry(recordId)),
   };
 </script>
 
@@ -36,7 +38,8 @@
   let receipt = $state<MeetingEndReceiptDto | null>(null);
 
   const lines = $derived(receipt ? receiptLines(receipt) : []);
-  const retryable = $derived(receipt?.superseded !== true && lines.some((l) => l.failed));
+  // 重试只做两件事：补存记录、再看一眼采集。分享和收听没停掉由用户用开关处理。
+  const retryable = $derived(receipt?.record === 'failed' || receipt?.capture === 'pending');
   const savedId = $derived(
     receipt?.record === 'done' && (receipt.count ?? 0) > 0 ? receipt.record_id : null,
   );
@@ -48,7 +51,9 @@
     confirming = false;
     failed = false;
     try {
-      const next = await api.end(previous?.meeting ?? null);
+      const next = previous
+        ? await api.retry(previous.record === 'failed' ? previous.record_id : null)
+        : await api.end();
       receipt = previous ? mergeReceipt(previous, next) : next;
     } catch {
       receipt = previous;
