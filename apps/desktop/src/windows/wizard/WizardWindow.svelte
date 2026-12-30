@@ -422,6 +422,7 @@
 
   function goStep(n: WizardStepNo) {
     if (step === 4 && n !== 4) { savedVerifySeq++; translateStepRef?.cancelPendingKey(); }
+    nav += 1;
     onCompletion = false;
     step = n;
     if (n > maxReached) maxReached = n;
@@ -442,39 +443,41 @@
   }
   async function enterCompletion() {
     if (onCompletion) return;
+    const at = nav;
     if (tr.choice === 'local') await probeLocalNow();
     await refreshConfig(false);
-    if (!(await persistCompletion(true))) return;
+    if (at !== nav || !(await persistCompletion(true)) || at !== nav) return;
+    nav += 1;
     onCompletion = true;
     notice = null;
     focusTitle();
   }
 
-  // 上一次「下一步」还在保存时的点击丢弃：否则保存回来后会按新的步号再走一步。
-  let advancing = false;
+  // 导航编号：每换一步（含上一步、路由跳转、进完成页）加一。等保存的「下一步」回来时
+  // 号变了就放弃，后点的操作说了算。同一步上保存未回时的重复点击丢弃。
+  let nav = 0;
+  let advancingFrom: number | null = null;
   async function next() {
-    if (!canNext || advancing) return;
-    advancing = true;
-    let held = true;
-    // 只放一次：换步之后的保存还没回来时，新步上的点击可能已经占着它了。
-    const release = () => {
-      if (held) advancing = held = false;
-    };
+    if (!canNext || advancingFrom === nav) return;
+    const at = nav;
+    advancingFrom = at;
     try {
-      await advance(release);
+      await advance(at);
     } finally {
-      release();
+      if (advancingFrom === at) advancingFrom = null;
     }
   }
-  async function advance(release: () => void) {
+  async function advance(at: number) {
     if (step === 3 && !(await (languageStepRef?.commit() ?? Promise.resolve(true)))) return;
+    if (at !== nav) return;
     if (step === 4) {
       savedVerifySeq++;
       if (!(await (translateStepRef?.commit() ?? Promise.resolve(true)))) return;
+      if (at !== nav) return;
       if (!doneSteps.includes('ai')) doneSteps = [...doneSteps, 'ai'];
     }
     if (step === 2 && !doneSteps.includes('perms')) doneSteps = [...doneSteps, 'perms'];
-    if (step < WIZARD_TOTAL_STEPS) { goStep((step + 1) as WizardStepNo); release(); await save(false); }
+    if (step < WIZARD_TOTAL_STEPS) { goStep((step + 1) as WizardStepNo); await save(false); }
     else await enterCompletion();
   }
 

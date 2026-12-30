@@ -2334,6 +2334,50 @@ describe('先选任务（听对方 / 我发言 / 都要）', () => {
     expect(saved.done).toBe(true);
   });
 
+  it('语言步保存途中点「上一步」：保存回来后停在上一步，不再往前', async () => {
+    let release!: () => void;
+    let held = false;
+    const f = fakeServices({
+      loadConfig: vi.fn(async () => ({ lang: { mine: 'zh', peer: 'en', per_sentence: true }, onboarding: { task: 'both' } })),
+      setLanguages: vi.fn(() => (held ? new Promise<void>((r) => (release = r)) : Promise.resolve())),
+    });
+    mount(f.s);
+    await toLanguage();
+    held = true;
+    await fireEvent.click(screen.getByTestId('wizard-next'));
+    await fireEvent.click(screen.getByTestId('wizard-back'));
+    await expectStep('2');
+    release?.();
+    await new Promise((r) => setTimeout(r, 0));
+    await expectStep('2');
+    // 回到第 2 步后「下一步」照常可用。
+    held = false;
+    await fireEvent.click(screen.getByTestId('wizard-next'));
+    await expectStep('3');
+  });
+
+  it('进完成页的保存还没回来时点「上一步」：不再跳到完成页', async () => {
+    let release!: () => void;
+    let held = false;
+    const f = fakeServices({
+      saveProgress: vi.fn(() => (held ? new Promise<void>((r) => (release = r)) : Promise.resolve())),
+    });
+    mount(f.s);
+    await toTranslate();
+    await fireEvent.click(screen.getByTestId('wizard-tr-local'));
+    held = true;
+    await fireEvent.click(screen.getByTestId('wizard-next'));
+    await waitFor(() => expect(release).toBeTypeOf('function'));
+    const finishSave = release;
+    held = false;
+    await fireEvent.click(screen.getByTestId('wizard-back'));
+    await expectStep('3');
+    finishSave();
+    await new Promise((r) => setTimeout(r, 0));
+    await expectStep('3');
+    expect(screen.queryByTestId('wizard-completion')).toBeNull();
+  });
+
   it('只听对方：权限步不出现虚拟麦', async () => {
     const f = fakeServices(withTask('listen'));
     mount(f.s);
