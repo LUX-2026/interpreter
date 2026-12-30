@@ -11,7 +11,7 @@ const schema = JSON.parse(nodeFs.readFileSync(new URL('../../../../../spec/confi
 const sceneRs = nodeFs.readFileSync(new URL('../../../../../crates/core/src/scene.rs', here), 'utf8');
 
 /** 方案白名单 = `Group::keys` 里的字符串字面量。 */
-const whitelist = [...sceneRs.split('pub const fn keys')[1].split('pub fn whitelist')[0].matchAll(/"([a-z_.]+)"/g)].map((m) => m[1]);
+const whitelist = [...sceneRs.split('pub const fn keys')[1]!.split('pub fn whitelist')[0]!.matchAll(/"([a-z_.]+)"/g)].map((m) => m[1]!);
 
 function enumOf(key: string): unknown[] {
   let node: Node | undefined = schema;
