@@ -35,6 +35,10 @@ pub struct MeetingEndReceiptDto {
     pub capture: MeetingStep,
     /// 原声直通此刻仍在送出：结束本场后会议软件仍能经同传箱麦克风听到用户。
     pub original_voice: bool,
+    /// 这一场的代号；重试时原样带回。
+    pub meeting: u64,
+    /// 之后又开始了新的记录、分享或收听翻译：没做的步骤不再做，也不能重试。
+    pub superseded: bool,
 }
 
 /// [`AppState::meeting_end`] 的全部产出。
@@ -47,13 +51,41 @@ pub struct MeetingEnd {
 
 impl AppState {
     /// 结束本场。可重复调用：已完成的步骤记为 `skipped`。
-    pub fn meeting_end(&self) -> MeetingEnd {
-        self.meeting_end_claimed(self.record_claim())
+    /// `retry` 带上次回执的 `meeting`：那之后开过新的一场就什么都不动。
+    pub fn meeting_end(&self, retry: Option<u64>) -> MeetingEnd {
+        // 先认领记录、再认场次：认领之前开始的新场一定能被场次代号看出来。
+        let claim = self.record_claim();
+        let meeting = retry.unwrap_or_else(|| self.meeting_epoch());
+        self.meeting_end_claimed(claim, meeting)
     }
 
-    pub(crate) fn meeting_end_claimed(&self, claim: crate::ipc::RecordClaim) -> MeetingEnd {
+    pub(crate) fn meeting_end_claimed(
+        &self,
+        claim: crate::ipc::RecordClaim,
+        meeting: u64,
+    ) -> MeetingEnd {
         let mut applied = self.dispatch_none();
         let mut keys = Vec::new();
+
+        if self.superseded(meeting) {
+            return MeetingEnd {
+                receipt: MeetingEndReceiptDto {
+                    share: MeetingStep::Skipped,
+                    record: MeetingStep::Skipped,
+                    record_id: None,
+                    count: None,
+                    duration_s: None,
+                    capture: MeetingStep::Skipped,
+                    original_voice: false,
+                    meeting,
+                    superseded: true,
+                },
+                applied,
+                keys,
+            };
+        }
+
+        self.forget_stopped_record();
 
         let share = if self
             .services()
@@ -101,33 +133,36 @@ impl AppState {
             }
         };
 
-        // 本场的临时偏好到此为止，下一场回到长期默认值。
-        match self.clear_meeting_overrides() {
-            Ok(Some((a, k))) => {
-                merge(&mut applied, a);
-                keys.extend(k);
+        // 写库要时间：这期间开了新场，采集和本场偏好就归新场了。
+        let capture = if self.superseded(meeting) {
+            MeetingStep::Skipped
+        } else {
+            // 本场的临时偏好到此为止，下一场回到长期默认值。
+            match self.clear_meeting_overrides() {
+                Ok(Some((a, k))) => {
+                    merge(&mut applied, a);
+                    keys.extend(k);
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    tracing::warn!(target: "ptt::app", code = ?e.code, "meeting_end: cannot reset meeting overrides");
+                }
             }
-            Ok(None) => {}
-            Err(e) => {
-                tracing::warn!(target: "ptt::app", code = ?e.code, "meeting_end: cannot reset meeting overrides");
-            }
-        }
-
-        let capture = match self.stop_run() {
-            Ok(None) => MeetingStep::Skipped,
-            Ok(Some((a, k))) => {
-                merge(&mut applied, a);
-                keys.extend(k);
-                MeetingStep::Done
-            }
-            Err(e) => {
-                tracing::warn!(target: "ptt::app", code = ?e.code, "meeting_end: cannot stop capture");
-                MeetingStep::Failed
-            }
+            let step = match self.stop_run() {
+                Ok(None) => MeetingStep::Skipped,
+                Ok(Some((a, k))) => {
+                    merge(&mut applied, a);
+                    keys.extend(k);
+                    MeetingStep::Done
+                }
+                Err(e) => {
+                    tracing::warn!(target: "ptt::app", code = ?e.code, "meeting_end: cannot stop capture");
+                    MeetingStep::Failed
+                }
+            };
+            // 停采集是异步的：没停完不说停了。
+            settled(step, self.capture_status())
         };
-
-        // 停采集是异步的：没停完不说停了。
-        let capture = settled(capture, self.capture_status());
 
         MeetingEnd {
             receipt: MeetingEndReceiptDto {
@@ -141,6 +176,8 @@ impl AppState {
                     self.passthrough_state(),
                     crate::speak::passthrough::PassState::Passing
                 ),
+                meeting,
+                superseded: self.superseded(meeting),
             },
             applied,
             keys,
@@ -149,7 +186,13 @@ impl AppState {
 
     /// 采集设备此刻的收尾状态。
     pub(crate) fn capture_status(&self) -> CaptureStatus {
-        self.services().pipeline.capture_status()
+        let svc = self.services();
+        let devices = svc.pipeline.capture_status();
+        if svc.speak_run.pending() {
+            devices.max(CaptureStatus::Busy)
+        } else {
+            devices
+        }
     }
 
     /// 清掉只对本场有效的覆盖；没有覆盖 → `None`。
@@ -207,8 +250,12 @@ fn merge(into: &mut Applied, more: Applied) {
 /// 结束本场：停分享、保存记录、停采集，返回逐项回执。
 #[tauri::command]
 #[specta::specta]
-pub async fn meeting_end(app: AppHandle, state: State<'_, AppState>) -> Res<MeetingEndReceiptDto> {
-    let end = state.meeting_end();
+pub async fn meeting_end(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    retry: Option<u64>,
+) -> Res<MeetingEndReceiptDto> {
+    let end = state.meeting_end(retry);
     crate::ipc_settings::emit_config_changed(&app, &end.keys);
     emit_applied(&app, &end.applied);
     let mut receipt = end.receipt;
@@ -219,6 +266,13 @@ pub async fn meeting_end(app: AppHandle, state: State<'_, AppState>) -> Res<Meet
             break;
         }
         tokio::time::sleep(CAPTURE_WAIT_STEP).await;
+    }
+    if state.inner().superseded(receipt.meeting) {
+        // 等设备期间开了新场：此刻的设备状态是新场的。
+        receipt.superseded = true;
+        if receipt.capture == MeetingStep::Pending {
+            receipt.capture = MeetingStep::Skipped;
+        }
     }
     if receipt.capture == MeetingStep::Pending {
         receipt.capture = settled(MeetingStep::Done, state.capture_status());

@@ -32,10 +32,24 @@ pub struct MemoryStore {
     /// 故障注入（测试用）：为 `Some(e)` 时，`upsert_speaker` / `add_utterance` / `set_translation` 返回 `e`，
     /// 用来模拟“磁盘满 / 写库失败”。默认 `None`，生产路径不设置。
     write_fault: std::sync::Arc<std::sync::Mutex<Option<StoreError>>>,
+    /// 时序注入（测试用）：装上后，下一次 `end_session` 先报到、再停住等放行。
+    end_hold: std::sync::Arc<std::sync::Mutex<Option<EndHold>>>,
     doc_epoch: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
+/// `end_session` 停住点：进去时发 `entered`，收到 `release`（或发送端丢弃）后继续。
+#[derive(Debug)]
+pub struct EndHold {
+    pub entered: std::sync::mpsc::Sender<()>,
+    pub release: std::sync::mpsc::Receiver<()>,
+}
+
 impl MemoryStore {
+    /// 时序注入句柄（装箱前取走）。
+    pub fn end_hold_handle(&self) -> std::sync::Arc<std::sync::Mutex<Option<EndHold>>> {
+        std::sync::Arc::clone(&self.end_hold)
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -187,6 +201,16 @@ impl Store for MemoryStore {
     }
 
     fn end_session(&mut self, id: i64, now: i64) -> StoreResult<Vec<String>> {
+        let hold = self
+            .end_hold
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(h) = hold {
+            // 允许丢弃：两端任一已退出都表示测试不再等这一步。
+            let _ = h.entered.send(());
+            let _ = h.release.recv();
+        }
         // 故障注入同样覆盖会话收尾（D8：`record_set{on:false}` 必须能透传写库失败）。
         self.injected_fault()?;
         let s = self

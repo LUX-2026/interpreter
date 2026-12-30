@@ -91,6 +91,29 @@ impl CloudDegraded {
     }
 }
 
+/// 发给发言链的运行开关要经它的收件箱和通知泵两段队列；没走完之前设备状态不代表结果。
+#[derive(Debug, Default)]
+pub struct RunMarks {
+    sent: std::sync::atomic::AtomicU64,
+    applied: std::sync::atomic::AtomicU64,
+}
+
+impl RunMarks {
+    pub fn sent(&self) {
+        self.sent.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn applied(&self) {
+        self.applied
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn pending(&self) -> bool {
+        self.applied.load(std::sync::atomic::Ordering::SeqCst)
+            < self.sent.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
 /// app 层持有的全部服务。字段公开：命令层与测试直接取用。
 pub struct Services {
     pub config: ConfigService,
@@ -130,6 +153,8 @@ pub struct Services {
     pub heartbeat: Mutex<HeartbeatTicker>,
     /// 发言运行时（装配后 `set` 一次；未启动成功时为空，命令层返回“发言未就绪”）。
     pub speak: OnceLock<Arc<crate::speak::runtime::SpeakRuntime>>,
+    /// 运行总闸发给发言链、链还没处理完的次数。
+    pub speak_run: RunMarks,
     /// 平台事件泵（装配后 `set` 一次；`set_config` 的自听设备守卫读它，N-1166）。
     pub pump: OnceLock<Arc<platform_events::PlatformPump>>,
     /// 原声直通控制器（组合根装配后 `set` 一次；`passthrough_state_get` 读它，spec/audio-pipeline §14）。
@@ -265,6 +290,7 @@ impl Services {
             error_counts: Mutex::new(ErrorCounts::default()),
             heartbeat: Mutex::new(HeartbeatTicker::new()),
             speak: OnceLock::new(),
+            speak_run: RunMarks::default(),
             pump: OnceLock::new(),
             passthrough: OnceLock::new(),
             levels: OnceLock::new(),

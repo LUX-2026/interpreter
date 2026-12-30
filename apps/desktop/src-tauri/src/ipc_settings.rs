@@ -36,6 +36,29 @@ fn now_ms() -> i64 {
 /// 配置变化后的统一收尾：把变化的键喂给两条链路的状态机（`devices.*` 在采集中会触发 RebuildDevices），
 /// 并刷新托盘（`onboarding.done` 会改变菜单文案）。
 pub(crate) fn after_change(app: &AppHandle, state: &AppState, old: &Config, new: &Config) {
+    // 没有调用方可回错的路径：开记录失败时补一条可见提示（纪要自身的失败它自己会提示）。
+    if let Err(e) = after_change_checked(app, state, old, new) {
+        if e.detail.as_deref() != Some("minutes_unavailable") {
+            crate::ipc::emit_outbound(
+                app,
+                &crate::ipc::Outbound::QuickToast(crate::quick::QuickToast {
+                    text: crate::tray::text(crate::ipc::save_failed_key(&e)),
+                    undo: None,
+                    action: None,
+                    record_id: None,
+                }),
+            );
+        }
+    }
+}
+
+/// 同 [`after_change`]；打开实时纪要没成功时返回原因（开关已退回）。
+pub(crate) fn after_change_checked(
+    app: &AppHandle,
+    state: &AppState,
+    old: &Config,
+    new: &Config,
+) -> Result<(), ptt_core::AppError> {
     let keys = changed_keys(old.as_value(), new.as_value());
     // N-1145：翻译接口身份变了（换服务商/路由、改任一后端的协议/地址/模型/Key），旧首 token 实测不再代表
     // 现在的接口：清空，报告回到“还没测过”（与测试失败同语义），等用户重测。
@@ -108,18 +131,15 @@ pub(crate) fn after_change(app: &AppHandle, state: &AppState, old: &Config, new:
     {
         crate::apply_log_policy(app, new);
     }
-    // 开启及时总结时先联动开启记录（取消 source='summary' 半状态），再派发 config_changed 让 Consumers::minutes 立即拉起采集。
-    if minutes_mode_transition(old, new) == Some(true) {
-        match state.record_for_minutes() {
-            Ok(Some(rec_applied)) => emit_applied(app, &rec_applied),
-            Ok(None) => {}
-            Err(err) => {
-                tracing::warn!(target: "ptt::app", code = ?err.code, "failed to auto-start recording for minutes.enabled");
-            }
-        }
-    }
     let lan_captions_changed = keys.iter().any(|k| k.starts_with("lan_captions."));
-    let mut applied = if keys.is_empty() {
+    // 开启及时总结时先联动开启记录（取消 source='summary' 半状态），再派发 config_changed 让 Consumers::minutes 立即拉起采集。
+    let mut minutes = Ok(());
+    let mut applied = if minutes_mode_transition(old, new) == Some(true) {
+        let (applied, reverted, result) = state.minutes_switched_on(keys);
+        emit_config_changed(app, &reverted);
+        minutes = result;
+        applied
+    } else if keys.is_empty() {
         state.dispatch_none()
     } else {
         state.config_changed(keys)
@@ -137,6 +157,7 @@ pub(crate) fn after_change(app: &AppHandle, state: &AppState, old: &Config, new:
     if let Some(toast) = restart_hint {
         crate::ipc::emit_outbound(app, &crate::ipc::Outbound::QuickToast(toast));
     }
+    minutes
 }
 
 /// `subtitle.enabled` 这次由关（或缺省）变开（纯决策，可单测）：设置页开关要立即显示窗口（P2-2）。
@@ -470,6 +491,15 @@ pub fn ui_state_get(state: State<'_, AppState>) -> Res<crate::dto::UiState> {
     Ok(state.services().ui_state.get().into())
 }
 
+/// 打开实时纪要失败 → 给界面的话。
+fn minutes_rejection(e: ptt_core::AppError) -> crate::ipc::AppErrorDto {
+    if e.detail.as_deref() == Some("minutes_unavailable") {
+        crate::ipc::AppErrorDto::rejected("minutes_unavailable", "实时纪要没能启动，开关已退回。")
+    } else {
+        e.into()
+    }
+}
+
 /// 合并修改界面记忆状态（**白名单键**：`close_hint_seen`/`wizard_close_hint_seen`/`last_seen_version`/`hints_seen`/`settings_tab`/
 /// `mic_hint_collapsed`）。未知键 → 错误 `detail=invalid_key:<键>`，取值不对 → `invalid_value:<键>`；失败时一个字都不生效。
 #[tauri::command]
@@ -486,7 +516,7 @@ pub fn set_config(app: AppHandle, state: State<'_, AppState>, patch: Value) -> R
     let old = svc.get();
     let new = set_patch_with_hotkey_preflight(state.services(), &patch)?;
     state.record_config_commit(None);
-    after_change(&app, &state, &old, &new);
+    after_change_checked(&app, &state, &old, &new).map_err(minutes_rejection)?;
     Ok(mask_secrets(new.as_value()))
 }
 
@@ -503,7 +533,7 @@ pub fn set_config_with_seq(
     let old = svc.get();
     let new = set_patch_with_hotkey_preflight(state.services(), &patch)?;
     state.record_config_commit(Some(local_config_seq));
-    after_change(&app, &state, &old, &new);
+    after_change_checked(&app, &state, &old, &new).map_err(minutes_rejection)?;
     Ok(mask_secrets(new.as_value()))
 }
 
@@ -2315,7 +2345,7 @@ fn history_is_running(session_id: Option<u64>) -> bool {
 #[tauri::command]
 #[specta::specta]
 pub fn clear_history(state: State<'_, AppState>) -> Res<()> {
-    if history_is_running(state.snapshot().session_id) {
+    if history_is_running(state.open_record_id()) {
         return Err(AppError::internal("session_running").into());
     }
     let mut store = state
@@ -2336,12 +2366,7 @@ pub fn clear_history(state: State<'_, AppState>) -> Res<()> {
 #[tauri::command]
 #[specta::specta]
 pub fn delete_session(state: State<'_, AppState>, id: i64) -> Res<()> {
-    if state
-        .snapshot()
-        .session_id
-        .and_then(|s| i64::try_from(s).ok())
-        == Some(id)
-    {
+    if state.open_record_id().and_then(|s| i64::try_from(s).ok()) == Some(id) {
         return Err(AppError::internal("session_running").into());
     }
     let r: Res<()> = state

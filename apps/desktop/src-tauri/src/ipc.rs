@@ -482,6 +482,8 @@ struct Inner {
     quit_save: Option<(u64, bool)>,
     /// 收尾写库失败、仍待重试结束的会话 id（D8）：`record_set{on:false}` / `quit_save` 重试时对同一场再收尾。
     pending_end: Option<u64>,
+    /// 已从状态机摘下、还在写库或出回执的那一场；这段时间它仍算“没结束”。
+    committing: Option<u64>,
 }
 
 /// 一次停记录请求认下的目标：要停的是哪一场，以及认下时已经收尾过几次。
@@ -489,6 +491,15 @@ struct Inner {
 pub(crate) struct RecordClaim {
     pub(crate) target: Option<u64>,
     epoch: u64,
+}
+
+/// 见 [`AppState::start_intent`]。
+struct StartIntent<'a>(&'a AtomicU64);
+
+impl Drop for StartIntent<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 /// 最近一次收尾的结果；在它之前认下同一场的请求直接拿它，不再写一次。
@@ -646,6 +657,8 @@ pub struct AppState {
     /// 记录生命周期的唯一归属：开记录、停记录、重试、纪要开关清理与回执发布都持它进行。
     record_gate: std::sync::Arc<Mutex<Option<Finalized>>>,
     record_epoch: std::sync::Arc<AtomicU64>,
+    /// 场次代号：每开始一次记录、分享或收听翻译就加一；过期的“结束本场”据此作废。
+    meeting_epoch: std::sync::Arc<AtomicU64>,
 }
 
 /// 托盘「上一场会话」缓存的存活时间。短到用户无感，长到连续 dispatch 不再全表扫描。
@@ -832,6 +845,7 @@ impl AppState {
                 subtitle_seen: false,
                 quit_save: None,
                 pending_end: None,
+                committing: None,
             })),
             svc: std::sync::Arc::new(svc),
             queue: std::sync::Arc::new(SerialQueue::new()),
@@ -841,6 +855,7 @@ impl AppState {
             dismissed_banners: std::sync::Arc::new(Mutex::new(std::collections::BTreeSet::new())),
             record_gate: std::sync::Arc::default(),
             record_epoch: std::sync::Arc::default(),
+            meeting_epoch: std::sync::Arc::default(),
             system_state: std::sync::Arc::new(Mutex::new(
                 ptt_core::system_state::SystemState::new(),
             )),
@@ -1301,6 +1316,7 @@ impl AppState {
     pub fn session_start_noted(
         &self,
     ) -> Result<(u64, Applied, crate::quick_run::OnStart), AppError> {
+        let _intent = self.start_intent();
         let mut gate = self.lock_records();
         self.session_start_locked(&mut gate)
     }
@@ -1396,6 +1412,8 @@ impl AppState {
             let turn = self.schedule_pipeline(&d, PipelineExtra::Started(id));
             (id, self.applied(&g, events), turn)
         };
+        self.meeting_epoch.fetch_add(1, Ordering::SeqCst);
+        self.forget_stopped_record();
         self.finish_pipeline(turn);
         self.refresh_activity();
         // 新会话行/保留策略清理都可能改变「上一场已保存会话」，托盘缓存立即失效。
@@ -1442,6 +1460,11 @@ impl AppState {
     ) {
         let epoch = self.record_epoch.fetch_add(1, Ordering::SeqCst) + 1;
         *gate = Some(Finalized { epoch, id, result });
+        // 回执已经可以分给别的停止请求了。
+        let mut g = self.lock();
+        if g.committing == Some(id) {
+            g.committing = None;
+        }
     }
 
     fn remember_outcome(
@@ -1488,6 +1511,7 @@ impl AppState {
         let (mut applied, turn, ended) = {
             let mut g = self.lock();
             let ended = g.session.session_id();
+            g.committing = ended.or(g.committing);
             let d = g.session.session_end(&cfg);
             // 票 15（WD-2）：会话结束，一直说的失败留痕随之收掉（下个会话从干净图标开始）。
             g.speak_mic_failed = false;
@@ -1683,6 +1707,7 @@ impl AppState {
     /// “记录”开关（G07 唯一入口）：开 → 建库行并开始落库；关 → 回执（并联动关闭及时总结）。已开再开 / 已关再关幂等。
     pub fn record_set(&self, on: bool) -> Result<(RecordSetResultDto, Applied), AppError> {
         if on {
+            let _intent = self.start_intent();
             let mut gate = self.lock_records();
             self.record_on_locked(&mut gate)
         } else {
@@ -1694,6 +1719,7 @@ impl AppState {
     /// 设置里打开纪要开关后的联动开记录。写开关与开记录之间可能有停记录插进来（它会顺手关掉开关），
     /// 所以拿到记录归属后以开关现值为准。
     pub(crate) fn record_for_minutes(&self) -> Result<Option<Applied>, AppError> {
+        let _intent = self.start_intent();
         let mut gate = self.lock_records();
         let wanted = self
             .svc
@@ -1706,6 +1732,49 @@ impl AppState {
         }
         self.record_on_locked(&mut gate)
             .map(|(_, applied)| Some(applied))
+    }
+
+    /// 设置里把纪要打开：联动开记录、广播配置变化，再核实纪要真的起来了。
+    /// 没起来就把开关退回并返回原因；返回的键是退回时又改过的配置。
+    pub(crate) fn minutes_switched_on(
+        &self,
+        keys: Vec<String>,
+    ) -> (Applied, Vec<String>, Result<(), AppError>) {
+        let mut applied = self.dispatch_none();
+        let started = self.record_for_minutes().map(|a| {
+            if let Some(a) = a {
+                merge_applied(&mut applied, a);
+            }
+        });
+        merge_applied(&mut applied, self.config_changed(keys));
+        let mut reverted = Vec::new();
+        let _gate = self.lock_records();
+        let result = started.and_then(|()| {
+            if self.is_live() && !self.minutes_worker_ok(self.lock().session.session_id()) {
+                Err(AppError::internal("minutes_unavailable"))
+            } else {
+                Ok(())
+            }
+        });
+        if result.is_err()
+            && self
+                .set_minutes_locked(false, &mut applied, &mut reverted)
+                .is_err()
+        {
+            applied.events.push(Self::minutes_off_failed_toast());
+        }
+        (applied, reverted, result)
+    }
+
+    /// 记录开着时，纪要线程是否在为这一场工作。
+    fn minutes_worker_ok(&self, record: Option<u64>) -> bool {
+        let Some(id) = record.and_then(|id| i64::try_from(id).ok()) else {
+            return true;
+        };
+        self.svc
+            .minutes
+            .get()
+            .is_none_or(|hub| hub.live_session() == Some(id))
     }
 
     fn record_on_locked(
@@ -1733,6 +1802,7 @@ impl AppState {
     pub fn record_with_minutes(
         &self,
     ) -> (Applied, Vec<String>, Result<RecordSetResultDto, AppError>) {
+        let _intent = self.start_intent();
         let mut gate = self.lock_records();
         let (dto, mut applied) = match self.record_on_locked(&mut gate) {
             Ok(v) => v,
@@ -1742,10 +1812,7 @@ impl AppState {
         if let Err(e) = self.set_minutes_locked(true, &mut applied, &mut keys) {
             return (applied, keys, Err(e));
         }
-        let worker_ok = self.svc.minutes.get().is_none_or(|hub| {
-            hub.live_session() == dto.record_id.and_then(|id| i64::try_from(id).ok())
-        });
-        if worker_ok {
+        if self.minutes_worker_ok(dto.record_id) {
             return (applied, keys, Ok(dto));
         }
         if self
@@ -1776,6 +1843,29 @@ impl AppState {
             keys.extend(changed);
         }
         Ok(())
+    }
+
+    pub(crate) fn meeting_epoch(&self) -> u64 {
+        self.meeting_epoch.load(Ordering::SeqCst)
+    }
+
+    /// 认下这一场之后又有新的开场（已开始或正在排队开始）。
+    pub(crate) fn superseded(&self, meeting: u64) -> bool {
+        self.meeting_epoch() != meeting
+    }
+
+    /// 开记录的请求从发起起就算新的一场（它可能正排队等上一场写完库）。
+    /// 返回值丢弃时撤回；真开出了新场，由 `session_start_locked` 另记一次。
+    fn start_intent(&self) -> StartIntent<'_> {
+        self.meeting_epoch.fetch_add(1, Ordering::SeqCst);
+        StartIntent(&self.meeting_epoch)
+    }
+
+    /// 用户结束了本场或另开了记录：全停快照里的“记录原本开着”作废，恢复时不再重开。
+    pub(crate) fn forget_stopped_record(&self) {
+        if let Some(prev) = self.lock().stop_prev.as_mut() {
+            prev.record = false;
+        }
     }
 
     /// 停之前先认下“要停哪一场”；收尾时凭它认领。
@@ -2033,12 +2123,9 @@ impl AppState {
     /// 四路退出共用的判定（P-03 / 票 27）。
     pub fn quit_request(&self) -> QuitDecisionDto {
         let (recording, phase, mode) = {
+            let open = self.open_record_id().is_some();
             let g = self.lock();
-            (
-                g.session.session_id().is_some(),
-                g.speak,
-                self.svc.config.get().speak_mode(),
-            )
+            (open, g.speak, self.svc.config.get().speak_mode())
         };
         let speak_auto = mode == ptt_core::SpeakMode::Auto;
         let speak_hold = mode == ptt_core::SpeakMode::Hold && phase != Phase::Idle;
@@ -2162,10 +2249,10 @@ impl AppState {
     }
 
     /// 记录状态（`record_state_get`）：`on`、开始时刻、已记句数。
-    /// 还没保存完的记录：正在记的场次，或收尾写库失败、待重试的场次。
+    /// 还没保存完的记录：正在记的、正在写库的，或收尾写库失败、待重试的场次。
     pub(crate) fn open_record_id(&self) -> Option<u64> {
         let g = self.lock();
-        g.session.session_id().or(g.pending_end)
+        g.session.session_id().or(g.committing).or(g.pending_end)
     }
 
     pub fn record_state(&self) -> RecordStateDto {
@@ -2192,7 +2279,7 @@ impl AppState {
     /// 仅字幕收听在跑时不拒——由 [`Self::cleanup_pause`] 自动暂停收听、做完恢复。
     pub fn cleanup_busy(&self) -> bool {
         let cfg = self.svc.config.get();
-        self.lock().session.session_id().is_some() || cfg.speak_mode() != ptt_core::SpeakMode::Off
+        self.open_record_id().is_some() || cfg.speak_mode() != ptt_core::SpeakMode::Off
     }
 
     /// 仅当字幕收听正在跑时暂停它（返回暂停产生的事件）；没在跑 → `None`（无需恢复）。
@@ -2557,12 +2644,20 @@ impl AppState {
         // 运行总闸（票 10）：翻转时立即通知发言 actor（关 = 停采集/丢弃在途句并提示）；与旁听侧同一次配置变更。
         if keys.iter().any(|k| k == "run.enabled") {
             if let Some(rt) = self.svc.speak.get() {
+                self.svc.speak_run.sent();
                 rt.handle.send(crate::speak::Input::RunChanged {
                     enabled: cfg
                         .get_bool(ptt_core::cfg_keys::RUN_ENABLED)
                         .unwrap_or(true),
                 });
             }
+        }
+        // 收听翻译或分享重新打开 = 新的一场，过期的“结束本场”不得碰它。
+        let started = |key: &str| keys.iter().any(|k| k == key) && cfg.get_bool(key) == Some(true);
+        if started(ptt_core::cfg_keys::RUN_ENABLED)
+            || started(ptt_core::cfg_keys::LAN_CAPTIONS_ENABLED)
+        {
+            self.meeting_epoch.fetch_add(1, Ordering::SeqCst);
         }
         // 关运行丢弃旁听在途句：按 WB-1 给一次可见告知（发言链路在途句由发言 actor 自己提示）。
         let run_off = keys.iter().any(|k| k == "run.enabled")
@@ -4803,6 +4898,340 @@ mod tests {
         assert!(s.record_state().on);
     }
 
+    /// 停记录已经开始、库还没写完：测试停在这里做第二个动作。
+    struct Committing {
+        s: AppState,
+        a: u64,
+        release: std::sync::mpsc::Sender<()>,
+        first: std::thread::JoinHandle<Result<Option<u64>, ErrorCode>>,
+    }
+
+    impl Committing {
+        fn start(fail: bool) -> Self {
+            let store = ptt_store::MemoryStore::new();
+            let (fault, hold) = (store.write_fault_handle(), store.end_hold_handle());
+            let svc = Services::new(
+                crate::composition::config_svc::ConfigService::memory(),
+                Box::new(store),
+                None,
+                None,
+            );
+            let s = AppState::with_services(svc);
+            let (a, _) = s.session_start().unwrap();
+            if fail {
+                *fault.lock().unwrap() = Some(ptt_store::StoreError::DiskFull);
+            }
+            let (entered, inside) = std::sync::mpsc::channel();
+            let (release, wait) = std::sync::mpsc::channel();
+            *hold.lock().unwrap() = Some(ptt_store::memory::EndHold {
+                entered,
+                release: wait,
+            });
+            let other = s.clone();
+            let first = std::thread::spawn(move || {
+                other
+                    .record_set(false)
+                    .map(|(r, _)| r.record_id)
+                    .map_err(|e| e.code)
+            });
+            inside.recv().unwrap();
+            Self {
+                s,
+                a,
+                release,
+                first,
+            }
+        }
+
+        /// 在停住点上发起第二个动作，放行后返回它的结果和第一路的结果。
+        fn during<T: Send + 'static>(
+            self,
+            second: impl FnOnce(AppState) -> T + Send + 'static,
+        ) -> (AppState, u64, T, Result<Option<u64>, ErrorCode>) {
+            let other = self.s.clone();
+            let t = std::thread::spawn(move || second(other));
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            self.release.send(()).unwrap();
+            let out = t.join().unwrap();
+            let first = self.first.join().unwrap();
+            (self.s, self.a, out, first)
+        }
+    }
+
+    fn session_count(s: &AppState) -> usize {
+        s.services().store.lock().unwrap().list_sessions().len()
+    }
+
+    /// 定稿进行中再按一次记录快捷键：是“停这一场”，不是开新场。
+    #[test]
+    fn a_second_toggle_during_commit_opens_nothing() {
+        let (s, a, run, first) =
+            Committing::start(false).during(|s| s.quick_run("cmd.record.toggle", None));
+        assert_eq!(first, Ok(Some(a)));
+        assert!(!s.record_state().on);
+        assert_eq!(session_count(&s), 1);
+        assert_eq!(run.result.toast.and_then(|t| t.record_id), Some(a));
+    }
+
+    /// 定稿进行中的显式停止：等到同一份回执，不报“没有会议”。
+    #[test]
+    fn an_explicit_stop_during_commit_gets_the_same_receipt() {
+        let (_, a, run, first) =
+            Committing::start(false).during(|s| s.quick_run("cmd.session.end", None));
+        assert_eq!(first, Ok(Some(a)));
+        assert_eq!(run.result.toast.and_then(|t| t.record_id), Some(a));
+    }
+
+    #[test]
+    fn a_second_toggle_during_a_failing_commit_reports_the_failure() {
+        let (s, a, run, first) =
+            Committing::start(true).during(|s| s.quick_run("cmd.record.toggle", None));
+        assert_eq!(first, Err(ErrorCode::DiskFull));
+        assert_eq!(s.open_record_id(), Some(a), "留着待重试");
+        assert_eq!(session_count(&s), 1);
+        assert_eq!(
+            run.result.toast.map(|t| t.text),
+            Some(crate::tray::text(save_failed_key(&AppError::new(
+                ErrorCode::DiskFull
+            ))))
+        );
+    }
+
+    #[test]
+    fn meeting_end_during_commit_reports_that_record() {
+        let (_, a, end, _) = Committing::start(false).during(|s| s.meeting_end(None).receipt);
+        assert_eq!(end.record, MeetingStep::Done);
+        assert_eq!(end.record_id, Some(a));
+    }
+
+    /// 定稿进行中：退出要等它存完，清理/删除也要当它还在记。
+    #[test]
+    fn a_record_being_committed_still_counts_as_open() {
+        let held = Committing::start(false);
+        let (s, a) = (held.s.clone(), held.a);
+        assert_eq!(s.open_record_id(), Some(a));
+        assert_eq!(s.quit_request().action, "confirm");
+        assert!(s.cleanup_busy());
+        held.during(|_| ());
+        assert_eq!(s.open_record_id(), None);
+        assert!(!s.cleanup_busy());
+    }
+
+    fn run_on(s: &AppState) -> bool {
+        s.services()
+            .config
+            .get()
+            .get_bool(ptt_core::cfg_keys::RUN_ENABLED)
+            != Some(false)
+    }
+
+    fn apply(s: &AppState, patch: &serde_json::Value) {
+        let old = s.services().config.get();
+        let new = s.services().config.set_patch(patch).unwrap();
+        let keys = crate::composition::config_svc::changed_keys(old.as_value(), new.as_value());
+        // 允许丢弃：这里只要状态生效，事件与本例无关。
+        let _ = s.config_changed(keys);
+    }
+
+    fn set_run(s: &AppState, on: bool) {
+        apply(s, &serde_json::json!({"run": {"enabled": on}}));
+    }
+
+    /// A 的回执还挂着时开了 B：重试什么都不动。
+    #[test]
+    fn a_retry_from_a_finished_meeting_leaves_the_new_one_alone() {
+        let s = AppState::new();
+        s.session_start().unwrap();
+        let first = s.meeting_end(None).receipt;
+        set_run(&s, true);
+        let (b, _) = s.session_start().unwrap();
+        let retry = s.meeting_end(Some(first.meeting)).receipt;
+        assert!(retry.superseded);
+        assert_eq!(retry.record, MeetingStep::Skipped);
+        assert_eq!(s.open_record_id(), Some(b));
+        assert!(run_on(&s));
+    }
+
+    /// A 写库时开了 B：A 照常出回执，采集和收听归 B。
+    #[test]
+    fn a_record_started_while_ending_keeps_its_capture() {
+        let store = ptt_store::MemoryStore::new();
+        let hold = store.end_hold_handle();
+        let s = AppState::with_services(Services::new(
+            crate::composition::config_svc::ConfigService::memory(),
+            Box::new(store),
+            None,
+            None,
+        ));
+        let (a, _) = s.session_start().unwrap();
+        let (entered, inside) = std::sync::mpsc::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        *hold.lock().unwrap() = Some(ptt_store::memory::EndHold {
+            entered,
+            release: wait,
+        });
+        let ending = s.clone();
+        let end = std::thread::spawn(move || ending.meeting_end(None).receipt);
+        inside.recv().unwrap();
+        let starting = s.clone();
+        let start = std::thread::spawn(move || starting.record_set(true).map(|(r, _)| r.record_id));
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        release.send(()).unwrap();
+        let end = end.join().unwrap();
+        let b = start.join().unwrap().unwrap();
+        assert_eq!(end.record_id, Some(a));
+        assert!(end.superseded);
+        assert_eq!(end.capture, MeetingStep::Skipped);
+        assert_eq!(s.open_record_id(), b);
+        assert!(run_on(&s));
+    }
+
+    /// 只开了分享或收听，也算新的一场。
+    #[test]
+    fn sharing_or_listening_started_again_retires_the_old_retry() {
+        for patch in [
+            serde_json::json!({"run": {"enabled": true}}),
+            serde_json::json!({"lan_captions": {"enabled": true}}),
+        ] {
+            let s = AppState::new();
+            set_run(&s, false);
+            let first = s.meeting_end(None).receipt;
+            apply(&s, &patch);
+            assert!(s.meeting_end(Some(first.meeting)).receipt.superseded);
+        }
+    }
+
+    /// 没开新场时重试照常补存；开新场被“上一场没存好”挡下不算开过。
+    #[test]
+    fn a_retry_still_saves_when_nothing_new_started() {
+        let (s, fault) = state_with_fault_store();
+        let (a, _) = s.session_start().unwrap();
+        *fault.lock().unwrap() = Some(ptt_store::StoreError::DiskFull);
+        let first = s.meeting_end(None).receipt;
+        assert_eq!(first.record, MeetingStep::Failed);
+        s.record_set(true).expect_err("上一场没存好");
+        *fault.lock().unwrap() = None;
+        let retry = s.meeting_end(Some(first.meeting)).receipt;
+        assert!(!retry.superseded);
+        assert_eq!(retry.record, MeetingStep::Done);
+        assert_eq!(retry.record_id, Some(a));
+    }
+
+    /// 设备此刻空闲，但发言链还没处理完运行开关：不能说采集已停。
+    #[test]
+    fn capture_is_not_settled_while_speak_has_an_unprocessed_run_change() {
+        use ptt_runtime::pipeline::CaptureStatus;
+        let s = AppState::new();
+        s.services().speak_run.sent();
+        assert_eq!(s.capture_status(), CaptureStatus::Busy);
+        assert_eq!(s.meeting_end(None).receipt.capture, MeetingStep::Pending);
+        s.services().speak_run.applied();
+        assert_eq!(s.capture_status(), CaptureStatus::Idle);
+    }
+
+    /// 带真实纪要中枢的状态（不起模型）。
+    fn state_with_minutes_hub(store: ptt_store::MemoryStore) -> AppState {
+        let s = AppState::with_services(Services::new(
+            crate::composition::config_svc::ConfigService::memory(),
+            Box::new(store),
+            None,
+            None,
+        ));
+        attach_minutes_hub(&s);
+        s
+    }
+
+    fn attach_minutes_hub(s: &AppState) {
+        let svc = s.services();
+        let (_, h) = ptt_platform::mock::build();
+        let llm = crate::composition::llm::LlmHub::new(
+            svc.translator.clone(),
+            Arc::clone(&svc.store),
+            Arc::clone(&svc.session_marker),
+            Arc::new(crate::speak::MonotonicClock::new()),
+            h.system_mt.clone(),
+        );
+        // 允许丢弃：测试服务里这个 OnceLock 必然还没设过。
+        let _ = svc
+            .minutes
+            .set(crate::composition::minutes_svc::MinutesHub::new(
+                Arc::clone(&svc.store),
+                llm,
+                &svc.config.get(),
+                Arc::clone(&svc.terms),
+            ));
+    }
+
+    /// 与设置页同一步：先写开关，再走联动。
+    fn switch_minutes_on(s: &AppState) -> Result<(), AppError> {
+        let old = s.services().config.get();
+        let new = s
+            .services()
+            .config
+            .set_patch(&serde_json::json!({"llm": {"tasks": {"minutes": {"enabled": true}}}}))
+            .unwrap();
+        let keys = crate::composition::config_svc::changed_keys(old.as_value(), new.as_value());
+        s.minutes_switched_on(keys).2
+    }
+
+    /// 上一场没存好、开不了记录：设置页开纪要要报错，开关退回。
+    #[test]
+    fn settings_minutes_reports_a_record_that_could_not_start() {
+        let store = ptt_store::MemoryStore::new();
+        let fault = store.write_fault_handle();
+        let s = state_with_minutes_hub(store);
+        // 允许丢弃：起旁听只是为了进入“运行中”。
+        let _ = s.listen_boot();
+        s.session_start().unwrap();
+        *fault.lock().unwrap() = Some(ptt_store::StoreError::DiskFull);
+        s.record_set(false).expect_err("磁盘满");
+        assert_eq!(
+            switch_minutes_on(&s).expect_err("记录开不了").code,
+            ErrorCode::DiskFull
+        );
+        assert!(!minutes_on(&s));
+    }
+
+    /// 线程起来了但初始化失败：记录保留、开关退回、如实报错（设置页与面板两条路）。
+    #[test]
+    fn a_minutes_worker_that_fails_to_initialise_is_reported() {
+        for from_settings in [true, false] {
+            let s = state_with_minutes_hub(ptt_store::MemoryStore::new());
+            // 允许丢弃：起旁听只是为了进入“运行中”。
+            let _ = s.listen_boot();
+            s.services().minutes.get().unwrap().fail_init_for_test();
+            let err = if from_settings {
+                switch_minutes_on(&s).expect_err("纪要没起来")
+            } else {
+                s.record_with_minutes()
+                    .2
+                    .map(|_| ())
+                    .expect_err("纪要没起来")
+            };
+            assert_eq!(err.detail.as_deref(), Some("minutes_unavailable"));
+            assert!(s.record_state().on);
+            assert!(!minutes_on(&s));
+        }
+    }
+
+    /// 全停记下“记录原本开着”；之后结束了本场，恢复全停不能再把记录开起来。
+    #[test]
+    fn resuming_from_stop_all_never_reopens_an_ended_meeting() {
+        let s = AppState::new();
+        // 允许丢弃：起旁听只是为了进入“运行中”。
+        let _ = s.listen_boot();
+        s.session_start().unwrap();
+        // 允许丢弃：事件与本例无关。
+        let _ = s.panic_stop_with(true);
+        assert!(!s.record_state().on);
+        // 允许丢弃：回执另有用例覆盖。
+        let _ = s.meeting_end(None);
+        // 允许丢弃：同上。
+        let _ = s.panic_resume();
+        assert!(!s.record_state().on);
+        assert_eq!(session_count(&s), 1);
+    }
+
     /// 保存失败后两路重试交错：只写一次、结果共用；成功后迟到的那路不动新场。
     #[test]
     fn overlapping_retries_share_one_write_and_one_receipt() {
@@ -4839,7 +5268,7 @@ mod tests {
         let late = s.record_claim();
         s.record_set(false).unwrap();
         let (b, _) = s.session_start().unwrap();
-        let end = s.meeting_end_claimed(late);
+        let end = s.meeting_end_claimed(late, s.meeting_epoch());
         assert_eq!(end.receipt.record, MeetingStep::Done);
         assert_eq!(end.receipt.record_id, Some(a));
         assert_eq!(s.open_record_id(), Some(b));
@@ -5052,7 +5481,7 @@ mod tests {
             .config
             .set_patch(&serde_json::json!({ "lan_captions": { "enabled": true } }))
             .unwrap();
-        let end = s.meeting_end();
+        let end = s.meeting_end(None);
         assert_eq!(end.receipt.share, MeetingStep::Done);
         assert_eq!(end.receipt.record, MeetingStep::Done);
         assert_eq!(end.receipt.capture, MeetingStep::Done);
@@ -5074,7 +5503,7 @@ mod tests {
             .config
             .set_patch(&serde_json::json!({ "speak": { "confirm_meeting": false } }))
             .unwrap();
-        let end = s.meeting_end();
+        let end = s.meeting_end(None);
         assert!(s.services().config.get().speak_confirm());
         assert!(end.keys.iter().any(|k| k == "speak.confirm_meeting"));
     }
@@ -5085,7 +5514,7 @@ mod tests {
         let (s, fault) = state_with_fault_store();
         let (id, _) = s.session_start().unwrap();
         *fault.lock().unwrap() = Some(ptt_store::StoreError::DiskFull);
-        let end = s.meeting_end();
+        let end = s.meeting_end(None);
         assert_eq!(end.receipt.record, MeetingStep::Failed);
         assert_eq!(end.receipt.record_id, Some(id));
         assert_eq!(end.receipt.count, None, "没保存上就不给句数回执");
@@ -5096,7 +5525,7 @@ mod tests {
         );
 
         *fault.lock().unwrap() = None;
-        let end = s.meeting_end();
+        let end = s.meeting_end(None);
         assert_eq!(end.receipt.record, MeetingStep::Done);
         assert_eq!(end.receipt.record_id, Some(id));
         assert_eq!(end.receipt.share, MeetingStep::Skipped);
@@ -5143,17 +5572,17 @@ mod tests {
         let rec = Arc::new(RecordingPipeline::default());
         rec.capture_busy.store(true, Ordering::SeqCst);
         let s = state_with(rec.clone());
-        assert_eq!(s.meeting_end().receipt.capture, MeetingStep::Pending);
-        assert_eq!(s.meeting_end().receipt.capture, MeetingStep::Pending);
+        assert_eq!(s.meeting_end(None).receipt.capture, MeetingStep::Pending);
+        assert_eq!(s.meeting_end(None).receipt.capture, MeetingStep::Pending);
         rec.capture_busy.store(false, Ordering::SeqCst);
-        assert_eq!(s.meeting_end().receipt.capture, MeetingStep::Skipped);
+        assert_eq!(s.meeting_end(None).receipt.capture, MeetingStep::Skipped);
     }
 
     /// 没开记录、没在分享：只停采集，不编造回执。
     #[test]
     fn meeting_end_without_a_record_skips_it() {
         let s = AppState::new();
-        let end = s.meeting_end();
+        let end = s.meeting_end(None);
         assert_eq!(end.receipt.record, MeetingStep::Skipped);
         assert_eq!(end.receipt.share, MeetingStep::Skipped);
         assert_eq!(end.receipt.record_id, None);

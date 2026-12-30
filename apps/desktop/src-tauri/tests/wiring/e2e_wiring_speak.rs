@@ -297,6 +297,20 @@ async fn e2e_wiring_mic_opens_only_while_held_and_closes_on_release_panic_and_se
     r.shutdown();
 }
 
+/// 运行开关发给真实发言链后，要等它处理完并把通知送回来才算数。
+#[tokio::test]
+async fn e2e_wiring_meeting_end_waits_for_speak_to_take_the_run_off() {
+    let r = common::rig(Opts::default()).await;
+    r.root.state.session_start().unwrap();
+    assert!(r.mock.hotkey.press(HK_HOLD, 0));
+    // 允许丢弃：回执另有用例覆盖，这里只看发言链有没有记上、有没有消掉。
+    let _ = r.root.state.meeting_end(None);
+    assert!(r.root.state.services().speak_run.pending());
+    r.mock.hotkey.release(HK_HOLD, 0);
+    assert!(wait_until(8, || !r.root.state.services().speak_run.pending()).await);
+    r.shutdown();
+}
+
 fn self_last_idle(r: &Rig) -> bool {
     // 必须已经历过一次录音相位，再回到空闲（初始就是空闲，不能直接拿它当“已取消”）
     let evs = r.events();

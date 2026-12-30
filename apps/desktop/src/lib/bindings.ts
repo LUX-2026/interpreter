@@ -120,7 +120,7 @@ export const commands = {
 	/**  记录状态（只读）：`{on, since_ms?, count}`；变化跟 `record_changed` 事件。 */
 	recordStateGet: () => typedError<RecordStateDto, AppErrorDto>(__TAURI_INVOKE("record_state_get")),
 	/**  结束本场：停分享、保存记录、停采集，返回逐项回执。 */
-	meetingEnd: () => typedError<MeetingEndReceiptDto, AppErrorDto>(__TAURI_INVOKE("meeting_end")),
+	meetingEnd: (retry: number | null) => typedError<MeetingEndReceiptDto, AppErrorDto>(__TAURI_INVOKE("meeting_end", { retry })),
 	/**  把导出内容存进「下载」文件夹，返回完整路径。 */
 	exportSave: (name: string, content: string) => typedError<string, AppErrorDto>(__TAURI_INVOKE("export_save", { name, content })),
 	/**  在访达里定位刚导出的文件；不在「下载」文件夹里的路径一律拒绝。 */
@@ -1861,6 +1861,10 @@ export type MeetingEndReceiptDto = {
 	capture: MeetingStep,
 	/**  原声直通此刻仍在送出：结束本场后会议软件仍能经同传箱麦克风听到用户。 */
 	original_voice: boolean,
+	/**  这一场的代号；重试时原样带回。 */
+	meeting: number,
+	/**  之后又开始了新的记录、分享或收听翻译：没做的步骤不再做，也不能重试。 */
+	superseded: boolean,
 };
 
 /**  一步的结果。 */
