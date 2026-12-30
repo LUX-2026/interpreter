@@ -8,7 +8,8 @@ use ptt_platform::{DeviceId, MicCapture, MicOpts};
 use tokio::sync::broadcast::error::TryRecvError;
 
 /// 录音时长上限。
-pub const TRIAL_WINDOW: Duration = Duration::from_secs(5);
+/// 一句话加上点完按钮到开口的间隔：实测 5 秒会截掉句尾。
+pub const TRIAL_WINDOW: Duration = Duration::from_secs(8);
 /// 峰值低于它按“没听到”处理，不拿静音去识别。
 const SILENCE_PEAK: f32 = 0.01;
 
