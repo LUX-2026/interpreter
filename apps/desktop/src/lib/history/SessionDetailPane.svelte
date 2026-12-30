@@ -18,6 +18,7 @@
   import type { createHistoryServices } from '$lib/settings/history/services';
   import type { SessionSummary } from '$lib/settings/history/types';
   import ExportMenu from './ExportMenu.svelte';
+  import { loadSessionExport } from './session-export';
   import HistoryTranscript from './HistoryTranscript.svelte';
   import SummaryCard from './SummaryCard.svelte';
   import {
@@ -454,19 +455,7 @@
     if (current === null) return [];
     const out: HistorySessionExport[] = [];
     for (const s of sameDaySessions(sessions, current.started_at)) {
-      const r = await svc.loadSession(s.id);
-      const mins = await svc.minutesSnapshot(s.id);
-      out.push({
-        startedAt: s.started_at,
-        endedAt: s.ended_at,
-        title: displayTitle(s),
-        status: s.status ?? '',
-        endedReason: s.ended_reason ?? null,
-        lastAliveAt: s.last_alive_at ?? null,
-        lines: r.lines,
-        summary: r.summary?.text ?? null,
-        minutes: (mins?.items ?? []).map((i) => `${t(`minutes.kind.${i.kind}` as 'minutes.kind.point')}：${i.text}`),
-      });
+      out.push(await loadSessionExport(svc, s, displayTitle(s)));
     }
     return out;
   }

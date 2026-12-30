@@ -458,6 +458,29 @@ describe('清空全部记录（§3.10）', () => {
     expect(api.clearHistory).not.toHaveBeenCalled();
   });
 
+  it('清空前备份按勾选写文件：逐字稿默认不带、勾上才带，分段纪要默认带', async () => {
+    saveAsFile.mockImplementation(() => '/Users/u/Downloads/x.md');
+    const items = [{ id: 1, topic_id: null, kind: 'decision', text: '纪要里定下周三发布', src_seg_ids: [], pinned: false, user_edited: false }];
+    const api = fakeApi([TODAY], { getMinutes: vi.fn(() => ok({ items, topics: [] } as never)) });
+    mount({ api });
+    await screen.findAllByTestId('hp-session');
+    const raw = 'Revenue is up twelve percent';
+    await fireEvent.click(screen.getByTestId('hp-clear-all'));
+    expect(screen.getByTestId('export-part-transcript')).not.toBeChecked();
+    await fireEvent.click(screen.getByTestId('hp-clear-export'));
+    await waitFor(() => expect(saveAsFile).toHaveBeenCalledTimes(1));
+    const without = (saveAsFile.mock.calls[0] as unknown as [string, string])[1];
+    expect(without).toContain('纪要里定下周三发布');
+    expect(without).not.toContain(raw);
+
+    await fireEvent.click(screen.getByTestId('export-part-transcript'));
+    await fireEvent.click(screen.getByTestId('hp-clear-export'));
+    await waitFor(() => expect(saveAsFile).toHaveBeenCalledTimes(2));
+    const withAll = (saveAsFile.mock.calls[1] as unknown as [string, string])[1];
+    expect(withAll).toContain(raw);
+    expect(withAll).toContain('纪要里定下周三发布');
+  });
+
   it('确认清空后进入空库态；后端拒绝时提示并刷新计数与按钮态', async () => {
     const { api } = mount();
     await screen.findAllByTestId('hp-session');

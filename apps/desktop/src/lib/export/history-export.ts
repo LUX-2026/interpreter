@@ -31,6 +31,15 @@ export interface ExportParts {
 
 export const ALL_PARTS: ExportParts = { summary: true, minutes: true, transcript: true };
 
+/** 跨多场导出的勾选：没动过的按默认（总结、纪要带上，逐字稿要自己勾）。 */
+export function partsAcross(choice: Partial<ExportParts>): ExportParts {
+  return {
+    summary: choice.summary ?? true,
+    minutes: choice.minutes ?? true,
+    transcript: choice.transcript ?? false,
+  };
+}
+
 /** 导出对象 → 与界面同一套事实判定（`sessionFacts`）的输入。 */
 function factInput(s: HistorySessionExport): SessionFactInput {
   return { ended_at: s.endedAt, status: s.status, ended_reason: s.endedReason, last_alive_at: s.lastAliveAt };

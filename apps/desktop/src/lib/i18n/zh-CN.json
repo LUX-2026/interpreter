@@ -3132,6 +3132,7 @@
   "history.clear.button": "清空全部记录",
   "history.clear.confirm": "清空全部记录？共 {n} 场，原文、译文、总结都会删掉，不能恢复。",
   "history.clear.export_first": "先导出再清空",
+  "history.clear.export_note": "没勾的内容清空后找不回来。",
   "history.clear.yes": "清空",
   "history.clear.cancel": "取消",
   "history.clear.disabled": "先停止记录",

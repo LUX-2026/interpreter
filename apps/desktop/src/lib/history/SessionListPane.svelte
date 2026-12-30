@@ -10,7 +10,10 @@
   import SelectField from '$lib/components/SelectField.svelte';
   import type { SearchHitDto } from '$lib/bindings';
   import { saveAsFile } from '$lib/export/download';
-  import { sessionMarkdown } from '$lib/export/history-export';
+  import { partsAcross, sessionMarkdown } from '$lib/export/history-export';
+  import type { ExportParts } from '$lib/export/history-export';
+  import ExportPartsPicker from './ExportPartsPicker.svelte';
+  import { loadSessionExport } from './session-export';
   import { t, tf } from '$lib/i18n';
   import { friendlyMessage } from '$lib/privacy/logic';
   import { isSessionRunning, type createHistoryServices } from '$lib/settings/history/services';
@@ -220,26 +223,19 @@
     batchNotice = notice;
   }
 
+  /** 清空前备份带哪些内容：与单场导出同一套默认。 */
+  let exportChoice = $state<Partial<ExportParts>>({});
+  const exportParts = $derived(partsAcross(exportChoice));
+
   async function exportAll(): Promise<void> {
     clearBusy = true;
     clearNotice = '';
     try {
       const list = [...sessions].sort((a, b) => b.started_at - a.started_at);
+      const include = partsAcross(exportChoice);
       const parts: string[] = [];
       for (const s of list) {
-        const r = await svc.loadSession(s.id);
-        parts.push(
-          sessionMarkdown({
-            startedAt: s.started_at,
-            endedAt: s.ended_at,
-            title: displayTitle(s),
-            status: s.status ?? '',
-            endedReason: s.ended_reason ?? null,
-            lastAliveAt: s.last_alive_at ?? null,
-            lines: r.lines,
-            summary: r.summary?.text ?? null,
-          }),
-        );
+        parts.push(sessionMarkdown(await loadSessionExport(svc, s, displayTitle(s)), include));
       }
       const day = new Date(now());
       const stamp = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
@@ -342,8 +338,12 @@
 {#if clearOpen}
   <div class="mb-3 rounded-[var(--radius-lg)] border border-[var(--accent-danger)] bg-[var(--surface)] px-4 py-3" data-testid="hp-clear-confirm">
     <p class="m-0 text-body text-[var(--ink)]" data-testid="hp-clear-text">{tf('history.clear.confirm', { n: String(sessions.length) })}</p>
+    <div class="mt-2">
+      <ExportPartsPicker parts={exportParts} onchange={(key, on) => (exportChoice = { ...exportChoice, [key]: on })} />
+      <p class="m-0 px-2 text-small text-[var(--ink-2)]" data-testid="hp-clear-export-note">{t('history.clear.export_note')}</p>
+    </div>
     <div class="mt-2 flex flex-wrap gap-2">
-      <Button size="sm" disabled={clearBusy} data-testid="hp-clear-export" onclick={() => void exportAll()}>{t('history.clear.export_first')}</Button>
+      <Button size="sm" disabled={clearBusy || (!exportParts.summary && !exportParts.minutes && !exportParts.transcript)} data-testid="hp-clear-export" onclick={() => void exportAll()}>{t('history.clear.export_first')}</Button>
       <Button size="sm" variant="danger" disabled={clearBusy} data-testid="hp-clear-yes" onclick={() => void clearAll()}>{t('history.clear.yes')}</Button>
       <Button size="sm" disabled={clearBusy} data-testid="hp-clear-cancel" onclick={() => { clearOpen = false; clearNotice = ''; }}>{t('history.clear.cancel')}</Button>
     </div>

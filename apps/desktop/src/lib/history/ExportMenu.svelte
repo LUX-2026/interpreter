@@ -3,8 +3,9 @@
   import Button from '$lib/components/Button.svelte';
   import Popover from '$lib/components/Popover.svelte';
   import { t } from '$lib/i18n';
+  import ExportPartsPicker from './ExportPartsPicker.svelte';
   import { revealExport, saveAsFile } from '$lib/export/download';
-  import { buildHistoryExport, type ExportParts, type HistoryExportKind, type HistorySessionExport } from '$lib/export/history-export';
+  import { buildHistoryExport, partsAcross, type ExportParts, type HistoryExportKind, type HistorySessionExport } from '$lib/export/history-export';
 
   // 导出（主窗口 §3.9）：默认层按内容勾选导出 Markdown——总结与分段纪要默认勾上，逐字稿要自己勾。
   // 「更多」是整场格式：TXT / 字幕（SRT）/ JSON / 当天全部，都带全部句子。
@@ -44,11 +45,7 @@
   });
   const nothing = $derived(!parts.summary && !parts.minutes && !parts.transcript);
   // 当天全部的其它场次可能有本场没有的总结 / 纪要：只按用户勾掉的项排除。
-  const dayParts = $derived<ExportParts>({
-    summary: choice.summary ?? true,
-    minutes: choice.minutes ?? true,
-    transcript: choice.transcript ?? false,
-  });
+  const dayParts = $derived(partsAcross(choice));
 
   $effect(() => {
     if (open === wasOpen) return;
@@ -89,15 +86,7 @@
     <Button {...props} {disabled} data-testid="hp-export-open">{t('history.export')}</Button>
   {/snippet}
   <div class="flex min-w-[240px] flex-col gap-1" data-testid="export-menu">
-    <fieldset class="m-0 flex flex-col gap-1 border-0 px-2 py-1">
-      <legend class="p-0 text-small text-[var(--ink-2)]">{t('history.export.contents')}</legend>
-      {#each [{ key: 'summary', label: t('history.export.part.summary'), has: hasSummary }, { key: 'minutes', label: t('history.export.part.minutes'), has: hasMinutes }, { key: 'transcript', label: t('history.export.part.transcript'), has: true }] as const as p (p.key)}
-        <label class="flex min-h-[28px] items-center gap-2 text-body text-[var(--ink)]" class:opacity-60={!p.has}>
-          <input type="checkbox" data-testid="export-part-{p.key}" checked={parts[p.key]} disabled={!p.has} onchange={(e) => (choice = { ...choice, [p.key]: e.currentTarget.checked })} />
-          <span>{p.label}</span>
-        </label>
-      {/each}
-    </fieldset>
+    <ExportPartsPicker {parts} has={{ summary: hasSummary, minutes: hasMinutes }} onchange={(key, on) => (choice = { ...choice, [key]: on })} />
     <Button size="sm" variant="primary" disabled={busy !== null || nothing} data-testid="export-default" onclick={() => void run('md')}>
       {t('history.export.default_item')}
     </Button>
