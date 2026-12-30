@@ -958,11 +958,12 @@ describe('导出（§3.9）', () => {
     return screen.getByTestId('export-menu');
   }
 
-  it('默认层只有「这场 · Markdown · 含总结」（标「默认」）与「更多」；更多里是 TXT / SRT / 当天全部，SRT 附说明', async () => {
+  it('默认层按内容勾选导出 Markdown（逐字稿默认不勾）与「更多」；更多里是 TXT / SRT / 当天全部，SRT 附说明', async () => {
     mount({ api: fakeApi([{ ...TODAY, has_summary: true }], { getSession: vi.fn((id: number) => withSummary(id)) }) });
     await openMenu();
-    expect(screen.getByTestId('export-default')).toHaveTextContent('这场 · Markdown · 含总结');
-    expect(screen.getByTestId('export-default-badge')).toHaveTextContent('默认');
+    expect(screen.getByTestId('export-default')).toHaveTextContent('导出 Markdown');
+    await waitFor(() => expect(screen.getByTestId('export-part-summary')).toBeChecked());
+    expect(screen.getByTestId('export-part-transcript')).not.toBeChecked();
     expect(screen.getByTestId('export-more')).toHaveTextContent('更多');
     expect(screen.queryByTestId('export-txt')).toBeNull();
     expect(screen.queryByTestId('export-srt')).toBeNull();
@@ -983,9 +984,9 @@ describe('导出（§3.9）', () => {
     const [name, content] = saveAsFile.mock.calls[0] as unknown as [string, string];
     expect(name).toBe('同传箱_2026-11-06_11月6日 10 02 的会议.md');
     expect(content).toContain('本场结论');
-    expect(content).toContain('收入增长了百分之十二');
+    expect(content).not.toContain('收入增长了百分之十二');
+    expect(await screen.findByTestId('export-saved')).toHaveTextContent('已保存到下载文件夹');
 
-    await fireEvent.click(screen.getByTestId('hp-export-open'));
     await fireEvent.click(screen.getByTestId('export-more'));
     await fireEvent.click(screen.getByTestId('export-srt'));
     await waitFor(() => expect(saveAsFile).toHaveBeenCalledTimes(2));
@@ -997,7 +998,7 @@ describe('导出（§3.9）', () => {
   });
 
   it('当天全部 Markdown 合并当天各场；导出中就地显示「导出中」；失败给「没导出来，再试一次」与「重试」', async () => {
-    saveAsFile.mockImplementation(() => false);
+    saveAsFile.mockImplementation(() => null as never);
     const api = fakeApi([{ ...TODAY, has_summary: true }, YEST, SEP, AUG], { getSession: vi.fn((id: number) => withSummary(id)) });
     mount({ api });
     await openMenu();
@@ -1018,7 +1019,7 @@ describe('导出（§3.9）', () => {
     expect(screen.queryByTestId('export-failed')).toBeNull();
   });
 
-  it('导出进行中就地显示「导出中」，导出完就收起（不弹窗、不弹成功提示）', async () => {
+  it('导出进行中就地显示「导出中」，导出完给保存回执（不弹窗）', async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => {
       release = r;
@@ -1456,6 +1457,7 @@ describe('同词全篇替换（ADR-0021，票 13）', () => {
       expect(within(rows[0]!).getByTestId('hist-translation')).toHaveTextContent('营收增长了百分之十二');
     });
     await fireEvent.click(screen.getByTestId('hp-export-open'));
+    await fireEvent.click(screen.getByTestId('export-part-transcript'));
     await fireEvent.click(screen.getByTestId('export-default'));
     await waitFor(() => expect(saveAsFile).toHaveBeenCalled());
     const exportCalls = saveAsFile.mock.calls as unknown as [string, string, string?][];

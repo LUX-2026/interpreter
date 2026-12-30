@@ -1,6 +1,5 @@
-// 复制到剪贴板与保存为文件（浏览器 API，不做平台判断）。失败返回 false，由调用方给一句白话提示。
-// 注意：WebView 里 Blob 下载是否弹出保存框需真机确认（见 README.md「已知限制」）；
-// 后端 `export_session`（spec/ipc.md）接线后可改为由后端写文件。
+// 复制到剪贴板与保存为文件。保存走后端 `export_save`（写进「下载」文件夹并回报路径），不依赖 WebView 的下载行为。
+import { commands } from '$lib/bindings';
 
 export async function copyText(text: string): Promise<boolean> {
   try {
@@ -27,18 +26,21 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
-export function saveAsFile(filename: string, content: string, mime: string): boolean {
+/** 存进「下载」文件夹；成功返回完整路径（保存回执），失败返回 null。 */
+export async function saveAsFile(filename: string, content: string): Promise<string | null> {
   try {
-    const url = URL.createObjectURL(new Blob([content], { type: mime }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.style.display = 'none';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    return true;
+    const r = await commands.exportSave(filename, content);
+    return r.status === 'ok' ? r.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 在访达中显示刚导出的文件。 */
+export async function revealExport(path: string): Promise<boolean> {
+  try {
+    const r = await commands.exportReveal(path);
+    return r.status === 'ok' && r.data;
   } catch {
     return false;
   }

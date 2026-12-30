@@ -116,6 +116,10 @@ export const commands = {
 	recordStateGet: () => typedError<RecordStateDto, AppErrorDto>(__TAURI_INVOKE("record_state_get")),
 	/**  结束本场：停分享、保存记录、停采集，返回逐项回执。 */
 	meetingEnd: () => typedError<MeetingEndReceiptDto, AppErrorDto>(__TAURI_INVOKE("meeting_end")),
+	/**  把导出内容存进「下载」文件夹，返回完整路径。 */
+	exportSave: (name: string, content: string) => typedError<string, AppErrorDto>(__TAURI_INVOKE("export_save", { name, content })),
+	/**  在访达里定位刚导出的文件；不在「下载」文件夹里的路径一律拒绝。 */
+	exportReveal: (path: string) => typedError<boolean, AppErrorDto>(__TAURI_INVOKE("export_reveal", { path })),
 	/**  四路退出共用的判定（P-03 / 票 27）。`confirm` 时与托盘/⌘Q 同路：打开主窗口并广播 `quit_confirm`。 */
 	quitRequest: () => typedError<QuitDecisionDto, AppErrorDto>(__TAURI_INVOKE("quit_request")),
 	/**  退出保存握手（P-04）：成功 `done`，失败 `failed`（界面就地「没保存上 · 重试 / 仍要退出」）。 */

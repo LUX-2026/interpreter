@@ -644,6 +644,8 @@ async fn e2e_wiring_every_registered_command_answers_plainly_on_a_fresh_install(
     judge("llm_list_models", listed, &mut bad);
     call!("llm_test", ptt_app::ipc_settings::llm_test(app.state(), "deepseek".into()).await);
     call!("llm_audio_test", ptt_app::ipc_settings::llm_audio_test(app.state(), "deepseek".into()).await);
+    skip!("export_save", "AppHandle<Wry>；写盘与重名避让由 ipc_export 单测覆盖");
+    skip!("export_reveal", "AppHandle<Wry>；只定位「下载」文件夹内的文件");
     call!("translate_test", ptt_app::ipc_wizard::translate_test(app.state(), None).await);
     call!(
         "trial_translate",

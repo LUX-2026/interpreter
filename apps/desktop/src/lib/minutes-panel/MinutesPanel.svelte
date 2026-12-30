@@ -146,10 +146,9 @@
   async function doSave(format: 'md' | 'txt') {
     const stamp = new Date().toISOString().slice(0, 10);
     const name = `${t('export.title.minutes')}-${stamp}.${format}`;
-    const mime = format === 'md' ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8';
     try {
       const content = await exportText(format);
-      notice = saveAsFile(name, content, mime) ? tf('export.saved', { name }) : t('export.failed');
+      notice = (await saveAsFile(name, content)) !== null ? tf('export.saved', { name }) : t('export.failed');
     } catch {
       notice = t('export.failed');
     }

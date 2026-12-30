@@ -18,7 +18,18 @@ export interface HistorySessionExport {
   lastAliveAt?: number | null;
   lines: TranscriptLine[];
   summary: string | null;
+  /** 分段纪要条目（会中整理）；没有则省略。 */
+  minutes?: string[];
 }
+
+/** 一次 Markdown 导出包含哪些内容。 */
+export interface ExportParts {
+  summary: boolean;
+  minutes: boolean;
+  transcript: boolean;
+}
+
+export const ALL_PARTS: ExportParts = { summary: true, minutes: true, transcript: true };
 
 /** 导出对象 → 与界面同一套事实判定（`sessionFacts`）的输入。 */
 function factInput(s: HistorySessionExport): SessionFactInput {
@@ -78,16 +89,23 @@ function infoLines(s: HistorySessionExport): string[] {
 }
 
 /** 这场的 Markdown（默认导出项）：场次信息 + 逐句（说话人/原文/译文）+ 总结正文。 */
-export function sessionMarkdown(s: HistorySessionExport): string {
+export function sessionMarkdown(s: HistorySessionExport, include: ExportParts = ALL_PARTS): string {
   const title = escapeMd(oneLine(s.title)) || t('export.title.transcript');
   const rows = sorted(s.lines).map((l) => {
     const head = `- **[${formatClock(l.ts - s.startedAt)}] ${escapeMd(oneLine(l.speaker))}**：${escapeMd(mainText(l))}${marks(l)}`;
     const raw = oneLine(l.raw);
     return raw ? `${head}\n  > ${escapeMd(raw)}` : head;
   });
-  const parts = [`# ${title}`, '', ...infoLines(s), '', `## ${t('export.history.transcript')}`, '', rows.length ? rows.join('\n') : t('export.empty')];
+  const parts = [`# ${title}`, '', ...infoLines(s)];
   const summary = (s.summary ?? '').trim();
-  if (summary !== '') parts.push('', `## ${t('export.history.summary')}`, '', summary);
+  if (include.summary && summary !== '') parts.push('', `## ${t('export.history.summary')}`, '', summary);
+  const minutes = s.minutes ?? [];
+  if (include.minutes && minutes.length > 0) {
+    parts.push('', `## ${t('export.history.minutes')}`, '', minutes.map((m) => `- ${escapeMd(oneLine(m))}`).join('\n'));
+  }
+  if (include.transcript) {
+    parts.push('', `## ${t('export.history.transcript')}`, '', rows.length ? rows.join('\n') : t('export.empty'));
+  }
   return `${parts.join('\n')}\n`;
 }
 
@@ -206,10 +224,11 @@ export function buildHistoryExport(
   kind: HistoryExportKind,
   session: HistorySessionExport,
   daySessions: HistorySessionExport[] = [],
+  include: ExportParts = ALL_PARTS,
 ): HistoryExportFile {
   switch (kind) {
     case 'md':
-      return { filename: historyFileName(session, 'md'), mime: MIME.md, content: sessionMarkdown(session) };
+      return { filename: historyFileName(session, 'md'), mime: MIME.md, content: sessionMarkdown(session, include) };
     case 'txt':
       return { filename: historyFileName(session, 'txt'), mime: MIME.txt, content: sessionText(session) };
     case 'srt':

@@ -3487,6 +3487,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             record_set,
             record_state_get,
             crate::ipc_meeting::meeting_end,
+            crate::ipc_export::export_save,
+            crate::ipc_export::export_reveal,
             quit_request,
             quit_save,
             quit_now,

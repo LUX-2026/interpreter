@@ -19,6 +19,7 @@ pub mod ipc;
 pub mod ipc_auto;
 pub mod ipc_diag;
 pub mod ipc_events;
+pub mod ipc_export;
 pub mod ipc_history;
 pub mod ipc_hotkey_test;
 pub mod ipc_lan_captions;

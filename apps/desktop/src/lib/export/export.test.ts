@@ -2,7 +2,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup } from '@testing-library/svelte';
+import { invoke } from '@tauri-apps/api/core';
 import { copyText, saveAsFile } from './download';
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }));
 import { minutesToMarkdown, minutesToText } from './minutes';
 import { highlightParts, isFilterActive, normalizeForSearch, searchLines } from './search';
 import {
@@ -444,18 +447,12 @@ describe('export 复制与保存', () => {
     expect(await copyText('x')).toBe(false);
   });
 
-  it('saveAsFile 生成带文件名的下载链接', () => {
-    const create = vi.fn(() => 'blob:x');
-    const revoke = vi.fn();
-    Object.defineProperty(URL, 'createObjectURL', { value: create, configurable: true });
-    Object.defineProperty(URL, 'revokeObjectURL', { value: revoke, configurable: true });
-    let name = '';
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
-      name = this.download;
-    });
-    expect(saveAsFile('a.srt', 'x', 'text/plain')).toBe(true);
-    expect(name).toBe('a.srt');
-    expect(create).toHaveBeenCalled();
+  it('saveAsFile 走后端写盘：成功给路径，失败给 null', async () => {
+    vi.mocked(invoke).mockResolvedValueOnce('/Users/a/Downloads/a.srt');
+    expect(await saveAsFile('a.srt', 'x')).toBe('/Users/a/Downloads/a.srt');
+    expect(invoke).toHaveBeenLastCalledWith('export_save', { name: 'a.srt', content: 'x' });
+    vi.mocked(invoke).mockRejectedValueOnce(new Error('disk full'));
+    expect(await saveAsFile('a.srt', 'x')).toBeNull();
   });
 });
 

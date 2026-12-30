@@ -438,7 +438,12 @@
     lastAliveAt: selected?.last_alive_at ?? null,
     lines,
     summary: summary?.text ?? null,
+    minutes: minutesLines(minutesSnap),
   });
+
+  function minutesLines(snap: MinutesSnapshot | null): string[] {
+    return (snap?.items ?? []).map((i) => `${t(`minutes.kind.${i.kind}` as const)}：${i.text}`);
+  }
 
   async function loadDayExport(): Promise<HistorySessionExport[]> {
     const current = selected;
@@ -446,6 +451,7 @@
     const out: HistorySessionExport[] = [];
     for (const s of sameDaySessions(sessions, current.started_at)) {
       const r = await svc.loadSession(s.id);
+      const mins = await svc.minutesSnapshot(s.id);
       out.push({
         startedAt: s.started_at,
         endedAt: s.ended_at,
@@ -455,6 +461,7 @@
         lastAliveAt: s.last_alive_at ?? null,
         lines: r.lines,
         summary: r.summary?.text ?? null,
+        minutes: (mins?.items ?? []).map((i) => `${t(`minutes.kind.${i.kind}` as 'minutes.kind.point')}：${i.text}`),
       });
     }
     return out;

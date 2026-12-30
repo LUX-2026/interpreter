@@ -232,9 +232,8 @@
       }
       const day = new Date(now());
       const stamp = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
-      if (!saveAsFile(`${t('history.export.all_name')}-${stamp}.md`, parts.join('\n\n'), 'text/markdown;charset=utf-8')) {
-        clearNotice = t('history.export.all_failed');
-      }
+      const path = await saveAsFile(`${t('history.export.all_name')}-${stamp}.md`, parts.join('\n\n'));
+      clearNotice = path === null ? t('history.export.all_failed') : tf('history.export.all_saved', { n: String(list.length) });
     } catch (e) {
       say(friendlyMessage(e), { warn: true });
       clearNotice = t('history.export.all_failed');
