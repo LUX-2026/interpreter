@@ -1839,7 +1839,7 @@ impl AppState {
         if self.minutes_worker_ok(dto.record_id) {
             return (applied, keys, Ok(dto));
         }
-        self.pause_point("minutes.revert");
+        self.pause_point("revert-minutes");
         let reason = if self
             .set_minutes_locked(false, &mut applied, &mut keys)
             .is_ok()
@@ -5400,7 +5400,7 @@ mod tests {
                 // 面板那条路自己写开关：写成功之后、退回之前配置变成写不进。
                 let path = dir.path().to_path_buf();
                 *s.gap.lock().unwrap() = Some(Gap {
-                    at: "minutes.revert",
+                    at: "revert-minutes",
                     run: Box::new(move |_| {
                         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o500))
                             .unwrap();
