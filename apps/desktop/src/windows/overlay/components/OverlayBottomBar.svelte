@@ -165,6 +165,7 @@
   view={mine}
   phase={speakPhase}
   confirm={confirmForced !== null ? { forced: confirmForced } : null}
+  {tight}
   sendKey={hotkeys.confirm_send ?? null}
   discardKey={hotkeys.confirm_discard ?? null}
   busy={busyText}

@@ -340,6 +340,13 @@ if (enabled) {
         expect(box!.y + box!.height, `${id} bottom @ ${height}px`).toBeLessThanOrEqual(height);
         expect(box!.x + box!.width, `${id} right @ ${height}px`).toBeLessThanOrEqual(360);
       }
+      // 按「发送」前必须看得到要发出去的那句译文。
+      const sent = await page.getByTestId('mine-trans').boundingBox();
+      expect(sent, `translation @ ${height}px`).not.toBeNull();
+      expect(sent!.y, `translation top @ ${height}px`).toBeGreaterThanOrEqual(0);
+      expect(sent!.y + Math.min(sent!.height, 17), `translation first line @ ${height}px`).toBeLessThanOrEqual(height);
+      const card = await page.getByTestId('mine-fixed').boundingBox();
+      expect(card!.y + card!.height, `confirm card bottom @ ${height}px`).toBeLessThanOrEqual(height);
       // 160px 还要留得出字幕正文。
       if (height === 160) {
         const row = await page.getByTestId('subtitle-row').last().boundingBox();

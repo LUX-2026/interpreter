@@ -654,6 +654,7 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
         view={mine}
         phase={chains.speak}
         confirm={store.confirm ? { forced: store.confirm.forced } : null}
+        tight={height > 0 && height < 120}
         sendKey={hotkeys.confirm_send ?? null}
         discardKey={hotkeys.confirm_discard ?? null}
         busy={store.busy?.reason === 'processing' || store.busy?.reason === 'await_confirm' ? t('overlay.mine.busy_processing') : null}
