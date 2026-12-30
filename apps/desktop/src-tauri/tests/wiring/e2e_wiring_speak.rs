@@ -297,6 +297,38 @@ async fn e2e_wiring_mic_opens_only_while_held_and_closes_on_release_panic_and_se
     r.shutdown();
 }
 
+/// 停止已经写下、设备却关不掉：回执要和“停止没写进去”分开报。
+#[tokio::test]
+async fn e2e_wiring_meeting_end_reports_a_device_that_would_not_close() {
+    use ptt_app::ipc_meeting::MeetingStep;
+    let r = rig(Opts::default()).await;
+    // 允许丢弃：起旁听只为让系统声音开采。
+    let _ = r.root.state.listen_boot();
+    assert!(
+        wait_until(8, || r.mock.capture.start_count() > 0).await,
+        "系统声音在采"
+    );
+    r.mock.capture.fail_next_stop();
+    // 允许丢弃：第一次回执可能还在停设备，下面等设备结果。
+    let _ = r.root.state.meeting_end();
+    assert!(
+        wait_until(8, || r.root.state.meeting_end_retry(None).receipt.capture
+            == MeetingStep::DeviceStuck)
+        .await
+    );
+    assert_eq!(
+        r.root
+            .state
+            .services()
+            .config
+            .get()
+            .get_bool(ptt_core::cfg_keys::RUN_ENABLED),
+        Some(false),
+        "停止已经写下，停止按钮此时不在界面上"
+    );
+    r.shutdown();
+}
+
 /// 只发言、系统声音被拒：不向系统声音要任何东西，说话照常进虚拟麦，结束本场收得干净。
 #[tokio::test]
 async fn e2e_wiring_speak_only_works_with_system_audio_denied() {

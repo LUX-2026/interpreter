@@ -343,3 +343,28 @@ describe('结束本场的重试只认原来那一场', () => {
     s.detach();
   });
 });
+
+describe('采集设备没能关掉', () => {
+  it('停止按钮已经不在时，回执给能做到的下一步，不指向它', async () => {
+    let ended = false;
+    vi.mocked(invoke).mockImplementation(async (cmd) => {
+      if (cmd !== 'meeting_end') return null;
+      ended = true;
+      return { share: 'skipped', record: 'skipped', record_id: null, count: null, duration_s: null, capture: 'device_stuck', original_voice: false, superseded: false };
+    });
+    // 运行开关已经写成关：首页没有停止按钮。
+    const s = await setup({ tray: tray({ record_on: true }), config: { ...structuredClone(BASE_CONFIG), run: { enabled: false } } });
+    await fireEvent.click(screen.getByTestId('meeting-end'));
+    await fireEvent.click(screen.getByTestId('meeting-end-confirm'));
+    const receipt = await screen.findByTestId('meeting-receipt');
+    expect(ended).toBe(true);
+    expect(screen.queryByTestId('home-run-stop')).toBeNull();
+    expect(screen.queryByTestId('meeting-retry')).toBeNull();
+    expect(receipt).toHaveTextContent('采集设备没能关掉');
+    expect(receipt).toHaveTextContent('从菜单栏退出同传箱');
+    expect(receipt).not.toHaveTextContent('停止按钮');
+    expect(receipt).not.toHaveTextContent('已停止收听和翻译');
+    s.detach();
+  });
+});
+

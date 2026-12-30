@@ -1,5 +1,6 @@
-//! 结束本场（`meeting_end`）：停分享 → 保存记录 → 停采集。三步各自成败、互不阻断，
-//! 回执逐项如实上报，部分失败不冒充成功。契约见 `spec/ipc/15b-listen-record.md`。
+//! 结束本场（`meeting_end`）：认领当前记录并一次写下停分享、停收听翻译 → 按认领的 id 保存记录；
+//! 回执逐项如实上报，部分失败不冒充成功。`meeting_end_retry` 只补存那一场记录，从不停任何东西。
+//! 契约见 `spec/ipc/15b-listen-record.md`。
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -19,7 +20,7 @@ pub enum MeetingStep {
     Done,
     /// 本来就没在进行，无事可做。
     Skipped,
-    /// 做了但失败；再调一次 `meeting_end` 只重试没完成的步骤。
+    /// 没做成：停止没写进去，或记录没存上（记录可用 `meeting_end_retry` 补存）。
     Failed,
     /// 已经下令、还没做完（只有停采集会这样）；再调一次确认。
     Pending,
@@ -280,12 +281,13 @@ fn record_step(
     }
 }
 
-/// 停采集是异步的：没停完不说停了，停不掉说失败。
+/// 停采集是异步的：没停完不说停了；设备关不掉单独报（再写一次停止没有用）。
 fn settled(step: MeetingStep, status: CaptureStatus) -> MeetingStep {
     match status {
         CaptureStatus::Idle => step,
         CaptureStatus::Busy if step != MeetingStep::Failed => MeetingStep::Pending,
-        CaptureStatus::Busy | CaptureStatus::StopFailed => MeetingStep::Failed,
+        CaptureStatus::Busy => MeetingStep::Failed,
+        CaptureStatus::StopFailed => MeetingStep::DeviceStuck,
     }
 }
 
@@ -347,10 +349,10 @@ mod tests {
     #[test]
     fn capture_step_never_claims_done_while_a_device_is_open_or_stuck() {
         use CaptureStatus::{Busy, Idle, StopFailed};
-        use MeetingStep::{Done, Failed, Pending, Skipped};
+        use MeetingStep::{DeviceStuck, Done, Failed, Pending, Skipped};
         assert_eq!(settled(Done, Idle), Done);
         assert_eq!(settled(Skipped, Busy), Pending);
-        assert_eq!(settled(Done, StopFailed), Failed);
+        assert_eq!(settled(Done, StopFailed), DeviceStuck);
         assert_eq!(settled(Failed, Busy), Failed);
     }
 }

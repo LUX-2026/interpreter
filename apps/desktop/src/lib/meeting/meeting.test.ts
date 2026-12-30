@@ -100,6 +100,16 @@ describe('MeetingEnd', () => {
     expect(screen.queryByTestId('meeting-receipt')).toBeNull();
   });
 
+  it('补存时记录已经删了：照实说，不再给重试和「查看」', async () => {
+    mount([receipt({ record: 'failed', count: null }), receipt({ record: 'gone', record_id: null, count: null, share: 'skipped', capture: 'done' })]);
+    await fireEvent.click(screen.getByTestId('meeting-end'));
+    await fireEvent.click(screen.getByTestId('meeting-end-confirm'));
+    await fireEvent.click(await screen.findByTestId('meeting-retry'));
+    await waitFor(() => expect(screen.getByTestId('meeting-receipt')).toHaveTextContent('这一场记录已经删除'));
+    expect(screen.queryByTestId('meeting-retry')).toBeNull();
+    expect(screen.queryByTestId('meeting-open-record')).toBeNull();
+  });
+
   it('没有进行中的事时不给按钮', () => {
     mount([], false);
     expect(screen.queryByTestId('meeting-end')).toBeNull();

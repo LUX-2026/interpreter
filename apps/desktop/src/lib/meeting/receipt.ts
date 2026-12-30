@@ -25,11 +25,14 @@ export function savedText(count: number | null, durationS: number | null): strin
 function captureLine(step: MeetingStep): ReceiptLine | null {
   // 停采集是异步的：没停完就说没停完，重试时再确认一次。
   if (step === 'pending') return { text: t('meeting.capture.pending'), failed: true };
+  // 停止已经下达、设备没关掉：停止按钮帮不上忙，给能做到的下一步。
+  if (step === 'device_stuck') return { text: t('meeting.capture.stuck'), failed: true };
   return line(step, 'meeting.capture.done', 'meeting.capture.failed');
 }
 
 function recordLine(r: MeetingEndReceiptDto): ReceiptLine {
   if (r.record === 'failed') return { text: t('meeting.record.failed'), failed: true };
+  if (r.record === 'gone') return { text: t('meeting.record.gone'), failed: false };
   if (r.record === 'skipped') return { text: t('meeting.record.none'), failed: false };
   return { text: savedText(r.count, r.duration_s), failed: false };
 }

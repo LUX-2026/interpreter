@@ -13,6 +13,8 @@
   "meeting.capture.done": "已停止收听和翻译",
   "meeting.capture.pending": "正在停止收听和翻译，还没停完",
   "meeting.capture.failed": "收听和翻译没有停掉，请用停止按钮关掉",
+  "meeting.capture.stuck": "采集设备没能关掉，请从菜单栏退出同传箱释放它",
+  "meeting.record.gone": "这一场记录已经删除，没法再保存",
   "meeting.superseded": "现在还有收听翻译、记录或分享在进行，这里不会停它们",
   "meeting.original_voice": "原声直通还开着：会议软件里仍能听到你的原声",
   "home.next.label": "下次会议",

@@ -1873,7 +1873,7 @@ export type MeetingStep =
 "done" | 
 /**  本来就没在进行，无事可做。 */
 "skipped" | 
-/**  做了但失败；再调一次 `meeting_end` 只重试没完成的步骤。 */
+/**  没做成：停止没写进去，或记录没存上（记录可用 `meeting_end_retry` 补存）。 */
 "failed" | 
 /**  已经下令、还没做完（只有停采集会这样）；再调一次确认。 */
 "pending" | 
