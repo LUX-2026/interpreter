@@ -635,7 +635,7 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
       busyText={store.busy?.reason === 'processing' || store.busy?.reason === 'await_confirm' ? t('overlay.mine.busy_processing') : null}
       noticeText={store.notice?.text ?? null} offPrompt={store.offPrompt} undoWindow={store.undoWindow}
       micReady={store.micReady} undoKeyHint={undoKeyHint(hotkeys.confirm_discard)}
-      {cloudDegrades} {provider} {geminiAuth} {fallbackLocal} {compactBottom}
+      {cloudDegrades} {provider} {geminiAuth} {fallbackLocal} {compactBottom} tight={height > 0 && height < 120}
       {speakMode} {autoSend} {cloudGemini}
       onRetryMine={(id) => void retryMine(id)}
       onAbandonMine={(id) => store.mineAbandon(id)}

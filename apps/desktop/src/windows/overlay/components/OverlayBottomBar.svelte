@@ -42,6 +42,7 @@
     geminiAuth,
     fallbackLocal,
     compactBottom,
+    tight = false,
     speakMode,
     autoSend,
     cloudGemini,
@@ -72,6 +73,8 @@
     geminiAuth: 'adc' | 'api_key';
     fallbackLocal: boolean;
     compactBottom: boolean;
+    /** 窗高连字幕都放不下：发言关着时不画底栏，把高度留给字幕。 */
+    tight?: boolean;
     speakMode: SpeakModeVal;
     autoSend: boolean;
     cloudGemini: boolean;
@@ -244,6 +247,7 @@
   </div>
 {/each}
 
+{#if !(tight && speakMode === 'off')}
 <div class="bottom-bar" class:compact={compactBottom} data-compact={compactBottom ? 'true' : undefined} data-testid="bottom-bar" role="toolbar">
   <SpeakModeControls
     {speakMode}
@@ -253,6 +257,7 @@
     onSetAutoSend={(on) => void quick?.settings.setAutoSend(on)}
   />
 </div>
+{/if}
 
 {#if selTerm !== ''}
   <div

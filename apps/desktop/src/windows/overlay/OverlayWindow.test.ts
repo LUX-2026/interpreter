@@ -594,6 +594,33 @@ describe('票 07 宽度决定每行字数（验收 P1-4）', () => {
     }
   });
 
+  it('最小高度且发言关着时，底栏让位给字幕；稍高就回来', async () => {
+    let cb: ResizeObserverCallback = () => {};
+    class RO {
+      constructor(c: ResizeObserverCallback) {
+        cb = c;
+      }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', RO);
+    try {
+      const r = render(OverlayWindow, { store: mk() });
+      await tick();
+      const size = (blockSize: number) =>
+        cb([{ borderBoxSize: [{ inlineSize: 360, blockSize }] } as unknown as ResizeObserverEntry], {} as ResizeObserver);
+      size(80);
+      await tick();
+      expect(screen.queryByTestId('bottom-bar')).toBeNull();
+      size(160);
+      await tick();
+      expect(screen.getByTestId('bottom-bar')).toBeInTheDocument();
+      r.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('窗高 <200px 时底栏切为 compact 图标态，>=200px 恢复文字标签', async () => {
     let cb: ResizeObserverCallback = () => {};
     class RO {
