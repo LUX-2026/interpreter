@@ -1,7 +1,7 @@
 // 说话人显示名的唯一取名入口（票 26）：界面（字幕窗）、记录（历史逐句）、导出三处都调用这里。
 // 优先级与后端 `crates/diar/src/naming.rs::resolve_name` 完全一致：
 //   用户命名（user）> 声纹匹配（profile）> 本场自动称呼 / 模型猜测（guess）。
-// 空白名视为没有；guess 是最后一层的“可辨认的默认称呼”（如「发言人 N」「对方」），不是已确认的名字。
+// 空白名视为没有；guess 是最后一层的“可辨认的默认称呼”（如「说话人 N」「对方」），不是已确认的名字。
 
 export type NameSource = 'user' | 'profile' | 'guess';
 

@@ -240,7 +240,7 @@ fn summary_dto(t: SessionSummaryText) -> SessionSummaryDto {
     }
 }
 
-/// D12：旁听说话人展示名 —— 用户改过名优先，否则「发言人 N」（`spk` 编号 + 1，沿合并链取较小号）。
+/// D12：旁听说话人展示名 —— 用户改过名优先，否则「说话人 N」（`spk` 编号 + 1，沿合并链取较小号）。
 fn speaker_name(map: &HashMap<i64, Speaker>, id: Option<i64>) -> String {
     let eff = effective(map, id);
     let s = eff.and_then(|i| map.get(&i));
@@ -250,12 +250,12 @@ fn speaker_name(map: &HashMap<i64, Speaker>, id: Option<i64>) -> String {
         // `user` 与迁移前只有名字的旧行都按用户命名解释。
         _ => (name, None),
     };
-    // 只有 `spkN` 才给「发言人 N」；云端供应商标识/空标签一律「发言人 ?」，不伪造编号。
+    // 只有 `spkN` 才给「说话人 N」；云端供应商标识/空标签一律「说话人 ?」，不伪造编号。
     let guess = s
         .and_then(|x| x.label.strip_prefix("spk"))
         .and_then(|d| d.parse::<usize>().ok())
-        .map(|i| format!("发言人 {}", i + 1))
-        .unwrap_or_else(|| "发言人 ?".to_string());
+        .map(|i| format!("说话人 {}", i + 1))
+        .unwrap_or_else(|| "说话人 ?".to_string());
     ptt_diar::resolve_name(user, profile, Some(&guess))
         .map(|(n, _)| n)
         .unwrap_or(guess)
@@ -2288,8 +2288,8 @@ mod tests {
             ids,
             "按时间顺序、含全部未取消句子"
         );
-        assert_eq!(lines[0].speaker, "发言人 1");
-        assert_eq!(lines[1].speaker, "发言人 2");
+        assert_eq!(lines[0].speaker, "说话人 1");
+        assert_eq!(lines[1].speaker, "说话人 2");
         assert_eq!(lines[1].text, "你好", "优先译文");
         assert_eq!(lines[0].text, "hello", "没译文时用原文");
         let empty = sess(&mut s);
@@ -2340,7 +2340,7 @@ mod tests {
     }
 
     /// 票 26：记录/导出取名与前端 `resolveName` 同序（用户改名 > 声纹名 > 本场自动称呼），
-    /// 且只有 `spkN` 才编号——云端供应商标识/空身份一律「发言人 ?」，绝不伪造「发言人 1」。
+    /// 且只有 `spkN` 才编号——云端供应商标识/空身份一律「说话人 ?」，绝不伪造「说话人 1」。
     #[test]
     fn speaker_name_uses_shared_priority_and_never_fakes_speaker_one() {
         let map: HashMap<i64, Speaker> = [
@@ -2353,15 +2353,15 @@ mod tests {
         .collect();
         assert_eq!(speaker_name(&map, Some(1)), "王经理", "用户改名");
         assert_eq!(speaker_name(&map, Some(2)), "李总", "声纹名");
-        assert_eq!(speaker_name(&map, Some(3)), "发言人 3", "spk 序号 + 1");
+        assert_eq!(speaker_name(&map, Some(3)), "说话人 3", "spk 序号 + 1");
         assert_eq!(
             speaker_name(&map, Some(4)),
-            "发言人 ?",
+            "说话人 ?",
             "云端供应商标识不是 spkN，不能编号"
         );
-        assert_ne!(speaker_name(&map, Some(4)), "发言人 1");
-        assert_eq!(speaker_name(&map, None), "发言人 ?", "没有说话人不编号");
-        assert_eq!(speaker_name(&map, Some(99)), "发言人 ?", "查不到也不编号");
+        assert_ne!(speaker_name(&map, Some(4)), "说话人 1");
+        assert_eq!(speaker_name(&map, None), "说话人 ?", "没有说话人不编号");
+        assert_eq!(speaker_name(&map, Some(99)), "说话人 ?", "查不到也不编号");
     }
 
     /// 票 26：合并链上取最终说话人的名字；空/空白名字回落到本场自动称呼。
@@ -2384,7 +2384,7 @@ mod tests {
             .collect();
         assert_eq!(
             speaker_name(&only_blank, Some(9)),
-            "发言人 10",
+            "说话人 10",
             "空白名字不算命名"
         );
     }

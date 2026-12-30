@@ -11,7 +11,8 @@
   import { modelListCacheKey } from '../ai/modelList';
   import { realAiServices } from '../ai/services';
   import { providerById } from '../ai/providers';
-  import { backendEntry, nowUsingLine, providerForDisplay } from '../ai/logic';
+  import { backendEntry, providerForDisplay } from '../ai/logic';
+  import { cloudTextBackendUsable } from '$lib/link/readiness';
   import { pickMixBackends } from '../page/translateRouteMatch';
   import { realTranslateRouteServices, type TranslateRouteServices } from '../page/translateRoute';
   import type { AiServices, CloudAsrStatusDto, LlmTestResult, TranslateResponseInfo } from '../ai/types';
@@ -297,7 +298,9 @@
   const currentText = $derived(
     routeActualProvider
       ? tf('translate.now', { provider: routeActualProvider.display })
-      : nowUsingLine(view),
+      : cloudTextBackendUsable(view, initial.providerId)
+        ? tf('translate.inline.in_use', { model: initial.model })
+        : t('translate.now.unset'),
   );
   const errorText = $derived(saveError ?? (localError ? t(localError) : null));
 

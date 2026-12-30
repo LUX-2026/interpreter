@@ -572,7 +572,7 @@ describe('Home 重构：就绪摘要卡、待办卡片与事件驱动刷新', ()
   it('全部就绪时只展示「实时就绪摘要卡」与 3 格微摘要，不铺 6 行绿字', async () => {
     await mount(healthy);
     expect(screen.getByTestId('home-ready-card')).toBeInTheDocument();
-    expect(screen.getByTestId('home-ready-title')).toHaveTextContent('已就绪，可以开会');
+    expect(screen.getByTestId('home-ready-title')).toHaveTextContent('各项检查正常');
     expect(screen.getByTestId('home-ready-retest')).toHaveTextContent('测一下设备');
     expect(screen.getByTestId('home-ready-audio')).toBeInTheDocument();
     expect(screen.getByTestId('home-ready-listen')).toBeInTheDocument();

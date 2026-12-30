@@ -27,8 +27,8 @@ const item = (id: number, over: Partial<MinutesItem> = {}): MinutesItem => ({
 
 const lines: SourceLine[] = [
   { id: 1, speaker: '我', raw: 'raw1', translated: '我的一句', ts: Date.UTC(2026, 10, 15, 1, 5) },
-  { id: 2, speaker: '发言人 1', raw: 'raw2', translated: '对方一句' },
-  { id: 3, speaker: '发言人 ?', raw: 'raw3', translated: null },
+  { id: 2, speaker: '说话人 1', raw: 'raw2', translated: '对方一句' },
+  { id: 3, speaker: '说话人 ?', raw: 'raw3', translated: null },
 ];
 
 function fakeApi(items: MinutesItem[] = [item(1)], overrides: Partial<OverlayMinutesApi> = {}, topics: MinuteTopic[] = []) {
@@ -46,16 +46,16 @@ function fakeApi(items: MinutesItem[] = [item(1)], overrides: Partial<OverlayMin
 }
 
 describe('minutes-logic（纯函数）', () => {
-  it('出处行按历史页同一口径：我 / 发言人 N / 发言人 ?，时间用 at_ms', () => {
+  it('出处行按历史页同一口径：我 / 说话人 N / 说话人 ?，时间用 at_ms', () => {
     const l = new Date(Date.UTC(2026, 10, 15, 1, 5));
     expect(formatHm(l.getTime())).toBe(`${String(l.getHours()).padStart(2, '0')}:${String(l.getMinutes()).padStart(2, '0')}`);
     expect(sourceLineOf(item(1), lines)).toBe(`${formatHm(item(1).at_ms)} · 我`);
-    expect(sourceLineOf(item(2), lines)).toBe(`${formatHm(item(2).at_ms)} · 发言人 1`);
-    expect(sourceLineOf(item(3), lines)).toBe(`${formatHm(item(3).at_ms)} · 发言人 ?`);
+    expect(sourceLineOf(item(2), lines)).toBe(`${formatHm(item(2).at_ms)} · 说话人 1`);
+    expect(sourceLineOf(item(3), lines)).toBe(`${formatHm(item(3).at_ms)} · 说话人 ?`);
   });
 
   it('没有来源句时不编造称呼与时刻', () => {
-    expect(sourceLineOf(item(9, { src_seg_ids: [], at_ms: null }), lines)).toBe('--:-- · 发言人 ?');
+    expect(sourceLineOf(item(9, { src_seg_ids: [], at_ms: null }), lines)).toBe('--:-- · 说话人 ?');
   });
 
   it('刷新阈值：3 条新字幕', () => {
@@ -89,7 +89,7 @@ describe('SummaryBand（总结带）', () => {
     expect(rows[0]).toHaveTextContent('总结1');
     // 出处句是第二次异步读取；等到称呼落到行上再断言。
     await waitFor(() => expect(rows[0]).toHaveTextContent('· 我'));
-    await waitFor(() => expect(rows[1]).toHaveTextContent('· 发言人 1'));
+    await waitFor(() => expect(rows[1]).toHaveTextContent('· 说话人 1'));
   });
 
   it('置顶条目恒在最上，其余保持原顺序', async () => {

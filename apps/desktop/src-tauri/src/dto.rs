@@ -1018,7 +1018,7 @@ pub struct MinutesItemDto {
     pub src_seg_ids: Vec<i64>,
     /// 该条最早来源句的 `ts`（毫秒，会话时间轴）；没有来源句时为空。供实时条目显示出处时间（F-P2-09）。
     pub at_ms: Option<i64>,
-    /// 该条最早来源句的说话人库内 id（跨发言人时仍取最早一句）；没有来源句时为空（F-P2-09）。
+    /// 该条最早来源句的说话人库内 id（跨说话人时仍取最早一句）；没有来源句时为空（F-P2-09）。
     pub speaker_id: Option<i64>,
     pub pinned: bool,
     pub user_edited: bool,

@@ -236,7 +236,7 @@ describe('手机页面（随包静态资源）', () => {
     expect(row('p')?.textContent).toContain('翻译中');
   });
 
-  it('系统翻译标记与称呼：spk 未达门槛写对方；unknown 写发言人 ?；不确定加 ?', () => {
+  it('系统翻译标记与称呼：spk 未达门槛写对方；unknown 写说话人 ?；不确定加 ?', () => {
     const { es, row } = load();
     es().open();
     es().emit(
@@ -245,7 +245,7 @@ describe('手机页面（随包静态资源）', () => {
     );
     expect(row('a')?.textContent).toContain('系统翻译');
     es().emit('subtitle_final', final({ utt_id: 'b', speaker: 'unknown', raw: 'Who', translated: '谁' }));
-    expect(row('b')?.textContent).toContain('发言人 ?');
+    expect(row('b')?.textContent).toContain('说话人 ?');
     es().emit(
       'subtitle_final',
       final({ utt_id: 'c', speaker: 'Alice', speaker_uncertain: true, raw: 'Hi Alice', translated: '你好' }),

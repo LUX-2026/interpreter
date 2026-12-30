@@ -129,7 +129,7 @@ describe('票 26：字幕窗名字来源', () => {
     expect(store.view.speakerNums.get('spk0')).toBeUndefined();
   });
 
-  it('云端无 diarization：显示「当前方案不区分说话人」，只写「对方」，不出现「发言人 1」', async () => {
+  it('云端无 diarization：显示「当前方案不区分说话人」，只写「对方」，不出现「说话人 1」', async () => {
     const { store, link } = await setup();
     link({ direction: 'listen', scheme: 'cloud', provider: 'gemini', mode: 'translate', phase: 'live' });
     await tick();
@@ -138,7 +138,7 @@ describe('票 26：字幕窗名字来源', () => {
     store.final(fin('1', 'hello there friend', 'provider-person-7'));
     await tick();
     expect(screen.getByTestId('speaker-name')).toHaveTextContent('对方');
-    expect(screen.queryByText(/发言人\s*1/)).toBeNull();
+    expect(screen.queryByText(/说话人\s*1/)).toBeNull();
     expect(store.view.speakerNums.size).toBe(0);
   });
 });

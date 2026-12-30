@@ -597,4 +597,19 @@ describe('云端模型设置弹框', () => {
     expect(preset.value).toBe('__custom__');
     expect(screen.getByTestId('set-s2s-location-input')).toBeInTheDocument();
   });
+
+  it('云端模型弹框的「现在用」只说云端服务，不受听方向本机翻译影响', () => {
+    const view = cfg({
+      link: { listen: { scheme: 'local' }, speak: { scheme: 'text' } },
+      llm: {
+        local: { primary: 'system_mt' },
+        backends: { openai: { kind: 'openai_compat', base_url: 'https://api.example.com/v1/', model: 'm-1', api_key: '********' } },
+        tasks: { translate: { primary: 'openai' } },
+      },
+    });
+    render(CloudTextConfigDialog, {
+      props: { open: true, initial: textDraft(view), view, services: services(), onsave: vi.fn(), onclose: vi.fn() },
+    });
+    expect(screen.getByTestId('set-lang-current')).toHaveTextContent('现在用：m-1');
+  });
 });

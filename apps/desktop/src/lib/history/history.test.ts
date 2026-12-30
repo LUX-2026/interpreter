@@ -677,7 +677,7 @@ describe('会后总结（§3.6 / §3.8）', () => {
       ]),
     });
 
-  it('默认展示整篇总结（不是原文）：出处「HH:MM · 发言人 N / 我」，多句跨发言人加「等 N 句」，点击跳原文', async () => {
+  it('默认展示整篇总结（不是原文）：出处「HH:MM · 说话人 N / 我」，多句跨说话人加「等 N 句」，点击跳原文', async () => {
     const api = fakeApi([{ ...TODAY, has_summary: true }], { getSession: vi.fn((id: number) => withSummary(id)) });
     mount({ api });
     await screen.findAllByTestId('hp-session');
@@ -687,9 +687,9 @@ describe('会后总结（§3.6 / §3.8）', () => {
     // 默认不展开原文
     expect(screen.queryAllByTestId('hist-row')).toHaveLength(0);
     const origins = screen.getAllByTestId('hp-origin');
-    expect(origins[0]).toHaveTextContent('10:02 · 发言人 1');
-    // 第二段引用了 21（旁听）与 22（发言）：取最早一句 21，跨发言人加「等 2 句」
-    expect(origins[1]).toHaveTextContent('发言人 1 等 2 句');
+    expect(origins[0]).toHaveTextContent('10:02 · 说话人 1');
+    // 第二段引用了 21（旁听）与 22（发言）：取最早一句 21，跨说话人加「等 2 句」
+    expect(origins[1]).toHaveTextContent('说话人 1 等 2 句');
     await fireEvent.click(origins[1] as HTMLElement);
     await waitFor(() => expect(document.querySelector('[data-focus="true"]')?.id).toBe('hist-line-21'));
     expect(screen.getByTestId('hp-transcript-toggle')).toHaveTextContent('收起原文');
@@ -704,7 +704,7 @@ describe('会后总结（§3.6 / §3.8）', () => {
     mount({ api });
     await screen.findAllByTestId('hp-session');
     expect(await screen.findByTestId('hp-timely')).toHaveTextContent('及时条目：路线图下月定');
-    expect(screen.getByTestId('hp-timely').querySelector('[data-testid="hp-origin"]')).toHaveTextContent('10:02 · 发言人 1');
+    expect(screen.getByTestId('hp-timely').querySelector('[data-testid="hp-origin"]')).toHaveTextContent('10:02 · 说话人 1');
     expect(screen.getByTestId('hp-summary-generate-one')).toHaveTextContent('生成一整篇');
     expect(screen.queryByTestId('hp-summary-empty')).toBeNull();
     await fireEvent.click(screen.getByTestId('hp-origin'));
@@ -973,7 +973,7 @@ describe('导出（§3.9）', () => {
     expect(srtName).toMatch(/\.srt$/);
     expect(srt).toContain('收入增长了百分之十二');
     expect(srt).not.toContain('Revenue is up twelve percent');
-    expect(srt).not.toContain('发言人');
+    expect(srt).not.toContain('说话人');
   });
 
   it('当天全部 Markdown 合并当天各场；导出中就地显示「导出中」；失败给「没导出来，再试一次」与「重试」', async () => {
@@ -1109,7 +1109,7 @@ describe('方案标注（票 17：混源逐句各标各的）', () => {
       id,
       ts: id,
       chain: 'listen' as const,
-      speaker: '发言人 1',
+      speaker: '说话人 1',
       raw: '',
       translated: '',
       scheme,

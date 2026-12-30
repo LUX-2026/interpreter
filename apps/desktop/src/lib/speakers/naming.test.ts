@@ -3,9 +3,9 @@ import { resolveName } from './naming';
 
 describe('说话人取名（票 26）：用户命名 > 声纹匹配 > 本场自动称呼', () => {
   it('三层优先级与后端 resolve_name 同序，空白名跳过', () => {
-    expect(resolveName('王经理', '声纹名', '发言人 1')).toEqual({ name: '王经理', source: 'user' });
-    expect(resolveName('  ', '声纹名', '发言人 1')).toEqual({ name: '声纹名', source: 'profile' });
-    expect(resolveName(null, null, '发言人 1')).toEqual({ name: '发言人 1', source: 'guess' });
+    expect(resolveName('王经理', '声纹名', '说话人 1')).toEqual({ name: '王经理', source: 'user' });
+    expect(resolveName('  ', '声纹名', '说话人 1')).toEqual({ name: '声纹名', source: 'profile' });
+    expect(resolveName(null, null, '说话人 1')).toEqual({ name: '说话人 1', source: 'guess' });
     expect(resolveName(undefined, '', '  ')).toBeNull();
   });
 

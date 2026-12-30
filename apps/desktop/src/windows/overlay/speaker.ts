@@ -1,5 +1,5 @@
 // 字幕行的说话人称呼与标记（docs/design/DESIGN.md §5.1、帧 L2-02/L2-07）：
-// 未达门槛 → 「对方」；达到门槛且会话里 ≥2 人 → 「发言人 N」；无法区分 → 「发言人 ?」；我方 → 「我」。
+// 未达门槛 → 「对方」；达到门槛且会话里 ≥2 人 → 「说话人 N」；无法区分 → 「说话人 ?」；我方 → 「我」。
 // 圆形代号（字母/编号）与称呼是两件事：代号继续按 `lib/speakers/palette.ts` 生成，称呼只在这里解析。
 import { t, tf } from '$lib/i18n';
 import { labelIndex, speakerMark, type SpeakerStyle } from '$lib/speakers/palette';
@@ -26,7 +26,7 @@ export interface SpeakerLine {
 }
 
 /**
- * 原始标签 → 1-based 发言人编号（Cicada `SpeakerLabels.voiceNumbers` 的门槛部分）。
+ * 原始标签 → 1-based 说话人编号（Cicada `SpeakerLabels.voiceNumbers` 的门槛部分）。
  *
  * - 只数旁听链、已定稿、够长的句子；
  * - 同一标签累计到第 5 句时“达到”，编号按达到顺序给，一旦给出就不变；
@@ -75,7 +75,7 @@ export function lockSpeakerNumbers(
   return new Map(locked);
 }
 
-/** 称呼：`spk0`→“发言人 1”；未达编号门槛的 `spkN`→“对方”；`unknown`→“对方”；`me`→“我”；空串→空；其它原样。 */
+/** 称呼：`spk0`→“说话人 1”；未达编号门槛的 `spkN`→“对方”；`unknown`→“对方”；`me`→“我”；空串→空；其它原样。 */
 export function speakerName(raw: string, numbers: ReadonlyMap<string, number> = new Map()): string {
   if (raw === '') return '';
   if (raw === 'me') return t('overlay.speaker.me');

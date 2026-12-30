@@ -103,7 +103,7 @@ export const noopFeed: SubtitleFeed = { subscribe: async () => () => {} };
 
 /**
  * P2-26：渲染快照是否等价（250ms tick 的跳过判据）。
- * 行对象字段全是原始值，键序由 `rowOf` 固定构造，逐行序列化比较即可；发言人编号表单独比 Map。
+ * 行对象字段全是原始值，键序由 `rowOf` 固定构造，逐行序列化比较即可；说话人编号表单独比 Map。
  */
 function sameModelView(a: ModelView, b: ModelView): boolean {
   if (a.reviewing !== b.reviewing || a.reviewNew !== b.reviewNew || a.idle !== b.idle) return false;

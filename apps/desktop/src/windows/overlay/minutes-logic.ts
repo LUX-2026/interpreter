@@ -12,13 +12,13 @@ export function formatHm(ms: number | null | undefined): string {
 }
 
 /**
- * 一行出处：`HH:MM · 我` / `HH:MM · 发言人 N`（来源句已按历史页同一口径解析好称呼；
- * 无法区分说话人时历史页给「发言人 ?」，这里不另造词）。
+ * 一行出处：`HH:MM · 我` / `HH:MM · 说话人 N`（来源句已按历史页同一口径解析好称呼；
+ * 无法区分说话人时历史页给「说话人 ?」，这里不另造词）。
  */
 export function sourceLineOf(item: MinutesItem, lines: SourceLine[]): string {
   const found = resolveSources(item, lines).found;
   const first = found[0];
-  const who = first && first.speaker.trim() !== '' ? first.speaker.trim() : '发言人 ?';
+  const who = first && first.speaker.trim() !== '' ? first.speaker.trim() : '说话人 ?';
   return `${formatHm(item.at_ms ?? first?.ts ?? null)} · ${who}`;
 }
 

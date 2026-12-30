@@ -194,7 +194,7 @@ export type IdleState = 'live' | 'faded' | 'cleared';
 
 export interface ModelView {
   rows: RowView[];
-  /** 卡 13：`spkN` → 会话内发言人编号（≥5 句且 ≥2 人；按全部已定稿句统计，不只屏上可见行）。 */
+  /** 卡 13：`spkN` → 会话内说话人编号（≥5 句且 ≥2 人；按全部已定稿句统计，不只屏上可见行）。 */
   speakerNums: Map<string, number>;
   reviewing: boolean;
   reviewNew: number;
@@ -211,7 +211,7 @@ export class SubtitleModel {
   /** 已撤行的发言句 id（确认窗丢弃）：之后才到的 draft/final 不再让它重新出现（N-743）。 */
   private retracted = new Set<string>();
   private lastActivityMs = 0;
-  /** 已锁存的发言人编号（spec §5.1：一旦出现不再变动；旧行被清也不回收）。 */
+  /** 已锁存的说话人编号（spec §5.1：一旦出现不再变动；旧行被清也不回收）。 */
   private speakerLocked = new Map<string, number>();
   private speakerNext = { value: 1 };
 

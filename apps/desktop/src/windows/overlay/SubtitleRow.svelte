@@ -46,7 +46,7 @@
     nameSource?: NameSource | null;
     /** 云端方案没有说话人分离：只显示「我 / 对方」，不按供应商标签显示名字/编号。 */
     noDiar?: boolean;
-    /** 卡 13：本会话的发言人编号（`spkN`→N）；未达门槛的 `spkN` 显示「对方」。 */
+    /** 卡 13：本会话的说话人编号（`spkN`→N）；未达门槛的 `spkN` 显示「对方」。 */
     speakerNums?: ReadonlyMap<string, number>;
     /** 我方已送出句：「我」旁的小对勾（§5.1，不单独占行）。 */
     sent?: boolean;

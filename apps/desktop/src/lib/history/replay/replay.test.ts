@@ -201,7 +201,7 @@ describe('已选态（RUI-2 / RUI-5 / RUI-20）', () => {
     expect(screen.getByTestId('replay-file-facts')).toHaveTextContent('1 声道');
     expect(screen.getByText('结果写到录音旁边，原 WAV 和历史记录都不会变')).toBeTruthy();
     expect(screen.getByTestId('replay-mode-input-recognize_translate')).toBeEnabled();
-    expect(screen.getByTestId('replay-mode-everything')).toHaveTextContent('全部重跑（加发言人标注）');
+    expect(screen.getByTestId('replay-mode-everything')).toHaveTextContent('全部重跑（加说话人标注）');
     expect(screen.getByTestId('replay-mode-input-translate_only')).toBeDisabled();
     expect(screen.getByText('先用「重新识别并翻译」跑一次，才能只重跑翻译')).toBeTruthy();
     // RUI-23：已选态唯一实心按钮是 [开始]；[换文件][关闭] 次级。
@@ -348,7 +348,7 @@ describe('运行中（RUI-6 / RUI-9 / RUI-19）', () => {
     expect(screen.queryByText(/%|共 \d+ 句/)).toBeNull();
     // RUI-19：spk5=1、spk9=2，同一个标签全程同号；「我」不显示也不占号。
     const speakers = screen.getAllByTestId('replay-line-speaker').map((n) => n.textContent?.trim());
-    expect(speakers).toEqual(['发言人 1', '发言人 2', '发言人 1']);
+    expect(speakers).toEqual(['说话人 1', '说话人 2', '说话人 1']);
 
     done = 3;
     await vi.advanceTimersByTimeAsync(500);
@@ -573,7 +573,7 @@ describe('完成与失败（RUI-8 / RUI-10）', () => {
     expect(screen.getByTestId('replay-mode-used')).toHaveTextContent('重新识别并翻译');
     expect(screen.getByTestId('replay-output')).toHaveTextContent(OUT);
     expect(screen.getByText('面板只显示最近 200 句，完整结果在文件里。')).toBeTruthy();
-    expect(screen.getByText('这次没有可用标注器，没有发言人信息。')).toBeTruthy();
+    expect(screen.getByText('这次没有可用标注器，没有说话人信息。')).toBeTruthy();
     expect(screen.queryByText(/完成于|语言对/)).toBeNull();
     expect(screen.queryByText('在访达中显示')).toBeNull();
   });

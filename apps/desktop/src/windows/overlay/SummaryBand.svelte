@@ -119,7 +119,7 @@
         try {
           lines = await api.sourceLines(sessionId);
         } catch {
-          // 出处句读不到：条目照常显示，出处行回落到「发言人 ?」，不整窗报错。
+          // 出处句读不到：条目照常显示，出处行回落到「说话人 ?」，不整窗报错。
         }
       }
     } catch {

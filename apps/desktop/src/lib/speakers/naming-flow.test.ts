@@ -40,9 +40,9 @@ function detail(): SessionDetail {
 describe('票 26：记录/导出同源取名与来源', () => {
   it('用户改名、声纹名、本场自动称呼、云端无 diarization 各按同一套规则', () => {
     const lines = toLines(detail());
-    expect(lines.slice(0, 3).map((l) => l.speaker)).toEqual(['王经理', '李总', '发言人 3']);
+    expect(lines.slice(0, 3).map((l) => l.speaker)).toEqual(['王经理', '李总', '说话人 3']);
     expect(lines.slice(0, 3).map((l) => l.speakerSource)).toEqual(['user', 'profile', 'guess']);
-    // Gemini 没有说话人分离：只有自动称呼时如实写「对方」，不生成「发言人 1」。
+    // Gemini 没有说话人分离：只有自动称呼时如实写「对方」，不生成「说话人 1」。
     expect(lines[3]?.speaker).toBe('对方');
     expect(lines[3]?.speakerSource).toBe('guess');
   });

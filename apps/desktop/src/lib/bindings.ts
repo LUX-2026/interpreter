@@ -1937,7 +1937,7 @@ export type MinutesItemDto = {
 	src_seg_ids: number[],
 	/**  该条最早来源句的 `ts`（毫秒，会话时间轴）；没有来源句时为空。供实时条目显示出处时间（F-P2-09）。 */
 	at_ms: number | null,
-	/**  该条最早来源句的说话人库内 id（跨发言人时仍取最早一句）；没有来源句时为空（F-P2-09）。 */
+	/**  该条最早来源句的说话人库内 id（跨说话人时仍取最早一句）；没有来源句时为空（F-P2-09）。 */
 	speaker_id: number | null,
 	pinned: boolean,
 	user_edited: boolean,

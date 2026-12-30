@@ -104,13 +104,13 @@ describe('OverlayStore：perf / 追赶 / 撤回窗口 / 读屏出口', () => {
 });
 
 describe('speaker.ts：称呼 / 颜色（无 ?）', () => {
-  it('达门槛的 spkN → 发言人 N；未达门槛 → 对方；unknown → 对方；me → 我；空串空；其它原样', () => {
+  it('达门槛的 spkN → 说话人 N；未达门槛 → 对方；unknown → 对方；me → 我；空串空；其它原样', () => {
     const nums = new Map([
       ['spk0', 1],
       ['spk5', 2],
     ]);
-    expect(speakerName('spk0', nums)).toBe('发言人 1');
-    expect(speakerName('spk5', nums)).toBe('发言人 2');
+    expect(speakerName('spk0', nums)).toBe('说话人 1');
+    expect(speakerName('spk5', nums)).toBe('说话人 2');
     expect(speakerName('spk27', nums)).toBe('对方');
     expect(speakerName('spk27')).toBe('对方');
     expect(speakerName('unknown')).toBe('对方');
@@ -120,11 +120,11 @@ describe('speaker.ts：称呼 / 颜色（无 ?）', () => {
   });
   it('不确定也不加 ? 或括号后缀', () => {
     const nums = new Map([['spk1', 2]]);
-    expect(speakerText('spk1', true, nums)).toBe('发言人 2');
-    expect(speakerText('spk1', false, nums)).toBe('发言人 2');
+    expect(speakerText('spk1', true, nums)).toBe('说话人 2');
+    expect(speakerText('spk1', false, nums)).toBe('说话人 2');
     expect(speakerText('spk1', false)).toBe('对方');
     expect(speakerText('', true)).toBe('');
-    expect(speakerSpoken('spk1', true, nums)).toBe('发言人 2');
+    expect(speakerSpoken('spk1', true, nums)).toBe('说话人 2');
   });
   it('门槛边界：同一人 4 句不编号、第 5 句起编号；只有 1 人时始终不编号（保持对方）', () => {
     const line = (id: number, raw = '这一句够长了'): SpeakerLine => ({
