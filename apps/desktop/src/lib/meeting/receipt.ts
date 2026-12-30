@@ -40,12 +40,17 @@ export function receiptLines(r: MeetingEndReceiptDto): ReceiptLine[] {
     recordLine(r),
     captureLine(r.capture),
     r.original_voice ? { text: t('meeting.original_voice'), failed: false } : null,
+    r.superseded ? { text: t('meeting.superseded'), failed: false } : null,
   ];
   return lines.filter((l): l is ReceiptLine => l !== null);
 }
 
 /** 重试回执只更新没完成的步骤：上一次已经做成的一行（含记录 id）保留。 */
 export function mergeReceipt(prev: MeetingEndReceiptDto, next: MeetingEndReceiptDto): MeetingEndReceiptDto {
+  // 已经是新的一场：旧回执只留事实，“还没停完”不再代表现在。
+  if (next.superseded) {
+    return { ...prev, capture: prev.capture === 'pending' ? 'skipped' : prev.capture, superseded: true };
+  }
   const keep = (a: MeetingStep, b: MeetingStep): MeetingStep => (a === 'done' && b === 'skipped' ? 'done' : b);
   const saved = prev.record === 'done' && next.record === 'skipped';
   return {

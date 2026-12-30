@@ -15,6 +15,7 @@
   import { translateLine } from '$lib/settings/ai/logic';
 
   let {
+    trialEpoch = 0,
     view,
     modelDownloading,
     vmicOp = INITIAL_VMIC_OP,
@@ -36,6 +37,8 @@
     onRestartApp,
     onEnableSpeak = undefined,
   }: {
+    /** 关闭意图的代号，交给试说卡。 */
+    trialEpoch?: number;
     view: CompletionView;
     /** 模型仍在后台下载：显示「还在下载」，不挡「开始使用」。 */
     modelDownloading: boolean;
@@ -293,7 +296,7 @@
           <p class="try-heading">{t('wizard.done.try.title')}</p>
           <p class="try-text" data-testid="wizard-try-hint">{t(trialHint)}</p>
           {#if view.trial === 'ready'}
-            <TrialCard />
+            <TrialCard epoch={trialEpoch} />
           {/if}
         </div>
         <Button size="sm" variant="secondary" data-variant="secondary" class="shrink-0" onclick={onTrial} data-testid="wizard-try-action">

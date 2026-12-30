@@ -15,6 +15,7 @@ import { fakeQuick } from '$lib/quick/testkit';
 import trayIdle from '../../../../../tests/fixtures/quick/tray_state.idle.json';
 import HostHarness from './HomeHarness.test.svelte';
 import HomePage from './HomePage.svelte';
+import { fakeMeetings } from '$lib/meeting/testkit';
 import { HomeStore } from './home.svelte';
 import { fakeHome } from './testkit';
 import { SelfTestStore } from '$lib/selftest/store.svelte';
@@ -314,6 +315,26 @@ describe('只发言的会议也能结束', () => {
   it('发言关着且什么都没开时不给「结束本场」', async () => {
     const s = await setup({ config: structuredClone(BASE_CONFIG) });
     expect(screen.queryByTestId('meeting-end')).toBeNull();
+    s.detach();
+  });
+});
+
+describe('结束本场的重试只认原来那一场', () => {
+  it('回执挂着时开了新的一场：重试不停它，并说明原因', async () => {
+    const meetings = fakeMeetings();
+    vi.mocked(invoke).mockImplementation(async (cmd, args) =>
+      cmd === 'meeting_end' ? meetings.end((args as { retry: number | null }).retry) : null,
+    );
+    const s = await setup({ tray: tray({ record_on: true }), config: structuredClone(BASE_CONFIG) });
+    await fireEvent.click(screen.getByTestId('meeting-end'));
+    await fireEvent.click(screen.getByTestId('meeting-end-confirm'));
+    await waitFor(() => expect(screen.getByTestId('meeting-retry')).toBeInTheDocument());
+    meetings.startNext();
+    await fireEvent.click(screen.getByTestId('meeting-retry'));
+    await waitFor(() => expect(screen.getByTestId('meeting-receipt')).toHaveTextContent('又开始了新的一场'));
+    expect(meetings.recording()).toBe(2);
+    expect(screen.queryByTestId('meeting-retry')).toBeNull();
+    expect(screen.getByTestId('meeting-open-record')).toBeInTheDocument();
     s.detach();
   });
 });

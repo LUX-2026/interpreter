@@ -3,6 +3,7 @@
 // 外部能力全部注入假服务（WizardServices）。
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { invoke } from '@tauri-apps/api/core';
 import WizardWindow from './WizardWindow.svelte';
 import type { AiTestOutcome, PermEntry, PermKind, PermState, Persisted, WizardServices } from '$lib/wizard/types';
 import { keyFingerprint } from '$lib/wizard/flow';
@@ -2127,7 +2128,7 @@ describe('先选任务（听对方 / 我发言 / 都要）', () => {
   });
 
   it('首屏三个任务默认都不选；选中即记下并重读权限快照', async () => {
-    const f = fakeServices({ ...withTask(), setTask: vi.fn(async () => {}) });
+    const f = taskServices();
     mount(f.s);
     await loaded();
     const step1 = screen.getByTestId('wizard-step-1');
@@ -2224,6 +2225,101 @@ describe('先选任务（听对方 / 我发言 / 都要）', () => {
     expect(screen.getByTestId('wizard-next')).toBeDisabled();
   });
 
+  it('写新任务失败：重读权限成功也不能按旧任务开始，重试要重写任务', async () => {
+    let task = 'listen';
+    let reject = true;
+    const f = fakeServices({
+      loadConfig: vi.fn(async () => ({ lang: { mine: 'zh', peer: 'en', per_sentence: false }, onboarding: { task } })),
+      setTask: vi.fn(async (t: string) => {
+        if (reject) throw new Error('ro');
+        task = t;
+      }),
+    });
+    mount(f.s);
+    await loaded();
+    await fireEvent.click(screen.getByTestId('segmented-speak'));
+    await waitFor(() => expect(screen.getByTestId('wizard-perms-retry')).toBeInTheDocument());
+    const reads = f.s.getPerms.mock.calls.length;
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() => expect(f.s.getPerms.mock.calls.length).toBeGreaterThan(reads));
+    await Promise.resolve();
+    expect(screen.getByTestId('wizard-next')).toBeDisabled();
+    expect(screen.getByTestId('segmented-speak')).toHaveAttribute('aria-checked', 'true');
+    reject = false;
+    await fireEvent.click(screen.getByTestId('wizard-perms-retry'));
+    await waitFor(() => expect(screen.getByTestId('wizard-next')).toBeEnabled());
+    expect(task).toBe('speak');
+  });
+
+  it('写完重读配置失败：没核实过保存结果就不能开始', async () => {
+    let task = 'listen';
+    let broken = false;
+    const f = fakeServices({
+      loadConfig: vi.fn(async () => {
+        if (broken) throw new Error('config read');
+        return { lang: { mine: 'zh', peer: 'en', per_sentence: false }, onboarding: { task } };
+      }),
+      setTask: vi.fn(async (t: string) => {
+        task = t;
+      }),
+    });
+    mount(f.s);
+    await loaded();
+    broken = true;
+    await fireEvent.click(screen.getByTestId('segmented-speak'));
+    await waitFor(() => expect(screen.getByTestId('wizard-perms-retry')).toBeInTheDocument());
+    expect(screen.getByTestId('wizard-next')).toBeDisabled();
+    broken = false;
+    await fireEvent.click(screen.getByTestId('wizard-perms-retry'));
+    await waitFor(() => expect(screen.getByTestId('wizard-next')).toBeEnabled());
+  });
+
+  it('连改两次、写入倒序完成：存下的和放行的都是最后一次', async () => {
+    let task: string | undefined;
+    const writes: Array<() => void> = [];
+    const f = fakeServices({
+      loadConfig: vi.fn(async () => ({ lang: { mine: 'zh', peer: 'en', per_sentence: false }, onboarding: task ? { task } : {} })),
+      setTask: vi.fn(
+        (t: string) =>
+          new Promise<void>((resolve) =>
+            writes.push(() => {
+              task = t;
+              resolve();
+            }),
+          ),
+      ),
+    });
+    mount(f.s);
+    await loaded();
+    await fireEvent.click(screen.getByTestId('segmented-listen'));
+    await fireEvent.click(screen.getByTestId('segmented-speak'));
+    // 谁先发起都行：每次都先放行最晚发起的那个。
+    for (let i = 0; i < 6; i++) {
+      writes.pop()?.();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    await waitFor(() => expect(screen.getByTestId('wizard-next')).toBeEnabled());
+    expect(task).toBe('speak');
+  });
+
+  it('语言步保存途中连点「下一步」只前进一步', async () => {
+    let release!: () => void;
+    let held = false;
+    const f = fakeServices({
+      loadConfig: vi.fn(async () => ({ lang: { mine: 'zh', peer: 'en', per_sentence: true }, onboarding: { task: 'both' } })),
+      setLanguages: vi.fn(() => (held ? new Promise<void>((r) => (release = r)) : Promise.resolve())),
+    });
+    mount(f.s);
+    await toLanguage();
+    held = true;
+    await fireEvent.click(screen.getByTestId('wizard-next'));
+    await fireEvent.click(screen.getByTestId('wizard-next'));
+    release?.();
+    await new Promise((r) => setTimeout(r, 0));
+    await expectStep('4');
+    expect(screen.queryByTestId('wizard-completion')).toBeNull();
+  });
+
   it('只听对方：权限步不出现虚拟麦', async () => {
     const f = fakeServices(withTask('listen'));
     mount(f.s);
@@ -2239,5 +2335,60 @@ describe('首屏焦点', () => {
     mount(fakeServices().s);
     await loaded();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('wizard-title')));
+  });
+});
+
+describe('关闭意图之后到达的试说结果', () => {
+  function trialBackend() {
+    let answer!: (text: string) => void;
+    const calls: string[] = [];
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      calls.push(cmd);
+      if (cmd === 'trial_hear') return new Promise<string>((r) => (answer = r));
+      if (cmd === 'trial_translate') return { result: { ok: true, sample: 'hello' }, lang: 'en' };
+      return null;
+    });
+    return { calls, answer: (text: string) => answer(text) };
+  }
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  afterEach(() => {
+    vi.mocked(invoke).mockImplementation(async () => null);
+  });
+
+  it('首次关闭弹提示后才回来的识别结果不再送去翻译；之后重新试说照常', async () => {
+    const backend = trialBackend();
+    const { s } = fakeServices({ cancelTrial: vi.fn(async () => {}), closeHintSeen: vi.fn(async () => false) });
+    mount(s);
+    await toCompletion();
+    await fireEvent.click(screen.getByTestId('trial-hear'));
+    await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await screen.findByTestId('wizard-close-hint-ok');
+    backend.answer('你好');
+    await settle();
+    expect(backend.calls).not.toContain('trial_translate');
+    expect(screen.queryByTestId('trial-result')).toBeNull();
+    await fireEvent.click(screen.getByTestId('trial-hear'));
+    backend.answer('再说一次');
+    await waitFor(() => expect(screen.getByTestId('trial-result')).toBeInTheDocument());
+  });
+
+  it('点了「完成」还在保存时回来的识别结果不再送去翻译', async () => {
+    const backend = trialBackend();
+    let release!: () => void;
+    let hold = false;
+    const { s } = fakeServices({
+      cancelTrial: vi.fn(async () => {}),
+      saveProgress: vi.fn(() => (hold ? new Promise<void>((r) => (release = r)) : Promise.resolve())),
+    });
+    mount(s);
+    await toCompletion();
+    await fireEvent.click(screen.getByTestId('trial-hear'));
+    hold = true;
+    await fireEvent.click(screen.getByTestId('wizard-finish'));
+    backend.answer('你好');
+    await settle();
+    expect(backend.calls).not.toContain('trial_translate');
+    release();
+    await waitFor(() => expect(s.closeWindow).toHaveBeenCalled());
   });
 });

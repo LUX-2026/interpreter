@@ -3,7 +3,7 @@
 // 与首页同源同值、高度随内容；另守「按住说话不是开关」「在听不是第五个开关」。
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deriveSharedState, type SharedDerivedInput } from '$lib/stores/shared-derived';
@@ -11,6 +11,8 @@ import { DEFAULT_LINK_CONFIG } from '$lib/link/scheme';
 import zh from '$lib/i18n/zh-CN.json';
 import type { VmicStatus } from '$lib/vmic/logic';
 import PanelBody from './PanelBody.svelte';
+import { fakeMeetings } from '$lib/meeting/testkit';
+import { commands } from '$lib/bindings';
 import listenSourceSource from '../listen/ListenSource.svelte?raw';
 
 import {
@@ -66,6 +68,7 @@ vi.mock('$lib/bindings', async (importOriginal) => {
           },
         ],
       })),
+      meetingEnd: vi.fn(),
       modelsSetPreference: vi.fn(async () => ({ status: 'ok', data: [] })),
       modelsDownload: vi.fn(async () => ({ status: 'ok', data: [] })),
       modelsCancel: vi.fn(async () => ({ status: 'ok', data: null })),
@@ -1489,5 +1492,21 @@ describe('B3-1 回归修复', () => {
     );
     await fireEvent.click(screen.getByTestId('panel-speak-switch-system'));
     expect(onSetListenSource).toHaveBeenCalledWith('system');
+  });
+});
+
+describe('面板里结束本场的重试', () => {
+  it('回执挂着时开了新的一场：重试不停它', async () => {
+    const meetings = fakeMeetings();
+    vi.mocked(commands.meetingEnd).mockImplementation(async (retry) => ({ status: 'ok', data: meetings.end(retry) }));
+    render(PanelBody, props({ speakMode: 'hold' }));
+    await fireEvent.click(screen.getByTestId('meeting-end'));
+    await fireEvent.click(screen.getByTestId('meeting-end-confirm'));
+    await waitFor(() => expect(screen.getByTestId('meeting-retry')).toBeInTheDocument());
+    meetings.startNext();
+    await fireEvent.click(screen.getByTestId('meeting-retry'));
+    await waitFor(() => expect(screen.getByTestId('meeting-receipt')).toHaveTextContent('又开始了新的一场'));
+    expect(meetings.recording()).toBe(2);
+    expect(screen.queryByTestId('meeting-retry')).toBeNull();
   });
 });

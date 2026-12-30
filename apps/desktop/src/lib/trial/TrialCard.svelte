@@ -37,7 +37,14 @@
   import { friendlyMessage } from '$lib/wizard/logic';
   import { IpcError } from '$lib/ipc';
 
-  let { api = tauriTrialApi }: { api?: TrialApi } = $props();
+  let {
+    api = tauriTrialApi,
+    epoch = 0,
+  }: {
+    api?: TrialApi;
+    /** 宿主每表示一次“要走了”就加一；之前发起的试说到这里作废。 */
+    epoch?: number;
+  } = $props();
 
   let text = $state(t('trial.sample'));
   let busy = $state(false);
@@ -47,7 +54,7 @@
   // 后端的拒绝原因在 `IpcError.dto` 里；拿不到才给通用文案。
   const reason = (e: unknown): string => (e instanceof IpcError && e.dto.user_message ? e.dto.user_message : friendlyMessage(e));
 
-  async function run(): Promise<void> {
+  async function run(at: number = epoch): Promise<void> {
     const source = text.trim();
     if (busy || source === '') return;
     busy = true;
@@ -55,6 +62,7 @@
     done = null;
     try {
       const r = await api.translate(source);
+      if (gone || at !== epoch) return;
       if (r.result.ok && r.result.sample) done = { source, translation: r.result.sample, lang: r.lang };
       else error = r.result.error?.user_message ?? t('trial.failed');
     } catch (e) {
@@ -78,6 +86,7 @@
     error = null;
     done = null;
     let heard = '';
+    const at = epoch;
     ticket = Date.now();
     try {
       heard = await api.hear(ticket);
@@ -86,9 +95,9 @@
     } finally {
       hearing = false;
     }
-    if (heard && !gone) {
+    if (heard && !gone && at === epoch) {
       text = heard;
-      await run();
+      await run(at);
     }
   }
 

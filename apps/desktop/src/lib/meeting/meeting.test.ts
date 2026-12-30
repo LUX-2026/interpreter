@@ -17,6 +17,8 @@ const receipt = (over: Partial<MeetingEndReceiptDto> = {}): MeetingEndReceiptDto
   duration_s: 300,
   capture: 'done',
   original_voice: false,
+  meeting: 1,
+  superseded: false,
   ...over,
 });
 

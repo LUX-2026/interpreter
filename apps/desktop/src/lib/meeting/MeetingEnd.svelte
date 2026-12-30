@@ -3,11 +3,12 @@
   import { unwrap } from '$lib/ipc';
 
   export interface MeetingApi {
-    end(): Promise<MeetingEndReceiptDto>;
+    /** `retry` 带上次回执的场次代号：之后开过新的一场就什么都不动。 */
+    end(retry: number | null): Promise<MeetingEndReceiptDto>;
   }
 
   const tauriMeetingApi: MeetingApi = {
-    end: async () => unwrap(await commands.meetingEnd()),
+    end: async (retry) => unwrap(await commands.meetingEnd(retry)),
   };
 </script>
 
@@ -35,7 +36,7 @@
   let receipt = $state<MeetingEndReceiptDto | null>(null);
 
   const lines = $derived(receipt ? receiptLines(receipt) : []);
-  const retryable = $derived(lines.some((l) => l.failed));
+  const retryable = $derived(receipt?.superseded !== true && lines.some((l) => l.failed));
   const savedId = $derived(
     receipt?.record === 'done' && (receipt.count ?? 0) > 0 ? receipt.record_id : null,
   );
@@ -47,7 +48,7 @@
     confirming = false;
     failed = false;
     try {
-      const next = await api.end();
+      const next = await api.end(previous?.meeting ?? null);
       receipt = previous ? mergeReceipt(previous, next) : next;
     } catch {
       receipt = previous;

@@ -7,6 +7,7 @@
   import type { PermKind, WizardServices } from '$lib/wizard/types';
 
   let {
+    trialEpoch = 0,
     services,
     mctl,
     view,
@@ -24,6 +25,7 @@
     onRestartApp,
     onEnableSpeak,
   }: {
+    trialEpoch?: number;
     services: WizardServices;
     mctl: ModelsController;
     view: CompletionView;
@@ -71,6 +73,7 @@
 </script>
 
 <StepFinish
+  {trialEpoch}
   {view}
   {vmicOp}
   {vmicInstallerOpened}
