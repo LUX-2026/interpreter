@@ -3454,6 +3454,8 @@
   "conclusion.fix": "去修",
   "conclusion.recheck": "再检查",
   "conclusion.extra_count": "还有 {n} 项",
+  "device.in_use": "现在实际用：{name}",
+  "device.in_use_none": "现在没有可用设备，相关功能已暂停",
   "device.choice.offline": "{name}（未连接）",
   "device.title": "检查项",
   "device.mic_routes.title": "谁在用麦克风",

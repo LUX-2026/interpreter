@@ -1,5 +1,6 @@
 <script lang="ts">
   import { deviceChoices } from '$lib/devices/options';
+  import FallbackNote from '$lib/devices/FallbackNote.svelte';
   import { onMount } from 'svelte';
   import { t, tf, type MessageKey } from '$lib/i18n';
   import Button from '$lib/components/Button.svelte';
@@ -452,6 +453,7 @@
           <option value={d.value}>{d.label}</option>
         {/each}
       </SelectField>
+      {#if inputChoice.offline}<FallbackNote inUse={devices?.in_use_input?.name ?? null} testid="set-device-mic-fallback" />{/if}
     </SettingRow>
 
     <SettingRow title={t('home.device.output')} description={outputDefaultDesc} help={t('home.device.output_desc')} testid="set-device-tts-out" path="devices.tts_out,devices.tts_out_uid">
@@ -468,6 +470,7 @@
           <option value={d.value}>{d.label}</option>
         {/each}
       </SelectField>
+      {#if outputChoice.offline}<FallbackNote inUse={devices?.in_use_output?.name ?? null} testid="set-device-tts-out-fallback" />{/if}
     </SettingRow>
 
     <!-- 票 A6：只翻译这些应用（按应用采集系统声音）；平台不支持时整行不显示。 -->

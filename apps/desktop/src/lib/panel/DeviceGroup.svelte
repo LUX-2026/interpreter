@@ -7,6 +7,7 @@
   import SelectField from '$lib/components/SelectField.svelte';
   import type { DefaultInputSnap, DeviceWarningDto } from '$lib/bindings';
   import { deviceChoices } from '$lib/devices/options';
+  import FallbackNote from '$lib/devices/FallbackNote.svelte';
   import { deriveDeviceWarnings } from '$lib/status/deviceChecks';
   import Group from './Group.svelte';
   import { deviceHintVisible } from './panel-model';
@@ -22,6 +23,8 @@
     micUid = null,
     ttsOut = null,
     ttsOutUid = null,
+    inUseInput = null,
+    inUseOutput = null,
     warnings = [],
     defaultInput = null,
     onSetInput,
@@ -39,6 +42,9 @@
     micUid?: string | null;
     ttsOut?: string | null;
     ttsOutUid?: string | null;
+    /** 后端按运行时规则解析出的实际设备名；已选设备掉线时显示。 */
+    inUseInput?: string | null;
+    inUseOutput?: string | null;
     /** 后端 `audio_devices_list.warnings`：只渲染明确判出的反常识组合，未知 code 丢弃。 */
     warnings?: readonly DeviceWarningDto[] | null;
     /** 默认输入被虚拟麦占用的快照：original === 'ready' 时提供一键恢复原输入。 */
@@ -92,6 +98,7 @@
       {/each}
     </SelectField>
     <span class="sr-only" data-testid="panel-device-input-name">{inputName}</span>
+    {#if input.offline}<FallbackNote inUse={inUseInput} testid="panel-device-input-fallback" />{/if}
   </div>
 
   <div class="row">
@@ -110,6 +117,7 @@
       {/each}
     </SelectField>
     <span class="sr-only" data-testid="panel-device-output-name">{outputName}</span>
+    {#if output.offline}<FallbackNote inUse={inUseOutput} testid="panel-device-output-fallback" />{/if}
   </div>
 
   {#if deviceHintVisible(runEnabled, deviceTouched)}

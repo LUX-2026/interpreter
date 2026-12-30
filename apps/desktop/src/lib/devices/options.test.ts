@@ -28,8 +28,17 @@ describe('设备下拉', () => {
     expect(c.pick('gone')).toEqual({ name: '会议室话筒', uid: 'gone' });
   });
 
-  it('UID 变了但同名只有一台：选中它（重插恢复）', () => {
-    expect(deviceChoices(twins, '内置麦克风', 'old').selected).toBe('c');
+  it('两台同名拔掉已选的那一台：仍显示它并标未连接，不把幸存的那台当成已选', () => {
+    const c = deviceChoices([twins[0]!, twins[2]!], 'USB Mic', 'b');
+    expect(c.selected).toBe('b');
+    expect(c.offline).toBe(true);
+    expect(c.options.map((o) => o.value)).toEqual(['a', 'c', 'b']);
+    expect(c.options.at(-1)?.label).toBe('USB Mic（未连接）');
+    expect(c.pick('b')).toEqual({ name: 'USB Mic', uid: 'b' });
+  });
+
+  it('只存了名称的旧配置：按名称选中', () => {
+    expect(deviceChoices(twins, '内置麦克风', null).selected).toBe('c');
   });
 
   it('跟随系统：空值', () => {

@@ -54,7 +54,7 @@
 
   const tray = $derived((shared.tray as TrayState | null) ?? null);
   let sysPerm = $state<SysPerm | null>(null);
-  let devices = $state<{ inputs: DeviceRow[]; outputs: DeviceRow[] }>({ inputs: [], outputs: [] });
+  let devices = $state<{ inputs: DeviceRow[]; outputs: DeviceRow[]; inUseInput?: string | null; inUseOutput?: string | null }>({ inputs: [], outputs: [] });
   let warnings = $state<DeviceWarningDto[]>([]);
   let tables = $state<GlossaryLike[]>([]);
   let glossaryLoading = $state(true);
@@ -168,7 +168,12 @@
     try {
       const r = await commands.audioDevicesList();
       if (r.status === 'ok') {
-        devices = { inputs: r.data.inputs.map(row), outputs: r.data.outputs.map(row) };
+        devices = {
+          inputs: r.data.inputs.map(row),
+          outputs: r.data.outputs.map(row),
+          inUseInput: r.data.in_use_input?.name ?? null,
+          inUseOutput: r.data.in_use_output?.name ?? null,
+        };
         warnings = r.data.warnings ?? [];
       } else {
         fail(new IpcError(r.error));
@@ -647,6 +652,8 @@
   {outputName}
   inputs={devices.inputs}
   outputs={devices.outputs}
+  inUseInput={devices.inUseInput}
+  inUseOutput={devices.inUseOutput}
   {warnings}
   {defaultInput}
   {mine}

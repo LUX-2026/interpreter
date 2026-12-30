@@ -54,6 +54,8 @@
     outputName,
     inputs = [],
     outputs = [],
+    inUseInput = null,
+    inUseOutput = null,
     mine = 'zh',
     peer = 'en',
     tables = [],
@@ -146,6 +148,8 @@
     outputName: string;
     inputs?: { name: string; uid?: string }[];
     outputs?: { name: string; uid?: string }[];
+    inUseInput?: string | null;
+    inUseOutput?: string | null;
     mine?: string;
     peer?: string;
     tables?: readonly GlossaryLike[];
@@ -489,6 +493,8 @@
       {outputName}
       {inputs}
       {outputs}
+      {inUseInput}
+      {inUseOutput}
       {mic}
       {ttsOut}
       micUid={deviceUid('mic_uid')}

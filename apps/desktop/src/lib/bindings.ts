@@ -709,6 +709,9 @@ export type AudioDevicesDto = {
 	self_monitor: SelfMonitorDto,
 	/**  设备设反提醒（票 71）：只有读到明确反常识组合时才有；读不到不返回（宁可不提示）。 */
 	warnings?: DeviceWarningDto[] | null,
+	/**  按当前配置与运行时解析规则此刻实际会用的麦克风 / 朗读输出；界面在“已选设备掉线”时另行说明。 */
+	in_use_input?: AudioDeviceDto | null,
+	in_use_output?: AudioDeviceDto | null,
 };
 
 /**

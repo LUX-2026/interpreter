@@ -617,6 +617,23 @@ describe('听、说、记', () => {
     expect(onSpeakPhrase).toHaveBeenCalledWith('p2');
   });
 
+  it('已选设备掉线时另起一行说现在实际用哪台', () => {
+    render(
+      PanelBody,
+      props({
+        inputs: [{ name: 'USB Mic', uid: 'a' }],
+        outputs: [{ name: 'USB Out', uid: 'o1' }],
+        mic: 'USB Mic',
+        ttsOut: 'USB Out',
+        config: { devices: { mic_uid: 'b', tts_out_uid: 'o2' } },
+        inUseInput: '内置麦克风',
+        inUseOutput: null,
+      }),
+    );
+    expect(screen.getByTestId('panel-device-input-fallback')).toHaveTextContent('现在实际用：内置麦克风');
+    expect(screen.getByTestId('panel-device-output-fallback')).toHaveTextContent('没有可用设备');
+  });
+
   it('「更多」里能找回跑丢的字幕窗', async () => {
     const onFindOverlay = vi.fn();
     render(PanelBody, props({ onFindOverlay }));
