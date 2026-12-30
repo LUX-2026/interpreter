@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SetupPreview from '$lib/scenes/SetupPreview.svelte';
   import HelpTip from '$lib/components/HelpTip.svelte';
   import { untrack } from 'svelte';
   import Badge from '$lib/components/Badge.svelte';
@@ -111,7 +112,7 @@
     }
   }
 
-  const apply = (s: SceneDto) => void controller.run(`scene.${s.id}`);
+  let previewing = $state<string | null>(null);
 
   async function commitRename() {
     const r = renaming;
@@ -241,12 +242,15 @@
               {/if}
             </div>
             <div class="flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="secondary" data-testid="scene-apply" loading={busy === s.id} onclick={() => apply(s)}>{t('settings.scenes.apply')}</Button>
+              <Button size="sm" variant="secondary" data-testid="scene-apply" loading={busy === s.id} aria-expanded={previewing === s.id} onclick={() => (previewing = previewing === s.id ? null : s.id)}>{t('settings.scenes.apply')}</Button>
               <Button size="sm" variant="secondary" data-testid="scene-rename" onclick={() => (renaming = { id: s.id, name: s.name })}>{t('settings.scenes.rename')}</Button>
               <Button size="sm" variant="secondary" data-testid="scene-pin" aria-pressed={!!s.pinned} onclick={() => void togglePin(s)}>{s.pinned ? t('settings.scenes.unpin') : t('settings.scenes.pin')}</Button>
               <span class="flex-1"></span>
               <Button size="sm" variant="danger" data-testid="scene-delete" onclick={() => void remove(s)}>{t('settings.scenes.delete')}</Button>
             </div>
+            {#if previewing === s.id}
+              <SetupPreview {controller} id={s.id} name={s.name} onClose={() => (previewing = null)} />
+            {/if}
             {#if rowError?.id === s.id}
               <p class="m-0 text-small text-[var(--bad)]" role="alert" data-testid="scene-row-error">{rowError.text}</p>
             {/if}

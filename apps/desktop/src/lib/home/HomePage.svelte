@@ -10,6 +10,7 @@
   import { commands } from '$lib/bindings';
   import { cfgBool, cfgStr, asSpeakMode } from './logic';
   import MeetingEnd from '$lib/meeting/MeetingEnd.svelte';
+  import NextMeeting from './NextMeeting.svelte';
   import { displayHotkey } from '$lib/settings/hotkeys/rules';
   import { deriveSharedState, fromBackend } from '$lib/stores/shared-derived';
 
@@ -235,6 +236,9 @@
       </div>
     </div>
     <MeetingEnd active={meetingActive} onOpenRecord={(id) => navigate(`hist?session=${id}`)} />
+    {#if !meetingActive}
+      <NextMeeting {controller} {config} {navigate} />
+    {/if}
   {/if}
   {#if selftest && selfTestActions}
     <DeviceChecks

@@ -1,4 +1,5 @@
 // 测试替身（只给 *.test.ts 用，生产代码不引用）：可手动触发事件、可观察调用的 QuickApi / QuickEvents。
+import type { SceneApplied } from '$lib/bindings';
 import { vi } from 'vitest';
 import type { AppErrorDto, ChainTag } from '$lib/bindings';
 import type { QuickApi, QuickErrorEvent, QuickEvents } from './api';
@@ -39,6 +40,11 @@ export function fakeQuick(over: { tray?: TrayState; config?: Record<string, unkn
     quickRun: vi.fn<QuickApi['quickRun']>(async () => ({ ok: true })),
     quickUndo: vi.fn(async () => ({ ok: true, restored: [], conflicts: [] as string[] })),
     sceneList: vi.fn(async () => over.scenes ?? null),
+    sceneApply: vi.fn(async (): Promise<SceneApplied | null> => ({
+      config: {},
+      changes: [{ key: 'listen.voice', before: false, after: true }],
+      skipped: [],
+    })),
     sceneSave: vi.fn(async (): Promise<SceneDto | null> => null),
     sceneUpdate: vi.fn(async (): Promise<SceneDto | null> => null),
     sceneDelete: vi.fn(async (): Promise<QuickReceipt | null> => null),

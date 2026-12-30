@@ -40,9 +40,14 @@ describe('场景管理页', () => {
     expect(screen.queryByTestId('scene-row-builtin.fast')).toBeNull();
   });
 
-  it('套用走 quick_run scene.<id>（与菜单同一执行器）', async () => {
+  it('套用前先列出改动；确认后走 quick_run scene.<id>（与菜单同一执行器）', async () => {
     const { f } = await setup();
     await fireEvent.click(within(screen.getByTestId(`scene-row-${user.id}`)).getByTestId('scene-apply'));
+    expect(f.api.sceneApply).toHaveBeenCalledWith(user.id, true);
+    await waitFor(() => expect(screen.getByTestId('setup-preview-changes')).toHaveTextContent('朗读译文'));
+    expect(screen.getByTestId('setup-preview-changes')).toHaveTextContent('关 → 开');
+    expect(f.api.quickRun).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByTestId('setup-preview-apply'));
     expect(f.api.quickRun).toHaveBeenCalledWith(`scene.${user.id}`, undefined);
   });
 
