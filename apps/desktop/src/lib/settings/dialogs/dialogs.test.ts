@@ -213,7 +213,7 @@ describe('云端音到音设置弹框', () => {
     expect(screen.getByTestId('set-lang-dialog-cloud-title')).toHaveTextContent('云端音到音设置');
     expect(screen.getByTestId('set-s2s-consent')).toBeInTheDocument();
     await fireEvent.click(screen.getByTestId('set-lang-dialog-cloud-save'));
-    expect(screen.getByTestId('set-lang-dialog-cloud-error')).toHaveTextContent('先确认音频发送告知');
+    expect(screen.getByTestId('set-lang-dialog-cloud-error')).toHaveTextContent('确认启用后才能保存');
     expect(onsave).not.toHaveBeenCalled();
 
     await fireEvent.click(screen.getByTestId('set-s2s-consent-confirm'));

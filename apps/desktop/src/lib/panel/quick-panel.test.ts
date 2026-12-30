@@ -574,18 +574,21 @@ describe('听、说、记', () => {
     expect(onToggleListenVoice).toHaveBeenCalledWith(true);
   });
 
-  it('发言方式仅展示按住说话 / 一直说两项，再次点击已选项切回 off；按住说话键位只读提示', async () => {
+  it('发言方式三态：不翻译 / 按住说话 / 一直说，再点已选项不改；按住说话键位只读提示', async () => {
     const onSetSpeakMode = vi.fn();
     render(PanelBody, props({ speakMode: 'hold', onSetSpeakMode }));
     const group = within(screen.getByTestId('panel-speak-mode'));
-    expect(group.queryByTestId('segmented-off')).toBeNull();
+    expect(group.getByTestId('segmented-off')).toHaveTextContent('不翻译');
     expect(group.getByTestId('segmented-hold')).toHaveAttribute('data-state', 'on');
     expect(group.getByTestId('segmented-auto')).toHaveAttribute('data-state', 'off');
     expect(group.getByTestId('segmented-hold')).toHaveTextContent('按住说话');
     expect(screen.getByTestId('panel-speak-group')).toHaveTextContent('⌃⌥↩'); // 选中「按住说话」时键位只读提示在组尾
     await fireEvent.click(group.getByTestId('segmented-auto'));
     expect(onSetSpeakMode).toHaveBeenCalledWith('auto');
+    onSetSpeakMode.mockClear();
     await fireEvent.click(group.getByTestId('segmented-hold'));
+    expect(onSetSpeakMode).not.toHaveBeenCalled();
+    await fireEvent.click(group.getByTestId('segmented-off'));
     expect(onSetSpeakMode).toHaveBeenCalledWith('off');
   });
 
@@ -1208,8 +1211,7 @@ describe('听源（ADR-0023 / 票 A4）：面板与首页同一控件、同一�
     expect(controls.classList.contains('muted')).toBe(false);
     expect(controls.inert).toBe(true);
     const speakModes = within(screen.getByTestId('panel-speak-mode'));
-    expect(speakModes.queryByTestId('segmented-off')).toBeNull();
-    for (const mode of ['hold', 'auto']) {
+    for (const mode of ['off', 'hold', 'auto']) {
       expect(speakModes.getByTestId(`segmented-${mode}`)).toBeDisabled();
     }
   });
@@ -1223,8 +1225,7 @@ describe('听源（ADR-0023 / 票 A4）：面板与首页同一控件、同一�
     expect(controls.classList.contains('muted')).toBe(false);
     expect(controls.inert).toBe(true);
     const speakModes = within(screen.getByTestId('panel-speak-mode'));
-    expect(speakModes.queryByTestId('segmented-off')).toBeNull();
-    for (const mode of ['hold', 'auto']) {
+    for (const mode of ['off', 'hold', 'auto']) {
       expect(speakModes.getByTestId(`segmented-${mode}`)).toBeDisabled();
     }
     await fireEvent.click(speakModes.getByTestId('segmented-auto'));

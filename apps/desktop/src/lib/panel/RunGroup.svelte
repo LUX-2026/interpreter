@@ -3,7 +3,7 @@
   import '../../styles/panel.css';
   import Switch from '$lib/components/Switch.svelte';
   import { commands } from '$lib/bindings';
-  import { t } from '$lib/i18n';
+  import { t, tf } from '$lib/i18n';
   import type { SharedDerivedState } from '$lib/stores/shared-derived';
   import { dotColor } from '$lib/status-bar/conclusion';
   import Group from './Group.svelte';
@@ -23,6 +23,7 @@
     restartPending = false,
     phaseLine = null,
     originalOut = false,
+    speakLine = null,
     onToggleRun,
     onGoFix,
     onRestart = undefined,
@@ -41,6 +42,8 @@
     phaseLine?: string | null;
     /** 原声直通此刻确实在送出。 */
     originalOut?: boolean;
+    /** 我的发言去向与键位（首屏常显）；null = 运行关着不写。 */
+    speakLine?: { mode: string; key: string } | null;
     onToggleRun: (enabled: boolean) => void;
     onGoFix?: () => void;
     onRestart?: () => void;
@@ -66,6 +69,13 @@
       onchange={(v: boolean) => onToggleRun(v)}
     />
   </div>
+
+  {#if speakLine && runEnabled}
+    <div class="row speak-line" data-testid="panel-run-speak">
+      <span>{tf('panel.run.speak', { mode: speakLine.mode })}</span>
+      {#if speakLine.key}<kbd>{speakLine.key}</kbd>{/if}
+    </div>
+  {/if}
 
   <!-- 只读事实：合并七态 + 结论 + 相位 + 旁听状态为 1 句明确主状态。 -->
   <div class="readonly" data-testid="panel-run-readonly">
@@ -126,6 +136,11 @@
     justify-content: space-between;
     gap: 8px;
     min-height: 28px;
+  }
+
+  .speak-line {
+    color: var(--ink-2);
+    font-size: var(--fs-small);
   }
 
   .label {

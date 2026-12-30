@@ -121,9 +121,9 @@ describe('设置单页分组', () => {
     expect(within(g).getByTestId('set-speak-passthrough')).toHaveTextContent('原声送出');
     expect(within(g).getByTestId('set-speak-passthrough-select')).toBeInTheDocument();
     expect(within(g).getByTestId('set-speak-mode')).toHaveTextContent('发言方式');
-    // N-1164 / D4：不说话 / 按住说话 / 一直说三态是唯一入口。
+    // N-1164 / D4：不翻译 / 按住说话 / 一直说三态是唯一入口。
     for (const m of ['off', 'hold', 'auto']) expect(within(g).getByTestId(`segmented-${m}`)).toBeInTheDocument();
-    expect(within(g).getByTestId('segmented-off')).toHaveTextContent('不说话');
+    expect(within(g).getByTestId('segmented-off')).toHaveTextContent('不翻译');
     expect(within(g).getByTestId('segmented-hold')).toHaveTextContent('按住说话');
     expect(within(g).getByTestId('segmented-auto')).toHaveTextContent('一直说');
     expect(within(g).getByTestId('set-speak-confirm')).toHaveTextContent('发送前确认');

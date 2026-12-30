@@ -31,13 +31,9 @@
     if (!flow.on) expanded = false;
   });
 
-  // 行名：关 / 打不开 → 执行打开（打不开即重试）；已开启 → 展开 / 收起二维码与复制链接。
+  // 行名只管展开 / 收起二维码与复制链接；开启分享只认开关（分享会外发字幕，不能靠点标题触发）。
   function onName(): void {
-    if (flow.on) {
-      expanded = !expanded;
-      return;
-    }
-    void flow.setEnabled(true);
+    if (flow.on) expanded = !expanded;
   }
 </script>
 

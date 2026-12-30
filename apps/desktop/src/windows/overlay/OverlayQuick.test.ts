@@ -243,13 +243,12 @@ describe('底栏：发言三态（§4、验收 36/40）', () => {
     await setup();
     expect(screen.queryByTestId('typing-button')).toBeNull();
     expect(screen.getByTestId('speak-mode')).toHaveAttribute('role', 'group');
-    expect(screen.queryByTestId('segmented-off')).toBeNull();
-    for (const id of ['hold', 'auto']) {
+    for (const id of ['off', 'hold', 'auto']) {
       expect(screen.getByTestId(`segmented-${id}`)).toBeInTheDocument();
     }
   });
 
-  it('双态互斥与再点归零：选中态随 tray.speak_mode 刷新，再点已激活项切回 off', async () => {
+  it('三态单选：选中态随 tray.speak_mode 刷新，再点已选项不改，点「不翻译」关闭', async () => {
     const { f } = await setup({ ...meeting, speak_mode: 'off' });
     expect(screen.getByTestId('segmented-hold')).toHaveAttribute('data-state', 'off');
     expect(screen.getByTestId('segmented-auto')).toHaveAttribute('data-state', 'off');
@@ -261,11 +260,14 @@ describe('底栏：发言三态（§4、验收 36/40）', () => {
     expect(screen.getByTestId('segmented-auto')).toHaveAttribute('data-state', 'on');
     expect(screen.getByTestId('segmented-hold')).toHaveAttribute('data-state', 'off');
     await fireEvent.click(screen.getByTestId('segmented-auto'));
+    expect(f.api.quickRun).toHaveBeenLastCalledWith('cmd.speak_mode.hold', undefined);
+    await fireEvent.click(screen.getByTestId('segmented-off'));
     expect(f.api.quickRun).toHaveBeenLastCalledWith('cmd.speak_mode.off', undefined);
   });
 
   it('键盘：←/→ 在按住说话与一直说之间移动焦点，Home/End 到首尾', async () => {
-    const { f } = await setup({ ...meeting, speak_mode: 'off' });
+    const { f } = await setup({ ...meeting, speak_mode: 'hold' });
+    const off = screen.getByTestId('segmented-off');
     const hold = screen.getByTestId('segmented-hold');
     const auto = screen.getByTestId('segmented-auto');
     expect(hold).toHaveAttribute('tabindex', '0');
@@ -278,9 +280,9 @@ describe('底栏：发言三态（§4、验收 36/40）', () => {
     expect(f.api.quickRun).toHaveBeenLastCalledWith('cmd.speak_mode.auto', undefined);
 
     await fireEvent.keyDown(auto, { key: 'Home' });
-    expect(document.activeElement).toBe(hold);
+    expect(document.activeElement).toBe(off);
 
-    await fireEvent.keyDown(hold, { key: 'End' });
+    await fireEvent.keyDown(off, { key: 'End' });
     expect(document.activeElement).toBe(auto);
   });
 });

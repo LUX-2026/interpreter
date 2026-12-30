@@ -38,7 +38,7 @@ describe('i18n 取值', () => {
   });
 });
 
-describe('发言方式 off 统一叫「不说话」（票 06）', () => {
+describe('发言方式 off 统一叫「不翻译」（票 06）', () => {
   // 面板 / 字幕窗已在票 05 改完；首页、设置、菜单、toast、自检与热键说明同一口径，不再与窗口「关闭」混淆。
   const keys: (keyof typeof zh)[] = [
     'settings.v3.speak_mode.off',
@@ -50,8 +50,8 @@ describe('发言方式 off 统一叫「不说话」（票 06）', () => {
     'settings.hotkeys.name.speak_mode',
   ];
 
-  it.each(keys)('%s 写「不说话」，不写「关闭」', (key) => {
-    expect(zh[key]).toContain('不说话');
+  it.each(keys)('%s 写「不翻译」，不写「关闭」', (key) => {
+    expect(zh[key]).toContain('不翻译');
     expect(zh[key]).not.toContain('关闭');
   });
 });

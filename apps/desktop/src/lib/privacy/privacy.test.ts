@@ -117,7 +117,7 @@ describe('privacy 数据去向', () => {
       },
     });
     render(PrivacyPanel, { report: r });
-    expect(screen.getByTestId('privacy-audio')).toHaveTextContent('尚未确认授权，音频暂不上传');
+    expect(screen.getByTestId('privacy-audio')).toHaveTextContent('还没确认启用');
     expect(screen.getByTestId('privacy-realtime-listen')).toHaveTextContent('未确认授权，暂不上传');
   });
   it('发言走云端文字且开启云端听音时，真实显示发言音频去向', () => {

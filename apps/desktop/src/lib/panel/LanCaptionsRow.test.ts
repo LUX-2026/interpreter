@@ -45,13 +45,15 @@ function sharedApi(initial: LanCaptionsStateData = OFF) {
 afterEach(cleanup);
 
 describe('LanCaptionsRow（快捷面板出口组）', () => {
-  it('关闭态：行名「同网络看字幕」+ 开关关；点行名即打开（不另存本地开态）', async () => {
+  it('关闭态：点行名不开启分享，只有开关能开', async () => {
     const { api } = sharedApi();
     render(LanCaptionsRow, { props: { api } });
     await waitFor(() => expect(screen.getByTestId('panel-lan-name')).toHaveTextContent('同网络看字幕'));
     expect(screen.getByTestId('panel-lan-switch')).not.toBeChecked();
     expect(screen.queryByTestId('panel-lan-address')).toBeNull();
     await fireEvent.click(screen.getByTestId('panel-lan-name'));
+    expect(api.set).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByTestId('panel-lan-switch'));
     expect(api.set).toHaveBeenCalledWith(true);
   });
 
@@ -71,7 +73,7 @@ describe('LanCaptionsRow（快捷面板出口组）', () => {
     expect(screen.queryByTestId('lan-details')).toBeNull();
   });
 
-  it('打不开：原因逐字 + 重试；点行名或重试都重新尝试', async () => {
+  it('打不开：原因逐字 + 重试；只有重试与开关重新尝试', async () => {
     const { api } = sharedApi(FAILED);
     render(LanCaptionsRow, { props: { api } });
     await waitFor(() =>
@@ -88,7 +90,7 @@ describe('LanCaptionsRow（快捷面板出口组）', () => {
     render(LanCaptionsRow, { props: { api: again.api } });
     await waitFor(() => expect(screen.getByTestId('panel-lan-name')).toHaveTextContent('同网络看字幕'));
     await fireEvent.click(screen.getByTestId('panel-lan-name'));
-    expect(again.api.set).toHaveBeenCalledWith(true);
+    expect(again.api.set).not.toHaveBeenCalled();
   });
 
   it('同一份状态源：主窗口设置行与面板行同时跟随后端事件，不出现两个真相', async () => {

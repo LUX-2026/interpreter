@@ -1,5 +1,6 @@
 <script lang="ts">
   import Mic from '@lucide/svelte/icons/mic';
+  import MicOff from '@lucide/svelte/icons/mic-off';
   import Radio from '@lucide/svelte/icons/radio';
   import Send from '@lucide/svelte/icons/send';
   import { rovingIndex } from '$lib/a11y/roving';
@@ -25,10 +26,8 @@
   } = $props();
 
   let groupEl: HTMLElement | undefined = $state();
-  const focusableMode = $derived<'hold' | 'auto'>(speakMode === 'auto' ? 'auto' : 'hold');
-
-  function toggleMode(mode: 'hold' | 'auto'): void {
-    onRun(speakMode === mode ? 'cmd.speak_mode.off' : `cmd.speak_mode.${mode}`);
+  function pickMode(mode: SpeakModeVal): void {
+    if (speakMode !== mode) onRun(`cmd.speak_mode.${mode}`);
   }
 
   function onGroupKeyDown(e: KeyboardEvent): void {
@@ -55,12 +54,24 @@
     <button
       type="button"
       class="hud-seg-item"
+      data-testid="segmented-off"
+      data-state={speakMode === 'off' ? 'on' : 'off'}
+      aria-pressed={speakMode === 'off'}
+      aria-label={t('overlay.speakmode.off')}
+      tabindex={speakMode === 'off' ? 0 : -1}
+      onclick={() => pickMode('off')}
+    >
+      {#if compact}<MicOff size={14} aria-hidden="true" />{:else}{t('overlay.speakmode.off')}{/if}
+    </button>
+    <button
+      type="button"
+      class="hud-seg-item"
       data-testid="segmented-hold"
       data-state={speakMode === 'hold' ? 'on' : 'off'}
       aria-pressed={speakMode === 'hold'}
       aria-label={t('overlay.speakmode.hold')}
-      tabindex={focusableMode === 'hold' ? 0 : -1}
-      onclick={() => toggleMode('hold')}
+      tabindex={speakMode === 'hold' ? 0 : -1}
+      onclick={() => pickMode('hold')}
     >
       {#if compact}<Mic size={14} aria-hidden="true" />{:else}{t('overlay.speakmode.hold')}{/if}
     </button>
@@ -71,8 +82,8 @@
       data-state={speakMode === 'auto' ? 'on' : 'off'}
       aria-pressed={speakMode === 'auto'}
       aria-label={t('overlay.speakmode.auto')}
-      tabindex={focusableMode === 'auto' ? 0 : -1}
-      onclick={() => toggleMode('auto')}
+      tabindex={speakMode === 'auto' ? 0 : -1}
+      onclick={() => pickMode('auto')}
     >
       {#if compact}<Radio size={14} aria-hidden="true" />{:else}{t('overlay.speakmode.auto')}{/if}
     </button>

@@ -22,6 +22,8 @@
   import ListenGroup from './ListenGroup.svelte';
   import RecordGroup from './RecordGroup.svelte';
   import RunGroup from './RunGroup.svelte';
+  import ShareBanner from './ShareBanner.svelte';
+  import MeetingEnd from '$lib/meeting/MeetingEnd.svelte';
   import SpeakGroup from './SpeakGroup.svelte';
   import type { GlossaryLike } from './panel-model';
   import { groupMuted } from './panel-model';
@@ -359,10 +361,17 @@
       {restartPending}
       {phaseLine}
       {originalOut}
+      speakLine={{
+        mode: t(speakMode === 'off' ? 'panel.speak.mode_off' : speakMode === 'hold' ? 'panel.speak.mode_hold' : 'panel.speak.mode_auto'),
+        key: speakMode === 'hold' ? (hotkeys.hold ?? '') : speakMode === 'auto' ? (hotkeys.toggle ?? '') : '',
+      }}
       onToggleRun={onToggleRun}
       onGoFix={onGoFix}
       {onRestart}
     />
+    <ShareBanner />
+    <MeetingEnd
+      active={sessionActiveNow(derived) || (config as { lan_captions?: { enabled?: boolean } } | null)?.lan_captions?.enabled === true} onOpenRecord={onOpenLast} />
   </div>
 
   <!-- 滚动区：听 → 说 → 设备 → 记 → 语言 → 术语表；只在需要时出现纵向滚动条，永不横向滚动。 -->

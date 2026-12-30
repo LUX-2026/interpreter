@@ -127,6 +127,7 @@
   }
 
   const modeOptions = $derived([
+    { value: 'off' as SpeakMode, label: t('panel.speak.mode_off'), disabled: blocked },
     { value: 'hold' as SpeakMode, label: t('panel.speak.mode_hold'), disabled: blocked },
     { value: 'auto' as SpeakMode, label: t('panel.speak.mode_auto'), disabled: blocked },
   ]);
@@ -157,12 +158,11 @@
     <div class="mode-row" data-testid="panel-speak-mode">
       <span class="label">{t('panel.speak.title')}</span>
       <Segmented
-        value={mode === 'off' ? ('' as SpeakMode) : mode}
+        value={mode}
         options={modeOptions}
         label={t('panel.speak.title')}
         controlled
-        allowDeselect
-        onchange={(v) => requestMode((v || 'off') as SpeakMode)}
+        onchange={(v) => requestMode(v)}
       />
     </div>
     {#if (mode === 'hold' && holdKeys) || (mode === 'auto' && toggleKeys)}
