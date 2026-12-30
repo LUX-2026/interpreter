@@ -183,6 +183,17 @@ export function glossarySummary(tables: readonly GlossaryLike[]): string {
 }
 
 /** 常用语条数（`speak.phrases`）：面板只说有没有，编辑留在设置。 */
+/** 面板上直接能点的常用语条数上限；其余到常用语页。 */
+export const PANEL_PHRASES = 4;
+
+export function panelPhrases(config: unknown): { id: string; label: string }[] {
+  const list = (config as { speak?: { phrases?: unknown } } | null | undefined)?.speak?.phrases;
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((p): p is { id: string; label: string } => typeof p?.id === 'string' && typeof p?.label === 'string')
+    .slice(0, PANEL_PHRASES);
+}
+
 export function phraseCount(config: unknown): number {
   const speak = config && typeof config === 'object' ? (config as { speak?: unknown }).speak : null;
   const list = speak && typeof speak === 'object' ? (speak as { phrases?: unknown }).phrases : null;

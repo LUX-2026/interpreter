@@ -64,6 +64,7 @@
   "perm.restart_hint": "授权后要重启同传箱",
   "perm.restart_hint_prefix": "授权后要",
   "perm.restart_action": "重启同传箱",
+  "panel.phrase.speak": "发言：{name}",
   "panel.phrases": "常用语",
   "panel.speak.card_title": "说",
   "panel.speak.title": "发言方式",

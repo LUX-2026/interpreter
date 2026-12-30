@@ -542,6 +542,14 @@
     void openMainRoute('settings/sub/phrases');
   }
 
+  async function speakPhrase(id: string): Promise<void> {
+    try {
+      unwrap(await commands.speakPhrase(id));
+    } catch (e) {
+      fail(e);
+    }
+  }
+
   function installVmic(): void {
     // 先收起面板再深链：面板只是隐藏不销毁，装完回来要靠 displaySeq 重读状态。
     void runQuickCmd('cmd.window.vmic').then((ok) => {
@@ -682,6 +690,7 @@
   onSetRoomMic={(uid) => void setRoomMic(uid)}
   onSetSpeakMode={(mode) => void setSpeakMode(mode)}
   onOpenPhrases={openPhrases}
+  onSpeakPhrase={(id) => void speakPhrase(id)}
   {stopReceipt}
   onDismissReceipt={() => (stopReceipt = null)}
   onToggleRecord={(on) => void toggleRecord(on)}

@@ -89,6 +89,7 @@
     onConfigureLink,
     onSetSpeakMode,
     onOpenPhrases,
+    onSpeakPhrase = undefined,
     stopReceipt = null,
     onDismissReceipt = () => {},
     onToggleRecord,
@@ -192,6 +193,7 @@
     onSetSpeakMode: (mode: 'off' | 'hold' | 'auto') => void;
     /** 票 76：打开常用语列表（设置二级页）。 */
     onOpenPhrases?: () => void;
+    onSpeakPhrase?: (id: string) => void;
     stopReceipt?: import('$lib/bindings').RecordSetResultDto | null;
     onDismissReceipt?: () => void;
     onToggleRecord: (on: boolean) => void;
@@ -446,6 +448,7 @@
         {vmicStatus}
         {onVmicAcknowledge}
         {onOpenPhrases}
+        {onSpeakPhrase}
         roomBlocked={listenSource !== null && speakBlockedByListenSource(listenSource.source)}
         {onGrantMic}
         onSwitchToSystem={onSetListenSource ? () => onSetListenSource('system') : undefined}

@@ -3,10 +3,10 @@
   // 发言方式是互斥三态分段控件，唯一真值是 `speak.mode`（off / hold / auto），与字幕窗底栏、设置页同一份值；
   // 不再用「一直说」布尔掩盖 hold，也不允许两态同时成立。
   import '../../styles/panel.css';
-  import { t } from '$lib/i18n';
+  import { t, tf } from '$lib/i18n';
   import Segmented from '$lib/components/Segmented.svelte';
   import Group from '$lib/panel/Group.svelte';
-  import { phraseCount } from '$lib/panel/panel-model';
+  import { panelPhrases, phraseCount } from '$lib/panel/panel-model';
   import SchemePicker from '$lib/link/SchemePicker.svelte';
   import type { CloudStatusDto } from '$lib/bindings';
   import { modeOf, type LinkConfigView, type MethodScheme, type Provider, type Scheme } from '$lib/link/scheme';
@@ -41,6 +41,7 @@
     onConfigureLink,
     sessionRunning = false,
     onOpenPhrases,
+    onSpeakPhrase = undefined,
     roomBlocked = false,
     micDenied = false,
     onGrantMic = undefined,
@@ -82,6 +83,8 @@
     sessionRunning?: boolean;
     /** 票 76：打开常用语列表（⌃⌥1–6 与托盘子菜单不变）。 */
     onOpenPhrases?: () => void;
+    /** 点一条常用语直接发言（仍过发送前确认）。 */
+    onSpeakPhrase?: (id: string) => void;
     /** 同室收音（ADR-0023 / 票 A4）：听源 room/both 时三态整组不可用，只留只读事实与出路。 */
     roomBlocked?: boolean;
     /** 麦克风权限被拒（票 132 PERM-3）：发言整组不可用并写明原因；旁听侧照常。 */
@@ -118,6 +121,7 @@
   const blocked = $derived(roomBlocked || micDenied);
   /** 常用语条数：面板只决定入口形态（空态一行 vs 入口链接），编辑留在设置。 */
   const phrases = $derived(phraseCount(config));
+  const quickPhrases = $derived(panelPhrases(config));
 
   function requestMode(next: SpeakMode): void {
     // 置灰时不吃点击：同室收音 / 麦克风被拒都不该从这里改发言方式。
@@ -223,6 +227,20 @@
 
   {#if onOpenPhrases}
     {#if phrases > 0}
+      {#if onSpeakPhrase}
+        <div class="phrase-chips">
+          {#each quickPhrases as phrase (phrase.id)}
+            <button
+              type="button"
+              class="phrase-chip"
+              data-testid="panel-phrase"
+              aria-label={tf('panel.phrase.speak', { name: phrase.label })}
+              disabled={blocked}
+              onclick={() => onSpeakPhrase(phrase.id)}>{phrase.label}</button
+            >
+          {/each}
+        </div>
+      {/if}
       <button type="button" class="link phrases panel-link" data-testid="panel-speak-phrases" onclick={onOpenPhrases}>
         {t('panel.phrases')}
       </button>
@@ -239,6 +257,30 @@
 </Group>
 
 <style>
+  .phrase-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .phrase-chip {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--surface);
+    padding: 4px 10px;
+    color: var(--ink);
+    font-size: var(--fs-small);
+  }
+  .phrase-chip:disabled {
+    opacity: 0.5;
+  }
+  .phrase-chip:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 1px;
+  }
   .room-note {
     margin: 0;
     color: var(--ink-2);

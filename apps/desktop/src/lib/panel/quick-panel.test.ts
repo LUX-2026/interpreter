@@ -607,6 +607,16 @@ describe('听、说、记', () => {
     expect(onOpenPhrases).toHaveBeenCalledTimes(1);
   });
 
+  it('常用语直接列在说组里（最多 4 条），点一条走发言；其余到常用语页', async () => {
+    const onSpeakPhrase = vi.fn();
+    const phrases = [1, 2, 3, 4, 5].map((n) => ({ id: `p${n}`, label: `短语${n}`, text: `内容${n}` }));
+    render(PanelBody, props({ onOpenPhrases: vi.fn(), onSpeakPhrase, config: { speak: { phrases } } }));
+    const group = within(screen.getByTestId('panel-speak-group'));
+    expect(group.getAllByTestId('panel-phrase')).toHaveLength(4);
+    await fireEvent.click(group.getByRole('button', { name: '发言：短语2' }));
+    expect(onSpeakPhrase).toHaveBeenCalledWith('p2');
+  });
+
   it('还没有常用语时给一行空状态：说明 + 去设置添加，不铺卡片', async () => {
     const onOpenPhrases = vi.fn();
     render(PanelBody, props({ onOpenPhrases }));
