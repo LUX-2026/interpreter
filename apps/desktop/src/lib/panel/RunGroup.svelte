@@ -53,7 +53,7 @@
   const primaryStatus = $derived(primaryRunStatus(state, phaseLine));
 </script>
 
-<Group id="run" title={t('panel.run.title')}>
+<Group id="run" title={t('panel.run.title')} hideTitle>
   <div class="row switch-row" data-testid="panel-run-switch-row">
     <span class="label" data-testid="panel-run-label">{t(runRowLabel(runEnabled))}</span>
     <Switch

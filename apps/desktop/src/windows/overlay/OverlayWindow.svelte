@@ -53,7 +53,7 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
 
   const cfg: OverlayCfg = $derived(quick ? quick.settings.cfg : cfgProp);
   const qs = $derived(quick?.controller.state);
-  const PHASE_LABEL = { idle: 'status.idle', listening: 'status.listening', translating: 'status.translating', speaking: 'status.speaking' } as const;
+  const PHASE_LABEL = { idle: 'overlay.status.standby', listening: 'status.listening', translating: 'status.translating', speaking: 'status.speaking' } as const;
   const phaseWord = $derived(t(PHASE_LABEL[qs?.tray?.phase ?? 'idle']));
   const defaultInput = $derived(qs?.tray?.default_input ?? null);
   const linkView = $derived(quick ? quick.settings.link : link);

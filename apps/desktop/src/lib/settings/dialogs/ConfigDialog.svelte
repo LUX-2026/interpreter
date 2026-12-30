@@ -43,7 +43,7 @@
   }}
 >
   <Dialog.Content
-    class="flex max-h-[min(90vh,760px)] w-[min(520px,92vw)] max-w-[min(520px,92vw)] sm:max-w-[min(520px,92vw)] flex-col gap-0 overflow-hidden p-0"
+    class="flex max-h-[min(94vh,940px)] w-[min(520px,92vw)] max-w-[min(520px,92vw)] sm:max-w-[min(520px,92vw)] flex-col gap-0 overflow-hidden p-0"
     data-testid={testid}
   >
     <div class="shrink-0 px-4 pt-4 pb-2">

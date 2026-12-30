@@ -24,7 +24,7 @@ const config = { listen: { enabled: true } };
 // #134 合并后状态行是「翻译对方：开|关 · 相位」，不再承载在听结论；
 // 本文件的托盘快照都是 idle，所以相位取 `status.idle`，用 i18n 键拼，不写死整句。
 const topLine = (subtitleOn: boolean) =>
-  `${subtitleOn ? zh['overlay.status.subtitle_on'] : zh['overlay.status.subtitle_off']} · ${zh['status.idle']}`;
+  `${subtitleOn ? zh['overlay.status.subtitle_on'] : zh['overlay.status.subtitle_off']} · ${zh['overlay.status.standby']}`;
 
 // `toHaveTextContent(字符串)` 是子串包含，多追加一个「在听」span 也照样通过；
 // 状态行必须整行相等（jest-dom 会先归一化空白）。

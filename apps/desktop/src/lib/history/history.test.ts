@@ -196,7 +196,7 @@ describe('左列分组与行内容（§3.2–§3.3）', () => {
     const endedDot = within(endedRow).getByTestId('hp-session-status-dot');
     expect(endedDot).toHaveAttribute('data-level', 'ready');
     expect(endedDot.getAttribute('style')).toContain('var(--state-ok)');
-    expect(within(endedRow).getByTestId('hp-session-summary-status')).toHaveTextContent('未总结');
+    expect(within(endedRow).getByTestId('hp-session-summary-status')).toHaveTextContent('未生成总结');
     // 状态点在文字旁，不是把状态色当文字色。
     expect(endedDot).toHaveAttribute('aria-hidden', 'true');
   });
@@ -693,7 +693,7 @@ describe('会后总结（§3.6 / §3.8）', () => {
     await fireEvent.click(origins[1] as HTMLElement);
     await waitFor(() => expect(document.querySelector('[data-focus="true"]')?.id).toBe('hist-line-21'));
     expect(screen.getByTestId('hp-transcript-toggle')).toHaveTextContent('收起原文');
-    expect(screen.getByTestId('hp-session-summary-status')).toHaveTextContent('已总结');
+    expect(screen.getByTestId('hp-session-summary-status')).toHaveTextContent('已生成总结');
   });
 
   it('没有会后总结但有实时纪要条目：先只读展示条目（带出处、可跳原文）并给「生成一整篇」', async () => {
@@ -1520,7 +1520,7 @@ describe('历史页「纪要」入口（bl-10）', () => {
     mount({ api });
     await screen.findAllByTestId('hp-session');
     const toggle = await screen.findByTestId('hp-minutes-toggle');
-    expect(toggle).toHaveTextContent('纪要（1）');
+    expect(toggle).toHaveTextContent('分段纪要（1）');
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByTestId('minutes-panel')).toBeNull();
 
@@ -1545,7 +1545,7 @@ describe('历史页「纪要」入口（bl-10）', () => {
     mount({ api });
     await screen.findAllByTestId('hp-session');
     expect(await screen.findByTestId('hp-summary-body')).toHaveTextContent('会后总结正文');
-    expect(await screen.findByTestId('hp-minutes-toggle')).toHaveTextContent('纪要（1）');
+    expect(await screen.findByTestId('hp-minutes-toggle')).toHaveTextContent('分段纪要（1）');
   });
 
   it('没有纪要条目时不显示入口', async () => {

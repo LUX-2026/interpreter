@@ -300,7 +300,8 @@
           />
         </div>
         {#if showsEndpoint(provider)}
-          <!-- OpenAI 兼容：地址与模型名常显、可改；默认值是 DeepSeek，开箱即用不变。 -->
+          <details class="flex flex-col gap-1.5" open={baseUrl.trim() !== '' && baseUrl.trim() !== provider.baseUrl}>
+            <summary class="cursor-pointer select-none text-small text-[var(--ink-2)]">{t('wizard.tr.endpoint_summary')}</summary>
           <label class="text-small text-[var(--ink-2)]" for="wiz-base-url">{t('settings.ai.base_url')}</label>
           <Input
             id="wiz-base-url"
@@ -321,6 +322,7 @@
             class="h-9 border-[var(--line-strong)] bg-[var(--surface)] text-body"
             data-testid="wizard-model"
           />
+          </details>
           {#if fieldError}
             <span class="text-small" style="color: var(--bad)" role="alert" data-testid="wizard-field-error">{fieldError}</span>
           {/if}
