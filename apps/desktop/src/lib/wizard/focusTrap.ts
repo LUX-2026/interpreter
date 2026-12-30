@@ -45,7 +45,9 @@ export function trapFocus(node: HTMLElement, opts: { initial?: boolean } = {}) {
   };
   node.addEventListener('keydown', onKey);
   if (opts.initial !== false) {
-    const first = focusables(node)[0];
+    // 带 `data-autofocus` 的控件优先（首屏的焦点不能落在看着像已选中的选项上）。
+    const list = focusables(node);
+    const first = list.find((el) => el.hasAttribute('data-autofocus')) ?? list[0];
     (first ?? node).focus();
   }
   return {

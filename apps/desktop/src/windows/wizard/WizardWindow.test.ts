@@ -2132,3 +2132,11 @@ describe('先选任务（听对方 / 我发言 / 都要）', () => {
     expect(screen.queryByTestId('wizard-vmic')).toBeNull();
   });
 });
+
+describe('首屏焦点', () => {
+  it('落在「开始」上，不落在任务选项上（焦点环看起来像已经选中）', async () => {
+    mount(fakeServices().s);
+    await loaded();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('wizard-next')));
+  });
+});

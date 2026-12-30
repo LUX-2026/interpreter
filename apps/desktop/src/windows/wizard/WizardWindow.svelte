@@ -604,7 +604,7 @@
       {:else}
         {#if step > 1}<Button variant="ghost" onclick={back} data-testid="wizard-back">{t('common.prev')}</Button>{/if}
         {#if step === 4}<Button variant="ghost" onclick={() => void skipTranslate()} data-testid="wizard-tr-later">{t('wizard.tr.later')}</Button>{/if}
-        <Button class={step === 1 ? '' : 'ml-auto'} full={step === 1} variant="primary" disabled={!canNext} onclick={() => void next()} data-testid="wizard-next">{t(step === 1 ? 'wizard.welcome.start' : 'common.next')}</Button>
+        <Button class={step === 1 ? '' : 'ml-auto'} full={step === 1} variant="primary" disabled={!canNext} onclick={() => void next()} data-autofocus={step === 1 ? '' : undefined} data-testid="wizard-next">{t(step === 1 ? 'wizard.welcome.start' : 'common.next')}</Button>
       {/if}
     </footer>
   </div>
