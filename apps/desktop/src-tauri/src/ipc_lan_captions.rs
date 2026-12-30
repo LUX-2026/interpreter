@@ -185,4 +185,32 @@ mod tests {
         assert_eq!(off.state, "off");
         assert!(off.address.is_none() && off.error.is_none());
     }
+
+    /// 停止分享时配置写不进：命令报错、服务保持原样；能写了再停一次就停掉。
+    #[cfg(unix)]
+    #[test]
+    fn a_rejected_stop_leaves_the_sharing_service_as_it_was() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let config = crate::composition::config_svc::ConfigService::open(dir.path()).unwrap();
+        let s = AppState::with_services(crate::composition::Services::new(
+            config,
+            Box::new(ptt_store::MemoryStore::new()),
+            None,
+            None,
+        ));
+        lan_captions_switch(&s, true).unwrap();
+        // 有局域网地址时是 on，没有时是 failed；两种都不是 off。
+        let before = s.lan_captions_status_dto();
+        assert_ne!(before.state, "off");
+        let lock = |mode| {
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        lock(0o500);
+        assert!(lan_captions_switch(&s, false).is_err());
+        lock(0o700);
+        assert_eq!(s.lan_captions_status_dto(), before);
+        lan_captions_switch(&s, false).unwrap();
+        assert_eq!(s.lan_captions_status_dto().state, "off");
+    }
 }

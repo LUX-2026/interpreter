@@ -45,6 +45,8 @@ export class LanCaptionsFlow {
   /** 写入/启动期间置灰，防重复点。 */
   busy = $state(false);
   copied = $state<CopyState>('idle');
+  /** 最近一次没执行成的开关命令想要的方向；`null` = 没有。 */
+  private rejected = $state<boolean | null>(null);
   private unsubscribe: (() => void) | undefined;
   private copyTimer: ReturnType<typeof setTimeout> | undefined;
   private events = new Freshness();
@@ -57,6 +59,16 @@ export class LanCaptionsFlow {
 
   get failed(): boolean {
     return this.state === 'failed';
+  }
+
+  /**
+   * 开关命令被拒（服务状态没有变）要说的话；状态已经是想要的样子就不说。
+   * 服务自己起不来不算这里，它是 `failed` 状态。
+   */
+  get commandError(): MessageKey | null {
+    if (this.rejected === false && this.on) return 'lan.stop_rejected';
+    if (this.rejected === true && !this.on) return 'lan.start_rejected';
+    return null;
   }
 
   /** 状态事件与命令返回同形：都走这里落到同一份界面状态。 */
@@ -72,6 +84,7 @@ export class LanCaptionsFlow {
     try {
       this.unsubscribe = await this.api.subscribe((d) => {
         this.events.touch();
+        this.rejected = null;
         this.apply(d);
       });
     } catch (err) {
@@ -84,6 +97,16 @@ export class LanCaptionsFlow {
       if (fresh()) this.apply(d);
     } catch (err) {
       /* 命令不可用时保持默认关，记录诊断供排查 */
+      console.warn('lanCaptionsStatus failed:', err);
+    }
+  }
+
+  private async reread(): Promise<void> {
+    const fresh = this.events.mark();
+    try {
+      const d = await this.api.status();
+      if (fresh()) this.apply(d);
+    } catch (err) {
       console.warn('lanCaptionsStatus failed:', err);
     }
   }
@@ -106,17 +129,16 @@ export class LanCaptionsFlow {
     if (this.busy) return;
     this.busy = true;
     this.copied = 'idle';
+    this.rejected = null;
     const fresh = this.events.mark();
     try {
       const d = await this.api.set(enabled);
       if (fresh()) this.apply(d);
     } catch (err) {
       console.warn('lanCaptionsSet failed:', err);
-      if (fresh()) {
-        this.state = 'failed';
-        this.address = null;
-        this.reason = null;
-      }
+      // 命令被拒不代表服务变了：保留已确认的状态，只记下没做成，再读一次实情。
+      if (fresh()) this.rejected = enabled;
+      await this.reread();
     } finally {
       this.busy = false;
     }

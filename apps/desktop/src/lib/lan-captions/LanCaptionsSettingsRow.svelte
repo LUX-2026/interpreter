@@ -38,6 +38,9 @@
     onchange={(v) => void flow.setEnabled(v)}
   />
   {#snippet below()}
+    {#if flow.commandError}
+      <p class="lan-failed" role="alert" data-testid="lan-error">{t(flow.commandError)}</p>
+    {/if}
     {#if flow.on}
       <LanCaptionsDetails {flow} />
     {:else if flow.failed}

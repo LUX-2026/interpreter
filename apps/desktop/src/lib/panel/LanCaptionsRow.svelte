@@ -61,6 +61,10 @@
     />
   </div>
 
+  {#if flow.commandError}
+    <p class="command-error" role="alert" data-testid="panel-lan-error">{t(flow.commandError)}</p>
+  {/if}
+
   {#if flow.on}
     <!-- 地址带访问令牌，且很长：展开才显示。 -->
     {#if expanded}
@@ -119,6 +123,12 @@
   .name:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
+  }
+
+  .command-error {
+    margin: 0;
+    font-size: var(--fs-small);
+    color: var(--bad);
   }
 
   .address {

@@ -14,7 +14,7 @@
 
 | 命令 | 参数 | 返回 | 说明 |
 |---|---|---|---|
-| lan_captions_set | {enabled:boolean} | `LanCaptionsState` | 用户显式开关。写 `lan_captions.enabled`（持久）后立即应用：true = 绑定局域网地址起本地服务；false = 停服务、释放端口、页面立即失效。起不来时配置仍保留 true（用户意愿），状态为 `failed`；再调一次 true 即重试。 |
+| lan_captions_set | {enabled:boolean} | `LanCaptionsState` | 用户显式开关。写 `lan_captions.enabled`（持久）后立即应用：true = 绑定局域网地址起本地服务；false = 停服务、释放端口、页面立即失效。起不来时配置仍保留 true（用户意愿），状态为 `failed`；再调一次 true 即重试。命令报错（配置写不进）表示什么都没变：界面保留已确认的状态与停止入口，另起一行写没做成，不得改显示为 `failed`。 |
 | lan_captions_status | — | `LanCaptionsState` | 只读当前状态，无副作用。页面打开/窗口重开时取初值；不启停服务、不重试。 |
 
 `LanCaptionsState`：

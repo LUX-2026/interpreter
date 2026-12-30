@@ -3992,6 +3992,8 @@
   "glossary.proj.hint": "缺目标译名的行不会发送；可在术语表里补。",
   "overlay.speaker.cloud_no_diar": "当前方案不区分说话人",
   "speakers.source.profile": "声纹",
+  "lan.stop_rejected": "没能停止分享，现在还在分享；请再停一次",
+  "lan.start_rejected": "没能开启分享，请再试一次",
   "lan.title": "同网络看字幕",
   "lan.state.on": "已开启",
   "lan.address": "访问地址",

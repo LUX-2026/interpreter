@@ -21,10 +21,18 @@
     <Button size="sm" variant="secondary" disabled={flow.busy} data-testid="panel-share-stop" onclick={() => void flow.setEnabled(false)}>
       {t('panel.share.stop')}
     </Button>
+    {#if flow.commandError}
+      <span class="error" role="alert" data-testid="panel-share-error">{t(flow.commandError)}</span>
+    {/if}
   </div>
 {/if}
 
 <style>
+  .error {
+    width: 100%;
+    font-weight: 400;
+    color: var(--bad);
+  }
   .banner {
     display: flex;
     flex-wrap: wrap;
