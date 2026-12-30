@@ -274,13 +274,16 @@
     if (matchIndex >= sessionHits.length) matchIndex = 0;
   });
 
+  // 连续两次重读时，先发起的后回来不能盖掉后发起的。
+  let minutesSeq = 0;
   async function reloadMinutes() {
     const id = selected?.id ?? null;
     if (id === null) return;
     minutesFailed = false;
+    const mine = ++minutesSeq;
     try {
       const mins = await svc.minutesSnapshot(id);
-      if (selected?.id !== id || mins === null) return;
+      if (mine !== minutesSeq || selected?.id !== id || mins === null) return;
       timely = summary === null ? mins.items : [];
       minutesSnap = toSnapshot({
         session_id: id,

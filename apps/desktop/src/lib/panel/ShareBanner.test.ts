@@ -35,3 +35,49 @@ describe('面板首屏的分享状态', () => {
     await waitFor(() => expect(screen.queryByTestId('panel-share-banner')).toBeNull());
   });
 });
+
+describe('迟到的回复不盖过更新的状态事件', () => {
+  /** 事件由用例手动推送；读状态与开关的回复由用例决定何时到。 */
+  function controlled() {
+    let push!: (d: LanCaptionsStateData) => void;
+    let status!: (d: LanCaptionsStateData) => void;
+    let set!: (d: LanCaptionsStateData) => void;
+    const api: LanCaptionsApi = {
+      status: () => new Promise((r) => (status = r)),
+      set: () => new Promise((r) => (set = r)),
+      subscribe: async (cb) => {
+        push = cb;
+        return () => {};
+      },
+      copy: async () => {},
+    };
+    return { api, push: (d: LanCaptionsStateData) => push?.(d), status: (d: LanCaptionsStateData) => status(d), set: (d: LanCaptionsStateData) => set(d) };
+  }
+  const tickOver = () => new Promise((r) => setTimeout(r, 0));
+
+  it('挂载时的读取回得晚：已经收到“开着”就保留停止按钮', async () => {
+    const c = controlled();
+    render(ShareBanner, { api: c.api });
+    await tickOver();
+    c.push(ON);
+    await tickOver();
+    c.status(OFF);
+    await tickOver();
+    expect(screen.getByTestId('panel-share-stop')).toBeEnabled();
+  });
+
+  it('点停止后别处又重开：停止的回复回得晚，不能把停止入口拿掉', async () => {
+    const c = controlled();
+    render(ShareBanner, { api: c.api });
+    await tickOver();
+    c.status(ON);
+    await fireEvent.click(await screen.findByTestId('panel-share-stop'));
+    c.push(OFF);
+    c.push(ON);
+    await tickOver();
+    c.set(OFF);
+    await tickOver();
+    expect(screen.getByTestId('panel-share-stop')).toBeEnabled();
+  });
+});
+

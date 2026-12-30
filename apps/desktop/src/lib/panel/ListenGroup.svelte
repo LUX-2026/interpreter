@@ -1,6 +1,7 @@
 <script lang="ts">
   // 快捷面板 · 听组（票 20 / 票 47 / 快捷面板 §4.2）：字幕与听译文两个并列接收开关 + 暂停朗读 / 未念。
   // N 与暂停原因都来自后端 `subtitle_unread` / `listen_unread_count`，前端不累计、不裁剪。
+  import { Freshness } from '$lib/stores/freshness';
   import '../../styles/panel.css';
   import { onDestroy, onMount } from 'svelte';
   import { commands, events } from '$lib/bindings';
@@ -92,11 +93,13 @@
   });
   let off: (() => void) | undefined;
 
+  const unreadEvents = new Freshness();
   onMount(() => {
+    const fresh = unreadEvents.mark();
     void commands
       .listenUnreadCount()
       .then((r) => {
-        if (r.status === 'ok') {
+        if (r.status === 'ok' && fresh()) {
           unread = {
             count: r.data.count,
             firstUttId: r.data.first_utt_id ?? null,
@@ -107,6 +110,7 @@
       .catch(() => {});
     void events.subtitleUnread
       .listen(({ payload }) => {
+        unreadEvents.touch();
         unread = {
           count: payload.data.count,
           firstUttId: payload.data.first_utt_id ?? null,

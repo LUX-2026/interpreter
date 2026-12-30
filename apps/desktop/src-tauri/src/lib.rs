@@ -13,6 +13,7 @@ pub mod composition;
 pub mod driver_pkg;
 pub mod dto;
 pub mod e2e_hooks;
+mod event_order;
 pub mod frame_memory;
 pub mod integration;
 pub mod ipc;

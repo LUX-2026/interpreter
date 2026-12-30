@@ -888,6 +888,13 @@ pub enum UiOut {
 impl UiOut {
     /// 向所有窗口广播。
     pub fn emit(&self, app: &AppHandle) -> tauri::Result<()> {
+        match tauri::Manager::try_state::<crate::ipc::AppState>(app) {
+            Some(state) => state.order.ui(self, || self.send(app)).unwrap_or(Ok(())),
+            None => self.send(app),
+        }
+    }
+
+    fn send(&self, app: &AppHandle) -> tauri::Result<()> {
         // e2e 钩子 H1：选定事件落盘（缺省构建为空函数）。文本只进测试落盘文件，不进 tracing。
         crate::e2e_hooks::record_ui(self);
         // P1-3：热键被忽略/设备被拔/自动修复这类“需要用户知道”的反馈，字幕窗没开时也要让用户看到（球 + 系统通知）。

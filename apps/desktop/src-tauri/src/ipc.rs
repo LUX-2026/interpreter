@@ -668,6 +668,8 @@ pub struct AppState {
     /// 记录生命周期的唯一归属：开记录、停记录、重试、纪要开关清理与回执发布都持它进行。
     record_gate: std::sync::Arc<Mutex<Option<Finalized>>>,
     record_epoch: std::sync::Arc<AtomicU64>,
+    /// 状态事件的发出顺序闸。
+    pub(crate) order: std::sync::Arc<crate::event_order::EventOrder>,
     /// 测试用停顿点：走到指定位置时执行一次注入的动作，复现“此刻别处开了下一场”。
     #[cfg(test)]
     gap: std::sync::Arc<Mutex<Option<Gap>>>,
@@ -867,6 +869,7 @@ impl AppState {
             dismissed_banners: std::sync::Arc::new(Mutex::new(std::collections::BTreeSet::new())),
             record_gate: std::sync::Arc::default(),
             record_epoch: std::sync::Arc::default(),
+            order: std::sync::Arc::default(),
             #[cfg(test)]
             gap: std::sync::Arc::default(),
             system_state: std::sync::Arc::new(Mutex::new(
@@ -2900,9 +2903,15 @@ pub fn emit_outbound(app: &AppHandle, ev: &Outbound) {
     if matches!(ev, Outbound::Error(_)) {
         crate::notify_user::on_outbound(app, ev);
     }
+    // `Ui` 事件的顺序闸在 `UiOut::emit` 里（不经这里的调用方也要过闸）。
+    let order = tauri::Manager::try_state::<AppState>(app).map(|s| std::sync::Arc::clone(&s.order));
+    let in_order = |send: &dyn Fn() -> tauri::Result<()>| match &order {
+        Some(order) => order.outbound(ev, send).unwrap_or(Ok(())),
+        None => send(),
+    };
     let r = match ev {
-        Outbound::State(e) => e.emit(app),
-        Outbound::OutputLock(e) => e.emit(app),
+        Outbound::State(e) => in_order(&|| e.emit(app)),
+        Outbound::OutputLock(e) => in_order(&|| e.emit(app)),
         Outbound::Error(e) => e.emit(app),
         Outbound::Usage(e) => e.emit(app),
         Outbound::Ui(e) => {
@@ -5702,6 +5711,49 @@ mod tests {
         assert_ne!(later.record_id, Some(b), "B 存好之后也链不到");
         assert_ne!(a, b, "记录身份不复用");
         assert_eq!(later.record, MeetingStep::Gone);
+    }
+
+    /// 按命令层的做法发出事件，记下实际送达的。
+    fn deliver(s: &AppState, applied: &Applied, seen: &mut Vec<Outbound>) {
+        for ev in &applied.events {
+            s.order.outbound(ev, || seen.push(ev.clone()));
+        }
+    }
+
+    /// 结束卡在写库时重开分享：迟到的“已关”事件不能盖住“已开”。
+    #[test]
+    fn a_late_sharing_off_event_never_follows_the_reopening() {
+        let s = AppState::new();
+        s.session_start().unwrap();
+        crate::ipc_lan_captions::lan_captions_switch(&s, true).unwrap();
+        let held = Arc::clone(&s.services().store);
+        let store = held.lock().unwrap();
+        let ending = s.clone();
+        let end = std::thread::spawn(move || ending.meeting_end().applied);
+        for _ in 0..200 {
+            if s.lan_captions_status_dto().state == "off" {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(s.lan_captions_status_dto().state, "off");
+        let (_, reopened, _) = crate::ipc_lan_captions::lan_captions_switch(&s, true).unwrap();
+        let mut seen = Vec::new();
+        deliver(&s, &reopened, &mut seen);
+        drop(store);
+        deliver(&s, &end.join().unwrap(), &mut seen);
+
+        let shown = seen
+            .iter()
+            .rev()
+            .find_map(|o| match o {
+                Outbound::Ui(UiOut::LanCaptionsState(e)) => Some(e.data.state.clone()),
+                _ => None,
+            })
+            .expect("分享状态事件");
+        // 有局域网地址时是 on，没有时是 failed；两种都不该停在 off。
+        assert_eq!(shown, s.lan_captions_status_dto().state);
+        assert_ne!(shown, "off");
     }
 
     /// 保存失败后两路重试交错：只写一次、结果共用；成功后迟到的那路不动新场。
