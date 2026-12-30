@@ -8,11 +8,14 @@
   let {
     name,
     busy = false,
+    scrollOnFocus = true,
     onAcknowledge,
     onDismiss = undefined,
   }: {
     name: string;
     busy?: boolean;
+    /** 拿焦点时是否滚到卡片；设置页顶部有目录与搜索，不滚。 */
+    scrollOnFocus?: boolean;
     onAcknowledge: () => void;
     /** 可关闭：键盘 Esc 或「以后再说」；不写 ack，下次还会提醒。 */
     onDismiss?: () => void;
@@ -52,7 +55,7 @@
 
   onMount(() => {
     previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    queueMicrotask(() => card?.focus());
+    queueMicrotask(() => card?.focus({ preventScroll: !scrollOnFocus }));
   });
 
   // 卡片移除时焦点还在卡片内或掉到 body；这时才归还，避免页面整体卸载时抢焦点。

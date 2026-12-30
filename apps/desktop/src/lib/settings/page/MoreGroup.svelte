@@ -404,6 +404,7 @@
           {/if}
           {#if showMicConfirm}
             <VmicConfirmCard
+              scrollOnFocus={false}
               name={micStatus.display_name}
               busy={micActing}
               onAcknowledge={() => void acknowledgeVirtualMic()}

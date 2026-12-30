@@ -187,6 +187,14 @@ describe('设置单页分组', () => {
     expect(screen.queryByTestId('set-more-perf-accuracy')).toBeNull();
   });
 
+  it('虚拟麦确认卡拿焦点但不把页面滚走（目录与搜索仍在视野里）', async () => {
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    const { default: VmicConfirmCard } = await import('$lib/vmic/VmicConfirmCard.svelte');
+    render(VmicConfirmCard, { props: { name: 'BlackHole 2ch', busy: false, scrollOnFocus: false, onAcknowledge: () => {}, onDismiss: () => {} } });
+    await waitFor(() => expect(focus).toHaveBeenCalledWith({ preventScroll: true }));
+    focus.mockRestore();
+  });
+
   it('目录按钮跳到对应分组并展开', async () => {
     render(SettingsShell, { props: { config: cfg(), languages: langs, onPatch: vi.fn(async () => undefined) } });
     const models = screen.getByTestId('settings-group-models') as HTMLDetailsElement;
