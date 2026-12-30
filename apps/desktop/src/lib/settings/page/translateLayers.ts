@@ -57,7 +57,7 @@ function textMode(config: ConfigView | null | undefined): string {
   return str(getPath(config, 'llm.tasks.translate.mode')) || 'cloud';
 }
 
-function textPrimary(config: ConfigView | null | undefined): string {
+export function textPrimary(config: ConfigView | null | undefined): string {
   return str(getPath(config, 'llm.tasks.translate.primary'));
 }
 

@@ -98,6 +98,28 @@ describe('方式是否已配置', () => {
     ).toBe(false);
   });
 
+  it('云端文字：旧的「云端主用 + 云端备用」在失败策略没动时原样保留，不因改模型名丢掉备用', () => {
+    const base = cfg() as Record<string, any>;
+    const view = {
+      ...base,
+      llm: {
+        ...base.llm,
+        backends: {
+          ...base.llm.backends,
+          openai: { kind: 'openai', base_url: 'https://api.openai.com/v1/', model: 'gpt-4o-mini', api_key: '********' },
+        },
+        tasks: { translate: { mode: 'primary_fallback', primary: 'deepseek', fallback: 'openai' } },
+      },
+    } as ConfigView;
+    const same = textSavePatch(view, { ...textDraft(view), model: 'deepseek-reasoner' });
+    expect(same.value.tasks).toBeUndefined();
+    // 用户改选了失败策略或换了主服务，照常写入。
+    const changed = textSavePatch(view, { ...textDraft(view), providerId: 'openai', baseUrl: 'https://api.openai.com/v1/' });
+    expect(changed.value.tasks).toEqual({ translate: { mode: 'cloud', primary: 'openai', fallback: null } });
+    const local = textSavePatch(view, { ...textDraft(view), failure: 'cloud_primary' });
+    expect(local.value.tasks).toEqual({ translate: { mode: 'primary_fallback', primary: 'deepseek', fallback: 'ollama' } });
+  });
+
   it('云端音到音：先要确认告知，再看 cloud_status；状态没到时不冒充已配置（ADC）', () => {
     const base = cfg();
     const link = base.link as Record<string, unknown>;

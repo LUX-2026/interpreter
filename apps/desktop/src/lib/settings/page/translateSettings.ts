@@ -21,7 +21,7 @@ import {
 } from '$lib/link/readiness';
 import type { ConfigView } from '../types';
 import type { MessageKey } from '$lib/i18n';
-import { layerBackends, type FailureStrategy } from './translateLayers';
+import { layerBackends, type FailureStrategy, failureStrategy, textPrimary } from './translateLayers';
 
 export type TranslateMethod = 'local' | 'text' | 'cloud';
 
@@ -385,11 +385,13 @@ export function textSavePatch(
       : draft.failure === 'local_primary' && localId !== null
         ? { mode: 'primary_fallback', primary: localId, fallback: p.id }
         : { mode: 'cloud', primary: p.id, fallback: null };
+  // 旧配置里认不出的主备（如两个云端）对话框只能显示成单一服务；用户没动主服务和失败策略时原样保留。
+  const keepRoute = draft.failure === 'single' && failureStrategy(view) === null && textPrimary(view) === p.id;
   return {
     path: 'llm',
     value: {
       backends: { [p.id]: entry },
-      tasks: { translate },
+      ...(keepRoute ? {} : { tasks: { translate } }),
       fallback: { system_mt: draft.sysmtFallback },
     },
   };
