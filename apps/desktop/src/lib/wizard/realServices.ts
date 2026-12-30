@@ -57,6 +57,7 @@ export interface WizardApi {
   /** 云端凭据可用性（只读配置 + ADC 文件存在性，不联网）；命令抛错即视为读不到。 */
   cloudStatus(): Promise<CloudStatusDto>;
   closeWindow(kind: 'wizard'): Promise<IpcResult<null>>;
+  trialCancel(ticket: number): Promise<IpcResult<null>>;
   benchRun(): Promise<IpcResult<BenchReport>>;
   translateTest(text: string | null): Promise<IpcResult<TranslateTestResult>>;
   driverStatus(fresh: boolean): Promise<IpcResult<DriverStatus>>;
@@ -94,6 +95,7 @@ const realApi: WizardApi = {
   onboardingSet: (p) => commands.onboardingSet(p),
   cloudStatus: () => commands.cloudStatus(),
   closeWindow: (k) => commands.closeWindow(k),
+  trialCancel: (ticket) => commands.trialCancel(ticket),
   benchRun: () => commands.benchRun(),
   translateTest: (text) => commands.translateTest(text),
   driverStatus: (fresh) => commands.driverStatus(fresh),
@@ -478,6 +480,9 @@ export function createWizardServices(api: WizardApi = realApi, ai: AiServices = 
         if (kind !== 'microphone' && kind !== 'system_audio') return;
         cb(kind, asPermState(state));
       }),
+    cancelTrial: async () => {
+      unwrap(await api.trialCancel(Date.now()));
+    },
     closeWindow: async () => {
       unwrap(await api.closeWindow('wizard'));
     },

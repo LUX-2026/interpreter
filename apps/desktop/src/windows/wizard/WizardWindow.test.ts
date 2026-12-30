@@ -1355,6 +1355,17 @@ describe('完成页四分支与关窗轻提示（票 37）', () => {
     expect(screen.queryByTestId('wizard-close-hint')).toBeNull();
   });
 
+  it('发起关闭就停掉试说录音，哪怕先弹的是“还在菜单栏运行”提示', async () => {
+    const cancelTrial = vi.fn(async () => {});
+    const { s } = fakeServices({ cancelTrial, closeHintSeen: vi.fn(async () => false) });
+    mount(s);
+    await start();
+    await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await screen.findByTestId('wizard-close-hint-ok');
+    expect(cancelTrial).toHaveBeenCalled();
+    expect(s.closeWindow).not.toHaveBeenCalled();
+  });
+
   it('写标记失败不打断关闭（下次仍按未看过处理）', async () => {
     const { s } = fakeServices({
       closeHintSeen: vi.fn(async () => false),

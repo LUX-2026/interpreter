@@ -95,6 +95,7 @@ impl TrialEar for MicTrialEar {
             .mic
             .start(MicOpts { device, aec: false })
             .map_err(|_| TrialEarError::Mic)?;
+        tracing::info!(target: "ptt::app", "trial mic opened");
         let mut samples = Vec::new();
         let mut rate = 16_000;
         let until = Instant::now() + self.window;
@@ -112,6 +113,7 @@ impl TrialEar for MicTrialEar {
         }
         // 先关麦再识别：识别期间不继续收音。
         self.mic.stop(handle).map_err(|_| TrialEarError::Release)?;
+        tracing::info!(target: "ptt::app", "trial mic closed");
         self.check(ticket)?;
         if samples.iter().all(|s| s.abs() < SILENCE_PEAK) {
             return Err(TrialEarError::NoSpeech);

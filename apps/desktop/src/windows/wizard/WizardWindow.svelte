@@ -454,6 +454,8 @@
   }
   async function requestClose(opts: { save: boolean }) {
     if (closing) return;
+    // 要走了就别再收音：首次关闭只弹提示、窗口还在，试说录音也要现在停。
+    void services.cancelTrial?.().catch(() => {});
     if (showCloseHint) return acknowledgeCloseHint();
     if (closeHintSeen === false) {
       showCloseHint = true;

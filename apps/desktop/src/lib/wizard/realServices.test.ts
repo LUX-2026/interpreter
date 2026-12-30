@@ -30,6 +30,7 @@ function fakeApi(over: Partial<WizardApi> = {}): WizardApi {
         },
       }),
     closeWindow: () => ok(null),
+    trialCancel: () => ok(null),
     benchRun: () => ok({ outcome: 'passed', tier: 'B', os_version: '15.1', measured: false }),
     translateTest: () => ok({ ok: true, ms: 300, sample: '你好', error: null }),
     driverStatus: () => ok(drv('explain')),

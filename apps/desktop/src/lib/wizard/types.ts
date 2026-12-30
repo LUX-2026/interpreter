@@ -194,6 +194,8 @@ export interface WizardServices {
   /** 订阅窗口已开时到达的落点（`quick://open`）；返回取消订阅函数。可选。 */
   onOpen?(cb: (route: string) => void): () => void;
   closeWindow(): Promise<void>;
+  /** 放弃进行中的试说录音。 */
+  cancelTrial?(): Promise<void>;
 }
 
 export type WizardTask = 'listen' | 'speak' | 'both';
