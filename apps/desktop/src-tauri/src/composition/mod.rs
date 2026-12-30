@@ -44,6 +44,7 @@ pub mod synth_activity;
 pub mod tier_probe;
 pub mod translate_probe_svc;
 pub mod translator;
+pub mod trial_ear;
 pub mod tts_fallback_log;
 pub mod tts_wiring;
 pub mod ui_state_svc;
@@ -149,6 +150,8 @@ pub struct Services {
     pub tts: OnceLock<Arc<tts_wiring::TtsHub>>,
     /// 旁听句补读（`tts_replay` 在发言缓存里找不到该句时转到这里，T-0056）；组合根装配后 `set` 一次，未装配时视为无。
     pub listen_replay: OnceLock<Arc<dyn crate::listen::ports::ListenReplay>>,
+    /// 向导试说用的录一句识一句；组合根装配后 `set` 一次，未装配时命令报不可用。
+    pub trial_ear: OnceLock<Arc<dyn trial_ear::TrialEar>>,
     /// 离线回放（票 #135）：组合根用真实识别/翻译工厂装配一次；未装配（内存装配/降级）时命令返回 `unavailable:replay`。
     pub replay: OnceLock<Arc<crate::replay::ReplayHub>>,
     /// 说话人账本（票 26）：`speakers_known` 读已确认的名字、`speakers_rename` 把改名同步回内存；
@@ -272,6 +275,7 @@ impl Services {
             output: OnceLock::new(),
             tts: OnceLock::new(),
             listen_replay: OnceLock::new(),
+            trial_ear: OnceLock::new(),
             replay: OnceLock::new(),
             tagger: OnceLock::new(),
             hotkey: OnceLock::new(),

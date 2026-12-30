@@ -2580,6 +2580,8 @@
   "wizard.done.todo": "还差一步",
   "wizard.done.todo_count": "还差 {n} 项设置",
   "trial.sample": "请稍等一下，我确认一下。",
+  "trial.hear": "用麦克风说一句",
+  "trial.hearing": "正在听（5 秒）…",
   "trial.input": "要试译的一句话",
   "trial.run": "试译",
   "trial.running": "正在翻译…",

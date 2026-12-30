@@ -216,6 +216,40 @@ pub struct TrialTranslation {
     pub lang: String,
 }
 
+/// 试说第一步：用麦克风录一小段并在本机识别成文字。不落库、不写配置、不向任何输出送声音。
+#[tauri::command]
+#[specta::specta]
+pub async fn trial_hear(state: State<'_, AppState>) -> Res<String> {
+    use crate::composition::trial_ear::TrialEarError;
+    let svc = state.services();
+    let ear = svc
+        .trial_ear
+        .get()
+        .cloned()
+        .ok_or_else(|| AppErrorDto::not_ready("trial_hear"))?;
+    let devices = crate::composition::platform_events::device_config_of(&svc.config.get());
+    let heard = tauri::async_runtime::spawn_blocking(move || {
+        let device = crate::platform::audio_inventory()
+            .and_then(|inv| ptt_platform::device_events::resolve_mic(&devices, &inv));
+        ear.hear(device)
+    })
+    .await
+    .map_err(|_| AppError::internal("trial_hear_join"))?;
+    heard.map_err(|e| match e {
+        TrialEarError::Mic => AppErrorDto::rejected(
+            "trial_mic_unavailable",
+            "麦克风打不开。检查麦克风权限和输入设备后再试。",
+        ),
+        TrialEarError::NoSpeech => {
+            AppErrorDto::rejected("trial_no_speech", "没听到声音，靠近麦克风再说一次。")
+        }
+        TrialEarError::Asr => AppErrorDto::rejected(
+            "trial_asr_unavailable",
+            "语音模型还用不了，下载完成后再试。",
+        ),
+    })
+}
+
 /// 试说隔离：把一句话按「我的语言 → 对方语言」翻一次。不写配置、不落历史、
 /// 不向会议送任何声音，也不改发言方式。
 #[tauri::command]

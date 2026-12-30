@@ -1146,6 +1146,13 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
         crate::speak::vad_config_of(&cfg),
     )));
     let speak_asr_prepped: Arc<Mutex<dyn ptt_asr::AsrEngine + Send>> = speak_asr_prep.clone();
+    let _ = services
+        .trial_ear
+        .set(Arc::new(super::trial_ear::MicTrialEar::new(
+            Arc::clone(&platform.room_mic),
+            Arc::clone(&speak_asr_prepped),
+            super::trial_ear::TRIAL_WINDOW,
+        )));
     // 「我」的本地识别：与发言共用同一识别引擎（off 模式下发言不会同时识别），切句器独立一份。
     let self_rec = {
         let (vad, vcfg) = (Arc::clone(&engines.vad), crate::speak::vad_config_of(&cfg));

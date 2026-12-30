@@ -250,6 +250,8 @@ export const commands = {
 	 *  不向会议送任何声音，也不改发言方式。
 	 */
 	trialTranslate: (text: string) => typedError<TrialTranslation, AppErrorDto>(__TAURI_INVOKE("trial_translate", { text })),
+	/**  试说第一步：用麦克风录一小段并在本机识别成文字。不落库、不写配置、不向任何输出送声音。 */
+	trialHear: () => typedError<string, AppErrorDto>(__TAURI_INVOKE("trial_hear")),
 	/**
 	 *  真实基准（全量，约 15 秒）。软件自动、不出声、无人参与；逐步进度走 `bench_step` 事件。
 	 *  **全仓唯一会真跑基准的入口**（自动触发路径不得调用，`bench_svc` 有源码扫描守卫）。

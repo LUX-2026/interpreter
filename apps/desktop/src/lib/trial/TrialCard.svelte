@@ -4,6 +4,8 @@
 
   export interface TrialApi {
     translate(text: string): Promise<TrialTranslation>;
+    /** 用麦克风录一小段并在本机识别；不落库、不送会议。 */
+    hear(): Promise<string>;
     /** 本机试听译文；只放到自己的耳机 / 扬声器。 */
     listen(lang: string, text: string): Promise<void>;
   }
@@ -15,6 +17,7 @@
 
   export const tauriTrialApi: TrialApi = {
     translate: async (text) => unwrap(await commands.trialTranslate(text)),
+    hear: async () => unwrap(await commands.trialHear()),
     listen: async (lang, text) => {
       unwrap(await commands.voicePreview(lang, PREVIEW_ENGINE[lang] ?? 'system', null, text));
     },
@@ -22,10 +25,11 @@
 </script>
 
 <script lang="ts">
-  // 试一句（隔离）：只翻译、只在本机试听；不写配置、不记历史、不送进会议。
+  // 试一句（隔离）：打字或用麦克风说，只翻译、只在本机试听；不写配置、不记历史、不送进会议。
   import Button from '$lib/components/Button.svelte';
   import { t } from '$lib/i18n';
   import { friendlyMessage } from '$lib/wizard/logic';
+  import { IpcError } from '$lib/ipc';
 
   let { api = tauriTrialApi }: { api?: TrialApi } = $props();
 
@@ -33,6 +37,9 @@
   let busy = $state(false);
   let done = $state<{ source: string; translation: string; lang: string } | null>(null);
   let error = $state<string | null>(null);
+
+  // 后端的拒绝原因在 `IpcError.dto` 里；拿不到才给通用文案。
+  const reason = (e: unknown): string => (e instanceof IpcError && e.dto.user_message ? e.dto.user_message : friendlyMessage(e));
 
   async function run(): Promise<void> {
     const source = text.trim();
@@ -45,9 +52,29 @@
       if (r.result.ok && r.result.sample) done = { source, translation: r.result.sample, lang: r.lang };
       else error = r.result.error?.user_message ?? t('trial.failed');
     } catch (e) {
-      error = friendlyMessage(e);
+      error = reason(e);
     } finally {
       busy = false;
+    }
+  }
+
+  let hearing = $state(false);
+  async function hear(): Promise<void> {
+    if (busy || hearing) return;
+    hearing = true;
+    error = null;
+    done = null;
+    let heard = '';
+    try {
+      heard = await api.hear();
+    } catch (e) {
+      error = reason(e);
+    } finally {
+      hearing = false;
+    }
+    if (heard) {
+      text = heard;
+      await run();
     }
   }
 
@@ -57,7 +84,7 @@
     try {
       await api.listen(done.lang, done.translation);
     } catch (e) {
-      error = friendlyMessage(e);
+      error = reason(e);
     }
   }
 </script>
@@ -65,7 +92,10 @@
 <div class="trial" data-testid="trial-card">
   <textarea class="input" rows="2" aria-label={t('trial.input')} data-testid="trial-input" bind:value={text}></textarea>
   <div class="actions">
-    <Button size="sm" variant="secondary" disabled={busy || text.trim() === ''} data-testid="trial-run" onclick={() => void run()}>
+    <Button size="sm" variant="secondary" disabled={busy || hearing} data-testid="trial-hear" onclick={() => void hear()}>
+      {hearing ? t('trial.hearing') : t('trial.hear')}
+    </Button>
+    <Button size="sm" variant="secondary" disabled={busy || hearing || text.trim() === ''} data-testid="trial-run" onclick={() => void run()}>
       {busy ? t('trial.running') : error ? t('common.retry') : t('trial.run')}
     </Button>
     {#if done && done.lang in PREVIEW_ENGINE}
