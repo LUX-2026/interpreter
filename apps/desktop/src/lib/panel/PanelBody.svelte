@@ -90,6 +90,7 @@
     onSetSpeakMode,
     onOpenPhrases,
     onSpeakPhrase = undefined,
+    onFindOverlay = undefined,
     stopReceipt = null,
     onDismissReceipt = () => {},
     onToggleRecord,
@@ -194,6 +195,8 @@
     /** 票 76：打开常用语列表（设置二级页）。 */
     onOpenPhrases?: () => void;
     onSpeakPhrase?: (id: string) => void;
+    /** 字幕窗找不到时：复位位置并显示。 */
+    onFindOverlay?: () => void;
     stopReceipt?: import('$lib/bindings').RecordSetResultDto | null;
     onDismissReceipt?: () => void;
     onToggleRecord: (on: boolean) => void;
@@ -519,6 +522,12 @@
       />
     </div>
 
+    {#if onFindOverlay}
+      <button type="button" class="link panel-link find-overlay" data-testid="panel-find-overlay" onclick={onFindOverlay}>
+        {t('panel.find_overlay')}
+      </button>
+    {/if}
+
     <Group id="share" title={t('panel.share.title')}>
       <LanCaptionsRow />
       <LastMeetingRow {displaySeq} onOpen={onOpenLast} />
@@ -543,6 +552,10 @@
 </main>
 
 <style>
+  .find-overlay {
+    align-self: flex-start;
+    margin: 4px 12px;
+  }
   .panel {
     box-sizing: border-box;
     display: flex;

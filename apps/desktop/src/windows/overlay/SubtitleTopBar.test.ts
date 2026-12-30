@@ -28,6 +28,7 @@ const base = {
   minutesBadge: null as number | null,
   slots: [] as TopSlot[],
   failedCount: 0,
+  sharing: false,
   onTranslate: vi.fn(),
   onVoice: vi.fn(),
   onMinutes: vi.fn(),
@@ -458,5 +459,27 @@ describe('Wave 1：⋯ 菜单与一起关确认的点击外部和窗级 Esc 关�
     expect(screen.queryByTestId('switch-confirm')).toBeNull();
     expect(onTranslate).not.toHaveBeenCalled();
     expect(onTurnOffAll).not.toHaveBeenCalled();
+  });
+});
+
+describe('记录与分享的常驻标记', () => {
+  it('分享字幕时任何宽度都写出来（图标 + 文字，不只靠颜色）', () => {
+    mount();
+    expect(screen.queryByTestId('topbar-sharing')).toBeNull();
+    cleanup();
+    for (const narrow of [false, true]) {
+      mount({ sharing: true, narrow });
+      expect(screen.getByTestId('topbar-sharing')).toHaveTextContent(zh['overlay.status.sharing']);
+      expect(screen.getByTestId('topbar-sharing').querySelector('svg')).not.toBeNull();
+      cleanup();
+    }
+  });
+
+  it('开关收进「⋯」后，记录中仍在顶栏写着', () => {
+    mount({ recordOn: true, narrow: true });
+    expect(screen.getByTestId('topbar-recording')).toHaveTextContent(zh['overlay.status.recording']);
+    cleanup();
+    mount({ recordOn: true, narrow: false });
+    expect(screen.queryByTestId('topbar-recording')).toBeNull();
   });
 });

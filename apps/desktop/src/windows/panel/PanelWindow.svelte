@@ -542,6 +542,10 @@
     void openMainRoute('settings/sub/phrases');
   }
 
+  async function findOverlay(): Promise<void> {
+    if (await runQuickCmd('cmd.overlay.reset_pos')) await runQuickCmd('cmd.overlay.show');
+  }
+
   async function speakPhrase(id: string): Promise<void> {
     try {
       unwrap(await commands.speakPhrase(id));
@@ -691,6 +695,7 @@
   onSetSpeakMode={(mode) => void setSpeakMode(mode)}
   onOpenPhrases={openPhrases}
   onSpeakPhrase={(id) => void speakPhrase(id)}
+  onFindOverlay={() => void findOverlay()}
   {stopReceipt}
   onDismissReceipt={() => (stopReceipt = null)}
   onToggleRecord={(on) => void toggleRecord(on)}

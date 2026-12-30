@@ -40,6 +40,7 @@
     minutesBadge,
     slots,
     failedCount,
+    sharing = false,
     onHide,
     onExpand,
     onPopoverChange,
@@ -75,6 +76,7 @@
     minutesOn: boolean;
     aiConfigured?: boolean;
     recordOn: boolean;
+    sharing?: boolean;
     narrow: boolean;
     switchesIdle: boolean;
     statusTone: TopStatusTone;
@@ -135,6 +137,7 @@
       {minutesOn}
       {aiConfigured}
       {recordOn}
+      {sharing}
       {narrow}
       {switchesIdle}
       {listenActive}

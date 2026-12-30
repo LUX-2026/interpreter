@@ -577,7 +577,7 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
     <OverlayTopBar
       bind:chrome pillState={pill.state} announce={pill.announce} {collapsed} latestText={collapsed ? collapsedTape : latestText} {hotkeys}
       {listenActive} {schemeLabel} phaseLine={store.phaseLine.text} {phaseWord}
-      translateOn={translateEffective} voiceOn={!!quick && quick.settings.listenVoice} {minutesOn} {aiConfigured} recordOn={pill.rec}
+      translateOn={translateEffective} voiceOn={!!quick && quick.settings.listenVoice} {minutesOn} {aiConfigured} recordOn={pill.rec} sharing={quick?.settings.sharing ?? false}
       narrow={width > 0 && width < 620} switchesIdle={topbarIdle} statusTone={topTone}
       sceneName={qs?.sceneName ?? null} sceneFlash={qs?.flashScene ?? false} {displayOpen}
       unreadCount={store.unread.count} {show} fontSize={cfg.fontSize} opacity={cfg.opacity} voiceVolume={quick?.settings.voiceVolume ?? 1} {quick}

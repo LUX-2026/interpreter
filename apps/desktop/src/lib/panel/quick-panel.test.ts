@@ -617,6 +617,13 @@ describe('听、说、记', () => {
     expect(onSpeakPhrase).toHaveBeenCalledWith('p2');
   });
 
+  it('「更多」里能找回跑丢的字幕窗', async () => {
+    const onFindOverlay = vi.fn();
+    render(PanelBody, props({ onFindOverlay }));
+    await fireEvent.click(screen.getByTestId('panel-find-overlay'));
+    expect(onFindOverlay).toHaveBeenCalledTimes(1);
+  });
+
   it('还没有常用语时给一行空状态：说明 + 去设置添加，不铺卡片', async () => {
     const onOpenPhrases = vi.fn();
     render(PanelBody, props({ onOpenPhrases }));
