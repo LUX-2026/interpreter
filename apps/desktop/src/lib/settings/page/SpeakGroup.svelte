@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { onMount } from 'svelte';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { t, tf } from '$lib/i18n';
@@ -28,7 +29,10 @@
     devicesService = realAutoServices,
     sharedDevices = undefined,
     sharedDevicesPhase = undefined,
+    children = undefined,
   }: {
+    /** 同一任务组里的其余行。 */
+    children?: Snippet;
     view: ConfigView | null;
     ready: boolean;
     patch: PatchFn;
@@ -158,7 +162,7 @@
   }
 </script>
 
-<SettingsGroupSection title={t('settings.v3.group.speak')} testid="settings-group-speak">
+<SettingsGroupSection title={t('settings.v3.group.speak')} testid="settings-group-speak" id="sec-speak">
   <SettingRow
     title={t('settings.v3.row.speak_mode')}
     description={mode === 'hold' ? tf('settings.v3.hold.key', { key: holdKey }) : mode === 'auto' ? t('home.speak.auto_reason') : ''}
@@ -297,6 +301,7 @@
       </div>
     </details>
   {/if}
+  {@render children?.()}
 </SettingsGroupSection>
 
 <style>

@@ -41,7 +41,7 @@ const langs = [
 const groups = (root: HTMLElement) => Array.from(root.querySelectorAll<HTMLElement>('[data-setting-group]'));
 
 describe('设置单页分组', () => {
-  it('分组顺序固定：设备与声音 → 语言与翻译 → 字幕 → 说话方式 → 识别与说话人 → 纪要 → 常用内容 → 模型与高级 → 关于与网络；云端技术项不在默认页', () => {
+  it('九个任务组顺序固定：音频与设备 → 翻译 → 字幕与朗读 → 发言与快捷键 → 纪要与记录 → 常用内容 → 本机模型与性能 → 数据与备份 → 帮助与恢复；云端技术项不在默认页', () => {
     const onPatch = vi.fn(async () => undefined);
     const { container } = render(SettingsShell, { props: { config: cfg(), languages: langs, onPatch } });
     const page = screen.getByTestId('settings-page');
@@ -51,11 +51,11 @@ describe('设置单页分组', () => {
       'settings-group-language',
       'settings-group-subtitle',
       'settings-group-speak',
-      'settings-group-recognition',
       'settings-group-minutes',
       'settings-group-content',
-      'settings-group-tools',
-      'settings-group-about',
+      'settings-group-models',
+      'settings-group-data',
+      'settings-group-help',
     ]);
     expect(screen.queryByTestId('settings-group-cloud')).toBeNull();
     expect(screen.queryByRole('tablist')).toBeNull();
@@ -116,7 +116,8 @@ describe('设置单页分组', () => {
     render(SettingsShell, { props: { config: cfg(), languages: langs, onPatch: vi.fn(async () => undefined) } });
     const g = screen.getByTestId('settings-group-speak');
     const rows = Array.from(g.querySelectorAll<HTMLElement>('[data-setting-row]'));
-    expect(rows).toHaveLength(5);
+    // 发言五行 + 快捷键入口。
+    expect(rows).toHaveLength(6);
     // 票 23：原声直通（speak.passthrough）进「说话方式」，三态下拉。
     expect(within(g).getByTestId('set-speak-passthrough')).toHaveTextContent('原声送出');
     expect(within(g).getByTestId('set-speak-passthrough-select')).toBeInTheDocument();
@@ -160,36 +161,54 @@ describe('设置单页分组', () => {
     expect(onSpeakMode).toHaveBeenCalledWith('auto');
   });
 
-  it('设备与声音 / 工具与高级设置 / 关于与网络：包含设备设置、就地设置、朗读小节、弹窗入口与同网络看字幕', () => {
+  it('各任务组装着自己的行：设备、朗读与看字幕、快捷键、常用内容、模型与性能、数据、帮助', () => {
     render(SettingsShell, { props: { config: cfg(), languages: langs, onPatch: vi.fn(async () => undefined) } });
-    const devices = screen.getByTestId('settings-group-devices');
-    const tools = screen.getByTestId('settings-group-tools');
-    const about = screen.getByTestId('settings-group-about');
-    const content = screen.getByTestId('settings-group-content');
-    for (const id of ['models', 'shortcuts', 'advanced']) expect(within(tools).getByTestId(`set-more-entry-${id}`)).toBeInTheDocument();
-    for (const id of ['scenes', 'terms', 'phrases']) expect(within(content).getByTestId(`set-more-entry-${id}`)).toBeInTheDocument();
-    expect(within(about).getByTestId('set-more-entry-privacy')).toHaveTextContent('隐私与数据');
-    expect(within(about).getByTestId('set-more-entry-about')).toBeInTheDocument();
+    const group = (id: string) => screen.getByTestId(`settings-group-${id}`);
+    const has = (g: string, ids: string[]) => {
+      for (const id of ids) expect(within(group(g)).getByTestId(id), `${g}/${id}`).toBeInTheDocument();
+    };
+    has('devices', ['set-device-mic', 'set-device-auto-default-input', 'set-device-tts-out', 'set-more-mic']);
+    has('subtitle', ['set-more-readaloud', 'set-more-lan', 'set-more-lan-switch']);
+    has('speak', ['set-more-entry-shortcuts']);
+    has('content', ['set-more-entry-scenes', 'set-more-entry-terms', 'set-more-entry-phrases']);
+    has('models', ['set-more-entry-models', 'set-more-recognition', 'set-more-entry-advanced']);
+    has('data', ['set-retention', 'set-history-size', 'set-more-entry-privacy', 'set-data-backup']);
+    has('help', ['set-adv-general-onboard', 'set-more-entry-about']);
     expect(screen.queryByTestId('set-more-entry-mic-guide')).toBeNull();
-    for (const id of ['mic', 'auto-default-input', 'tts-out']) expect(within(devices).getByTestId(`set-device-${id}`)).toBeInTheDocument();
-    expect(within(content).getByTestId('set-more-entry-scenes')).toHaveTextContent('常用方案');
-    expect(within(tools).getByTestId('set-more-entry-advanced')).toHaveTextContent('高级设置');
-    expect(within(devices).queryByTestId('set-more-perf')).toBeNull();
-    for (const id of ['mic', 'skip-old']) expect(within(devices).getByTestId(`set-more-${id}`)).toBeInTheDocument();
+    expect(screen.queryByTestId('set-more-perf')).toBeNull();
     // 票 23：朗读小节收拢语速 / 追赶倍率 / 跳过旧句。
-    const readaloud = within(devices).getByTestId('set-more-readaloud');
+    const readaloud = within(group('subtitle')).getByTestId('set-more-readaloud');
     expect(readaloud).toHaveTextContent('朗读');
-    for (const id of ['set-voice-volume', 'set-voice-catchup-rate', 'set-more-skip-old']) {
+    for (const id of ['set-voice-volume', 'set-voice-catchup-rate', 'set-more-skip-old', 'set-voice-zh', 'set-voice-speed']) {
       expect(within(readaloud).getByTestId(id)).toBeInTheDocument();
     }
-    expect(within(readaloud).getByTestId('set-voice-zh')).toBeInTheDocument();
-    expect(within(readaloud).getByTestId('set-voice-speed')).toBeInTheDocument();
-    // 票 09：同网络看字幕就地开关，默认关（后端状态读不到也不误报已开）。
-    expect(within(about).getByTestId('set-more-lan')).toHaveTextContent('同网络看字幕');
-    expect(within(about).getByTestId('set-more-lan-switch')).toBeInTheDocument();
     // 票 04：有界面没消费者的控件必须移除，不许留半截。
-    expect(within(devices).queryByTestId('set-more-speed')).toBeNull();
-    expect(within(devices).queryByTestId('set-more-perf-accuracy')).toBeNull();
+    expect(screen.queryByTestId('set-more-speed')).toBeNull();
+    expect(screen.queryByTestId('set-more-perf-accuracy')).toBeNull();
+  });
+
+  it('目录按钮跳到对应分组并展开', async () => {
+    render(SettingsShell, { props: { config: cfg(), languages: langs, onPatch: vi.fn(async () => undefined) } });
+    const models = screen.getByTestId('settings-group-models') as HTMLDetailsElement;
+    expect(models.open).toBe(false);
+    await fireEvent.click(screen.getByTestId('settings-nav-models'));
+    expect(models.open).toBe(true);
+    expect(document.activeElement).toBe(models.querySelector('summary'));
+  });
+
+  it('搜索设置：列出命中行与所属分组，回车跳到首个并展开折叠组', async () => {
+    render(SettingsShell, { props: { config: cfg(), languages: langs, onPatch: vi.fn(async () => undefined) } });
+    const box = screen.getByTestId('settings-search');
+    await fireEvent.input(box, { target: { value: '说话人区分' } });
+    const hits = screen.getAllByTestId('settings-search-hit');
+    expect(hits[0]).toHaveTextContent('本机模型与性能');
+    await fireEvent.keyDown(box, { key: 'Enter' });
+    expect((screen.getByTestId('settings-group-models') as HTMLDetailsElement).open).toBe(true);
+    expect(screen.queryByTestId('settings-search-results')).toBeNull();
+    await fireEvent.input(box, { target: { value: '没有这个设置xyz' } });
+    expect(screen.getByTestId('settings-search-empty')).toHaveTextContent('没有找到相关设置');
+    await fireEvent.keyDown(box, { key: 'Escape' });
+    expect(screen.getByTestId('settings-nav-help')).toBeInTheDocument();
   });
 
   it('版本号只在「关于」出现：设置首屏不含版本号', () => {

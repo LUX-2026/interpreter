@@ -4,7 +4,7 @@
   import { unwrap } from '$lib/ipc';
   import PrivacyPanel from '$lib/privacy/PrivacyPanel.svelte';
 
-  // 设置 → 隐私与数据：数据去向 + 清除数据。
+  // 设置 → 数据与备份：数据去向 + 清除数据。
   let report = $state<DataFlowReport | null>(null);
   let failed = $state(false);
 

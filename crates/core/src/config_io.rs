@@ -255,7 +255,7 @@ const ESCALATIONS: &[(&str, bool)] = &[
 ];
 
 /// 返回 `(收紧后的配置, 被还原的路径)`。分享与告知同意是这台机器上用户的当场决定，
-/// 不能由一个文件替用户做出。
+/// 不能由一个文件替用户做出；缩短历史保留期会删记录，也一样。
 fn never_escalate(current: &Config, imported: Config) -> (Config, Vec<String>) {
     let mut value = imported.as_value().clone();
     let mut held_back = Vec::new();
@@ -265,12 +265,21 @@ fn never_escalate(current: &Config, imported: Config) -> (Config, Vec<String>) {
             held_back.push(path.to_string());
         }
     }
+    // 保留期变短会让下次清理删掉旧记录：同样不由文件决定。
+    let days = |c: &Config| c.get_i64(crate::cfg_keys::PRIVACY_RETENTION_DAYS);
+    if let Some(new) = days(&imported) {
+        if days(current).is_none_or(|old| new < old) {
+            let kept = days(current).map_or(Value::Null, Value::from);
+            crate::preset::set_path(&mut value, crate::cfg_keys::PRIVACY_RETENTION_DAYS, kept);
+            held_back.push(crate::cfg_keys::PRIVACY_RETENTION_DAYS.to_string());
+        }
+    }
     if held_back.is_empty() {
         return (imported, held_back);
     }
     match Config::from_value(value) {
         Ok(cfg) => (cfg, held_back),
-        // 只改了已通过校验的布尔键，走不到这里；真走到了就保持当前配置，绝不放行导入值。
+        // 只改了已通过校验的键，走不到这里；真走到了就保持当前配置，绝不放行导入值。
         Err(_) => (current.clone(), held_back),
     }
 }
@@ -484,6 +493,34 @@ mod tests {
                 "llm.never_cloud_fallback",
             ]
         );
+    }
+
+    #[test]
+    fn config_import_never_shortens_history_retention() {
+        let file = |days: Value| {
+            let mut v = Config::default().as_value().clone();
+            v["privacy"]["retention_days"] = days;
+            v.to_string()
+        };
+        let keep = |days: Value| {
+            let mut v = Config::default().as_value().clone();
+            v["privacy"]["retention_days"] = days;
+            Config::from_value(v).unwrap()
+        };
+        // 当前永久保留：文件里的 7 天不照做。
+        let a = applied(config_import(&keep(Value::Null), &file(json!(7))));
+        assert_eq!(a.config.get_i64("privacy.retention_days"), None);
+        assert_eq!(a.held_back, vec!["privacy.retention_days"]);
+        // 当前 90 天：更短的不照做，更长与永久照做。
+        let a = applied(config_import(&keep(json!(90)), &file(json!(30))));
+        assert_eq!(a.config.get_i64("privacy.retention_days"), Some(90));
+        assert_eq!(a.held_back, vec!["privacy.retention_days"]);
+        let a = applied(config_import(&keep(json!(90)), &file(json!(365))));
+        assert_eq!(a.config.get_i64("privacy.retention_days"), Some(365));
+        assert!(a.held_back.is_empty());
+        let a = applied(config_import(&keep(json!(90)), &file(Value::Null)));
+        assert_eq!(a.config.get_i64("privacy.retention_days"), None);
+        assert!(a.held_back.is_empty());
     }
 
     #[test]

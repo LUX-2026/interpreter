@@ -161,7 +161,7 @@ describe('左栏骨架（D1）', () => {
 });
 
 describe('旧页回退（F-09：不被占位顶掉）', () => {
-  it('#/settings 是单页五组；旧标签深链归一到对应弹窗（票 16）', async () => {
+  it('#/settings 是单页任务分组；旧标签深链归一到对应弹窗（票 16）', async () => {
     await mount();
     location.hash = '#/settings';
     window.dispatchEvent(new HashChangeEvent('hashchange'));
@@ -169,8 +169,8 @@ describe('旧页回退（F-09：不被占位顶掉）', () => {
     expect(screen.getByTestId('settings-group-devices')).toBeTruthy();
     expect(screen.getByTestId('settings-group-language')).toBeTruthy();
     expect(screen.getByTestId('settings-group-speak')).toBeTruthy();
-    expect(screen.getByTestId('settings-group-tools')).toBeTruthy();
-    expect(screen.getByTestId('settings-group-about')).toBeTruthy();
+    expect(screen.getByTestId('settings-group-data')).toBeTruthy();
+    expect(screen.getByTestId('settings-group-help')).toBeTruthy();
     expect(screen.queryByTestId('simple-settings')).toBeNull();
     expect(screen.queryByTestId('simple-adv-btn')).toBeNull();
     expect(location.hash).toBe('#/settings');

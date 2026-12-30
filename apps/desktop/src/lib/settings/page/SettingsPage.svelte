@@ -10,10 +10,25 @@
   import SpeakGroup from './SpeakGroup.svelte';
   import MoreGroup from './MoreGroup.svelte';
   import SettingsGroupSection from './SettingsGroupSection.svelte';
+  import SettingsNav from './SettingsNav.svelte';
+  import GeneralSection from '../tabs/adv/GeneralSection.svelte';
+  import HistoryDataRows from '../tabs/data/HistoryDataRows.svelte';
+  import LanCaptionsSettingsRow from '$lib/lan-captions/LanCaptionsSettingsRow.svelte';
   import SessionMemorySection from '../tabs/adv/SessionMemorySection.svelte';
 
-  // 设置页六组排序（全弹窗化与顺序重排）：
-  // 1. 设备与声音 → 2. 语言与翻译 → 3. 字幕与显示 → 4. 说话方式 → 5. 工具与高级设置 → 6. 关于与网络。
+  // 设置页按任务分九组（spec/ui/01 §1）：左侧目录 + 搜索，顺序即下面的 GROUPS。
+  const GROUPS = [
+    { id: 'more', title: 'settings.v3.group.devices' },
+    { id: 'language', title: 'settings.v3.group.language' },
+    { id: 'subtitle', title: 'settings.v3.group.subtitle' },
+    { id: 'speak', title: 'settings.v3.group.speak' },
+    { id: 'minutes', title: 'settings.v3.group.minutes' },
+    { id: 'content', title: 'settings.v3.group.content' },
+    { id: 'models', title: 'settings.v3.group.models' },
+    { id: 'data', title: 'settings.v3.group.data' },
+    { id: 'help', title: 'settings.v3.group.help' },
+  ] as const;
+  let pageRoot = $state<HTMLElement>();
   let {
     view,
     ready,
@@ -28,6 +43,7 @@
     section = null,
     controller = undefined,
     modelsEpoch = 0,
+    onConfig = undefined,
   }: {
     view: ConfigView | null;
     ready: boolean;
@@ -48,6 +64,8 @@
     section?: string | null;
     controller?: QuickController;
     modelsEpoch?: number;
+    /** 导入备份成功后把新配置交回外壳。 */
+    onConfig?: (config: ConfigView) => void;
   } = $props();
 
   let sharedDevices = $state<AudioDevicesDto | null>(null);
@@ -77,19 +95,59 @@
   });
 </script>
 
-<div class="flex flex-col gap-4" data-testid="settings-page" data-group-count="9">
-  {#if sessionRunning}
-    <p class="m-0 px-1 text-small" style="color: var(--ink-2)" role="status" data-testid="settings-session-note">{t('settings.lock.hot_switch')}</p>
-  {/if}
-  <MoreGroup part="devices" {view} {ready} {patch} {onNavigate} {modelsEpoch} {sharedDevices} {sharedDevicesPhase} />
-  <LanguageGroup {view} {ready} {patch} {languages} {sessionRunning} {cloudStatus} {onRecheckCloud} {section} {onNavigate} />
-  <SubtitleGroup {view} {ready} {patch} {controller} {onNavigate} />
-  <SpeakGroup {view} {ready} {patch} {onSpeakMode} {speakModeBlocked} {sharedDevices} {sharedDevicesPhase} />
-  <MoreGroup part="recognition" {view} {ready} {patch} {onNavigate} />
-  <SettingsGroupSection title={t('settings.v3.group.minutes')} testid="settings-group-minutes" id="sec-minutes" open={false}>
-    <SessionMemorySection {view} {ready} {patch} {languages} />
-  </SettingsGroupSection>
-  <MoreGroup part="content" {view} {ready} {patch} {onNavigate} />
-  <MoreGroup part="tools" {view} {ready} {patch} {onNavigate} />
-  <MoreGroup part="about" {view} {ready} {patch} {onNavigate} />
+<div class="settings-layout">
+  <div class="settings-grid">
+    <SettingsNav groups={GROUPS} root={pageRoot} />
+    <div class="flex min-w-0 flex-col gap-4" data-testid="settings-page" data-group-count={GROUPS.length} bind:this={pageRoot}>
+      {#if sessionRunning}
+        <p class="m-0 px-1 text-small" style="color: var(--ink-2)" role="status" data-testid="settings-session-note">{t('settings.lock.hot_switch')}</p>
+      {/if}
+      <MoreGroup part="devices" {view} {ready} {patch} {onNavigate} {modelsEpoch} {sharedDevices} {sharedDevicesPhase} />
+      <LanguageGroup {view} {ready} {patch} {languages} {sessionRunning} {cloudStatus} {onRecheckCloud} {section} {onNavigate} />
+      <SubtitleGroup {view} {ready} {patch} {controller} {onNavigate}>
+        <MoreGroup part="readaloud" {view} {ready} {patch} {onNavigate} {modelsEpoch} />
+        <!-- 票 09：同网络看字幕（ADR-0022）。 -->
+        <LanCaptionsSettingsRow />
+      </SubtitleGroup>
+      <SpeakGroup {view} {ready} {patch} {onSpeakMode} {speakModeBlocked} {sharedDevices} {sharedDevicesPhase}>
+        <MoreGroup part="entries" entries={['shortcuts']} {view} {ready} {patch} {onNavigate} />
+      </SpeakGroup>
+      <SettingsGroupSection title={t('settings.v3.group.minutes')} testid="settings-group-minutes" id="sec-minutes" open={false}>
+        <SessionMemorySection {view} {ready} {patch} {languages} />
+      </SettingsGroupSection>
+      <SettingsGroupSection title={t('settings.v3.group.content')} testid="settings-group-content" id="sec-content">
+        <MoreGroup part="entries" entries={['scenes', 'terms', 'phrases']} {view} {ready} {patch} {onNavigate} />
+      </SettingsGroupSection>
+      <SettingsGroupSection title={t('settings.v3.group.models')} testid="settings-group-models" id="sec-models" open={false}>
+        <MoreGroup part="entries" entries={['models']} {view} {ready} {patch} {onNavigate} />
+        <MoreGroup part="recognition" {view} {ready} {patch} {onNavigate} />
+        <MoreGroup part="entries" entries={['advanced']} {view} {ready} {patch} {onNavigate} />
+      </SettingsGroupSection>
+      <SettingsGroupSection title={t('settings.v3.group.data')} testid="settings-group-data" id="sec-data">
+        <HistoryDataRows {view} {ready} {patch} />
+        <MoreGroup part="entries" entries={['privacy']} {view} {ready} {patch} {onNavigate} />
+        <GeneralSection part="backup" {view} {ready} {patch} {onConfig} />
+      </SettingsGroupSection>
+      <SettingsGroupSection title={t('settings.v3.group.help')} testid="settings-group-help" id="sec-help">
+        <GeneralSection part="onboard" {view} {ready} {patch} {controller} />
+        <MoreGroup part="entries" entries={['about']} {view} {ready} {patch} {onNavigate} />
+      </SettingsGroupSection>
+    </div>
+  </div>
 </div>
+
+<style>
+  .settings-layout {
+    container: settings / inline-size;
+  }
+  .settings-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+  @container settings (min-width: 660px) {
+    .settings-grid {
+      grid-template-columns: 10rem minmax(0, 1fr);
+    }
+  }
+</style>

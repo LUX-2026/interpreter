@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { untrack } from 'svelte';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Alert from '$lib/components/Alert.svelte';
@@ -25,7 +26,10 @@
     patch,
     controller = undefined,
     onNavigate = undefined,
+    children = undefined,
   }: {
+    /** 同一任务组里的其余行。 */
+    children?: Snippet;
     view: ConfigView | null;
     ready: boolean;
     patch: PatchFn;
@@ -156,7 +160,7 @@
   });
 </script>
 
-<SettingsGroupSection title={t('settings.adv.section.subtitle')} testid="settings-group-subtitle" id="sec-subtitle">
+<SettingsGroupSection title={t('settings.v3.group.subtitle')} testid="settings-group-subtitle" id="sec-subtitle">
   <SettingRow title={t('settings.sub.enabled.row')} description={t('settings.sub.enabled.short')} help={t('settings.sub.enabled.desc')} testid="set-subtitle-enabled" path="subtitle.enabled">
     {#if changedSubKeys.length > 0}
       <Button
@@ -527,6 +531,7 @@
     </div>
   </details>
   </div>
+  {@render children?.()}
 </SettingsGroupSection>
 
 <style>

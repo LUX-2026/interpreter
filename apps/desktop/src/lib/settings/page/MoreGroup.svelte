@@ -35,14 +35,14 @@
   import type { AutoTier, TierLetter } from '../perf/types';
   import { capabilitiesFor } from '$lib/link/capabilities';
   import { modeOf, readLinkConfig } from '$lib/link/scheme';
-  import LanCaptionsSettingsRow from '$lib/lan-captions/LanCaptionsSettingsRow.svelte';
   import AppScopeRow from './AppScopeRow.svelte';
   import LocalSpeechSection from '../dialogs/LocalSpeechSection.svelte';
   import SettingsGroupSection from './SettingsGroupSection.svelte';
 
-  // 设置页分组（主窗口 §4.5）：设备与声音 / 工具与高级设置 / 关于与网络。
+  // 设置页里跨分组复用的部分：音频设备、朗读、识别、省内存与各弹窗入口。
   let {
     part = 'all',
+    entries = [],
     view,
     ready,
     patch,
@@ -57,7 +57,9 @@
     modelsStatus = async () => unwrap(await commands.modelsStatus()) ?? [],
     modelsEpoch = 0,
   }: {
-    part?: 'all' | 'devices' | 'recognition' | 'memory' | 'content' | 'tools' | 'about';
+    /** 各部分由 `SettingsPage` 放进对应的任务分组；`entries` 只用于 `part='entries'`。 */
+    part?: 'all' | 'devices' | 'readaloud' | 'recognition' | 'memory' | 'entries';
+    entries?: (keyof typeof ENTRIES)[];
     view: ConfigView | null;
     ready: boolean;
     patch: PatchFn;
@@ -76,18 +78,16 @@
   } = $props();
 
   const disabled = $derived(!ready);
-  const CONTENT_ENTRIES = [
-    { id: 'scenes', title: 'settings.v3.more.scenes', route: 'settings?modal=scenes' },
-    { id: 'terms', title: 'settings.v3.more.terms', route: 'settings?modal=terms' },
-    { id: 'phrases', title: 'settings.v3.more.phrases', route: 'settings?modal=phrases' },
-  ] as const;
-  const TOOL_ENTRIES = [
-    { id: 'models', title: 'settings.v3.more.models', route: 'settings?modal=models' },
-    { id: 'shortcuts', title: 'settings.v3.more.shortcuts', route: 'settings?modal=keys' },
-    { id: 'advanced', title: 'settings.v3.more.advanced', route: 'settings?modal=adv' },
-  ] as const;
-  const PRIVACY_ENTRY = { id: 'privacy', title: 'settings.v3.more.privacy', route: 'settings?modal=privacy' } as const;
-  const ABOUT_ENTRY = { id: 'about', title: 'settings.v3.more.about', route: 'settings?modal=about' } as const;
+  const ENTRIES = {
+    scenes: { id: 'scenes', title: 'settings.v3.more.scenes', route: 'settings?modal=scenes' },
+    terms: { id: 'terms', title: 'settings.v3.more.terms', route: 'settings?modal=terms' },
+    phrases: { id: 'phrases', title: 'settings.v3.more.phrases', route: 'settings?modal=phrases' },
+    models: { id: 'models', title: 'settings.v3.more.models', route: 'settings?modal=models' },
+    shortcuts: { id: 'shortcuts', title: 'settings.v3.more.shortcuts', route: 'settings?modal=keys' },
+    advanced: { id: 'advanced', title: 'settings.v3.more.advanced', route: 'settings?modal=adv' },
+    privacy: { id: 'privacy', title: 'settings.v3.more.privacy', route: 'settings?modal=privacy' },
+    about: { id: 'about', title: 'settings.v3.more.about', route: 'settings?modal=about' },
+  } as const;
 
   // ---- 音频设备（输入 / 自动切换默认输入 / 输出）----
   const isDevices = $derived(part === 'devices' || part === 'all');
@@ -492,81 +492,6 @@
     </details>
   {/if}
 
-  <!-- 共享播放策略：听译文音量、追赶倍率、跳过旧句（本地与云端全渠道共用） -->
-  <div data-testid="set-more-readaloud">
-    <div class="flex items-center justify-between border-b border-[var(--line)] pb-1 pt-4 text-small font-semibold" style="color: var(--ink)">
-      <span>{t('settings.v3.more.readaloud')}</span>
-    </div>
-
-    <SettingRow title={t('settings.voice.volume.row')} help={t('settings.voice.volume.desc')} testid="set-voice-volume" path="listen.voice_volume">
-      <div class="flex w-64 max-w-full items-center gap-3">
-        <Slider
-          label={t('settings.voice.volume.row')}
-          hideLabel
-          min={0}
-          max={1.5}
-          step={0.05}
-          value={volumeShown}
-          format={(v: number) => `${Math.round(v * 100)}%`}
-          disabled={disabled}
-          onchange={(v: number) => (volumeDraft = v)}
-          oncommit={(v: number) => {
-            volumeDraft = null;
-            void patch('listen.voice_volume', Math.round(v * 100) / 100, 'set-voice-volume');
-          }}
-          data-testid="set-voice-volume-slider"
-        />
-      </div>
-    </SettingRow>
-
-    <SettingRow
-      title={t('settings.voice.catchup.row')}
-      help={t('settings.voice.catchup.desc')}
-      testid="set-voice-catchup-rate"
-      path="voice.catchup.max_rate"
-    >
-      <NumberField
-        value={num('voice.catchup.max_rate', 1.3)}
-        min={VOICE_RANGES.catchupMaxRate.minimum}
-        max={VOICE_RANGES.catchupMaxRate.maximum}
-        step={0.05}
-        integer={false}
-        testid="set-voice-catchup-rate-input"
-        ariaLabelledby="lbl-set-voice-catchup-rate"
-        {disabled}
-        onSave={(n) => (n === null || n === num('voice.catchup.max_rate', 1.3) ? undefined : patch('voice.catchup.max_rate', n, 'set-voice-catchup-rate'))}
-      />
-    </SettingRow>
-
-    <SettingRow
-      title={t('settings.v3.row.skip_old')}
-      help={t('settings.v3.row.skip_old_help')}
-      testid="set-more-skip-old"
-      path="voice.catchup.skip_to_latest"
-    >
-      <Switch
-        label={t('settings.v3.row.skip_old')}
-        controlled
-        checked={skipOld}
-        {disabled}
-        data-testid="set-more-skip-old-switch"
-        onchange={(v) => void patch('voice.catchup.skip_to_latest', v, 'set-more-skip-old')}
-      />
-    </SettingRow>
-
-    {#if !bothCloud}
-      <LocalSpeechSection
-        part="voice"
-        {view}
-        {ready}
-        {patch}
-        onOpenModels={onNavigate ? () => onNavigate('settings?modal=models') : undefined}
-        {modelsStatus}
-        {modelsEpoch}
-      />
-    {/if}
-  </div>
-
   <details class="adv-fold border-t border-[var(--line)]" data-testid="set-more-devices-advanced">
     <summary class="adv-summary flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 py-2 text-title-sm font-medium text-[var(--ink)]">
       <span>{t('settings.v3.devices.advanced')}</span>
@@ -658,7 +583,7 @@
 {/snippet}
 
 {#if part === 'all' || part === 'recognition'}
-<SettingsGroupSection title={t('settings.v3.group.recognition')} testid="settings-group-recognition" id="sec-recognition" open={false}>
+<div data-testid="set-more-recognition">
       {#if !bothCloud}
         <LocalSpeechSection part="vad" {view} {ready} {patch} />
       {/if}
@@ -677,7 +602,7 @@
         />
       </SettingRow>
 
-</SettingsGroupSection>
+</div>
 {/if}
 
 {#if part === 'all' || part === 'memory'}
@@ -741,48 +666,87 @@
 </div>
 {/if}
 
-{#if part === 'all' || part === 'content'}
-<SettingsGroupSection title={t('settings.v3.group.content')} testid="settings-group-content" id="sec-content">
-  {#each CONTENT_ENTRIES as entry (entry.id)}
-    {@render entryRow(entry)}
-  {/each}
-</SettingsGroupSection>
-{/if}
+{#if part === 'all' || part === 'readaloud'}
+  <!-- 共享播放策略：听译文音量、追赶倍率、跳过旧句（本地与云端全渠道共用） -->
+  <div data-testid="set-more-readaloud">
+    <div class="flex items-center justify-between border-b border-[var(--line)] pb-1 pt-4 text-small font-semibold" style="color: var(--ink)">
+      <span>{t('settings.v3.more.readaloud')}</span>
+    </div>
 
-{#if part === 'all' || part === 'tools'}
-<SettingsGroupSection title={t('settings.v3.group.tools')} testid="settings-group-tools" id="sec-tools">
-  {#each TOOL_ENTRIES as entry (entry.id)}
-    {@render entryRow(entry)}
-  {/each}
-</SettingsGroupSection>
-{/if}
-
-{#if part === 'all' || part === 'about'}
-<SettingsGroupSection title={t('settings.v3.group.about')} testid="settings-group-about" id="sec-about">
-  <!-- 票 09：同网络看字幕（ADR-0022）。 -->
-  <LanCaptionsSettingsRow />
-  {@render entryRow(PRIVACY_ENTRY)}
-  <div
-    role="none"
-    class={onNavigate ? 'cursor-pointer' : ''}
-    onclick={(e) => {
-      if (!onNavigate || (e.target as Element | null)?.closest('button, a')) return;
-      onNavigate(ABOUT_ENTRY.route);
-    }}
-  >
-    <SettingRow title={t(ABOUT_ENTRY.title)} testid={`set-more-entry-${ABOUT_ENTRY.id}`}>
-      <Button
-        size="sm"
-        variant="ghost"
-        data-testid={`set-more-entry-${ABOUT_ENTRY.id}-go`}
-        aria-label={tf('settings.v3.entry.aria', { name: t(ABOUT_ENTRY.title) })}
-        onclick={() => onNavigate?.(ABOUT_ENTRY.route)}
-      >
-        <ChevronRight size={16} aria-hidden="true" />
-      </Button>
+    <SettingRow title={t('settings.voice.volume.row')} help={t('settings.voice.volume.desc')} testid="set-voice-volume" path="listen.voice_volume">
+      <div class="flex w-64 max-w-full items-center gap-3">
+        <Slider
+          label={t('settings.voice.volume.row')}
+          hideLabel
+          min={0}
+          max={1.5}
+          step={0.05}
+          value={volumeShown}
+          format={(v: number) => `${Math.round(v * 100)}%`}
+          disabled={disabled}
+          onchange={(v: number) => (volumeDraft = v)}
+          oncommit={(v: number) => {
+            volumeDraft = null;
+            void patch('listen.voice_volume', Math.round(v * 100) / 100, 'set-voice-volume');
+          }}
+          data-testid="set-voice-volume-slider"
+        />
+      </div>
     </SettingRow>
+
+    <SettingRow
+      title={t('settings.voice.catchup.row')}
+      help={t('settings.voice.catchup.desc')}
+      testid="set-voice-catchup-rate"
+      path="voice.catchup.max_rate"
+    >
+      <NumberField
+        value={num('voice.catchup.max_rate', 1.3)}
+        min={VOICE_RANGES.catchupMaxRate.minimum}
+        max={VOICE_RANGES.catchupMaxRate.maximum}
+        step={0.05}
+        integer={false}
+        testid="set-voice-catchup-rate-input"
+        ariaLabelledby="lbl-set-voice-catchup-rate"
+        {disabled}
+        onSave={(n) => (n === null || n === num('voice.catchup.max_rate', 1.3) ? undefined : patch('voice.catchup.max_rate', n, 'set-voice-catchup-rate'))}
+      />
+    </SettingRow>
+
+    <SettingRow
+      title={t('settings.v3.row.skip_old')}
+      help={t('settings.v3.row.skip_old_help')}
+      testid="set-more-skip-old"
+      path="voice.catchup.skip_to_latest"
+    >
+      <Switch
+        label={t('settings.v3.row.skip_old')}
+        controlled
+        checked={skipOld}
+        {disabled}
+        data-testid="set-more-skip-old-switch"
+        onchange={(v) => void patch('voice.catchup.skip_to_latest', v, 'set-more-skip-old')}
+      />
+    </SettingRow>
+
+    {#if !bothCloud}
+      <LocalSpeechSection
+        part="voice"
+        {view}
+        {ready}
+        {patch}
+        onOpenModels={onNavigate ? () => onNavigate('settings?modal=models') : undefined}
+        {modelsStatus}
+        {modelsEpoch}
+      />
+    {/if}
   </div>
-</SettingsGroupSection>
+{/if}
+
+{#if part === 'entries'}
+  {#each entries as id (id)}
+    {@render entryRow(ENTRIES[id])}
+  {/each}
 {/if}
 
 <style>
