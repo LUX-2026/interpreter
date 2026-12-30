@@ -338,3 +338,61 @@ describe('配置弹框草稿模式', () => {
     await waitFor(() => expect(screen.queryByTestId('set-lang-apply-hint')).toBeNull());
   });
 });
+
+describe('云端模型弹框：只改文字模型不动识别设置', () => {
+  const asrOff = () => {
+    const view = cfg({ speak: { cloud_asr: true } }) as { llm: { backends: { deepseek: Record<string, unknown> } } };
+    view.llm.backends.deepseek.asr_mode = 'off';
+    return view as unknown as ConfigView;
+  };
+  const mountText = async () => {
+    const onPatch = vi.fn<(path: string, value: unknown, row?: string) => Promise<boolean>>(async () => true);
+    render(LanguageGroup, { props: { view: asrOff(), ready: true, patch: onPatch, languages: langs, cloudStatus: status(true) } });
+    await fireEvent.click(screen.getByTestId('set-lang-config-text'));
+    return onPatch;
+  };
+
+  it('仅本机听写（asr_mode=off）时改模型名保存：asr_mode 仍是 off，speak.cloud_asr 不写', async () => {
+    const onPatch = await mountText();
+    await fireEvent.input(screen.getByTestId('set-lang-model-input'), { target: { value: 'deepseek-reasoner' } });
+    await fireEvent.click(screen.getByTestId('set-lang-dialog-text-save'));
+    await waitFor(() => expect(screen.queryByTestId('set-lang-dialog-text')).toBeNull());
+    const llm = onPatch.mock.calls.find((c) => c[0] === 'llm')![1] as { backends: { deepseek: Record<string, unknown> } };
+    expect(llm.backends.deepseek).toMatchObject({ model: 'deepseek-reasoner', asr_mode: 'off' });
+    expect(onPatch.mock.calls.map((c) => c[0])).not.toContain('speak.cloud_asr');
+  });
+
+  it('用户自己打开云端识别：才把 asr_mode 从 off 改回 auto', async () => {
+    const onPatch = await mountText();
+    const sw = within(screen.getByTestId('set-translate-cloud-asr')).getByRole('switch');
+    expect(sw).toHaveAttribute('aria-checked', 'false');
+    await fireEvent.click(sw);
+    await fireEvent.click(screen.getByTestId('set-lang-dialog-text-save'));
+    await waitFor(() => expect(screen.queryByTestId('set-lang-dialog-text')).toBeNull());
+    const llm = onPatch.mock.calls.find((c) => c[0] === 'llm')![1] as { backends: { deepseek: Record<string, unknown> } };
+    expect(llm.backends.deepseek.asr_mode).toBe('auto');
+  });
+
+  it('换到没关识别的服务商再保存：开关跟着那家的实际状态，仍不写 speak.cloud_asr', async () => {
+    const onPatch = await mountText();
+    await fireEvent.click(screen.getByRole('button', { name: 'OpenAI' }));
+    expect(within(screen.getByTestId('set-translate-cloud-asr')).getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+    await fireEvent.input(screen.getByTestId('set-lang-key-input'), { target: { value: 'sk-test-123456' } });
+    await fireEvent.click(screen.getByTestId('set-lang-dialog-text-save'));
+    await waitFor(() => expect(screen.queryByTestId('set-lang-dialog-text')).toBeNull());
+    expect(onPatch.mock.calls.map((c) => c[0])).not.toContain('speak.cloud_asr');
+  });
+
+  it('换走再换回原来的服务商：它保存的 asr_mode=off 不被重置', async () => {
+    const onPatch = await mountText();
+    await fireEvent.click(screen.getByRole('button', { name: 'OpenAI' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'DeepSeek' }));
+    expect(within(screen.getByTestId('set-translate-cloud-asr')).getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+    await fireEvent.input(screen.getByTestId('set-lang-model-input'), { target: { value: 'deepseek-reasoner' } });
+    await fireEvent.click(screen.getByTestId('set-lang-dialog-text-save'));
+    await waitFor(() => expect(screen.queryByTestId('set-lang-dialog-text')).toBeNull());
+    const llm = onPatch.mock.calls.find((c) => c[0] === 'llm')![1] as { backends: { deepseek: Record<string, unknown> } };
+    expect(llm.backends.deepseek.asr_mode).toBe('off');
+    expect(onPatch.mock.calls.map((c) => c[0])).not.toContain('speak.cloud_asr');
+  });
+});

@@ -24,6 +24,7 @@
     textSavePatch,
     normalizeAsrMode,
     failureStrategyOf,
+    effectiveCloudAsr,
     type AsrModeOverride,
     type TextConfigDraft,
   } from '../page/translateSettings';
@@ -174,8 +175,9 @@
       providerId: id,
       baseUrl: preset.baseUrl,
       model: saved?.model ?? preset.model,
-      asrMode: 'auto',
-      asrModel: '',
+      asrMode: normalizeAsrMode(saved?.asrMode),
+      asrModel: saved?.asrModel ?? '',
+      speakCloudAsr: effectiveCloudAsr(view, id),
       hasKey: keepKey,
       apiKey: '',
     };
@@ -395,6 +397,7 @@
       model: saved?.model ?? p.model,
       asrMode: normalizeAsrMode(saved?.asrMode),
       asrModel: saved?.asrModel ?? '',
+      speakCloudAsr: effectiveCloudAsr(view, id),
       hasKey: saved?.hasKey ?? false,
       apiKey: '',
     };
@@ -655,7 +658,10 @@
       checked={draft.speakCloudAsr}
       controlled
       disabled={locked}
-      onchange={(v) => (draft.speakCloudAsr = v)}
+      onchange={(v) => {
+        draft.speakCloudAsr = v;
+        if (v && draft.asrMode === 'off') draft.asrMode = 'auto';
+      }}
     />
   </SettingRow>
 
