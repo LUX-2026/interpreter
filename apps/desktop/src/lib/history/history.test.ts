@@ -550,7 +550,7 @@ describe('占用空间与批量删除（票 78）', () => {
     expect(screen.getByTestId('hp-batch-count')).toHaveTextContent('已选 2 场');
 
     await fireEvent.click(screen.getByTestId('hp-batch-delete'));
-    expect(screen.getByTestId('hp-batch-text')).toHaveTextContent('删除 2 场？原文、译文、总结都会删掉，不能恢复。');
+    expect(screen.getByTestId('hp-batch-text')).toHaveTextContent(/删除 2 场（[\d\/]+( – [\d\/]+)?，共 \d+ 句）？原文、译文、总结都会删掉，不能恢复。/);
     await fireEvent.click(screen.getByTestId('hp-batch-cancel'));
     expect(api.deleteSession).not.toHaveBeenCalled();
 
@@ -588,6 +588,7 @@ describe('占用空间与批量删除（票 78）', () => {
     await fireEvent.click(screen.getByTestId('hp-batch-delete'));
     await fireEvent.click(screen.getByTestId('hp-batch-yes'));
     expect(await screen.findByTestId('hp-batch-notice')).toHaveTextContent('这场还在记录');
+    expect(screen.getByTestId('hp-batch-notice')).toHaveTextContent('已删除 1 场，1 场没删');
     expect((api.deleteSession as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0])).toEqual([2, 1]);
   });
 });

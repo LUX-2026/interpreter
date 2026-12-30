@@ -186,25 +186,36 @@
     batchNotice = '';
   }
 
+  // 删除前说清范围：哪几天、多少句。
+  const pickedScope = $derived.by(() => {
+    const rows = sessions.filter((s) => picked.has(s.id));
+    const days = rows.map((s) => s.started_at).sort((a, b) => a - b);
+    const day = (ms: number) => new Date(ms).toLocaleDateString('zh-CN');
+    const from = days.length ? day(days[0]!) : '';
+    const to = days.length ? day(days[days.length - 1]!) : '';
+    return { range: from === to ? from : `${from} – ${to}`, lines: rows.reduce((n, s) => n + (s.utt_count ?? 0), 0) };
+  });
+
   async function removeMany() {
     const ids = [...picked];
     if (ids.length === 0) return;
     batchBusy = true;
     batchNotice = '';
     let notice = '';
-    let deletedAny = false;
+    let done = 0;
     for (const id of ids) {
       try {
         await svc.remove(id);
-        deletedAny = true;
+        done += 1;
       } catch (e) {
-        notice = isSessionRunning(e) ? t('history.running') : friendlyMessage(e);
+        const reason = isSessionRunning(e) ? t('history.running') : friendlyMessage(e);
+        notice = done > 0 ? tf('history.batch.partial', { done: String(done), left: String(ids.length - done), reason }) : reason;
         break;
       }
     }
     batchBusy = false;
     batchOpen = false;
-    if (deletedAny) await onReclaimNow();
+    if (done > 0) await onReclaimNow();
     else await onRefresh(true);
     batchNotice = notice;
   }
@@ -319,7 +330,7 @@
 {/if}
 {#if batchOpen && picked.size > 0}
   <div class="mb-3 rounded-[var(--radius-lg)] border border-[var(--accent-danger)] bg-[var(--surface)] px-4 py-3" data-testid="hp-batch-confirm">
-    <p class="m-0 text-body text-[var(--ink)]" data-testid="hp-batch-text">{tf('history.batch.confirm', { n: String(picked.size) })}</p>
+    <p class="m-0 text-body text-[var(--ink)]" data-testid="hp-batch-text">{tf('history.batch.confirm', { n: String(picked.size), range: pickedScope.range, lines: String(pickedScope.lines) })}</p>
     <div class="mt-2 flex flex-wrap gap-2">
       <Button size="sm" variant="danger" disabled={batchBusy} data-testid="hp-batch-yes" onclick={() => void removeMany()}>{t('history.batch.yes')}</Button>
       <Button size="sm" disabled={batchBusy} data-testid="hp-batch-cancel" onclick={() => (batchOpen = false)}>{t('history.clear.cancel')}</Button>
