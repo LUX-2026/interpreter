@@ -5012,7 +5012,8 @@ mod tests {
         assert_eq!(s.open_record_id(), Some(a));
         assert_eq!(s.quit_request().action, "confirm");
         assert!(s.cleanup_busy());
-        held.during(|_| ());
+        // 允许丢弃：这里只要放行定稿，结果另有用例覆盖。
+        let _ = held.during(|_| ());
         assert_eq!(s.open_record_id(), None);
         assert!(!s.cleanup_busy());
     }
