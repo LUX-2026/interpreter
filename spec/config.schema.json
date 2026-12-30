@@ -388,7 +388,7 @@
         "enabled": {
           "type": "boolean",
           "default": false,
-          "description": "用户显式开启后才起本地服务（默认关）。持久偏好：应用下次启动时若为 true，则随运行自动恢复服务；关闭开关/退出应用即停、页面失效。"
+          "description": "用户显式开启后才起本地服务（默认关）。按场次开启：应用启动时复位为 false；关闭开关、结束本场、退出应用即停、页面失效。"
         },
         "port": {
           "type": "integer",
@@ -417,6 +417,11 @@
           "type": "boolean",
           "default": true,
           "description": "发送前确认：本地腿译文先停在 AwaitConfirm；云端发言腿同样暂存译音并按同一确认面板放行。trigger=live 时按既有口径无确认窗口，本键不生效"
+        },
+        "confirm_meeting": {
+          "type": ["boolean", "null"],
+          "default": null,
+          "description": "本场临时覆盖「发送前确认」（字幕窗「自动发送」写它）；null = 用 speak.confirm。结束本场、重启、导入配置或任何写 speak.confirm 的操作都清为 null"
         },
         "confirm_timeout_s": {
           "type": [
@@ -1545,6 +1550,15 @@
           "type": "string",
           "enum": ["cloud", "local", "system_mt", "realtime", "later"],
           "description": "向导里 AI 服务五选一：cloud=在线文字 AI / local=本机 AI / system_mt=系统翻译（无 Key、需已装语言包）/ realtime=云端同传（音到音，Gemini 或豆包）/ later=稍后配置（试听页用内置预置译文并标“演示”，首页常驻“去设置 AI”）"
+        },
+        "task": {
+          "type": "string",
+          "enum": [
+            "listen",
+            "speak",
+            "both"
+          ],
+          "description": "向导第 1 步选的用途：只听对方 / 只发言 / 都要；缺省=没选，权限按发言模式判"
         },
         "done_steps": {
           "type": "array",

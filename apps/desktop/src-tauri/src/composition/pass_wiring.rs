@@ -15,7 +15,7 @@ use ptt_core::{Action, Chain, Config};
 use tokio::task::JoinHandle;
 
 use super::mic_wiring::MicPump;
-use super::pipeline::PipelineHandle;
+use super::pipeline::{CaptureStatus, PipelineHandle};
 use super::platform_events::{OutputRisk, PlatformPump};
 use crate::speak::gate::EchoGate;
 use crate::speak::passthrough::{PassController, PassEngine, PassMode};
@@ -102,6 +102,31 @@ impl MicArbiter {
         } else if !want && on && !self.actor_on.load(Ordering::Acquire) {
             self.pump.set_capture(false);
         }
+    }
+}
+
+/// “结束本场”看的麦克风：发言链还在采、或没人需要却还没关上，都不算停完；
+/// 原声直通与“我”的识别是有意占用。
+fn meeting_mic_status(pump: CaptureStatus, actor_on: bool, held_on_purpose: bool) -> CaptureStatus {
+    match pump {
+        CaptureStatus::StopFailed => pump,
+        _ if actor_on => CaptureStatus::Busy,
+        _ if held_on_purpose => CaptureStatus::Idle,
+        _ => pump,
+    }
+}
+
+impl PipelineHandle for MicArbiter {
+    fn run_actions(&self, _chain: Chain, _actions: &[Action]) {}
+    fn panic_stop(&self) {}
+    fn session_started(&self, _session_id: u64) {}
+    fn session_ended(&self, _session_id: u64) {}
+    fn capture_status(&self) -> CaptureStatus {
+        meeting_mic_status(
+            self.pump.release_status(),
+            self.actor_on.load(Ordering::Acquire),
+            self.wants_mic(),
+        )
     }
 }
 
@@ -228,6 +253,24 @@ mod tests {
             is_output: true,
             transport: t,
         }
+    }
+
+    #[test]
+    fn meeting_mic_counts_capture_and_stray_devices_but_not_intentional_holders() {
+        use CaptureStatus::{Busy, Idle, StopFailed};
+        assert_eq!(meeting_mic_status(Busy, true, true), Busy, "发言链还在采");
+        assert_eq!(
+            meeting_mic_status(Busy, false, false),
+            Busy,
+            "没人要却还开着"
+        );
+        assert_eq!(
+            meeting_mic_status(Busy, false, true),
+            Idle,
+            "原声直通有意占用"
+        );
+        assert_eq!(meeting_mic_status(Idle, false, false), Idle);
+        assert_eq!(meeting_mic_status(StopFailed, false, true), StopFailed);
     }
 
     #[test]

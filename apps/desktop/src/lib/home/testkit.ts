@@ -105,6 +105,7 @@ export function fakeHome(
     patch: (d: unknown) => cbs.patch.forEach((f) => f(d as never)),
     overlayMode: (mode: string) => cbs.mode.forEach((f) => f({ mode, reason: 'fullscreen' } as never)),
     mute: (on: boolean) => cbs.mute.forEach((f) => f({ on })),
+    speakMode: (d: { mode: string }) => cbs.speakMode.forEach((f) => f(d as never)),
     lock: (locked: boolean) => cbs.lock.forEach((f) => f({ locked })),
     perm: (d: import('$lib/bindings').PermChangedData) => cbs.perm.forEach((f) => f(d)),
     download: (d: import('$lib/bindings').DownloadProgressData) => cbs.download.forEach((f) => f(d)),

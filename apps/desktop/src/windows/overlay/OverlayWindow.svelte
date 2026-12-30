@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { LanCaptionsFlow, tauriLanCaptionsApi, type LanCaptionsApi } from '$lib/lan-captions/flow.svelte';
   import { onDestroy, onMount, tick as svelteTick, untrack } from 'svelte';
   import LiveRegion from '$lib/a11y/LiveRegion.svelte';
   import { MediaFlag } from '$lib/a11y/mediaFlag.svelte';
   import type { SubtitleEvent } from '$lib/a11y/announcer';
   import { commands, type AppErrorDto, type LinkStateData, type OverlayModeChangedData, type RecordChangedData } from '$lib/bindings';
   import { t } from '$lib/i18n';
+  import { routeNotice } from './route-notice';
   import { swapLangs } from '$lib/lang/swap';
   import { capabilitiesFor } from '$lib/link/capabilities';
   import { asProvider, badgeText, DEFAULT_LINK_CONFIG, type LinkConfigView, type RuntimeLinkState } from '$lib/link/scheme';
@@ -44,10 +46,10 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
   let {
     store = overlayStore, cfg: cfgProp = DEFAULT_OVERLAY_CFG, feed = noopFeed, tickMs = 250,
     quick = undefined, fit = undefined, collapse = undefined, frame = undefined,
-    minutes = realOverlayMinutes, link = DEFAULT_LINK_CONFIG,
+    minutes = realOverlayMinutes, link = DEFAULT_LINK_CONFIG, lanApi = tauriLanCaptionsApi,
   }: {
     store?: OverlayStore; cfg?: OverlayCfg; feed?: SubtitleFeed; tickMs?: number;
-    quick?: OverlayQuick; fit?: OverlayFit; collapse?: OverlayCollapse; frame?: OverlayFrame;
+    quick?: OverlayQuick; lanApi?: LanCaptionsApi; fit?: OverlayFit; collapse?: OverlayCollapse; frame?: OverlayFrame;
     minutes?: OverlayMinutesApi; link?: LinkConfigView;
   } = $props();
 
@@ -422,22 +424,19 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
   const run = (id: string) => void quick?.controller.run(id);
   async function setMinutesWithRecord(on: boolean): Promise<void> {
     if (!quick) return;
-    if (on && !aiConfigured) return;
-    let needRecord = on && !pill.rec;
-    if (needRecord) {
-      try {
-        const cur = await commands.recordStateGet();
-        if (cur?.status === 'ok' && cur.data?.on) needRecord = false;
-      } catch {
-        // 查询失败时回退到 pill.rec 判断
-      }
+    if (!on) {
+      // 关总结时记录维持原状。
+      await quick.settings.setMinutes(false);
+      return;
     }
-    // 总结基于会议记录：打开总结时必须自动打开记录；若开启记录失败则不开启总结，关闭总结时维持记录原状态。
-    if (needRecord) {
-      const res = await quick.controller.run('cmd.record.toggle');
-      if (!res?.ok) return;
+    if (!aiConfigured) return;
+    // 开记录与开纪要是后端的一次操作：分两步的话，中间别处停了记录，第二步会把它重新开起来。
+    try {
+      await quick.controller.api.recordWithMinutes();
+    } catch (e) {
+      quick.controller.toasts.push(quick.controller.errorText(e), { tone: 'warn' });
     }
-    await quick.settings.setMinutes(on);
+    await quick.settings.load();
   }
   function onWindowPointerDown(e: PointerEvent): void {
     if (!displayOpen) return;
@@ -497,6 +496,13 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
   function refreshSettings() { const now = Date.now(); if (quick && now - lastRefresh >= 3000) { lastRefresh = now; void quick.settings.load(); } }
   $effect(() => { if (quick) { void qs?.sceneId; void qs?.sceneDirty; untrack(() => void quick.settings.load()); } });
 
+  // 分享标记只认后端实际服务状态（端口打不开时配置开着也不算在分享）。
+  const lan = untrack(() => new LanCaptionsFlow(lanApi));
+  onMount(() => {
+    void lan.init();
+    return () => lan.dispose();
+  });
+
   onMount(() => {
     store.onNamesStale = namesSoon; void refreshNames(); store.announce = (ev) => void live?.push(ev); void connect();
     let detachQuick: (() => void) | null = null; let detachConfig: (() => void) | null = null;
@@ -518,6 +524,7 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
         onMinutesMode: (on) => { if (on && collapsed) void quick?.settings.setCollapsed(false); },
         onLinkState: (p: LinkStateData) => { if (p.direction === 'listen' || p.direction === 'speak') liveLink = { ...liveLink, [p.direction]: p }; },
         onLinkRecovered: () => { quick.controller.toasts.push(t('overlay.link_recovered')); },
+        onRouteSwitched: (backend) => { quick.controller.toasts.push(routeNotice(backend)); },
       }).then((u) => (disposed ? u() : (detachOverlay = u))).catch(() => {});
     }
     const timer = setInterval(() => store.tick(), tickMs);
@@ -563,18 +570,18 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
 <div
   data-testid="overlay-shell" role="presentation" bind:this={shellEl}
   class="shell relative flex h-full flex-col gap-2 rounded-xl px-4 py-3"
-  class:collapsed class:bar={barMode} class:compact={compactBottom}
+  class:collapsed class:bar={barMode} class:compact={compactBottom} class:tight={height > 0 && height < 120}
   style="{look.panelStyle} {look.textStyle} {look.safeStyle} --sub-fs: {effFontSize}px; --sub-fs-raw: {effFontSizeRaw}px;"
   onmouseenter={() => { revealTopbar(); refreshSettings(); }}
   onpointermove={revealTopbar} onfocusin={revealTopbar}
 >
   {#if barMode}
-    <TopBar text={latestText} tone={pill.state.tone} statusText={pill.state.text} copied={barCopied} fontSize={cfg.barFont} {hotkeys} oncopy={() => void copyBar()} onsettings={() => void quick?.controller.navigate('settings/overlay')} onhide={() => void hideOverlay()} />
+    <TopBar text={latestText} tone={pill.state.tone} statusText={pill.state.text} copied={barCopied} fontSize={cfg.barFont} {hotkeys} oncopy={() => void copyBar()} onsettings={() => void quick?.controller.navigate('settings/overlay')} sharing={lan.on} onhide={() => void hideOverlay()} />
   {:else}
     <OverlayTopBar
       bind:chrome pillState={pill.state} announce={pill.announce} {collapsed} latestText={collapsed ? collapsedTape : latestText} {hotkeys}
       {listenActive} {schemeLabel} phaseLine={store.phaseLine.text} {phaseWord}
-      translateOn={translateEffective} voiceOn={!!quick && quick.settings.listenVoice} {minutesOn} {aiConfigured} recordOn={pill.rec}
+      translateOn={translateEffective} voiceOn={!!quick && quick.settings.listenVoice} {minutesOn} {aiConfigured} recordOn={pill.rec} sharing={lan.on}
       narrow={width > 0 && width < 620} switchesIdle={topbarIdle} statusTone={topTone}
       sceneName={qs?.sceneName ?? null} sceneFlash={qs?.flashScene ?? false} {displayOpen}
       unreadCount={store.unread.count} {show} fontSize={cfg.fontSize} opacity={cfg.opacity} voiceVolume={quick?.settings.voiceVolume ?? 1} {quick}
@@ -632,7 +639,7 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
       busyText={store.busy?.reason === 'processing' || store.busy?.reason === 'await_confirm' ? t('overlay.mine.busy_processing') : null}
       noticeText={store.notice?.text ?? null} offPrompt={store.offPrompt} undoWindow={store.undoWindow}
       micReady={store.micReady} undoKeyHint={undoKeyHint(hotkeys.confirm_discard)}
-      {cloudDegrades} {provider} {geminiAuth} {fallbackLocal} {compactBottom}
+      {cloudDegrades} {provider} {geminiAuth} {fallbackLocal} {compactBottom} tight={height > 0 && height < 120}
       {speakMode} {autoSend} {cloudGemini}
       onRetryMine={(id) => void retryMine(id)}
       onAbandonMine={(id) => store.mineAbandon(id)}
@@ -646,6 +653,7 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
         view={mine}
         phase={chains.speak}
         confirm={store.confirm ? { forced: store.confirm.forced } : null}
+        tight={height > 0 && height < 120}
         sendKey={hotkeys.confirm_send ?? null}
         discardKey={hotkeys.confirm_discard ?? null}
         busy={store.busy?.reason === 'processing' || store.busy?.reason === 'await_confirm' ? t('overlay.mine.busy_processing') : null}
@@ -686,6 +694,8 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
 <style>
   .shell { color: var(--hud-ink); overflow: hidden; }
   .shell.compact { padding-top: 6px; padding-bottom: 6px; gap: 4px; }
+  /* 最小高度：待确认条要整个在视口里。 */
+  .shell.tight { padding-top: 2px; padding-bottom: 2px; gap: 2px; }
   .shell.collapsed, .shell.bar { padding-top: 4px; padding-bottom: 4px; }
   .collapsed-speak { display: flex; flex-direction: column; gap: 4px; }
   .collapsed-blocker {

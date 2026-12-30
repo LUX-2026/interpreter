@@ -2,7 +2,8 @@
 // done 只看四项地基、done-degraded 不写完成标记、关闭/Esc 即暂停、权限被拒与自动复查、Key 三阶段。
 // 外部能力全部注入假服务（WizardServices）。
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { invoke } from '@tauri-apps/api/core';
 import WizardWindow from './WizardWindow.svelte';
 import type { AiTestOutcome, PermEntry, PermKind, PermState, Persisted, WizardServices } from '$lib/wizard/types';
 import { keyFingerprint } from '$lib/wizard/flow';
@@ -85,7 +86,7 @@ function fakeServices(over: Partial<WizardServices> = {}) {
     restartApp: vi.fn(async () => {}),
     testAi: vi.fn(async (): Promise<AiTestOutcome> => ok()),
     commitTranslation: vi.fn(async () => {}),
-    loadConfig: vi.fn(async () => ({ lang: { mine: 'zh', peer: 'en', per_sentence: false } })),
+    loadConfig: vi.fn(async () => ({ lang: { mine: 'zh', peer: 'en', per_sentence: false }, onboarding: { task: 'both' } })),
     probeLocal: vi.fn(async () => ({ reachable: true, state: 'ready', models: [{ name: 'qwen3:4b' }], hint: '' })),
     realtimeState: vi.fn(async () => ({
       provider: 'gemini' as const,
@@ -116,8 +117,6 @@ function fakeServices(over: Partial<WizardServices> = {}) {
       },
     })),
     translateSample: vi.fn(async () => ''),
-    setSpeakMode: vi.fn(async () => {}),
-    getSpeakMode: vi.fn(async () => 'hold' as const),
     setLanguages: vi.fn(async () => {}),
     diskCheck: vi.fn(async () => ({ kind: 'nothing' as const })),
     saveProgress: vi.fn(async () => {}),
@@ -133,6 +132,12 @@ function fakeServices(over: Partial<WizardServices> = {}) {
     closeWindow: vi.fn(async () => {}),
     ...over,
   } satisfies WizardServices & Record<string, unknown>;
+  // 第 1 步要先选任务才能开始：用例没写 `onboarding` 时按已选「都要」给。
+  const load = s.loadConfig;
+  s.loadConfig = vi.fn(async () => {
+    const r = (await load()) as Record<string, unknown>;
+    return (r && !('onboarding' in r) ? { ...r, onboarding: { task: 'both' } } : r) as never;
+  });
   return {
     s: s as unknown as Record<keyof typeof s, Mock>,
     setPerms: (p: PermEntry[]) => (perms = p),
@@ -333,11 +338,8 @@ describe('首启四步骨架（票 35）', () => {
     await expectStep('2');
   });
 
-  it('PERM-9：getSpeakMode 读失败不回落成只听——快照要求麦克风时该行仍渲染、不报错', async () => {
+  it('PERM-9：不按发言方式猜——快照要求麦克风时该行仍渲染、不报错', async () => {
     const { s } = fakeServices({
-      getSpeakMode: vi.fn(async () => {
-        throw new Error('读取失败');
-      }),
       getPerms: vi.fn(async (): Promise<PermEntry[]> => [
         perm('system_audio', 'granted'),
         perm('microphone', 'not_determined'),
@@ -731,7 +733,6 @@ describe('权限步（票 36）', () => {
 
   it('PERM-1：只听（有效发言方式 off）的快照把麦克风标为非必需，本步只出系统声音一行', async () => {
     const { s } = fakeServices({
-      getSpeakMode: vi.fn(async () => 'off' as const),
       getPerms: vi.fn(async (): Promise<PermEntry[]> => [
         perm('system_audio', 'granted'),
         // 后端 `required_perms(usage)` 在只听下不带麦克风，快照如实标 false。
@@ -747,7 +748,7 @@ describe('权限步（票 36）', () => {
   });
 
   it('PERM-6：旧值 speak.trigger=live（后端读作 auto）按含发言处理，出麦克风行', async () => {
-    const { s, setPerms } = fakeServices({ getSpeakMode: vi.fn(async () => 'auto' as const) });
+    const { s, setPerms } = fakeServices();
     setPerms([
       perm('system_audio', 'granted'),
       perm('microphone', 'not_determined'),
@@ -768,10 +769,9 @@ describe('权限步（票 36）', () => {
   it('首次加载权限未返回：两行都写「读取中」，不给刷新 / 去授权', async () => {
     let resolvePerms!: (p: PermEntry[]) => void;
     const pending = new Promise<PermEntry[]>((r) => (resolvePerms = r));
-    const { s } = fakeServices({ getPerms: vi.fn(() => pending) });
+    const { s } = fakeServices({ getPerms: vi.fn(() => pending), loadPersisted: vi.fn(async () => persisted({ step: 2 })) });
     mount(s);
     await loaded();
-    await fireEvent.click(screen.getByTestId('wizard-next'));
     await expectStep('2');
     for (const kind of ['system_audio', 'microphone']) {
       expect(screen.getByTestId(`wizard-perm-status-${kind}`)).toHaveTextContent('读取中');
@@ -790,12 +790,13 @@ describe('权限步（票 36）', () => {
 
   it('权限读取失败且仍为空：保持「读取中」，不写成「需处理」也不给动作', async () => {
     const { s } = fakeServices({
+      loadPersisted: vi.fn(async () => persisted({ step: 2 })),
       getPerms: vi.fn(async (): Promise<PermEntry[]> => {
         throw new Error('读不到权限');
       }),
     });
     mount(s);
-    await start();
+    await loaded();
     await waitFor(() => expect(s.getPerms).toHaveBeenCalled());
     for (const kind of ['system_audio', 'microphone']) {
       expect(screen.getByTestId(`wizard-perm-status-${kind}`)).toHaveTextContent('读取中');
@@ -1355,6 +1356,17 @@ describe('完成页四分支与关窗轻提示（票 37）', () => {
     expect(screen.queryByTestId('wizard-close-hint')).toBeNull();
   });
 
+  it('发起关闭就停掉试说录音，哪怕先弹的是“还在菜单栏运行”提示', async () => {
+    const cancelTrial = vi.fn(async () => {});
+    const { s } = fakeServices({ cancelTrial, closeHintSeen: vi.fn(async () => false) });
+    mount(s);
+    await start();
+    await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await screen.findByTestId('wizard-close-hint-ok');
+    expect(cancelTrial).toHaveBeenCalled();
+    expect(s.closeWindow).not.toHaveBeenCalled();
+  });
+
   it('写标记失败不打断关闭（下次仍按未看过处理）', async () => {
     const { s } = fakeServices({
       closeHintSeen: vi.fn(async () => false),
@@ -1377,7 +1389,7 @@ describe('完成页四分支与关窗轻提示（票 37）', () => {
     await loaded();
     expect(s.runCheck).not.toHaveBeenCalled();
     expect(screen.queryByTestId('wizard-blocked')).toBeNull();
-    expect(screen.getByTestId('wizard-next')).not.toBeDisabled();
+    await waitFor(() => expect(screen.getByTestId('wizard-next')).not.toBeDisabled());
   });
 });
 
@@ -1417,7 +1429,6 @@ describe('完成页 D5 分支语义（07 票）', () => {
 
   it('PERM-1：只听完成页不欠麦克风——没有麦克风缺口行，结论是「可以开会了」', async () => {
     const { s } = fakeServices({
-      getSpeakMode: vi.fn(async () => 'off' as const),
       getPerms: vi.fn(async (): Promise<PermEntry[]> => [
         perm('system_audio', 'granted'),
         // 只听用途下后端不把麦克风算必需；被拒也不该变成完成页缺口。
@@ -1829,77 +1840,17 @@ describe('引导交互（14 票）', () => {
 });
 
 describe('完成页试一试与完成互不阻塞（票 22）', () => {
-  it('可用：给「打开主窗口试一试」；点它走主窗口，页脚「完成」仍在并可关窗', async () => {
+  it('可用：就地试译；打开主窗口不改发言方式，页脚「完成」仍在并可关窗', async () => {
     const { s } = fakeServices();
     mount(s);
     await toCompletion();
-    expect(screen.getByTestId('wizard-try-hint')).toHaveTextContent('点按钮会切到「按住说话」并打开主窗口');
+    expect(screen.getByTestId('wizard-try-hint')).toHaveTextContent('不会送进会议');
+    expect(screen.getByTestId('trial-card')).toBeInTheDocument();
     await fireEvent.click(screen.getByTestId('wizard-try-action'));
-    expect(s.openStatusPage).toHaveBeenCalledTimes(1);
-    expect(s.openStatusPage).toHaveBeenCalledWith('home?focus=speak');
-    // 点「试一试」读一次有效发言模式；完成页的麦克风地基只看权限快照的 required，不再另读。
-    expect(s.getSpeakMode).toHaveBeenCalledTimes(1);
-    // 已经是按住说话：不重复写配置。
-    expect(s.setSpeakMode).not.toHaveBeenCalled();
+    await waitFor(() => expect(s.openStatusPage).toHaveBeenCalledWith('home'));
     expect(screen.getByTestId('wizard-finish')).toHaveTextContent('完成');
     await fireEvent.click(screen.getByTestId('wizard-finish'));
     await waitFor(() => expect(s.closeWindow).toHaveBeenCalled());
-  });
-
-  it.each(['off', 'auto'] as const)('发言方式为 %s：先切到按住说话，成功后再打开主窗口', async (mode) => {
-    const { s } = fakeServices({ getSpeakMode: vi.fn(async () => mode) });
-    mount(s);
-    await toCompletion();
-    await fireEvent.click(screen.getByTestId('wizard-try-action'));
-    await waitFor(() => expect(s.openStatusPage).toHaveBeenCalledTimes(1));
-    expect(s.setSpeakMode).toHaveBeenCalledWith('hold');
-    expect(s.setSpeakMode.mock.invocationCallOrder[0]!).toBeLessThan(s.openStatusPage.mock.invocationCallOrder[0]!);
-  });
-
-  it('完成页的麦克风地基跟当前 required 走：off 时被拒不算缺口，切 hold 后立刻算', async () => {
-    const { s, setPerms } = fakeServices({ getSpeakMode: vi.fn(async () => 'off' as const) });
-    // 只听用途：麦克风不是必需项，即使被拒也不该挡住完成。
-    setPerms([perm('system_audio', 'granted'), perm('microphone', 'denied', false)]);
-    // 切到按住说话后，后端 required_perms 会把麦克风标回必需：同一份被拒状态立刻成为缺口。
-    s.setSpeakMode.mockImplementation(async () => {
-      setPerms([perm('system_audio', 'granted'), perm('microphone', 'denied', true)]);
-    });
-    mount(s);
-    await toCompletion();
-    expect(screen.getByTestId('wizard-verdict-ready')).toBeInTheDocument();
-    expect(screen.queryByTestId('wizard-missing-microphone')).toBeNull();
-
-    await fireEvent.click(screen.getByTestId('wizard-try-action'));
-    await waitFor(() => expect(s.setSpeakMode).toHaveBeenCalledWith('hold'));
-    expect(await screen.findByTestId('wizard-verdict-todo')).toBeInTheDocument();
-    expect(screen.getByTestId('wizard-missing-microphone')).toBeInTheDocument();
-  });
-
-  it('切换发言方式失败：仍打开主窗口，并给一句轻提示', async () => {
-    const { s } = fakeServices({
-      getSpeakMode: vi.fn(async () => 'off' as const),
-      setSpeakMode: vi.fn(async () => {
-        throw new Error('写配置失败');
-      }),
-    });
-    mount(s);
-    await toCompletion();
-    await fireEvent.click(screen.getByTestId('wizard-try-action'));
-    await waitFor(() => expect(s.openStatusPage).toHaveBeenCalledTimes(1));
-    expect(await screen.findByTestId('wizard-notice')).toHaveTextContent('没能切换发言方式');
-  });
-
-  it('读不到发言方式：不改配置，仍打开主窗口', async () => {
-    const { s } = fakeServices({
-      getSpeakMode: vi.fn(async () => {
-        throw new Error('读取失败');
-      }),
-    });
-    mount(s);
-    await toCompletion();
-    await fireEvent.click(screen.getByTestId('wizard-try-action'));
-    await waitFor(() => expect(s.openStatusPage).toHaveBeenCalledTimes(1));
-    expect(s.setSpeakMode).not.toHaveBeenCalled();
   });
 
   it('麦克风缺：试卡收起，缺口行给「去授权」；页脚「去修 / 稍后再说」照常', async () => {
@@ -1925,7 +1876,6 @@ describe('完成页试一试与完成互不阻塞（票 22）', () => {
   it('PERM-2：含发言且未授权，完成页缺口行仍可点「去授权」；请求入口在权限步', async () => {
     const { s, setPerms } = fakeServices({
       // 旧值 live 在后端读作 auto；这里以后端已归一的 auto 表示「含发言」。
-      getSpeakMode: vi.fn(async () => 'auto' as const),
       loadPersisted: vi.fn(async () => persisted({ step: 4, ai_choice: 'later' })),
     });
     setPerms([
@@ -1944,7 +1894,6 @@ describe('完成页试一试与完成互不阻塞（票 22）', () => {
 
   it('PERM-3：完成页拒绝麦克风后缺口行仍在，旁听侧不欠权限，仍可「稍后再说」离开引导', async () => {
     const { s, setPerms } = fakeServices({
-      getSpeakMode: vi.fn(async () => 'hold' as const),
       loadPersisted: vi.fn(async () => persisted({ step: 4, ai_choice: 'later' })),
     });
     setPerms([
@@ -1997,7 +1946,7 @@ describe('完成页试一试与完成互不阻塞（票 22）', () => {
     await screen.findByTestId('wizard-completion');
     await waitFor(() => expect(screen.getByTestId('wizard-try')).toBeInTheDocument());
     expect(screen.getByTestId('wizard-missing-system_audio')).toHaveTextContent('字幕还要授权才能用');
-    expect(screen.getByTestId('wizard-try-action')).toHaveTextContent('打开主窗口试一试');
+    expect(screen.getByTestId('wizard-try-action')).toHaveTextContent('打开主窗口');
   });
 
   it('点「打开官网」调用系统浏览器打开服务商 URL；打开失败时就地显示兜底提示而不弹顶栏通知（B3-2）', async () => {
@@ -2170,5 +2119,334 @@ describe('虚拟麦一键安装与修复（Issue #25）', () => {
     openHandler?.('wizard/permissions');
     await waitFor(() => expect(screen.queryByTestId('wizard-finish')).toBeNull());
     expect(screen.getByTestId('wizard-step-2')).toBeInTheDocument();
+  });
+});
+
+describe('先选任务（听对方 / 我发言 / 都要）', () => {
+  const withTask = (task?: string) => ({
+    loadConfig: vi.fn(async () => ({ lang: { mine: 'zh', peer: 'en', per_sentence: false }, onboarding: task ? { task } : {} })),
+  });
+
+  it('首屏三个任务默认都不选；选中即记下并重读权限快照', async () => {
+    const f = taskServices();
+    mount(f.s);
+    await loaded();
+    const step1 = screen.getByTestId('wizard-step-1');
+    for (const task of ['listen', 'speak', 'both']) {
+      expect(within(step1).getByTestId(`segmented-${task}`)).toHaveAttribute('aria-checked', 'false');
+    }
+    const before = f.s.getPerms.mock.calls.length;
+    await fireEvent.click(within(step1).getByTestId('segmented-speak'));
+    await waitFor(() => expect(f.s.setTask).toHaveBeenCalledWith('speak'));
+    await waitFor(() => expect(f.s.getPerms.mock.calls.length).toBeGreaterThan(before));
+  });
+
+  it('没选任务不能开始；选了、写下、权限重读完才放行', async () => {
+    let task: string | undefined;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const f = fakeServices({
+      loadConfig: vi.fn(async () => ({ lang: { mine: 'zh', peer: 'en', per_sentence: false }, onboarding: task ? { task } : {} })),
+      setTask: vi.fn(async (t: string) => {
+        await gate;
+        task = t;
+      }),
+    });
+    mount(f.s);
+    await loaded();
+    expect(screen.getByTestId('wizard-next')).toBeDisabled();
+    await fireEvent.click(screen.getByTestId('segmented-listen'));
+    expect(screen.getByTestId('wizard-next')).toBeDisabled();
+    release();
+    await waitFor(() => expect(screen.getByTestId('wizard-next')).toBeEnabled());
+  });
+
+  it('写任务失败：仍不能开始', async () => {
+    const f = fakeServices({ ...withTask(), setTask: vi.fn(async () => Promise.reject(new Error('ro'))) });
+    mount(f.s);
+    await loaded();
+    await fireEvent.click(screen.getByTestId('segmented-listen'));
+    await waitFor(() => expect(screen.getByTestId('wizard-notice')).toBeInTheDocument());
+    expect(screen.getByTestId('wizard-next')).toBeDisabled();
+  });
+
+  const taskServices = (over: Partial<WizardServices> = {}) => {
+    let task: string | undefined;
+    return fakeServices({
+      loadConfig: vi.fn(async () => ({ lang: { mine: 'zh', peer: 'en', per_sentence: false }, onboarding: task ? { task } : {} })),
+      setTask: vi.fn(async (t: string) => {
+        task = t;
+      }),
+      ...over,
+    });
+  };
+  const granted: PermEntry[] = [{ kind: 'microphone', state: 'granted', required: true, satisfied: true }];
+
+  it('按新任务重读权限失败：旧的“已授权”不算数，重试成功才放行', async () => {
+    let fail = false;
+    const f = taskServices({
+      getPerms: vi.fn(async () => {
+        if (fail) throw new Error('perm read');
+        return granted;
+      }),
+    });
+    mount(f.s);
+    await loaded();
+    fail = true;
+    await fireEvent.click(screen.getByTestId('segmented-listen'));
+    await waitFor(() => expect(screen.getByTestId('wizard-perms-retry')).toBeInTheDocument());
+    expect(screen.getByTestId('wizard-next')).toBeDisabled();
+    fail = false;
+    await fireEvent.click(screen.getByTestId('wizard-perms-retry'));
+    await waitFor(() => expect(screen.getByTestId('wizard-next')).toBeEnabled());
+  });
+
+  it('连着改任务：先发出的读取后回来不能顶掉最新一次', async () => {
+    const waiting: Array<{ ok: () => void; fail: () => void }> = [];
+    let hold = false;
+    const f = taskServices({
+      getPerms: vi.fn(() =>
+        hold
+          ? new Promise<PermEntry[]>((resolve, reject) => waiting.push({ ok: () => resolve(granted), fail: () => reject(new Error('x')) }))
+          : Promise.resolve(granted),
+      ),
+    });
+    mount(f.s);
+    await loaded();
+    hold = true;
+    await fireEvent.click(screen.getByTestId('segmented-listen'));
+    await waitFor(() => expect(waiting).toHaveLength(1));
+    await fireEvent.click(screen.getByTestId('segmented-speak'));
+    await waitFor(() => expect(waiting).toHaveLength(2));
+    waiting[1]!.fail();
+    await waitFor(() => expect(screen.getByTestId('wizard-perms-retry')).toBeInTheDocument());
+    waiting[0]!.ok();
+    await Promise.resolve();
+    expect(screen.getByTestId('wizard-next')).toBeDisabled();
+  });
+
+  it('写新任务失败：重读权限成功也不能按旧任务开始，重试要重写任务', async () => {
+    let task = 'listen';
+    let reject = true;
+    const f = fakeServices({
+      loadConfig: vi.fn(async () => ({ lang: { mine: 'zh', peer: 'en', per_sentence: false }, onboarding: { task } })),
+      setTask: vi.fn(async (t: string) => {
+        if (reject) throw new Error('ro');
+        task = t;
+      }),
+    });
+    mount(f.s);
+    await loaded();
+    await fireEvent.click(screen.getByTestId('segmented-speak'));
+    await waitFor(() => expect(screen.getByTestId('wizard-perms-retry')).toBeInTheDocument());
+    const reads = f.s.getPerms.mock.calls.length;
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() => expect(f.s.getPerms.mock.calls.length).toBeGreaterThan(reads));
+    await Promise.resolve();
+    expect(screen.getByTestId('wizard-next')).toBeDisabled();
+    expect(screen.getByTestId('segmented-speak')).toHaveAttribute('aria-checked', 'true');
+    reject = false;
+    await fireEvent.click(screen.getByTestId('wizard-perms-retry'));
+    await waitFor(() => expect(screen.getByTestId('wizard-next')).toBeEnabled());
+    expect(task).toBe('speak');
+  });
+
+  it('写完重读配置失败：没核实过保存结果就不能开始', async () => {
+    let task = 'listen';
+    let broken = false;
+    const f = fakeServices({
+      loadConfig: vi.fn(async () => {
+        if (broken) throw new Error('config read');
+        return { lang: { mine: 'zh', peer: 'en', per_sentence: false }, onboarding: { task } };
+      }),
+      setTask: vi.fn(async (t: string) => {
+        task = t;
+      }),
+    });
+    mount(f.s);
+    await loaded();
+    broken = true;
+    await fireEvent.click(screen.getByTestId('segmented-speak'));
+    await waitFor(() => expect(screen.getByTestId('wizard-perms-retry')).toBeInTheDocument());
+    expect(screen.getByTestId('wizard-next')).toBeDisabled();
+    broken = false;
+    await fireEvent.click(screen.getByTestId('wizard-perms-retry'));
+    await waitFor(() => expect(screen.getByTestId('wizard-next')).toBeEnabled());
+  });
+
+  it('连改两次、写入倒序完成：存下的和放行的都是最后一次', async () => {
+    let task: string | undefined;
+    const writes: Array<() => void> = [];
+    const f = fakeServices({
+      loadConfig: vi.fn(async () => ({ lang: { mine: 'zh', peer: 'en', per_sentence: false }, onboarding: task ? { task } : {} })),
+      setTask: vi.fn(
+        (t: string) =>
+          new Promise<void>((resolve) =>
+            writes.push(() => {
+              task = t;
+              resolve();
+            }),
+          ),
+      ),
+    });
+    mount(f.s);
+    await loaded();
+    await fireEvent.click(screen.getByTestId('segmented-listen'));
+    await fireEvent.click(screen.getByTestId('segmented-speak'));
+    // 谁先发起都行：每次都先放行最晚发起的那个。
+    for (let i = 0; i < 6; i++) {
+      writes.pop()?.();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    await waitFor(() => expect(screen.getByTestId('wizard-next')).toBeEnabled());
+    expect(task).toBe('speak');
+  });
+
+  it('语言步保存途中连点「下一步」只前进一步', async () => {
+    let release!: () => void;
+    let held = false;
+    const f = fakeServices({
+      loadConfig: vi.fn(async () => ({ lang: { mine: 'zh', peer: 'en', per_sentence: true }, onboarding: { task: 'both' } })),
+      setLanguages: vi.fn(() => (held ? new Promise<void>((r) => (release = r)) : Promise.resolve())),
+    });
+    mount(f.s);
+    await toLanguage();
+    held = true;
+    await fireEvent.click(screen.getByTestId('wizard-next'));
+    await fireEvent.click(screen.getByTestId('wizard-next'));
+    release?.();
+    await new Promise((r) => setTimeout(r, 0));
+    await expectStep('4');
+    expect(screen.queryByTestId('wizard-completion')).toBeNull();
+  });
+
+  it('只发言、系统声音被拒：走到完成页并能完成，不要求去授权系统声音', async () => {
+    const f = fakeServices({
+      ...withTask('speak'),
+      getPerms: vi.fn(async () => [perm('system_audio', 'denied', false), perm('microphone', 'granted')]),
+    });
+    mount(f.s);
+    await toCompletion();
+    expect(document.querySelector('[data-wizard-gap="system_audio"]')).toBeNull();
+    await fireEvent.click(screen.getByTestId('wizard-finish'));
+    await waitFor(() => expect(f.s.closeWindow).toHaveBeenCalled());
+    const saved = f.s.saveProgress.mock.calls.at(-1)?.[0] as Persisted;
+    expect(saved.done).toBe(true);
+  });
+
+  it('语言步保存途中点「上一步」：保存回来后停在上一步，不再往前', async () => {
+    let release!: () => void;
+    let held = false;
+    const f = fakeServices({
+      loadConfig: vi.fn(async () => ({ lang: { mine: 'zh', peer: 'en', per_sentence: true }, onboarding: { task: 'both' } })),
+      setLanguages: vi.fn(() => (held ? new Promise<void>((r) => (release = r)) : Promise.resolve())),
+    });
+    mount(f.s);
+    await toLanguage();
+    held = true;
+    await fireEvent.click(screen.getByTestId('wizard-next'));
+    await fireEvent.click(screen.getByTestId('wizard-back'));
+    await expectStep('2');
+    release?.();
+    await new Promise((r) => setTimeout(r, 0));
+    await expectStep('2');
+    // 回到第 2 步后「下一步」照常可用。
+    held = false;
+    await fireEvent.click(screen.getByTestId('wizard-next'));
+    await expectStep('3');
+  });
+
+  it('进完成页的保存还没回来时点「上一步」：不再跳到完成页', async () => {
+    let release!: () => void;
+    let held = false;
+    const f = fakeServices({
+      saveProgress: vi.fn(() => (held ? new Promise<void>((r) => (release = r)) : Promise.resolve())),
+    });
+    mount(f.s);
+    await toTranslate();
+    await fireEvent.click(screen.getByTestId('wizard-tr-local'));
+    held = true;
+    await fireEvent.click(screen.getByTestId('wizard-next'));
+    await waitFor(() => expect(release).toBeTypeOf('function'));
+    const finishSave = release;
+    held = false;
+    await fireEvent.click(screen.getByTestId('wizard-back'));
+    await expectStep('3');
+    finishSave();
+    await new Promise((r) => setTimeout(r, 0));
+    await expectStep('3');
+    expect(screen.queryByTestId('wizard-completion')).toBeNull();
+  });
+
+  it('只听对方：权限步不出现虚拟麦', async () => {
+    const f = fakeServices(withTask('listen'));
+    mount(f.s);
+    await loaded();
+    await fireEvent.click(screen.getByTestId('wizard-next'));
+    await screen.findByTestId('wizard-perms');
+    expect(screen.queryByTestId('wizard-vmic')).toBeNull();
+  });
+});
+
+describe('首屏焦点', () => {
+  it('落在标题上，不落在任务选项上（焦点环看起来像已经选中）', async () => {
+    mount(fakeServices().s);
+    await loaded();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('wizard-title')));
+  });
+});
+
+describe('关闭意图之后到达的试说结果', () => {
+  function trialBackend() {
+    let answer!: (text: string) => void;
+    const calls: string[] = [];
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      calls.push(cmd);
+      if (cmd === 'trial_hear') return new Promise<string>((r) => (answer = r));
+      if (cmd === 'trial_translate') return { result: { ok: true, sample: 'hello' }, lang: 'en' };
+      return null;
+    });
+    return { calls, answer: (text: string) => answer(text) };
+  }
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  afterEach(() => {
+    vi.mocked(invoke).mockImplementation(async () => null);
+  });
+
+  it('首次关闭弹提示后才回来的识别结果不再送去翻译；之后重新试说照常', async () => {
+    const backend = trialBackend();
+    const { s } = fakeServices({ cancelTrial: vi.fn(async () => {}), closeHintSeen: vi.fn(async () => false) });
+    mount(s);
+    await toCompletion();
+    await fireEvent.click(screen.getByTestId('trial-hear'));
+    await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await screen.findByTestId('wizard-close-hint-ok');
+    backend.answer('你好');
+    await settle();
+    expect(backend.calls).not.toContain('trial_translate');
+    expect(screen.queryByTestId('trial-result')).toBeNull();
+    await fireEvent.click(screen.getByTestId('trial-hear'));
+    backend.answer('再说一次');
+    await waitFor(() => expect(screen.getByTestId('trial-result')).toBeInTheDocument());
+  });
+
+  it('点了「完成」还在保存时回来的识别结果不再送去翻译', async () => {
+    const backend = trialBackend();
+    let release!: () => void;
+    let hold = false;
+    const { s } = fakeServices({
+      cancelTrial: vi.fn(async () => {}),
+      saveProgress: vi.fn(() => (hold ? new Promise<void>((r) => (release = r)) : Promise.resolve())),
+    });
+    mount(s);
+    await toCompletion();
+    await fireEvent.click(screen.getByTestId('trial-hear'));
+    hold = true;
+    await fireEvent.click(screen.getByTestId('wizard-finish'));
+    backend.answer('你好');
+    await settle();
+    expect(backend.calls).not.toContain('trial_translate');
+    release();
+    await waitFor(() => expect(s.closeWindow).toHaveBeenCalled());
   });
 });

@@ -15,6 +15,7 @@ import { fakeQuick } from '$lib/quick/testkit';
 import trayIdle from '../../../../../tests/fixtures/quick/tray_state.idle.json';
 import HostHarness from './HomeHarness.test.svelte';
 import HomePage from './HomePage.svelte';
+import { fakeMeetings } from '$lib/meeting/testkit';
 import { HomeStore } from './home.svelte';
 import { fakeHome } from './testkit';
 import { SelfTestStore } from '$lib/selftest/store.svelte';
@@ -248,3 +249,122 @@ describe('崩溃恢复行：session_id 为 null 时支持收起', () => {
     s.detach();
   });
 });
+
+describe('首页运行条：如实说在做什么，可直接开始听译与总停', () => {
+  const config = (over: Record<string, unknown>) => ({ ...structuredClone(BASE_CONFIG), ...over });
+
+  it('运行开着但听、说都关：不写「运行中」，给「开始听译」', async () => {
+    const s = await setup({ config: config({}) });
+    expect(screen.getByTestId('home-run-state')).toHaveTextContent('没在听，也没在发言');
+    await fireEvent.click(screen.getByTestId('home-run-start'));
+    await waitFor(() =>
+      expect(s.q.api.setConfig).toHaveBeenCalledWith({
+        run: { enabled: true },
+        listen: { enabled: true },
+        subtitle: { enabled: true },
+      }),
+    );
+    s.detach();
+  });
+
+  it('在听时给「全部停止」，不给「开始听译」', async () => {
+    const s = await setup({ config: config({ listen: { enabled: true, voice: false } }) });
+    expect(screen.getByTestId('home-run-state')).toHaveTextContent('翻译对方');
+    expect(screen.queryByTestId('home-run-start')).toBeNull();
+    await fireEvent.click(screen.getByTestId('home-run-stop'));
+    await waitFor(() => expect(s.q.api.setConfig).toHaveBeenCalledWith({ run: { enabled: false } }));
+    s.detach();
+  });
+
+  it('只开发言：写明没在听对方与当前发言方式和键位', async () => {
+    const s = await setup({
+      tray: tray({ speak_mode: 'hold', hotkeys: { hold: '⌃⌥Space' } }),
+      config: config({ speak: { mode: 'hold' }, hotkeys: { hold: 'ctrl+alt+space' } }),
+    });
+    expect(screen.getByTestId('home-run-state')).toHaveTextContent('没在听对方');
+    expect(screen.getByTestId('home-run-speak')).toHaveTextContent('按住说话');
+    expect(screen.getByTestId('home-run-speak').querySelector('kbd')).not.toBeNull();
+    s.detach();
+  });
+
+  it('总停后写「已停止」，只给「开始听译」', async () => {
+    const s = await setup({ config: config({ run: { enabled: false } }) });
+    expect(screen.getByTestId('home-run-state')).toHaveTextContent('已停止');
+    expect(screen.queryByTestId('home-run-stop')).toBeNull();
+    expect(screen.getByTestId('home-run-start')).toBeInTheDocument();
+    s.detach();
+  });
+});
+
+describe('只发言的会议也能结束', () => {
+  it('发言开着、没在听也没记录时给「结束本场」', async () => {
+    const config = { ...structuredClone(BASE_CONFIG), speak: { mode: 'hold' } };
+    const s = await setup({ tray: tray({ speak_mode: 'hold' }), config });
+    expect(screen.getByTestId('meeting-end')).toBeInTheDocument();
+    expect(screen.getByTestId('home-run-stop')).toHaveTextContent('停止听译和发言');
+    s.detach();
+  });
+
+  it('记录还在进行、运行与分享都关着：仍给「结束本场」', async () => {
+    const config = { ...structuredClone(BASE_CONFIG), run: { enabled: false } };
+    const s = await setup({ tray: tray({ record_on: true }), config });
+    expect(screen.getByTestId('meeting-end')).toBeInTheDocument();
+    s.detach();
+  });
+
+  it('发言关着且什么都没开时不给「结束本场」', async () => {
+    const s = await setup({ config: structuredClone(BASE_CONFIG) });
+    expect(screen.queryByTestId('meeting-end')).toBeNull();
+    s.detach();
+  });
+});
+
+describe('结束本场的重试只认原来那一场', () => {
+  it('回执挂着时开了新的一场：重试不停它，并说明原因', async () => {
+    const meetings = fakeMeetings();
+    vi.mocked(invoke).mockImplementation(async (cmd, args) =>
+      cmd === 'meeting_end'
+        ? meetings.end()
+        : cmd === 'meeting_end_retry'
+          ? meetings.retry((args as { recordId: number | null }).recordId)
+          : null,
+    );
+    const s = await setup({ tray: tray({ record_on: true }), config: structuredClone(BASE_CONFIG) });
+    await fireEvent.click(screen.getByTestId('meeting-end'));
+    await fireEvent.click(screen.getByTestId('meeting-end-confirm'));
+    await waitFor(() => expect(screen.getByTestId('meeting-retry')).toBeInTheDocument());
+    meetings.startNext();
+    await fireEvent.click(screen.getByTestId('meeting-retry'));
+    await waitFor(() => expect(screen.getByTestId('meeting-receipt')).toHaveTextContent('这里不会停它们'));
+    expect(meetings.recording()).toBe(2);
+    expect(meetings.ends()).toBe(1);
+    expect(screen.queryByTestId('meeting-retry')).toBeNull();
+    expect(screen.getByTestId('meeting-open-record')).toBeInTheDocument();
+    s.detach();
+  });
+});
+
+describe('采集设备没能关掉', () => {
+  it('停止按钮已经不在时，回执给能做到的下一步，不指向它', async () => {
+    let ended = false;
+    vi.mocked(invoke).mockImplementation(async (cmd) => {
+      if (cmd !== 'meeting_end') return null;
+      ended = true;
+      return { share: 'skipped', record: 'skipped', record_id: null, count: null, duration_s: null, capture: 'device_stuck', original_voice: false, superseded: false };
+    });
+    // 运行开关已经写成关：首页没有停止按钮。
+    const s = await setup({ tray: tray({ record_on: true }), config: { ...structuredClone(BASE_CONFIG), run: { enabled: false } } });
+    await fireEvent.click(screen.getByTestId('meeting-end'));
+    await fireEvent.click(screen.getByTestId('meeting-end-confirm'));
+    const receipt = await screen.findByTestId('meeting-receipt');
+    expect(ended).toBe(true);
+    expect(screen.queryByTestId('home-run-stop')).toBeNull();
+    expect(screen.queryByTestId('meeting-retry')).toBeNull();
+    expect(receipt).toHaveTextContent('采集设备没能关掉');
+    expect(receipt).toHaveTextContent('从菜单栏退出同传箱');
+    expect(receipt).not.toHaveTextContent('停止按钮');
+    expect(receipt).not.toHaveTextContent('已停止收听和翻译');
+    s.detach();
+  });
+});
+

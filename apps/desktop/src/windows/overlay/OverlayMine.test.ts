@@ -413,7 +413,7 @@ describe('底栏「自动发送」看得见状态（票 11）', () => {
     await fireEvent.click(input);
     await tick();
     await waitFor(() => expect(screen.getByTestId('auto-send')).toHaveTextContent(zh['overlay.bottom.auto_send_on']));
-    expect(f.api.setConfig).toHaveBeenCalledWith({ speak: { confirm: false } });
+    expect(f.api.setConfig).toHaveBeenCalledWith({ speak: { confirm_meeting: false } });
     await fireEvent.click(screen.getByTestId('auto-send').querySelector('input') as HTMLInputElement);
     await tick();
     await waitFor(() => expect(screen.getByTestId('auto-send')).toHaveTextContent(zh['overlay.bottom.auto_send']));

@@ -1,5 +1,6 @@
 // 快捷操作体系的 IPC 与事件接线：组件和 store 只依赖这里的接口，测试注入替身；生产用 tauri 实现。
 // 事实来源在 Rust：前端不判断平台、不拼错误码，失败文案取后端的 user_message。
+import type { SceneApplied } from '$lib/bindings';
 import { listen } from '@tauri-apps/api/event';
 import { commands, events, type AppErrorDto, type ChainTag, type SystemSnapshotDto } from '$lib/bindings';
 import { unwrap, type IpcResult } from '$lib/ipc';
@@ -27,8 +28,13 @@ export type PermKindArg = 'microphone' | 'system_audio' | 'input_monitoring' | '
 
 export interface QuickApi {
   quickRun(id: string, arg?: unknown): Promise<QuickResult | null>;
+  /** 幂等开 / 关记录（`record_set`）；要“保证开着”时用它，不用翻转的 `cmd.record.toggle`。 */
+  recordSet(on: boolean): Promise<unknown>;
+  /** 开记录（已开则沿用）并打开实时纪要，一次做完（`record_with_minutes`）。 */
+  recordWithMinutes(): Promise<unknown>;
   quickUndo(opId: number): Promise<QuickUndoResult | null>;
   sceneList(): Promise<SceneList | null>;
+  sceneApply(id: string, dryRun: boolean): Promise<SceneApplied | null>;
   sceneSave(name: string | null, groups?: SceneGroup[] | null, overwriteId?: string | null): Promise<SceneDto | null>;
   sceneUpdate(id: string, patch: SceneUpdatePatch): Promise<SceneDto | null>;
   sceneDelete(id: string): Promise<QuickReceipt | null>;
@@ -110,8 +116,11 @@ const ok = async <T>(p: Promise<IpcResult<T>>): Promise<T | null> => (unwrap(awa
 
 export const tauriQuickApi: QuickApi = {
   quickRun: (id, arg) => ok(commands.quickRun(id, (arg ?? null) as never)),
+  recordSet: (on) => ok(commands.recordSet(on)),
+  recordWithMinutes: () => ok(commands.recordWithMinutes()),
   quickUndo: (opId) => ok(commands.quickUndo(opId)),
   sceneList: () => ok(commands.sceneList()),
+  sceneApply: (id, dryRun) => ok(commands.sceneApply(id, dryRun)),
   sceneSave: (name, groups, overwriteId) => ok(commands.sceneSave(name, groups ?? null, overwriteId ?? null)),
   sceneUpdate: (id, p) => ok(commands.sceneUpdate(id, p.name ?? null, p.pinned ?? null, p.hotkey ?? null)),
   sceneDelete: (id) => ok(commands.sceneDelete(id)),

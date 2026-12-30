@@ -12,6 +12,7 @@
   import { tauriQuickEvents } from '$lib/quick/api';
   import { asSysPerm, type SysPerm } from '$lib/quick/health';
   import { createSharedState } from '$lib/stores/shared-state.svelte';
+  import { PassthroughWatch } from '$lib/stores/passthrough.svelte';
   import { displayHotkey } from '$lib/settings/hotkeys/rules';
   import {
     cfgBool,
@@ -24,7 +25,7 @@
   import { listenSourcePatch, readListenSource, roomMicPatch, type ListenSource } from '$lib/listen/source';
   import { peerDisplay, peerLangPatch, swapLangPatch } from '$lib/lang/swap';
   import { parseAction } from '$lib/selftest/logic';
-  import type { CloudStatusDto, DefaultInputSnap, DeviceWarningDto, TrayState, VirtualMicStatusDto } from '$lib/bindings';
+  import type { CloudStatusDto, DefaultInputSnap, DeviceWarningDto, RecordSetResultDto, TrayState, VirtualMicStatusDto } from '$lib/bindings';
   import {
     applyPanelWindowSize,
     availableHeightOverride,
@@ -42,6 +43,8 @@
 
   const shared = createSharedState();
   const quitFlow = new QuitFlow();
+  const passthrough = new PassthroughWatch();
+  let detachPassthrough: (() => void) | undefined;
   /** 票 76：与字幕窗顶栏同一个纯判据，≥5 秒才显示。 */
   const phaseLine = new LinkPhaseLine();
   let unsubLink: (() => void) | undefined;
@@ -51,7 +54,7 @@
 
   const tray = $derived((shared.tray as TrayState | null) ?? null);
   let sysPerm = $state<SysPerm | null>(null);
-  let devices = $state<{ inputs: DeviceRow[]; outputs: DeviceRow[] }>({ inputs: [], outputs: [] });
+  let devices = $state<{ inputs: DeviceRow[]; outputs: DeviceRow[]; inUseInput?: string | null; inUseOutput?: string | null }>({ inputs: [], outputs: [] });
   let warnings = $state<DeviceWarningDto[]>([]);
   let tables = $state<GlossaryLike[]>([]);
   let glossaryLoading = $state(true);
@@ -165,7 +168,12 @@
     try {
       const r = await commands.audioDevicesList();
       if (r.status === 'ok') {
-        devices = { inputs: r.data.inputs.map(row), outputs: r.data.outputs.map(row) };
+        devices = {
+          inputs: r.data.inputs.map(row),
+          outputs: r.data.outputs.map(row),
+          inUseInput: r.data.in_use_input?.name ?? null,
+          inUseOutput: r.data.in_use_output?.name ?? null,
+        };
         warnings = r.data.warnings ?? [];
       } else {
         fail(new IpcError(r.error));
@@ -178,6 +186,7 @@
 
   onMount(() => {
     void shared.init();
+    detachPassthrough = passthrough.attach();
     void refreshAvailableHeight();
     void loadDevices();
     void refreshVmicStatus();
@@ -223,6 +232,7 @@
 
   onDestroy(() => {
     shared.dispose();
+    detachPassthrough?.();
     offToast?.();
     unsubLink?.();
     unsubMic?.();
@@ -328,15 +338,13 @@
     undoNotice = !enabled && notice;
   }
 
-  async function setInput(name: string | null): Promise<void> {
-    const uid = devices.inputs.find((d) => d.name === name)?.uid ?? '';
+  async function setInput(name: string | null, uid: string): Promise<void> {
     if ((await applyConfig({ devices: { mic: name, mic_uid: uid } })) && !shared.derived.runEnabled) {
       deviceTouched = true;
     }
   }
 
-  async function setOutput(name: string | null): Promise<void> {
-    const uid = devices.outputs.find((d) => d.name === name)?.uid ?? '';
+  async function setOutput(name: string | null, uid: string): Promise<void> {
     if ((await applyConfig({ devices: { tts_out: name, tts_out_uid: uid } })) && !shared.derived.runEnabled) {
       deviceTouched = true;
     }
@@ -409,7 +417,7 @@
   async function goFix(): Promise<void> {
     const banner = tray?.banner ?? null;
     if (banner?.kind === 'storage') {
-      await openMainRoute('settings/history');
+      await openMainRoute('settings?modal=privacy');
       return;
     }
     if (banner?.action?.cmd) {
@@ -480,9 +488,13 @@
     }
   }
 
+  /** 停止记录的回执（与「结束本场」同一套措辞）；开新记录时清掉。 */
+  let stopReceipt = $state<RecordSetResultDto | null>(null);
+
   async function toggleRecord(on: boolean): Promise<void> {
     try {
-      unwrap(await commands.recordSet(on));
+      const result = unwrap(await commands.recordSet(on));
+      stopReceipt = on ? null : result;
       await shared.refresh();
     } catch (e) {
       fail(e);
@@ -490,17 +502,19 @@
   }
 
   async function toggleMinutes(on: boolean): Promise<void> {
-    if (on && !minutesAiReady) return;
-    if (on && !shared.derived.recording) {
-      try {
-        unwrap(await commands.recordSet(true));
-        await shared.refresh();
-      } catch (e) {
-        fail(e);
-        return;
-      }
+    if (!on) {
+      await applyConfig({ llm: { tasks: { minutes: { enabled: false } } } });
+      return;
     }
-    await applyConfig({ llm: { tasks: { minutes: { enabled: on } } } });
+    if (!minutesAiReady) return;
+    // 一次原子命令，理由同字幕窗：两步之间别处停了记录，第二步会把它重新开起来。
+    try {
+      unwrap(await commands.recordWithMinutes());
+      stopReceipt = null;
+    } catch (e) {
+      fail(e);
+    }
+    await shared.refresh();
   }
 
   async function setLang(which: 'mine' | 'peer', value: string): Promise<void> {
@@ -531,6 +545,18 @@
   /** 票 76：常用语入口打开列表页；热键 ⌃⌥1–6 与托盘子菜单不变。 */
   function openPhrases(): void {
     void openMainRoute('settings/sub/phrases');
+  }
+
+  async function findOverlay(): Promise<void> {
+    if (await runQuickCmd('cmd.overlay.reset_pos')) await runQuickCmd('cmd.overlay.show');
+  }
+
+  async function speakPhrase(id: string): Promise<void> {
+    try {
+      unwrap(await commands.speakPhrase(id));
+    } catch (e) {
+      fail(e);
+    }
   }
 
   function installVmic(): void {
@@ -626,6 +652,8 @@
   {outputName}
   inputs={devices.inputs}
   outputs={devices.outputs}
+  inUseInput={devices.inUseInput}
+  inUseOutput={devices.inUseOutput}
   {warnings}
   {defaultInput}
   {mine}
@@ -652,13 +680,14 @@
   phaseLine={phaseLine.text}
   toast={toastText}
   {maxHeight}
+  originalOut={passthrough.passing}
   onToggleRun={(enabled) => void toggleRun(enabled)}
   onGoFix={() => void goFix()}
   onRestart={() => void restartApp()}
   onGrantMic={() => void openPermSettings('microphone')}
   onError={(e) => fail(e)}
-  onSetInput={(name) => void setInput(name)}
-  onSetOutput={(name) => void setOutput(name)}
+  onSetInput={(name, uid) => void setInput(name, uid)}
+  onSetOutput={(name, uid) => void setOutput(name, uid)}
   onToggleTranslate={(on) => void toggleTranslate(on)}
   onToggleSubtitle={(on) => void toggleSubtitle(on)}
   onToggleListenVoice={(on) => void toggleListenVoice(on)}
@@ -672,6 +701,10 @@
   onSetRoomMic={(uid) => void setRoomMic(uid)}
   onSetSpeakMode={(mode) => void setSpeakMode(mode)}
   onOpenPhrases={openPhrases}
+  onSpeakPhrase={(id) => void speakPhrase(id)}
+  onFindOverlay={() => void findOverlay()}
+  {stopReceipt}
+  onDismissReceipt={() => (stopReceipt = null)}
   onToggleRecord={(on) => void toggleRecord(on)}
   onToggleMinutes={(on) => void toggleMinutes(on)}
   minutesAvailable={minutesAiReady}

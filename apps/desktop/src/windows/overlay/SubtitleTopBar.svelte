@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Circle from '@lucide/svelte/icons/circle';
+  import ShareMark from './ShareMark.svelte';
   import { onMount } from 'svelte';
   import CaseSensitive from '@lucide/svelte/icons/case-sensitive';
   import NotebookText from '@lucide/svelte/icons/notebook-text';
@@ -39,6 +41,7 @@
     onCollapse,
     onTurnOffAll,
     failedCount = 0,
+    sharing = false,
     onFailed,
     onDisplay,
     onIconMinutes,
@@ -85,6 +88,8 @@
     onTurnOffAll: () => void;
     /** 降入滚动区的我方失败句数（>0 时顶栏保留可见计数，点它滚到最近的失败行）。 */
     failedCount?: number;
+    /** 正在分享字幕（`lan_captions.enabled`）。 */
+    sharing?: boolean;
     onFailed?: () => void;
     /** 点 Aa：切换底栏展开层（状态由宿主持有，避免两份）。 */
     onDisplay?: () => void;
@@ -300,6 +305,10 @@
   {#each facts as fact (fact.kind)}
     <span class="fact" class:bad={fact.kind === 'unusable'} data-testid="topbar-fact" data-kind={fact.kind}>{fact.text}</span>
   {/each}
+  {#if recordOn && effectiveNarrow}
+    <span class="mark" data-testid="topbar-recording"><Circle size={10} fill="currentColor" aria-hidden="true" />{t('overlay.status.recording')}</span>
+  {/if}
+  {#if sharing}<ShareMark />{/if}
   {#if phaseLine}
     <span class="phase" data-testid="subtitle-phase-line" role="status">{phaseLine}</span>
   {/if}
@@ -414,6 +423,13 @@
 {/if}
 
 <style>
+  .mark {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
   .topbar {
     display: flex;
     align-items: center;

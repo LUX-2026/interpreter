@@ -370,6 +370,29 @@ pub struct AudioDevicesDto {
     /// 设备设反提醒（票 71）：只有读到明确反常识组合时才有；读不到不返回（宁可不提示）。
     #[specta(optional)]
     pub warnings: Option<Vec<DeviceWarningDto>>,
+    /// 按当前配置与运行时解析规则此刻实际会用的麦克风 / 朗读输出；界面在“已选设备掉线”时另行说明。
+    #[specta(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub in_use_input: Option<AudioDeviceDto>,
+    #[specta(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub in_use_output: Option<AudioDeviceDto>,
+}
+
+/// 与会话里切设备同一套解析（`resolve_mic` / `resolve_tts_out`），不在界面另猜。
+fn in_use(
+    cfg: &ptt_platform::device_events::DeviceConfig,
+    inv: &ptt_platform::device_events::DeviceInventory,
+) -> (Option<AudioDeviceDto>, Option<AudioDeviceDto>) {
+    use ptt_platform::device_events::{resolve_mic, resolve_tts_out};
+    let dto = |id: Option<ptt_platform::DeviceId>| {
+        id.and_then(|id| inv.devices.iter().find(|d| d.id == id).map(dev_dto))
+    };
+    let output = resolve_tts_out(cfg, inv).or_else(|| {
+        let unset = cfg.tts_out_uid.is_empty() && cfg.tts_out.is_empty();
+        unset.then(|| inv.default_output.clone()).flatten()
+    });
+    (dto(resolve_mic(cfg, inv)), dto(output))
 }
 
 fn dev_dto(d: &AudioDevice) -> AudioDeviceDto {
@@ -462,6 +485,8 @@ pub(crate) fn build_audio_devices(
         rejected: Vec::new(),
         self_monitor,
         warnings: (!warnings.is_empty()).then_some(warnings),
+        in_use_input: None,
+        in_use_output: None,
     };
     for d in &inv.devices {
         // 双工设备（BlackHole、蓝牙耳机、USB 声卡）同时有输入流与输出流：两边都要出现。
@@ -494,6 +519,8 @@ pub async fn audio_devices_list(state: State<'_, AppState>) -> Res<AudioDevicesD
     // 自听守卫要按当前偏好（`devices.tts_out_uid` / `devices.tts_out`）算实际播放目标（N-1166）。
     let preferred =
         crate::composition::platform_events::preferred_tts_out(&state.services().config.get());
+    let devices =
+        crate::composition::platform_events::device_config_of(&state.services().config.get());
     // CoreAudio 查询是阻塞调用。
     let (inv, vmic) = tauri::async_runtime::spawn_blocking(|| {
         (
@@ -503,7 +530,11 @@ pub async fn audio_devices_list(state: State<'_, AppState>) -> Res<AudioDevicesD
     })
     .await
     .map_err(|_| ptt_core::AppError::internal("audio_devices_join"))?;
-    let r = build_audio_devices(inv, vmic, Some(&preferred))?;
+    let resolved = inv.as_ref().map(|i| in_use(&devices, i));
+    let mut r = build_audio_devices(inv, vmic, Some(&preferred))?;
+    if let Some((input, output)) = resolved {
+        (r.in_use_input, r.in_use_output) = (input, output);
+    }
     tracing::info!(target: "ptt::app", count = r.outputs.len(), "audio_devices_list");
     Ok(r)
 }
@@ -1404,5 +1435,38 @@ mod measured_tests {
         // 读得到但没人用：readable=true + 空列表（与读不到区分）。
         let dto = build_mic_routing(Ok(Vec::new()));
         assert!(dto.readable && dto.apps.is_empty());
+    }
+    /// 两台同名设备拔掉已选那台：两个选择器按各自的运行时规则解析，界面据此另行说明实际用的是谁。
+    #[test]
+    fn in_use_devices_follow_each_selectors_runtime_resolution() {
+        use ptt_platform::device_events::{DeviceConfig, DeviceInventory};
+        let dev = |id: &str, uid: &str, name: &str, input: bool| ptt_platform::AudioDevice {
+            id: ptt_platform::DeviceId(id.into()),
+            uid: uid.into(),
+            name: name.into(),
+            is_input: input,
+            is_output: !input,
+            transport: ptt_platform::Transport::Usb,
+        };
+        let inv = DeviceInventory {
+            devices: vec![
+                dev("1", "mic-a", "USB Mic", true),
+                dev("2", "built", "内置麦克风", true),
+                dev("3", "out-a", "USB Out", false),
+            ],
+            default_input: Some(ptt_platform::DeviceId("2".into())),
+            default_output: Some(ptt_platform::DeviceId("3".into())),
+        };
+        let cfg = DeviceConfig {
+            mic_uid: "mic-b".into(),
+            tts_out_uid: "out-b".into(),
+            tts_out: "USB Out".into(),
+            ..DeviceConfig::default()
+        };
+        let (input, output) = in_use(&cfg, &inv);
+        // 麦克风只认 UID，掉线跟随系统默认，不换到另一台同名的。
+        assert_eq!(input.map(|d| d.uid), Some("built".into()));
+        // 朗读输出按规格 UID 优先、名称回落。
+        assert_eq!(output.map(|d| d.uid), Some("out-a".into()));
     }
 }

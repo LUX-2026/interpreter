@@ -8,8 +8,6 @@ const nr = (command: string) => (): Promise<never> => Promise.reject(new NotRead
 export const notReadyServices: WizardServices = {
   runCheck: nr('bench_run'),
   getPerms: nr('perms_check'),
-  setSpeakMode: nr('speak_mode_set'),
-  getSpeakMode: nr('speak_mode_get'),
   authorize: nr('perms_request'),
   openSystemSettings: nr('perms_open_settings'),
   virtualMicStatus: nr('virtual_mic_status'),

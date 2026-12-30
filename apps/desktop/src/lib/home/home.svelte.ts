@@ -1,6 +1,7 @@
 // 首页数据与动作（02 §3，07 G07/G08/G09）：胶囊真信号（PillLive）+ 记录开关(`record_set`) + 一键全停/恢复(`panic_*`) + 静音 + 发言三态
 // + 实时字幕预览（降级链第③级）+ “上次自测”。组件只读本类字段；IPC 经 `HomeApi`（生产=bindings，测试注入替身）。
 // 反馈统一走 QuickController.toasts（与菜单/热键同一套 toast，字幕窗可见时的重复抑制已在 controller 里）。
+import { Freshness } from '$lib/stores/freshness';
 import { listen } from '@tauri-apps/api/event';
 import { commands, events } from '$lib/bindings';
 import type {
@@ -168,6 +169,8 @@ export class HomeStore {
     return this.pill.rec;
   }
   recBusy = $state(false);
+  private speakEvents = new Freshness();
+  private pauseEvents = new Freshness();
   /** 人不在场自动停记录的事实痕迹（GE-2 / GD-2「都没有」落点）；有值时首页说明原因。 */
   recordStopped = $state<RecordStopped | null>(null);
   speakMode = $state<SpeakMode>('off');
@@ -278,8 +281,16 @@ export class HomeStore {
       const off = await subscribeAll([
         () => a.subtitleFinal((d) => this.onFinal(d)),
         () => a.subtitlePatch((d) => this.onPatch(d)),
-        () => a.speakModeState((d) => (this.speakMode = asSpeakMode(d.mode))),
-        () => a.subtitleUnread((d) => (this.pauseReasons = d.pause_reasons)),
+        () =>
+          a.speakModeState((d) => {
+            this.speakEvents.touch();
+            this.speakMode = asSpeakMode(d.mode);
+          }),
+        () =>
+          a.subtitleUnread((d) => {
+            this.pauseEvents.touch();
+            this.pauseReasons = d.pause_reasons;
+          }),
         () => a.deviceChanged(() => {
           void this.refreshDevices();
           void this.refreshMicRoutes();
@@ -448,9 +459,10 @@ export class HomeStore {
   }
 
   private async refreshRecordState(): Promise<void> {
+    const fresh = this.pill.recordMark();
     try {
       const s = await this.api.recordStateGet();
-      if (s) {
+      if (s && fresh()) {
         this.pill.rec = s.on;
         this.recordSince = s.on ? (s.since_ms ?? Date.now()) : null;
       }
@@ -460,9 +472,10 @@ export class HomeStore {
   }
 
   private async refreshPause(): Promise<void> {
+    const fresh = this.pauseEvents.mark();
     try {
       const p = await this.api.listenUnreadCount();
-      if (p) this.pauseReasons = p.pause_reasons;
+      if (p && fresh()) this.pauseReasons = p.pause_reasons;
     } catch {
       /* 读不到：不显示暂停原因 */
     }
@@ -549,17 +562,18 @@ export class HomeStore {
   async setRecord(next: boolean): Promise<void> {
     if (this.recBusy) return;
     this.recBusy = true;
+    const fresh = this.pill.recordMark();
     try {
       const r = await this.api.recordSet(next);
-      this.pill.rec = next;
-      this.recordSince = next ? (r.record_id !== null ? Date.now() : this.recordSince) : null;
+      if (fresh()) this.pill.rec = next;
+      this.recordSince = this.pill.rec ? (r.record_id !== null ? Date.now() : this.recordSince) : null;
       if (next) {
         this.controller.toasts.push(t('toast.rec.on'));
       } else {
         const rc = recordReceipt(r);
         if (rc.saved) {
           this.controller.toasts.push(rc.text, {
-            extra: [{ label: t('home.rec.view'), run: () => this.controller.navigate('hist') }],
+            extra: [{ label: t('home.rec.view'), run: () => this.controller.navigate(r.record_id === null ? 'hist' : `hist?session=${r.record_id}`) }],
           });
         } else {
           this.controller.toasts.push(rc.text);
@@ -574,9 +588,10 @@ export class HomeStore {
   }
 
   private async syncRecord(): Promise<void> {
+    const fresh = this.pill.recordMark();
     try {
       const s = await this.api.recordStateGet();
-      if (s) this.pill.rec = s.on;
+      if (s && fresh()) this.pill.rec = s.on;
     } catch {
       /* 保持原值 */
     }
@@ -587,16 +602,17 @@ export class HomeStore {
   async setSpeakMode(mode: SpeakMode): Promise<'ok' | 'blocked' | 'failed'> {
     const prev = this.speakMode;
     this.speakMode = mode;
+    const fresh = this.speakEvents.mark();
     try {
       const r = await this.api.speakModeSet(mode);
       const applied = asSpeakMode(r.mode);
-      this.speakMode = applied;
+      if (fresh()) this.speakMode = applied;
       // 被虚拟麦拦下时后端只回旧模式；不要拿旧模式报一句「发言方式：…」冒充切换成功。
       if (speakModeBlockedByVmic(mode, applied)) return 'blocked';
       this.controller.toasts.push(tf('toast.speak.mode', { mode: t(MODE_LABEL[applied]) }));
       return 'ok';
     } catch (e) {
-      this.speakMode = prev;
+      if (fresh()) this.speakMode = prev;
       this.warn(e);
       return 'failed';
     }

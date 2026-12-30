@@ -6,14 +6,14 @@ import SpeakGroup from '$lib/panel/SpeakGroup.svelte';
 afterEach(cleanup);
 
 
-describe('SpeakGroup（双项，与字幕窗一致）', () => {
-  it('双选（受控）：只显示按住说话与一直说，再点已选项切回 off', async () => {
+describe('SpeakGroup（三态，与字幕窗一致）', () => {
+  it('受控单选：不翻译 / 按住说话 / 一直说，再点已选项不改', async () => {
     const onSetMode = vi.fn();
     const r = render(SpeakGroup, { props: { mode: 'off', vmicMissing: false, onSetMode, onInstall: vi.fn() } });
 
-    expect(screen.queryByTestId('segmented-off')).toBeNull();
-    expect(screen.getByTestId('segmented-hold')).toHaveAttribute('data-state', 'off');
-    expect(screen.getByTestId('segmented-auto')).toHaveAttribute('data-state', 'off');
+    expect(screen.getByTestId('segmented-off')).toHaveAttribute('data-state', 'on');
+    await fireEvent.click(screen.getByTestId('segmented-off'));
+    expect(onSetMode).not.toHaveBeenCalled();
 
     await fireEvent.click(screen.getByTestId('segmented-hold'));
     expect(onSetMode).toHaveBeenCalledWith('hold');
@@ -23,14 +23,7 @@ describe('SpeakGroup（双项，与字幕窗一致）', () => {
     await r.rerender({ mode: 'hold', vmicMissing: false, onSetMode, onInstall: vi.fn() });
     expect(screen.getByTestId('segmented-hold')).toHaveAttribute('data-state', 'on');
 
-    await fireEvent.click(screen.getByTestId('segmented-hold'));
-    expect(onSetMode).toHaveBeenCalledWith('off');
-
-    await fireEvent.click(screen.getByTestId('segmented-auto'));
-    expect(onSetMode).toHaveBeenCalledWith('auto');
-
-    await r.rerender({ mode: 'auto', vmicMissing: false, onSetMode, onInstall: vi.fn() });
-    await fireEvent.click(screen.getByTestId('segmented-auto'));
+    await fireEvent.click(screen.getByTestId('segmented-off'));
     expect(onSetMode).toHaveBeenCalledWith('off');
   });
 
@@ -52,7 +45,7 @@ describe('SpeakGroup（双项，与字幕窗一致）', () => {
     expect(document.activeElement).toBe(auto);
 
     await fireEvent.keyDown(auto, { key: 'ArrowRight' });
-    expect(document.activeElement).toBe(hold);
+    expect(document.activeElement).toBe(screen.getByTestId('segmented-off'));
   });
 
   it('虚拟麦未装且选了一直说：就地出「去安装」，不静默', async () => {

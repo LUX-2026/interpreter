@@ -34,7 +34,7 @@
     segs?: readonly RowView[];
     show?: SubtitleShow;
     animMs?: number;
-    /** 旧句渐淡的透明度（见 appearance.oldRowAlpha，保证原文对比度）。 */
+    /** 旧句渐淡的透明度（见 appearance.oldRowAlpha，保证原文与译文对比度）。 */
     oldAlpha?: number;
     /** 圆形代号样式（`subtitle.speaker_style`）：`letter` 不换色。 */
     speakerStyle?: SpeakerStyle;

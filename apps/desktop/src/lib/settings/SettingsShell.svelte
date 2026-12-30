@@ -15,6 +15,7 @@
   import GeneralSection from './tabs/adv/GeneralSection.svelte';
   import Fold from './tabs/Fold.svelte';
   import SettingsPage from './page/SettingsPage.svelte';
+  import { revealElement } from './page/reveal';
   import ModelsPanel from './models/ModelsPanel.svelte';
   import ScenesPage from './scenes/ScenesPage.svelte';
   import TermsPage from './subpages/TermsPage.svelte';
@@ -26,7 +27,7 @@
   import { speakModeBlockedByVmic } from '$lib/speak/vmic';
 
   // 设置外壳（主窗口 §4.2 / §4.6.6）：
-  // `#/settings` 是**单页六组**（设备与声音 / 语言与翻译 / 字幕与显示 / 说话方式 / 工具与高级设置 / 关于与网络），纵向排列、滚动即到；
+  // `#/settings` 是**单页九个任务组**（见 `page/SettingsPage.svelte`），带左侧目录与搜索；
   // `#/settings?modal=adv` 是**高级设置居中弹窗**（本机服务 / 通用），默认展开；
   // 快捷键、常用方案、术语表、常用语、本机模型、关于各自通过居中 Modal 弹窗打开。
   // 所有改动即存：控件经 patch（set_config），失败回滚并给一句白话（不 Toast）。
@@ -197,14 +198,7 @@
         (f ? document.getElementById(f) ?? document.querySelector<HTMLElement>(`[data-testid="${f}"]`) : null) ??
         (id ? document.getElementById(`sec-${id}`) : null);
       if (!targetEl) return;
-      let parentDetails = targetEl.closest('details');
-      while (parentDetails) {
-        parentDetails.open = true;
-        parentDetails = parentDetails.parentElement?.closest('details') ?? null;
-      }
-      targetEl.scrollIntoView?.({ block: f ? 'center' : 'start' });
-      targetEl.classList.add('settings-section-hl');
-      setTimeout(() => targetEl.classList.remove('settings-section-hl'), 1200);
+      revealElement(targetEl, f ? 'center' : 'start');
     });
   });
 </script>
@@ -244,6 +238,7 @@
       {section}
       {controller}
       {modelsEpoch}
+      onConfig={acceptConfig}
     />
   </div>
 
@@ -289,7 +284,7 @@
               </Fold>
 
               <Fold secKey="general" title={t('settings.adv.section.general')} forceOpen={section === 'general'} defaultOpen testid="set-adv-general">
-                <GeneralSection {view} {ready} {patch} {controller} onConfig={acceptConfig} />
+                <GeneralSection part="sleep" {view} {ready} {patch} />
               </Fold>
             </div>
           {/if}

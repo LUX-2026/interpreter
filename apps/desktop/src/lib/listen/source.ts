@@ -74,11 +74,6 @@ export const INPUT_DEVICE_FOCUS = 'input_device';
 export const INPUT_DEVICE_ROUTE = `home?focus=${INPUT_DEVICE_FOCUS}`;
 export const INPUT_DEVICE_ROW_SELECTOR = '[data-device-input-row]';
 
-/** 引导完成页「打开主窗口试一试」的落点（spec/ipc/09 `focus`，票 29）：首页说组的发言方式 / 试说入口。 */
-export const SPEAK_FOCUS = 'speak';
-export const SPEAK_ROUTE = `home?focus=${SPEAK_FOCUS}`;
-export const SPEAK_ROW_SELECTOR = '[data-testid="speak-mode-row"]';
-
 /** 滚到锚点行、聚焦行内控件并短暂高亮（≈2 秒）；行不在时返回 false（只完成导航，不报错）。 */
 function focusAnchorRow(row: HTMLElement | null, control: string): boolean {
   if (!row) return false;
@@ -101,20 +96,4 @@ export function focusListenSourceRow(focus: string | null, doc: Document | null 
 export function focusInputDeviceRow(focus: string | null, doc: Document | null = typeof document === 'undefined' ? null : document): boolean {
   if (focus !== INPUT_DEVICE_FOCUS || doc === null) return false;
   return focusAnchorRow(doc.querySelector<HTMLElement>(INPUT_DEVICE_ROW_SELECTOR), '[data-testid="device-input-select"]');
-}
-
-/**
- * 引导「打开主窗口试一试」：滚到说组发言方式行并短暂高亮；有试说卡时聚焦「按住说话」按钮，
- * 否则聚焦发言方式单选（自动 / 关闭时试说卡不出现）。行不在时只完成导航，不报错。
- */
-export function focusSpeakRow(focus: string | null, doc: Document | null = typeof document === 'undefined' ? null : document): boolean {
-  if (focus !== SPEAK_FOCUS || doc === null) return false;
-  const row = doc.querySelector<HTMLElement>(SPEAK_ROW_SELECTOR);
-  if (!row) return false;
-  const ok = focusAnchorRow(row, '[data-testid="home-speak-mode"] [role="radio"]');
-  row
-    .closest('[data-testid="group-speak"]')
-    ?.querySelector<HTMLElement>('[data-testid="home-try-hold"]')
-    ?.focus();
-  return ok;
 }

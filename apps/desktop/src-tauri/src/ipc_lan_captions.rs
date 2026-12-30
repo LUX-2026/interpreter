@@ -59,6 +59,12 @@ impl AppState {
     /// 按当前配置应用服务（起/停/改端口重绑）。状态实质变化时产出全局 `lan_captions_state`。
     /// 通用 `set_config` 与专用开关命令都走这一条路径。
     pub fn lan_captions_apply(&self) -> Applied {
+        // 读开关与起停服务是一个整体：否则拿着旧开关值的一方会把新场刚起的服务停掉。
+        let _serial = self
+            .services()
+            .lan_apply
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let cfg = self.services().config.get();
         let enabled = cfg
             .get_bool(ptt_core::cfg_keys::LAN_CAPTIONS_ENABLED)
@@ -80,6 +86,23 @@ impl AppState {
             })],
             ..Applied::default()
         }
+    }
+
+    /// 应用启动：分享按场次开启，上一次运行留下的开关一律复位，不起服务。
+    /// 写不进配置（只读数据）时同样不起服务——宁可不分享。
+    pub fn lan_captions_boot(&self) -> Applied {
+        let svc = &self.services().config;
+        if svc
+            .get()
+            .get_bool(ptt_core::cfg_keys::LAN_CAPTIONS_ENABLED)
+            .unwrap_or(false)
+        {
+            if let Err(e) = svc.set_patch(&serde_json::json!({"lan_captions": {"enabled": false}}))
+            {
+                tracing::warn!(target: "ptt::app", code = ?e.code, "lan captions: cannot reset switch at boot");
+            }
+        }
+        Applied::default()
     }
 
     /// 只读当前状态（无副作用，不重试）。
@@ -161,5 +184,33 @@ mod tests {
         let off = state_dto(&LanCaptionsState::Off);
         assert_eq!(off.state, "off");
         assert!(off.address.is_none() && off.error.is_none());
+    }
+
+    /// 停止分享时配置写不进：命令报错、服务保持原样；能写了再停一次就停掉。
+    #[cfg(unix)]
+    #[test]
+    fn a_rejected_stop_leaves_the_sharing_service_as_it_was() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let config = crate::composition::config_svc::ConfigService::open(dir.path()).unwrap();
+        let s = AppState::with_services(crate::composition::Services::new(
+            config,
+            Box::new(ptt_store::MemoryStore::new()),
+            None,
+            None,
+        ));
+        lan_captions_switch(&s, true).unwrap();
+        // 有局域网地址时是 on，没有时是 failed；两种都不是 off。
+        let before = s.lan_captions_status_dto();
+        assert_ne!(before.state, "off");
+        let lock = |mode| {
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        lock(0o500);
+        assert!(lan_captions_switch(&s, false).is_err());
+        lock(0o700);
+        assert_eq!(s.lan_captions_status_dto(), before);
+        lan_captions_switch(&s, false).unwrap();
+        assert_eq!(s.lan_captions_status_dto().state, "off");
     }
 }

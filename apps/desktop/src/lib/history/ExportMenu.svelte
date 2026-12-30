@@ -3,12 +3,13 @@
   import Button from '$lib/components/Button.svelte';
   import Popover from '$lib/components/Popover.svelte';
   import { t } from '$lib/i18n';
-  import { saveAsFile } from '$lib/export/download';
-  import { buildHistoryExport, type HistoryExportKind, type HistorySessionExport } from '$lib/export/history-export';
+  import ExportPartsPicker from './ExportPartsPicker.svelte';
+  import { revealExport, saveAsFile } from '$lib/export/download';
+  import { buildHistoryExport, partsAcross, type ExportParts, type HistoryExportKind, type HistorySessionExport } from '$lib/export/history-export';
 
-  // 导出（主窗口 §3.9；L4-12）：默认层只有「这场 · Markdown · 含总结」与「更多」；
-  // 「更多」是同一次操作里的二级展开：这场 TXT / 这场字幕（SRT，附「只含译文和时间」）/ 当天全部 Markdown。
-  // 导出中就地显示「导出中」；失败保留当前场次，就地给「没导出来，再试一次」与「重试」，不弹窗、不弹成功提示。
+  // 导出（主窗口 §3.9）：默认层按内容勾选导出 Markdown——总结与分段纪要默认勾上，逐字稿要自己勾。
+  // 「更多」是整场格式：TXT / 字幕（SRT）/ JSON / 当天全部，都带全部句子。
+  // 保存走后端写进「下载」文件夹，成功后就地给回执与「在访达中显示」；失败给「重试」。
   let {
     session,
     loadDay,
@@ -32,6 +33,19 @@
   let failed = $state(false);
   let last: HistoryExportKind | null = $state(null);
   let wasOpen = open;
+  let saved = $state<string | null>(null);
+  /** 用户动过的勾选；没动过就按内容有无决定，逐字稿默认不带。 */
+  let choice = $state<Partial<ExportParts>>({});
+  const hasSummary = $derived((session.summary ?? '').trim() !== '');
+  const hasMinutes = $derived((session.minutes?.length ?? 0) > 0);
+  const parts = $derived<ExportParts>({
+    summary: hasSummary && (choice.summary ?? true),
+    minutes: hasMinutes && (choice.minutes ?? true),
+    transcript: choice.transcript ?? false,
+  });
+  const nothing = $derived(!parts.summary && !parts.minutes && !parts.transcript);
+  // 当天全部的其它场次可能有本场没有的总结 / 纪要：只按用户勾掉的项排除。
+  const dayParts = $derived(partsAcross(choice));
 
   $effect(() => {
     if (open === wasOpen) return;
@@ -39,6 +53,8 @@
     if (open) {
       more = initialMore;
       failed = false;
+      saved = null;
+      choice = {};
     }
   });
 
@@ -46,15 +62,13 @@
     if (busy !== null) return;
     last = kind;
     failed = false;
+    saved = null;
     busy = kind;
     try {
       const day = kind === 'day' ? await loadDay() : [];
-      const f = buildHistoryExport(kind, session, day);
-      if (!saveAsFile(f.filename, f.content, f.mime)) {
-        failed = true;
-        return;
-      }
-      open = false;
+      const f = buildHistoryExport(kind, session, day, kind === 'day' ? dayParts : parts);
+      saved = await saveAsFile(f.filename, f.content);
+      failed = saved === null;
     } catch {
       failed = true;
     } finally {
@@ -72,20 +86,13 @@
     <Button {...props} {disabled} data-testid="hp-export-open">{t('history.export')}</Button>
   {/snippet}
   <div class="flex min-w-[240px] flex-col gap-1" data-testid="export-menu">
-    <div class="flex items-center gap-2">
-      <button
-        type="button"
-        class="flex flex-1 items-center gap-2 rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-body text-[var(--ink)] hover:bg-[var(--surface-2)]"
-        disabled={busy !== null}
-        data-testid="export-default"
-        onclick={() => void run('md')}
-      >
-        <span class="flex-1">{t('history.export.default_item')}</span>
-        <span class="rounded-[var(--radius-pill)] px-1.5 text-small" style="border: 1px solid var(--line); color: var(--ink-2)" data-testid="export-default-badge">
-          {t('history.export.badge_default')}
-        </span>
-      </button>
-    </div>
+    <ExportPartsPicker {parts} has={{ summary: hasSummary, minutes: hasMinutes }} onchange={(key, on) => (choice = { ...choice, [key]: on })} />
+    <Button size="sm" variant="primary" disabled={busy !== null || nothing} data-testid="export-default" onclick={() => void run('md')}>
+      {t('history.export.default_item')}
+    </Button>
+    {#if nothing}
+      <p class="m-0 px-2 text-small text-[var(--ink-2)]" data-testid="export-nothing">{t('history.export.pick_one')}</p>
+    {/if}
     <button
       type="button"
       class="flex items-center justify-between rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-body text-[var(--ink)] hover:bg-[var(--surface-2)]"
@@ -98,19 +105,27 @@
     </button>
     {#if more}
       <div class="ml-2 flex flex-col gap-1 border-l pl-2" style="border-color: var(--line)" data-testid="export-more-list">
-        <button type="button" class="rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-body text-[var(--ink)] hover:bg-[var(--surface-2)]" disabled={busy !== null} data-testid="export-txt" onclick={() => void run('txt')}>
+        <button type="button" class="rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-body text-[var(--ink)] hover:bg-[var(--surface-2)]" disabled={busy !== null || nothing} data-testid="export-txt" onclick={() => void run('txt')}>
           {t('history.export.this_txt')}
         </button>
-        <button type="button" class="rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-body text-[var(--ink)] hover:bg-[var(--surface-2)]" disabled={busy !== null} data-testid="export-srt" onclick={() => void run('srt')}>
+        <button type="button" class="rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-body text-[var(--ink)] hover:bg-[var(--surface-2)]" disabled={busy !== null || !parts.transcript} data-testid="export-srt" onclick={() => void run('srt')}>
           {t('history.export.this_srt')}
           <span class="block text-small text-[var(--ink-2)]" data-testid="export-srt-note">{t('history.export.srt_note')}</span>
         </button>
-        <button type="button" class="rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-body text-[var(--ink)] hover:bg-[var(--surface-2)]" disabled={busy !== null} data-testid="export-json" onclick={() => void run('json')}>
+        <button type="button" class="rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-body text-[var(--ink)] hover:bg-[var(--surface-2)]" disabled={busy !== null || nothing} data-testid="export-json" onclick={() => void run('json')}>
           {t('history.export.this_json')}
           <span class="block text-small text-[var(--ink-2)]" data-testid="export-json-note">{t('history.export.json_note')}</span>
         </button>
-        <button type="button" class="rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-body text-[var(--ink)] hover:bg-[var(--surface-2)]" disabled={busy !== null} data-testid="export-day" onclick={() => void run('day')}>
+        <button type="button" class="rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-body text-[var(--ink)] hover:bg-[var(--surface-2)]" disabled={busy !== null || (!dayParts.summary && !dayParts.minutes && !dayParts.transcript)} data-testid="export-day" onclick={() => void run('day')}>
           {t('history.export.day_all')}
+        </button>
+      </div>
+    {/if}
+    {#if saved !== null}
+      <div class="flex flex-wrap items-center gap-2 px-2 text-small text-[var(--ink)]" role="status" data-testid="export-saved">
+        <span>{t('history.export.saved')}</span>
+        <button type="button" class="min-h-[28px] border-0 bg-transparent p-0 text-small underline" style="color: var(--ink-2)" data-testid="export-reveal" onclick={() => saved && void revealExport(saved)}>
+          {t('history.export.reveal')}
         </button>
       </div>
     {/if}

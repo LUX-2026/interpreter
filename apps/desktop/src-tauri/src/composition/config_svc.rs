@@ -37,6 +37,9 @@ pub struct LoadNotes {
 
 pub struct ConfigService {
     inner: Mutex<Backing>,
+    /// 写入排队锁。锁序：它在前、`inner` 在后。“结束本场”持着它认领记录并写停止项，
+    /// 其间没有别的写入或开记录能插进来。
+    writes: Mutex<()>,
     notes: LoadNotes,
     version: AtomicU64,
 }
@@ -175,6 +178,16 @@ fn patched(cur: &Config, patch: &Value) -> Result<Config, AppError> {
     }
     let mut patch = patch.clone();
     strip_mask(&mut patch);
+    // 写长期偏好（设置、方案套用）就让本场覆盖失效，免得改了没反应。
+    if patch.pointer("/speak/confirm").is_some()
+        && patch.pointer("/speak/confirm_meeting").is_none()
+    {
+        patch["speak"]["confirm_meeting"] = Value::Null;
+    }
+    // 停止运行是会议边界：本场覆盖到此为止。
+    if patch.pointer("/run/enabled") == Some(&Value::Bool(false)) {
+        patch["speak"]["confirm_meeting"] = Value::Null;
+    }
     let explicit_preset = patch.get(ptt_core::cfg_keys::PRESET).is_some();
     let mut v = cur.as_value().clone();
     merge(&mut v, &patch);
@@ -250,6 +263,7 @@ impl ConfigService {
         };
         Ok(Self {
             inner: Mutex::new(Backing::File(Box::new(h))),
+            writes: Mutex::new(()),
             notes,
             version: AtomicU64::new(1),
         })
@@ -259,6 +273,7 @@ impl ConfigService {
     pub fn memory() -> Self {
         Self {
             inner: Mutex::new(Backing::Memory(Config::default())),
+            writes: Mutex::new(()),
             notes: LoadNotes::default(),
             version: AtomicU64::new(1),
         }
@@ -289,6 +304,34 @@ impl ConfigService {
     /// `f` 拿到当前配置，返回 `(新配置, 结果)`；新配置为 `None` 表示不改、不落盘。`f` 里不得再调用本服务的其它方法（同一把锁）。
     pub fn modify<R>(
         &self,
+        f: impl FnOnce(&Config) -> Result<(Option<Config>, R), AppError>,
+    ) -> Result<R, AppError> {
+        let mut exclusive = self.exclusive();
+        self.modify_held(&mut exclusive, f)
+    }
+
+    /// 取得写入排队锁。持有期间不得再调用本服务会取这把锁的写方法（用 [`Self::set_patch_held`]）。
+    pub fn exclusive(&self) -> MutexGuard<'_, ()> {
+        lock(&self.writes)
+    }
+
+    /// 同 [`Self::set_patch_checked`]，调用方已持写入排队锁。
+    pub fn set_patch_held(
+        &self,
+        exclusive: &mut MutexGuard<'_, ()>,
+        patch: &Value,
+        check: impl FnOnce(&Config, &Config) -> Result<(), AppError>,
+    ) -> Result<Config, AppError> {
+        self.modify_held(exclusive, |cur| {
+            let cfg = patched(cur, patch)?;
+            check(cur, &cfg)?;
+            Ok((Some(cfg.clone()), cfg))
+        })
+    }
+
+    fn modify_held<R>(
+        &self,
+        _exclusive: &mut MutexGuard<'_, ()>,
         f: impl FnOnce(&Config) -> Result<(Option<Config>, R), AppError>,
     ) -> Result<R, AppError> {
         let mut g = lock(&self.inner);
@@ -509,6 +552,29 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let s = ConfigService::open(d.path()).unwrap();
         (d, s)
+    }
+
+    #[test]
+    fn writing_the_saved_confirm_preference_drops_the_meeting_override() {
+        let (_d, s) = svc();
+        s.set_patch(&serde_json::json!({"speak": {"confirm_meeting": false}}))
+            .unwrap();
+        assert!(!s.get().speak_confirm());
+        s.set_patch(&serde_json::json!({"speak": {"confirm": true}}))
+            .unwrap();
+        assert!(s.get().speak_confirm());
+        assert_eq!(s.get().get_bool("speak.confirm_meeting"), None);
+    }
+
+    /// 停止运行也是会议边界：本场的临时偏好到此为止。
+    #[test]
+    fn stopping_the_run_drops_the_meeting_override() {
+        let (_d, s) = svc();
+        s.set_patch(&serde_json::json!({"speak": {"confirm_meeting": false}}))
+            .unwrap();
+        s.set_patch(&serde_json::json!({"run": {"enabled": false}}))
+            .unwrap();
+        assert_eq!(s.get().get_bool("speak.confirm_meeting"), None);
     }
 
     /// 评审 P2 #7：并发的读-改-写不得丢更新（以前各自基于旧配置合并，后写覆盖先写）。
@@ -1119,6 +1185,36 @@ mod tests {
             again.get().get_i64("llm.tasks.translate.ctx_max_chars"),
             Some(derive_context_chars(10) as i64),
             "重启后仍是跟随后的值"
+        );
+    }
+
+    /// 持着写入排队锁时，别处的写入排在后面。
+    #[test]
+    fn other_writes_wait_while_the_queue_is_held() {
+        let svc = std::sync::Arc::new(ConfigService::memory());
+        let other = std::sync::Arc::clone(&svc);
+        let (done_tx, done) = std::sync::mpsc::channel();
+        let mut held = svc.exclusive();
+        let writer = std::thread::spawn(move || {
+            other
+                .set_patch(&json!({"listen": {"enabled": true}}))
+                .unwrap();
+            done_tx.send(()).unwrap();
+        });
+        assert!(done
+            .recv_timeout(std::time::Duration::from_millis(100))
+            .is_err());
+        svc.set_patch_held(
+            &mut held,
+            &json!({"run": {"enabled": false}}),
+            |_, _| Ok(()),
+        )
+        .unwrap();
+        drop(held);
+        writer.join().unwrap();
+        assert_eq!(
+            svc.get().get_bool(ptt_core::cfg_keys::LISTEN_ENABLED),
+            Some(true)
         );
     }
 }

@@ -17,7 +17,7 @@
 //! 开麦失败时本泵让发言 actor `Cancel` 当前这一句（否则界面一直显示“录音中”而实际没有音频）。
 //! 日志只含错误码标签，不含音频。**真机未验证**（见 README.md「已知限制」）。
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -28,7 +28,7 @@ use ptt_platform::{
 };
 use tokio::task::JoinHandle;
 
-use super::pipeline::PipelineHandle;
+use super::pipeline::{CaptureStatus, PipelineHandle};
 
 /// 泵的出口：帧去发言 actor，失败去错误事件 + 取消当前句。
 pub trait MicSink: Send + Sync {
@@ -140,6 +140,7 @@ async fn forward_events(
     perms: Arc<dyn PermissionManager>,
     tx: mpsc::Sender<Cmd>,
     drops: Arc<DropCounter>,
+    facts: Arc<DeviceFacts>,
 ) {
     use tokio::sync::broadcast::error::RecvError;
     loop {
@@ -153,7 +154,7 @@ async fn forward_events(
                     sink.failed(ErrorCode::PermMic, "mic_permission_revoked");
                     // 权限确已撤销：本泵自己停采，不依赖发言 actor（自己识别/直通常开麦时没有
                     // Cancel 可发）。`on` 保持原值＝“用户仍需要麦”，权限恢复事件会重新开麦。
-                    let _ = tx.send(Cmd::Stop);
+                    facts.post(&tx, Cmd::Stop);
                 } else {
                     tracing::warn!(target: "ptt::app", "mic delivers silence (permission still granted)");
                 }
@@ -182,6 +183,26 @@ async fn forward_events(
     }
 }
 
+/// worker 写、查询方读的设备事实。
+#[derive(Default)]
+struct DeviceFacts {
+    open: AtomicBool,
+    close_failed: AtomicBool,
+    sent: AtomicU64,
+    done: AtomicU64,
+}
+
+impl DeviceFacts {
+    fn post(&self, tx: &mpsc::Sender<Cmd>, c: Cmd) -> bool {
+        self.sent.fetch_add(1, Ordering::SeqCst);
+        let delivered = tx.send(c).is_ok();
+        if !delivered {
+            self.done.fetch_add(1, Ordering::SeqCst);
+        }
+        delivered
+    }
+}
+
 struct Active {
     handle: CaptureHandle,
     tasks: Vec<JoinHandle<()>>,
@@ -197,6 +218,7 @@ struct Worker {
     /// 确认权限撤销后让本 worker 主动停采（不依赖发言 actor 的 Cancel：自己识别/直通不经过它）。
     tx: mpsc::Sender<Cmd>,
     active: Option<Active>,
+    facts: Arc<DeviceFacts>,
     /// 帧/事件/权限事件转发遇到广播滞后的累计丢弃数（与 ring 丢样同口径；只记计数，不含音频或文本）。
     drops: Arc<DropCounter>,
 }
@@ -220,6 +242,7 @@ impl Worker {
                 }
                 Cmd::Shutdown => break,
             }
+            self.facts.done.fetch_add(1, Ordering::SeqCst);
         }
         self.stop();
     }
@@ -247,7 +270,10 @@ impl Worker {
                     perms,
                     tx,
                     Arc::clone(&self.drops),
+                    Arc::clone(&self.facts),
                 ));
+                self.facts.close_failed.store(false, Ordering::SeqCst);
+                self.facts.open.store(true, Ordering::SeqCst);
                 self.active = Some(Active {
                     handle,
                     tasks: vec![fwd, watch],
@@ -268,9 +294,14 @@ impl Worker {
             for t in &a.tasks {
                 t.abort();
             }
-            if self.mic.stop(a.handle).is_err() {
+            let closed = self.mic.stop(a.handle);
+            if closed.is_err() {
                 tracing::warn!(target: "ptt::app", "mic stop reported an error");
             }
+            self.facts
+                .close_failed
+                .store(closed.is_err(), Ordering::SeqCst);
+            self.facts.open.store(false, Ordering::SeqCst);
         }
     }
 }
@@ -286,6 +317,7 @@ pub struct MicPump {
     sink: Arc<dyn MicSink>,
     /// 帧/事件转发累计丢弃数（诊断；只含计数）。
     drops: Arc<DropCounter>,
+    facts: Arc<DeviceFacts>,
 }
 
 impl MicPump {
@@ -334,7 +366,9 @@ impl MicPump {
         let (tx, rx) = mpsc::channel();
         let on = Arc::new(AtomicBool::new(false));
         let drops = Arc::new(DropCounter::default());
+        let facts = Arc::new(DeviceFacts::default());
         let w = Worker {
+            facts: Arc::clone(&facts),
             mic,
             perms: Arc::clone(&perms),
             device,
@@ -360,6 +394,7 @@ impl MicPump {
             let on = Arc::clone(&on);
             let tx = tx.clone();
             let drops = Arc::clone(&drops);
+            let facts = Arc::clone(&facts);
             rt.spawn(async move {
                 use tokio::sync::broadcast::error::RecvError;
                 loop {
@@ -369,7 +404,7 @@ impl MicPump {
                             PermState::Granted,
                         )) => {
                             if on.load(Ordering::Acquire) {
-                                let _ = tx.send(Cmd::Start);
+                                facts.post(&tx, Cmd::Start);
                             }
                         }
                         Ok(_) => {}
@@ -388,16 +423,17 @@ impl MicPump {
             live: AtomicBool::new(false),
             sink,
             drops,
+            facts,
         })
     }
 
     /// 投递命令；返回 worker 是否还活着。
     fn send(&self, c: Cmd) -> bool {
-        self.tx
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .send(c)
-            .is_ok()
+        let tx = self.tx.lock().unwrap_or_else(PoisonError::into_inner);
+        if matches!(c, Cmd::Shutdown) {
+            return tx.send(c).is_ok();
+        }
+        self.facts.post(&tx, c)
     }
 
     /// 投递失败（worker 起不来/已退出）：记日志并回调失败，不再静默丢命令（C-05）。
@@ -428,6 +464,21 @@ impl MicPump {
     /// 这样排队期间又被设备事件改过的旧目标不会覆盖新选择。
     pub fn switch_device(&self, _dev: Option<DeviceId>) {
         self.deliver(Cmd::Switch);
+    }
+
+    /// 麦克风离“关好了”还差什么（开关是异步的）：还有命令没处理或设备开着就是忙。
+    pub fn release_status(&self) -> CaptureStatus {
+        // 先读处理计数：worker 按“设备状态、计数”的顺序写。
+        let done = self.facts.done.load(Ordering::SeqCst);
+        if self.facts.close_failed.load(Ordering::SeqCst) {
+            CaptureStatus::StopFailed
+        } else if done < self.facts.sent.load(Ordering::SeqCst)
+            || self.facts.open.load(Ordering::SeqCst)
+        {
+            CaptureStatus::Busy
+        } else {
+            CaptureStatus::Idle
+        }
     }
 
     /// 当前是否被要求开着（测试/诊断；开设备失败时会回落为 false）。
@@ -609,6 +660,7 @@ mod tests {
                     perms,
                     tx,
                     drops.clone(),
+                    Arc::default(),
                 ));
                 drop(etx);
                 watch.await.unwrap();
@@ -749,6 +801,34 @@ mod tests {
             dev,
             _rt: rt,
         }
+    }
+
+    /// 关麦命令下了、设备还没关掉时仍是忙；关掉后空闲。
+    #[test]
+    fn release_stays_busy_until_the_device_is_really_closed() {
+        let r = rig();
+        r.pump.set_capture(true);
+        wait("open", || r.mock.mic.is_active());
+        let release = r.mock.mic.hold_next_stop();
+        r.pump.set_capture(false);
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(r.pump.release_status(), CaptureStatus::Busy);
+        release.send(()).unwrap();
+        wait("idle", || r.pump.release_status() == CaptureStatus::Idle);
+        r.pump.shutdown();
+    }
+
+    #[test]
+    fn a_failed_close_is_reported_until_the_next_successful_open() {
+        let r = rig();
+        r.pump.set_capture(true);
+        wait("open", || r.mock.mic.is_active());
+        r.mock.mic.fail_next_stop();
+        r.pump.set_capture(false);
+        wait("failed", || {
+            r.pump.release_status() == CaptureStatus::StopFailed
+        });
+        r.pump.shutdown();
     }
 
     #[test]

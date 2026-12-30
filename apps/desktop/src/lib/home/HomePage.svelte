@@ -8,7 +8,11 @@
   import type { QuickController } from '$lib/quick/controller.svelte';
   import type { HomeStore } from './home.svelte';
   import { commands } from '$lib/bindings';
-  import { cfgBool } from './logic';
+  import { cfgBool, cfgStr, asSpeakMode } from './logic';
+  import MeetingEnd from '$lib/meeting/MeetingEnd.svelte';
+  import NextMeeting from './NextMeeting.svelte';
+  import { displayHotkey } from '$lib/settings/hotkeys/rules';
+  import { deriveSharedState, fromBackend } from '$lib/stores/shared-derived';
 
   // 首页（主窗口 §2.5）：严格只做运行时状态、硬件/权限检查与只读诊断（DeviceChecks / MicRoutingFacts / LatencyCard）。
   // 所有持久配置项已收敛到设置页，运行时开关已收敛到快捷面板。
@@ -37,18 +41,44 @@
 
   const config = $derived(home.config);
   const runOn = $derived(cfgBool(config, 'run.enabled', true));
+  const listenOn = $derived(cfgBool(config, 'listen.enabled', false));
 
-  // 首页的开始 / 停止：与面板「运行」开关写同一个键 `run.enabled`。
+  // 运行条只说实际在做什么：「在听」与面板、字幕窗读同一个派生结论，不用总开关冒充。
+  const tray = $derived(controller.state.tray);
+  const live = $derived(tray && config ? deriveSharedState(fromBackend({ tray, config })) : null);
+  const speakMode = $derived(asSpeakMode(tray?.speak_mode));
+  const speakKey = $derived.by(() => {
+    if (speakMode === 'off') return '';
+    const spec = cfgStr(config, speakMode === 'hold' ? 'hotkeys.hold' : 'hotkeys.toggle');
+    return spec ? displayHotkey(spec) : '';
+  });
+  const runState = $derived.by(() => {
+    if (!runOn) return t('listen.text.stopped');
+    if (live?.listen.active) return live.listen.text;
+    return speakMode === 'off' ? t('home.run.idle') : t('home.run.speak_only');
+  });
+
+  // 「开始听译」一次打开运行、翻译对方与字幕窗；「全部停止」只关运行总闸。
   let runBusy = $state(false);
-  async function toggleRun(): Promise<void> {
+  async function applyRun(patch: Record<string, unknown>): Promise<void> {
     if (runBusy) return;
     runBusy = true;
     try {
-      await home.patchConfig({ run: { enabled: !runOn } });
+      await home.patchConfig(patch);
     } finally {
       runBusy = false;
     }
   }
+  const startListening = () =>
+    applyRun({ run: { enabled: true }, listen: { enabled: true }, subtitle: { enabled: true } });
+  const stopAll = () => applyRun({ run: { enabled: false } });
+
+  // 记录与分享各自有自己的开关，不随运行总闸停；只有收听链路跟着它。
+  const meetingActive = $derived(
+    tray?.record_on === true ||
+      (runOn && live?.listen.active === true) ||
+      cfgBool(config, 'lan_captions.enabled', false),
+  );
 
   // 系统通知被真拒过（N-1173）：页顶给一次「通知没开 · 去系统设置打开」，不弹窗；切回窗口时重新核对真值。
   let notifyDenied = $state(false);
@@ -185,11 +215,32 @@
   {/if}
   {#if config}
     <div class="run-bar" data-testid="home-run-bar">
-      <span class="run-state" data-testid="home-run-state">{runOn ? t('home.run.on') : t('home.run.off')}</span>
-      <Button variant={runOn ? 'secondary' : 'primary'} disabled={runBusy} data-testid="home-run-toggle" onclick={() => void toggleRun()}>
-        {runOn ? t('home.run.stop') : t('home.run.start')}
-      </Button>
+      <div class="run-facts">
+        <span class="run-state" data-testid="home-run-state">{runState}</span>
+        {#if runOn && speakMode !== 'off'}
+          <span class="run-speak" data-testid="home-run-speak">
+            {tf('home.run.speak', { mode: t(speakMode === 'hold' ? 'menu.speak.hold' : 'menu.speak.auto') })}
+            {#if speakKey}<kbd>{speakKey}</kbd>{/if}
+          </span>
+        {/if}
+      </div>
+      <div class="run-actions">
+        {#if !runOn || !listenOn}
+          <Button variant="primary" disabled={runBusy} data-testid="home-run-start" onclick={() => void startListening()}>
+            {t('home.run.start')}
+          </Button>
+        {/if}
+        {#if runOn}
+          <Button variant="secondary" disabled={runBusy} data-testid="home-run-stop" onclick={() => void stopAll()}>
+            {t('home.run.stop')}
+          </Button>
+        {/if}
+      </div>
     </div>
+    <MeetingEnd active={meetingActive || (runOn && speakMode !== 'off')} onOpenRecord={(id) => navigate(`hist?session=${id}`)} />
+    {#if !meetingActive}
+      <NextMeeting {controller} {config} {navigate} />
+    {/if}
   {/if}
   {#if selftest && selfTestActions}
     <DeviceChecks
@@ -217,10 +268,29 @@
     border-radius: var(--radius-lg);
     background: var(--surface);
   }
+  .run-facts {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
   .run-state {
     font-size: var(--fs-title-sm, 15px);
     font-weight: 600;
     color: var(--ink);
+  }
+  .run-speak {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    color: var(--ink-2);
+    font-size: var(--fs-small);
+  }
+  .run-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   /* 引导未走完 · 页顶继续设置（§2.10）：一行事实 + 一个动作，不抢结论行。 */

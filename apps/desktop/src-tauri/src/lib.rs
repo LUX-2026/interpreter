@@ -13,15 +13,18 @@ pub mod composition;
 pub mod driver_pkg;
 pub mod dto;
 pub mod e2e_hooks;
+mod event_order;
 pub mod frame_memory;
 pub mod integration;
 pub mod ipc;
 pub mod ipc_auto;
 pub mod ipc_diag;
 pub mod ipc_events;
+pub mod ipc_export;
 pub mod ipc_history;
 pub mod ipc_hotkey_test;
 pub mod ipc_lan_captions;
+pub mod ipc_meeting;
 pub mod ipc_models;
 pub mod ipc_preflight;
 pub mod ipc_replay;
@@ -99,7 +102,7 @@ pub(crate) fn entry_foundations(
             .is_some_and(|p| matches!(p.state(kind), PermState::Granted | PermState::NotApplicable))
     };
     ptt_capability::wizard_steps::Foundations {
-        system_audio: perm_ok(ptt_platform::PermKind::SystemAudio),
+        system_audio: !cfg.system_audio_required() || perm_ok(ptt_platform::PermKind::SystemAudio),
         microphone: perm_ok(ptt_platform::PermKind::Microphone),
         translate: crate::quick_run::ai_configured(cfg),
         models: crate::ipc_models::required_models_ok(cfg, roots).unwrap_or(false),
@@ -142,7 +145,7 @@ pub(crate) fn refresh_entry_core_with(
         &services.model_roots,
     );
     // 票 132 PERM-7：麦克风地基按有效发言模式门控，只听（off）不参与 done/pending。
-    let speak_required = !matches!(cfg.speak_mode(), ptt_core::SpeakMode::Off);
+    let speak_required = cfg.mic_required();
     if let Err(e) = onboarding_entry::refresh(
         &services.config,
         facts,
@@ -937,16 +940,6 @@ pub fn run() -> tauri::Result<()> {
             if let Some(state) = app.try_state::<AppState>() {
                 let applied = state.listen_boot();
                 ipc::emit_applied(app.handle(), &applied);
-                if state
-                    .services()
-                    .config
-                    .get()
-                    .get_bool(ptt_core::cfg_keys::LAN_CAPTIONS_ENABLED)
-                    .unwrap_or(false)
-                {
-                    let lan = state.lan_captions_apply();
-                    ipc::emit_applied(app.handle(), &lan);
-                }
             }
         }
         setup_tray(app);
@@ -1286,5 +1279,20 @@ mod tests {
                 .is_some(),
             "完成页之后必须把主窗口带出来"
         );
+    }
+    #[test]
+    fn speak_only_task_does_not_owe_system_audio() {
+        let dir = tempfile::tempdir().unwrap();
+        let roots = ptt_models::roots::ModelRoots::new(dir.path());
+        let mut v = ptt_core::Config::default().as_value().clone();
+        v["listen"]["enabled"] = serde_json::json!(false);
+        v["onboarding"]["task"] = serde_json::json!("speak");
+        let speak = ptt_core::Config::from_value(v).unwrap();
+        let f = entry_foundations(None, &speak, &roots);
+        assert!(
+            f.system_audio && !f.microphone,
+            "只发言：不欠系统声音，仍欠麦克风"
+        );
+        assert!(!entry_foundations(None, &ptt_core::Config::default(), &roots).system_audio);
     }
 }

@@ -646,6 +646,8 @@ pub struct MinutesHub {
     /// 术语板（票 18）：每条纪要线程把本场术语发布到这里，旁听 actor 读取。
     terms: Arc<TermsBoard>,
     live: Mutex<Option<Live>>,
+    /// 测试注入：让纪要线程的初始化失败。
+    fail_init: AtomicBool,
     /// 纪要线程的一行提示出口（组合根绑定成 toast；参数是 `quick.toast.*` 的键；未绑定则不提示）。
     on_notice: std::sync::RwLock<Option<NoticeFn>>,
     /// 纪要条数变化出口（H9：`(会话 id, 条数)`；组合根绑定成 `minutes_count` 事件）。
@@ -668,9 +670,15 @@ impl MinutesHub {
             cfg: Mutex::new(cfg.clone()),
             terms,
             live: Mutex::new(None),
+            fail_init: AtomicBool::new(false),
             on_notice: std::sync::RwLock::new(None),
             on_count: std::sync::RwLock::new(None),
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fail_init_for_test(&self) {
+        self.fail_init.store(true, Ordering::SeqCst);
     }
 
     /// 绑定纪要条数变化出口（H9）。
@@ -795,11 +803,31 @@ impl MinutesHub {
         let (s2, r2, sh2) = (Arc::clone(&stop), Arc::clone(&refresh), Arc::clone(&shared));
         let m2 = Arc::clone(&memory);
         self.count(session_id, 0);
+        // 线程起来不等于能干活：等它建好运行时再认。
+        let (ready, started) = std::sync::mpsc::sync_channel(1);
         let spawned = std::thread::Builder::new()
             .name("minutes".into())
-            .spawn(move || hub.run_loop(session_id, &my_lang, &s2, &r2, &sh2, &m2));
-        let Ok(handle) = spawned else {
-            tracing::warn!(target: "ptt::app", "minutes thread spawn failed");
+            .spawn(move || {
+                // 纪要 LLM 走 reqwest（要建 TCP 连接）：current_thread 运行时必须同时开 io，否则首轮 HTTP 就 panic
+                // “A Tokio 1.x context was found, but IO is disabled”，纪要永远落不了库。
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_time()
+                    .enable_io()
+                    .build()
+                    .ok()
+                    .filter(|_| !hub.fail_init.load(Ordering::SeqCst));
+                // 允许丢弃：发起方一直在等这一条，收不到只可能是它已经崩了。
+                let _ = ready.send(rt.is_some());
+                if let Some(rt) = rt {
+                    hub.run_loop(&rt, session_id, &my_lang, &s2, &r2, &sh2, &m2);
+                }
+            });
+        let handle = spawned.ok().filter(|_| started.recv() == Ok(true));
+        let Some(handle) = handle else {
+            tracing::warn!(target: "ptt::app", "minutes worker did not start");
+            if self.enabled() {
+                self.notice("minutes_start_failed");
+            }
             return;
         };
         // 同一时刻只留一条：新会议开始前先让旧线程收尾（stop 没来、或 id 对不上时它也不会永远留着）。
@@ -834,8 +862,10 @@ impl MinutesHub {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn run_loop(
         &self,
+        rt: &tokio::runtime::Runtime,
         session_id: i64,
         my_lang: &str,
         stop: &AtomicBool,
@@ -843,16 +873,6 @@ impl MinutesHub {
         shared: &Shared,
         memory: &LiveMemory,
     ) {
-        // 纪要 LLM 走 reqwest（要建 TCP 连接）：current_thread 运行时必须同时开 io，否则首轮 HTTP 就 panic
-        // “A Tokio 1.x context was found, but IO is disabled”，纪要永远落不了库。
-        let Ok(rt) = tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .enable_io()
-            .build()
-        else {
-            tracing::warn!(target: "ptt::app", "minutes runtime build failed");
-            return;
-        };
         let llm = self.llm.minutes_llm();
         let mut since_tick = Duration::ZERO;
         let mut last_count = 0_u32;

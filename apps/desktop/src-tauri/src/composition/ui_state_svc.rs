@@ -161,6 +161,22 @@ impl UiStateService {
         }
     }
 
+    /// 恢复行指向的场次已经删掉：保留事实，去掉跳转目标。
+    pub fn forget_recovery_session(&self) {
+        let Some(last) = self.read_recovery_abnormal() else {
+            return;
+        };
+        let num = |k: &str| last.get(k).and_then(Value::as_u64).unwrap_or(0);
+        self.write_recovery_abnormal(
+            u32::try_from(num("count")).unwrap_or(u32::MAX),
+            last.get("at").and_then(Value::as_i64).unwrap_or(0),
+            None,
+            last.get("run_restored")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        );
+    }
+
     /// 读 `recovery.last_abnormal`；缺失/类型不对 = `None`。
     pub fn read_recovery_abnormal(&self) -> Option<Value> {
         let path = self.path.as_ref()?;

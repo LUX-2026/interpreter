@@ -32,13 +32,14 @@
     methodOf,
     selectMethodPatch,
     textConfigured,
-    textDraft,
     textSavePatch,
     cloudSavePatch,
     type CloudConfigDraft,
     type LocalConfigDraft,
     type TextConfigDraft,
     type TranslateMethod,
+    textDraft,
+    effectiveCloudAsr,
   } from './translateSettings';
   import type { SystemMtStatusDto } from '../ai/types';
   import LocalConfigDialog from '../dialogs/LocalConfigDialog.svelte';
@@ -385,8 +386,8 @@
         textError = failReason(rowId);
         return false;
       }
-      const prevCloudAsr = getPath(view, 'speak.cloud_asr') !== false;
-      if (draft.speakCloudAsr !== prevCloudAsr) {
+      // 只在用户拨过开关时写：界面上的“关”也可能只是因为 asr_mode=off，不能反写配置。
+      if (draft.speakCloudAsr !== effectiveCloudAsr(view, draft.providerId)) {
         const okAsr = await patch('speak.cloud_asr', draft.speakCloudAsr, rowId);
         if (okAsr === false) {
           textError = failReason(rowId);

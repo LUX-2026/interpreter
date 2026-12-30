@@ -275,6 +275,12 @@ fn open_inner<R: Runtime>(app: &AppHandle<R>, kind: WindowKind, show: bool) -> t
             if matches!(ev, tauri::WindowEvent::Destroyed) {
                 if let Some(st) = app2.try_state::<crate::ipc::AppState>() {
                     crate::ipc::levels_watch_for(&st, label, false);
+                    // 关掉向导 = 放弃试说：不能关了窗还在收音。
+                    if kind == WindowKind::Wizard {
+                        if let Some(ear) = st.services().trial_ear.get() {
+                            ear.cancel(u64::try_from(crate::ipc::now_ms()).unwrap_or(u64::MAX));
+                        }
+                    }
                 }
             }
         });

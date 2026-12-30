@@ -16,6 +16,7 @@
   // 备份与恢复由 BackupPanel 承载（导出不含密钥 / 导入失败逐条列原因 / 恢复推荐二次确认），
   // 后端经 app 层 config_export / config_import / restore_recommended 接线，成功后把新配置交回外壳。
   let {
+    part = 'all',
     view = null,
     ready = false,
     patch,
@@ -23,6 +24,8 @@
     onConfig = undefined,
     backup = realSettingsServices,
   }: {
+    /** 分组设置页按任务拆开渲染：保持唤醒 / 首次引导 / 备份与恢复。 */
+    part?: 'all' | 'sleep' | 'onboard' | 'backup';
     view?: ConfigView | null;
     ready?: boolean;
     patch: PatchFn;
@@ -103,62 +106,63 @@
   }
 </script>
 
-<div class="flex flex-col gap-6" data-testid="general-section">
-  <SettingGroup>
-    <SettingRow
-      title={t('settings.adv.sleep.row')}
-      description={t('settings.adv.sleep.short')}
-      help={t('settings.adv.sleep.desc')}
-      testid="set-adv-general-sleep"
-      path="power.prevent_idle_sleep"
+{#snippet sleepRow()}
+  <SettingRow
+    title={t('settings.adv.sleep.row')}
+    description={t('settings.adv.sleep.short')}
+    help={t('settings.adv.sleep.desc')}
+    testid="set-adv-general-sleep"
+    path="power.prevent_idle_sleep"
+  >
+    <Switch
+      label={t('settings.adv.sleep.row')}
+      checked={getPath(view, 'power.prevent_idle_sleep') !== false}
+      controlled
+      disabled={disabled}
+      data-testid="set-adv-general-sleep-switch"
+      onchange={(v) => void patch('power.prevent_idle_sleep', v, 'set-adv-general-sleep')}
+    />
+  </SettingRow>
+{/snippet}
+{#snippet onboardRow()}
+  <SettingRow title={t('settings.adv.onboard.title')} description={t('settings.adv.onboard.desc')} testid="set-adv-general-onboard">
+    <Button
+      size="sm"
+      variant="ghost"
+      data-testid="set-adv-general-onboard-btn"
+      disabled={disabled || !controller || rerunning}
+      loading={rerunning}
+      onclick={() => void rerunWizard()}>{t('settings.adv.onboard.replay')}</Button
     >
-      <Switch
-        label={t('settings.adv.sleep.row')}
-        checked={getPath(view, 'power.prevent_idle_sleep') !== false}
-        controlled
-        disabled={disabled}
-        data-testid="set-adv-general-sleep-switch"
-        onchange={(v) => void patch('power.prevent_idle_sleep', v, 'set-adv-general-sleep')}
+    <Button
+      size="sm"
+      variant="ghost"
+      data-testid="set-adv-general-onboard-reset"
+      disabled={disabled || !controller || resetting}
+      loading={resetting}
+      onclick={() => (resetOpen = true)}>{t('settings.adv.onboard.reset')}</Button
+    >
+    {#if resetOpen}
+      <InlineConfirm
+        prompt={t('settings.adv.onboard.reset_prompt')}
+        confirmLabel={t('settings.adv.onboard.reset_confirm')}
+        cancelLabel={t('common.cancel')}
+        danger
+        onconfirm={() => void resetWizard()}
+        oncancel={() => (resetOpen = false)}
       />
-    </SettingRow>
-    <SettingRow title={t('settings.adv.onboard.title')} description={t('settings.adv.onboard.desc')} testid="set-adv-general-onboard">
-      <Button
-        size="sm"
-        variant="ghost"
-        data-testid="set-adv-general-onboard-btn"
-        disabled={disabled || !controller || rerunning}
-        loading={rerunning}
-        onclick={() => void rerunWizard()}>{t('settings.adv.onboard.replay')}</Button
-      >
-      <Button
-        size="sm"
-        variant="ghost"
-        data-testid="set-adv-general-onboard-reset"
-        disabled={disabled || !controller || resetting}
-        loading={resetting}
-        onclick={() => (resetOpen = true)}>{t('settings.adv.onboard.reset')}</Button
-      >
-      {#if resetOpen}
-        <InlineConfirm
-          prompt={t('settings.adv.onboard.reset_prompt')}
-          confirmLabel={t('settings.adv.onboard.reset_confirm')}
-          cancelLabel={t('common.cancel')}
-          danger
-          onconfirm={() => void resetWizard()}
-          oncancel={() => (resetOpen = false)}
-        />
-      {/if}
-      {#if !controller}
-        <span class="text-small" style="color: var(--ink-2)" data-testid="set-adv-general-onboard-hint">{t('settings.adv.onboard.no_ctl')}</span>
-      {/if}
-      {#if rerunDone}
-        <span class="text-small" style="color: var(--ink-2)" role="status" data-testid="set-adv-general-onboard-done">{t('settings.adv.onboard.done')}</span>
-      {:else if rerunFailed}
-        <span class="text-small" style="color: var(--bad)" role="alert" data-testid="set-adv-general-onboard-failed">{t('settings.adv.onboard.failed')}</span>
-      {/if}
-    </SettingRow>
-  </SettingGroup>
-
+    {/if}
+    {#if !controller}
+      <span class="text-small" style="color: var(--ink-2)" data-testid="set-adv-general-onboard-hint">{t('settings.adv.onboard.no_ctl')}</span>
+    {/if}
+    {#if rerunDone}
+      <span class="text-small" style="color: var(--ink-2)" role="status" data-testid="set-adv-general-onboard-done">{t('settings.adv.onboard.done')}</span>
+    {:else if rerunFailed}
+      <span class="text-small" style="color: var(--bad)" role="alert" data-testid="set-adv-general-onboard-failed">{t('settings.adv.onboard.failed')}</span>
+    {/if}
+  </SettingRow>
+{/snippet}
+{#snippet backupPanel()}
   <BackupPanel
     onExport={backup.exportConfig}
     onImport={backup.importConfig}
@@ -166,4 +170,18 @@
     {onConfig}
     disabled={disabled}
   />
-</div>
+{/snippet}
+
+{#if part === 'onboard'}
+  {@render onboardRow()}
+{:else if part === 'backup'}
+  <div class="py-3" data-testid="set-data-backup">{@render backupPanel()}</div>
+{:else}
+  <div class="flex flex-col gap-6" data-testid="general-section">
+    <SettingGroup>
+      {@render sleepRow()}
+      {#if part === 'all'}{@render onboardRow()}{/if}
+    </SettingGroup>
+    {#if part === 'all'}{@render backupPanel()}{/if}
+  </div>
+{/if}

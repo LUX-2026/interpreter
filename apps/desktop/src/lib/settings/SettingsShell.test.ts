@@ -31,19 +31,19 @@ const langs = [
   { code: 'en', name: 'English' },
 ];
 
-describe('默认设置页（全弹窗化 / 六组排序）', () => {
-  it('单页六组，没有标签条、没有搜索框', () => {
+describe('默认设置页（任务分组）', () => {
+  it('单页任务分组 + 目录与搜索，没有标签条', () => {
     render(SettingsShell, { props: { config: cfg(), languages: langs, onPatch: vi.fn(async () => undefined) } });
     expect(screen.getByTestId('settings-page')).toBeInTheDocument();
     expect(screen.getByTestId('settings-group-devices')).toBeInTheDocument();
     expect(screen.getByTestId('settings-group-language')).toBeInTheDocument();
     expect(screen.getByTestId('settings-group-subtitle')).toBeInTheDocument();
     expect(screen.getByTestId('settings-group-speak')).toBeInTheDocument();
-    expect(screen.getByTestId('settings-group-tools')).toBeInTheDocument();
-    expect(screen.getByTestId('settings-group-about')).toBeInTheDocument();
+    expect(screen.getByTestId('settings-group-data')).toBeInTheDocument();
+    expect(screen.getByTestId('settings-group-help')).toBeInTheDocument();
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.queryByRole('tab')).toBeNull();
-    expect(screen.queryByTestId('settings-search-input')).toBeNull();
+    expect(screen.getByTestId('settings-search')).toBeInTheDocument();
   });
 
   it('未就绪：不铺默认值，只写「暂时读不到配置」（票 13）', () => {

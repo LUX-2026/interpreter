@@ -44,6 +44,7 @@ pub mod synth_activity;
 pub mod tier_probe;
 pub mod translate_probe_svc;
 pub mod translator;
+pub mod trial_ear;
 pub mod tts_fallback_log;
 pub mod tts_wiring;
 pub mod ui_state_svc;
@@ -90,6 +91,29 @@ impl CloudDegraded {
     }
 }
 
+/// 发给发言链的运行开关要经它的收件箱和通知泵两段队列；没走完之前设备状态不代表结果。
+#[derive(Debug, Default)]
+pub struct RunMarks {
+    sent: std::sync::atomic::AtomicU64,
+    applied: std::sync::atomic::AtomicU64,
+}
+
+impl RunMarks {
+    pub fn sent(&self) {
+        self.sent.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn applied(&self) {
+        self.applied
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn pending(&self) -> bool {
+        self.applied.load(std::sync::atomic::Ordering::SeqCst)
+            < self.sent.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
 /// app 层持有的全部服务。字段公开：命令层与测试直接取用。
 pub struct Services {
     pub config: ConfigService,
@@ -129,6 +153,8 @@ pub struct Services {
     pub heartbeat: Mutex<HeartbeatTicker>,
     /// 发言运行时（装配后 `set` 一次；未启动成功时为空，命令层返回“发言未就绪”）。
     pub speak: OnceLock<Arc<crate::speak::runtime::SpeakRuntime>>,
+    /// 运行总闸发给发言链、链还没处理完的次数。
+    pub speak_run: RunMarks,
     /// 平台事件泵（装配后 `set` 一次；`set_config` 的自听设备守卫读它，N-1166）。
     pub pump: OnceLock<Arc<platform_events::PlatformPump>>,
     /// 原声直通控制器（组合根装配后 `set` 一次；`passthrough_state_get` 读它，spec/audio-pipeline §14）。
@@ -149,6 +175,8 @@ pub struct Services {
     pub tts: OnceLock<Arc<tts_wiring::TtsHub>>,
     /// 旁听句补读（`tts_replay` 在发言缓存里找不到该句时转到这里，T-0056）；组合根装配后 `set` 一次，未装配时视为无。
     pub listen_replay: OnceLock<Arc<dyn crate::listen::ports::ListenReplay>>,
+    /// 向导试说用的录一句识一句；组合根装配后 `set` 一次，未装配时命令报不可用。
+    pub trial_ear: OnceLock<Arc<dyn trial_ear::TrialEar>>,
     /// 离线回放（票 #135）：组合根用真实识别/翻译工厂装配一次；未装配（内存装配/降级）时命令返回 `unavailable:replay`。
     pub replay: OnceLock<Arc<crate::replay::ReplayHub>>,
     /// 说话人账本（票 26）：`speakers_known` 读已确认的名字、`speakers_rename` 把改名同步回内存；
@@ -196,6 +224,8 @@ pub struct Services {
     pub translate_probe: translate_probe_svc::TranslateProbe,
     /// 同网络看字幕（局域网字幕页，ADR-0022；票 07）：本地 HTTP 骨架与生命周期。
     pub lan_captions: lan_captions_svc::LanCaptionsService,
+    /// 串行化“按配置起停分享服务”。
+    pub lan_apply: std::sync::Mutex<()>,
 }
 
 impl Services {
@@ -262,6 +292,7 @@ impl Services {
             error_counts: Mutex::new(ErrorCounts::default()),
             heartbeat: Mutex::new(HeartbeatTicker::new()),
             speak: OnceLock::new(),
+            speak_run: RunMarks::default(),
             pump: OnceLock::new(),
             passthrough: OnceLock::new(),
             levels: OnceLock::new(),
@@ -272,6 +303,7 @@ impl Services {
             output: OnceLock::new(),
             tts: OnceLock::new(),
             listen_replay: OnceLock::new(),
+            trial_ear: OnceLock::new(),
             replay: OnceLock::new(),
             tagger: OnceLock::new(),
             hotkey: OnceLock::new(),
@@ -293,6 +325,7 @@ impl Services {
             bench,
             translate_probe: translate_probe_svc::TranslateProbe::default(),
             lan_captions: lan_captions_svc::LanCaptionsService::new(),
+            lan_apply: std::sync::Mutex::new(()),
         }
     }
 

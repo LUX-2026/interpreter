@@ -48,14 +48,17 @@ export type SevenState =
 /**
  * 七态派生：运行关 = 未运行；受限优先；翻译断了按降级侧给原声箭头；否则有消费者 = 翻译中、没有 = 待命。
  * 箭头方向（文案 §原声状态）：→ 发言侧往外送、← 旁听侧往里收、↔ 两侧都没翻译。
+ * 发言侧的箭头只认原声直通的实际状态（`originalOut`）：一直说时直通是暂停的，
+ * 翻译断了也没有原声送出，发言方式不能当依据。
  */
 export function sevenState(
-  derived: Pick<SharedDerivedState, 'runEnabled' | 'listen' | 'conclusion' | 'onAir'>,
+  derived: Pick<SharedDerivedState, 'runEnabled' | 'listen' | 'conclusion'>,
+  originalOut = false,
 ): SevenState {
   if (!derived.runEnabled) return 'run_off';
   if (derived.conclusion.level === 'restricted') return 'limited';
   if (derived.conclusion.level === 'translate_down') {
-    const speak = derived.onAir;
+    const speak = originalOut;
     const listen = derived.listen.active;
     if (speak && listen) return 'raw_both';
     if (speak) return 'raw_out';
@@ -76,16 +79,18 @@ const SEVEN_STATE_KEY: Record<SevenState, MessageKey> = {
 
 /** 七态文案；同一输入必须逐字一致。 */
 export function sevenStateText(
-  derived: Pick<SharedDerivedState, 'runEnabled' | 'listen' | 'conclusion' | 'onAir'>,
+  derived: Pick<SharedDerivedState, 'runEnabled' | 'listen' | 'conclusion'>,
+  originalOut = false,
 ): string {
-  return t(SEVEN_STATE_KEY[sevenState(derived)]);
+  return t(SEVEN_STATE_KEY[sevenState(derived, originalOut)]);
 }
 
 /** 票 76：七态只在异常态常驻（受限 / 原声三态）；正常运行态折叠进结论行，首屏还给开关。 */
 export function sevenStateAbnormal(
-  derived: Pick<SharedDerivedState, 'runEnabled' | 'listen' | 'conclusion' | 'onAir'>,
+  derived: Pick<SharedDerivedState, 'runEnabled' | 'listen' | 'conclusion'>,
+  originalOut = false,
 ): SevenState | null {
-  const s = sevenState(derived);
+  const s = sevenState(derived, originalOut);
   return s === 'limited' || s === 'raw_out' || s === 'raw_in' || s === 'raw_both' ? s : null;
 }
 
@@ -112,15 +117,16 @@ export function conclusionLine(derived: Pick<SharedDerivedState, 'conclusion'>):
 
 /** 合并「七态 + 结论 + 相位 + 在听」为 1 句明确主状态（Panel 顶部唯一只读主状态）。 */
 export function primaryRunStatus(
-  derived: Pick<SharedDerivedState, 'runEnabled' | 'listen' | 'conclusion' | 'onAir'>,
+  derived: Pick<SharedDerivedState, 'runEnabled' | 'listen' | 'conclusion'>,
   phaseLine: string | null = null,
+  originalOut = false,
 ): string {
   if (!derived.runEnabled) return derived.listen.text;
-  const abnormal = sevenStateAbnormal(derived);
+  const abnormal = sevenStateAbnormal(derived, originalOut);
   const conclusion = derived.conclusion.text;
   let base: string;
   if (abnormal) {
-    const stateText = sevenStateText(derived);
+    const stateText = sevenStateText(derived, originalOut);
     base = stateText === conclusion ? conclusion : `${stateText} · ${conclusion}`;
   } else if (derived.listen.active && derived.conclusion.level === 'ready') {
     base = derived.listen.text;
@@ -177,6 +183,17 @@ export function glossarySummary(tables: readonly GlossaryLike[]): string {
 }
 
 /** 常用语条数（`speak.phrases`）：面板只说有没有，编辑留在设置。 */
+/** 面板上直接能点的常用语条数上限；其余到常用语页。 */
+export const PANEL_PHRASES = 4;
+
+export function panelPhrases(config: unknown): { id: string; label: string }[] {
+  const list = (config as { speak?: { phrases?: unknown } } | null | undefined)?.speak?.phrases;
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((p): p is { id: string; label: string } => typeof p?.id === 'string' && typeof p?.label === 'string')
+    .slice(0, PANEL_PHRASES);
+}
+
 export function phraseCount(config: unknown): number {
   const speak = config && typeof config === 'object' ? (config as { speak?: unknown }).speak : null;
   const list = speak && typeof speak === 'object' ? (speak as { phrases?: unknown }).phrases : null;

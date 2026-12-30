@@ -14,7 +14,6 @@ import type {
   PackStatusDto,
   PermCheckDto,
   PlatformCapsDto,
-  SpeakModeStateData,
   TranslateTestResult,
   VirtualMicStatusDto,
   Value,
@@ -47,9 +46,8 @@ import type {
 export interface WizardApi {
   getPlatformCaps(): Promise<IpcResult<PlatformCapsDto>>;
   permsCheck(kind: string): Promise<IpcResult<PermCheckDto>>;
-  permsRequest(kind: string): Promise<IpcResult<string>>;
-  speakModeGet(): Promise<IpcResult<SpeakModeStateData>>;
   speakModeSet(mode: string): Promise<IpcResult<unknown>>;
+  permsRequest(kind: string): Promise<IpcResult<string>>;
   permsOpenSettings(kind: string): Promise<IpcResult<null>>;
   virtualMicStatus(): Promise<IpcResult<VirtualMicStatusDto>>;
   virtualMicSetTarget(uid: string, name: string): Promise<IpcResult<VirtualMicStatusDto>>;
@@ -59,6 +57,7 @@ export interface WizardApi {
   /** 云端凭据可用性（只读配置 + ADC 文件存在性，不联网）；命令抛错即视为读不到。 */
   cloudStatus(): Promise<CloudStatusDto>;
   closeWindow(kind: 'wizard'): Promise<IpcResult<null>>;
+  trialCancel(ticket: number): Promise<IpcResult<null>>;
   benchRun(): Promise<IpcResult<BenchReport>>;
   translateTest(text: string | null): Promise<IpcResult<TranslateTestResult>>;
   driverStatus(fresh: boolean): Promise<IpcResult<DriverStatus>>;
@@ -86,9 +85,8 @@ export interface WizardApi {
 const realApi: WizardApi = {
   getPlatformCaps: () => commands.getPlatformCaps(),
   permsCheck: (k) => commands.permsCheck(k),
+  speakModeSet: (mode) => commands.speakModeSet(mode),
   permsRequest: (k) => commands.permsRequest(k),
-  speakModeGet: () => commands.speakModeGet(),
-  speakModeSet: (m) => commands.speakModeSet(m),
   permsOpenSettings: (k) => commands.permsOpenSettings(k),
   virtualMicStatus: () => commands.virtualMicStatus(),
   virtualMicSetTarget: (uid, name) => commands.virtualMicSetTarget(uid, name),
@@ -97,6 +95,7 @@ const realApi: WizardApi = {
   onboardingSet: (p) => commands.onboardingSet(p),
   cloudStatus: () => commands.cloudStatus(),
   closeWindow: (k) => commands.closeWindow(k),
+  trialCancel: (ticket) => commands.trialCancel(ticket),
   benchRun: () => commands.benchRun(),
   translateTest: (text) => commands.translateTest(text),
   driverStatus: (fresh) => commands.driverStatus(fresh),
@@ -318,13 +317,11 @@ export function createWizardServices(api: WizardApi = realApi, ai: AiServices = 
     setLanguages: async (patch) => {
       await ai.patchConfig({ lang: patch });
     },
-    setSpeakMode: async (mode) => {
-      unwrap(await api.speakModeSet(mode));
+    enableHoldSpeak: async () => {
+      unwrap(await api.speakModeSet('hold'));
     },
-    // 只认三值；后端给了不认识的值按 off（不翻译），让「试一试」仍会切到 hold。
-    getSpeakMode: async () => {
-      const r = unwrap(await api.speakModeGet());
-      return r.mode === 'hold' || r.mode === 'auto' ? r.mode : 'off';
+    setTask: async (task) => {
+      await ai.patchConfig({ onboarding: { task } });
     },
     // 「去授权」先触发一次系统授权请求（WA-4）；被拒/已拒由界面退化为打开系统设置。
     authorize: async (kind: PermKind): Promise<PermState> => asPermState(unwrap(await api.permsRequest(kind))),
@@ -483,6 +480,9 @@ export function createWizardServices(api: WizardApi = realApi, ai: AiServices = 
         if (kind !== 'microphone' && kind !== 'system_audio') return;
         cb(kind, asPermState(state));
       }),
+    cancelTrial: async () => {
+      unwrap(await api.trialCancel(Date.now()));
+    },
     closeWindow: async () => {
       unwrap(await api.closeWindow('wizard'));
     },

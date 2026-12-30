@@ -651,6 +651,7 @@ impl SpeakEvents for AppSpeakEvents {
             Notice::RunOffPrompt => self.toast("run_off", None),
             Notice::LiveNotResumed => self.toast("live_not_resumed", None),
             Notice::RunDiscarded => self.toast("run_discarded", None),
+            Notice::RunApplied => self.state.services().speak_run.applied(),
             Notice::RunPartialDiscarded => self.toast("run_partial_discarded", None),
             Notice::CloudSpeechFallbackToast(kind) => {
                 use ptt_runtime::speak::cloud_text::CloudFallbackToast;

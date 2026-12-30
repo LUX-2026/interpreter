@@ -3,7 +3,7 @@
 // 与首页同源同值、高度随内容；另守「按住说话不是开关」「在听不是第五个开关」。
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deriveSharedState, type SharedDerivedInput } from '$lib/stores/shared-derived';
@@ -11,6 +11,8 @@ import { DEFAULT_LINK_CONFIG } from '$lib/link/scheme';
 import zh from '$lib/i18n/zh-CN.json';
 import type { VmicStatus } from '$lib/vmic/logic';
 import PanelBody from './PanelBody.svelte';
+import { fakeMeetings } from '$lib/meeting/testkit';
+import { commands } from '$lib/bindings';
 import listenSourceSource from '../listen/ListenSource.svelte?raw';
 
 import {
@@ -66,6 +68,8 @@ vi.mock('$lib/bindings', async (importOriginal) => {
           },
         ],
       })),
+      meetingEnd: vi.fn(),
+      meetingEndRetry: vi.fn(),
       modelsSetPreference: vi.fn(async () => ({ status: 'ok', data: [] })),
       modelsDownload: vi.fn(async () => ({ status: 'ok', data: [] })),
       modelsCancel: vi.fn(async () => ({ status: 'ok', data: null })),
@@ -267,8 +271,8 @@ describe('运行关：其余可见但置灰，设备与出口例外', () => {
     expect(screen.getByTestId('panel-exit-group').closest('.muted')).toBeNull();
 
     const select = screen.getByTestId('panel-device-input') as HTMLSelectElement;
-    await fireEvent.change(select, { target: { value: 'AirPods Pro' } });
-    expect(onSetInput).toHaveBeenCalledWith('AirPods Pro');
+    await fireEvent.change(select, { target: { value: 'm2' } });
+    expect(onSetInput).toHaveBeenCalledWith('AirPods Pro', 'm2');
   });
 
   it('运行开时中间各组不带 inert；运行关时正好 5 个 muted 层带 inert', () => {
@@ -354,9 +358,24 @@ describe('七态（只读，与字幕顶栏同一套词）', () => {
     ],
   ])('异常态「%s」合并进唯一主状态行', (text, input) => {
     expect(sevenState(deriveSharedState(input as SharedDerivedInput))).toBeDefined();
-    render(PanelBody, props({ derived: deriveSharedState(input as SharedDerivedInput) }));
+    render(
+      PanelBody,
+      props({
+        derived: deriveSharedState(input as SharedDerivedInput),
+        originalOut: text !== '原声 ←',
+      }),
+    );
     expect(screen.getByTestId('panel-run-conclusion')).toHaveTextContent(text);
     expect(screen.getAllByTestId('panel-run-conclusion')).toHaveLength(1);
+  });
+
+  it('一直说时直通暂停：翻译断了也不写「原声 →」（原声没有送出）', () => {
+    const derived = deriveSharedState(
+      baseInput({ speakMode: 'auto', problems: { ...baseInput().problems, translateDown: true } }),
+    );
+    expect(sevenState(derived)).not.toBe('raw_out');
+    render(PanelBody, props({ derived }));
+    expect(screen.getByTestId('panel-run-conclusion')).not.toHaveTextContent('原声 →');
   });
 
   it('受限只由结论行说一次，不再重复七态行（票 21）', () => {
@@ -532,8 +551,9 @@ describe('结论行与主状态合并', () => {
 describe('设备组（B3-1：只保留输入/输出设备选择，移除 VoiceSlots；保留已保存设备兜底）', () => {
   it('输入 / 输出保留简单选择，不再渲染 VoiceSlots', () => {
     render(PanelBody, props({ mic: 'AirPods Pro', ttsOut: 'AirPods Pro' }));
-    expect((screen.getByTestId('panel-device-input') as HTMLSelectElement).value).toBe('AirPods Pro');
-    expect((screen.getByTestId('panel-device-output') as HTMLSelectElement).value).toBe('AirPods Pro');
+    // 下拉值是设备 UID（同名设备按 UID 区分）。
+    expect((screen.getByTestId('panel-device-input') as HTMLSelectElement).value).toBe('m2');
+    expect((screen.getByTestId('panel-device-output') as HTMLSelectElement).value).toBe('o2');
     expect(screen.queryByTestId('voice-slots')).toBeNull();
   });
 
@@ -558,18 +578,21 @@ describe('听、说、记', () => {
     expect(onToggleListenVoice).toHaveBeenCalledWith(true);
   });
 
-  it('发言方式仅展示按住说话 / 一直说两项，再次点击已选项切回 off；按住说话键位只读提示', async () => {
+  it('发言方式三态：不翻译 / 按住说话 / 一直说，再点已选项不改；按住说话键位只读提示', async () => {
     const onSetSpeakMode = vi.fn();
     render(PanelBody, props({ speakMode: 'hold', onSetSpeakMode }));
     const group = within(screen.getByTestId('panel-speak-mode'));
-    expect(group.queryByTestId('segmented-off')).toBeNull();
+    expect(group.getByTestId('segmented-off')).toHaveTextContent('不翻译');
     expect(group.getByTestId('segmented-hold')).toHaveAttribute('data-state', 'on');
     expect(group.getByTestId('segmented-auto')).toHaveAttribute('data-state', 'off');
     expect(group.getByTestId('segmented-hold')).toHaveTextContent('按住说话');
     expect(screen.getByTestId('panel-speak-group')).toHaveTextContent('⌃⌥↩'); // 选中「按住说话」时键位只读提示在组尾
     await fireEvent.click(group.getByTestId('segmented-auto'));
     expect(onSetSpeakMode).toHaveBeenCalledWith('auto');
+    onSetSpeakMode.mockClear();
     await fireEvent.click(group.getByTestId('segmented-hold'));
+    expect(onSetSpeakMode).not.toHaveBeenCalled();
+    await fireEvent.click(group.getByTestId('segmented-off'));
     expect(onSetSpeakMode).toHaveBeenCalledWith('off');
   });
 
@@ -588,6 +611,40 @@ describe('听、说、记', () => {
     expect(onOpenPhrases).toHaveBeenCalledTimes(1);
   });
 
+  it('常用语直接列在说组里（最多 4 条），点一条走发言；其余到常用语页', async () => {
+    const onSpeakPhrase = vi.fn();
+    const phrases = [1, 2, 3, 4, 5].map((n) => ({ id: `p${n}`, label: `短语${n}`, text: `内容${n}` }));
+    render(PanelBody, props({ onOpenPhrases: vi.fn(), onSpeakPhrase, config: { speak: { phrases } } }));
+    const group = within(screen.getByTestId('panel-speak-group'));
+    expect(group.getAllByTestId('panel-phrase')).toHaveLength(4);
+    await fireEvent.click(group.getByRole('button', { name: '发言：短语2' }));
+    expect(onSpeakPhrase).toHaveBeenCalledWith('p2');
+  });
+
+  it('已选设备掉线时另起一行说现在实际用哪台', () => {
+    render(
+      PanelBody,
+      props({
+        inputs: [{ name: 'USB Mic', uid: 'a' }],
+        outputs: [{ name: 'USB Out', uid: 'o1' }],
+        mic: 'USB Mic',
+        ttsOut: 'USB Out',
+        config: { devices: { mic_uid: 'b', tts_out_uid: 'o2' } },
+        inUseInput: '内置麦克风',
+        inUseOutput: null,
+      }),
+    );
+    expect(screen.getByTestId('panel-device-input-fallback')).toHaveTextContent('现在实际用：内置麦克风');
+    expect(screen.getByTestId('panel-device-output-fallback')).toHaveTextContent('没有可用设备');
+  });
+
+  it('「更多」里能找回跑丢的字幕窗', async () => {
+    const onFindOverlay = vi.fn();
+    render(PanelBody, props({ onFindOverlay }));
+    await fireEvent.click(screen.getByTestId('panel-find-overlay'));
+    expect(onFindOverlay).toHaveBeenCalledTimes(1);
+  });
+
   it('还没有常用语时给一行空状态：说明 + 去设置添加，不铺卡片', async () => {
     const onOpenPhrases = vi.fn();
     render(PanelBody, props({ onOpenPhrases }));
@@ -602,21 +659,35 @@ describe('听、说、记', () => {
     expect(onOpenPhrases).toHaveBeenCalledTimes(1);
   });
 
-  it('记组：记录中写「会议记录 / 正在记录」，实时纪要独立开关', async () => {
+  it('记组：记录是三选一；纪要可单独停，停记录回「不记录」', async () => {
     const onToggleRecord = vi.fn();
     const onToggleMinutes = vi.fn();
     render(PanelBody, props({ recording: true, minutesOn: true, onToggleRecord, onToggleMinutes }));
     expect(screen.getByTestId('panel-record-row')).toHaveTextContent('会议记录');
     expect(screen.getByTestId('panel-record-status')).toHaveTextContent('正在记录');
-    expect(screen.getByTestId('panel-minutes-row')).toHaveTextContent('实时纪要');
-    await fireEvent.click(screen.getByRole('switch', { name: '记录开关' }));
-    expect(onToggleRecord).toHaveBeenCalledWith(false);
-    await fireEvent.click(screen.getByRole('switch', { name: '实时纪要开关' }));
+    const group = within(screen.getByTestId('panel-record-mode'));
+    expect(group.getByTestId('segmented-minutes')).toHaveAttribute('data-state', 'on');
+    await fireEvent.click(group.getByTestId('segmented-text'));
     expect(onToggleMinutes).toHaveBeenCalledWith(false);
+    expect(onToggleRecord).not.toHaveBeenCalled();
+    await fireEvent.click(group.getByTestId('segmented-off'));
+    expect(onToggleRecord).toHaveBeenCalledWith(false);
 
     cleanup();
     render(PanelBody, props({ minutesAvailable: false }));
     expect(screen.getByTestId('panel-minutes-hint')).toHaveTextContent('需配置文字模型以生成纪要');
+    expect(within(screen.getByTestId('panel-record-mode')).getByTestId('segmented-minutes')).toBeDisabled();
+  });
+
+  it('停止记录后给回执并直达这一场；0 句没有链接', async () => {
+    const onOpenLast = vi.fn();
+    render(PanelBody, props({ stopReceipt: { record_id: 9, count: 3, duration_s: 120 }, onOpenLast }));
+    expect(screen.getByTestId('panel-record-receipt')).toHaveTextContent('记录已保存 3 句 · 2 分钟');
+    await fireEvent.click(screen.getByTestId('panel-record-open'));
+    expect(onOpenLast).toHaveBeenCalledWith(9);
+    cleanup();
+    render(PanelBody, props({ stopReceipt: { record_id: 9, count: 0, duration_s: 5 } }));
+    expect(screen.queryByTestId('panel-record-open')).toBeNull();
   });
 });
 
@@ -1192,8 +1263,7 @@ describe('听源（ADR-0023 / 票 A4）：面板与首页同一控件、同一�
     expect(controls.classList.contains('muted')).toBe(false);
     expect(controls.inert).toBe(true);
     const speakModes = within(screen.getByTestId('panel-speak-mode'));
-    expect(speakModes.queryByTestId('segmented-off')).toBeNull();
-    for (const mode of ['hold', 'auto']) {
+    for (const mode of ['off', 'hold', 'auto']) {
       expect(speakModes.getByTestId(`segmented-${mode}`)).toBeDisabled();
     }
   });
@@ -1207,8 +1277,7 @@ describe('听源（ADR-0023 / 票 A4）：面板与首页同一控件、同一�
     expect(controls.classList.contains('muted')).toBe(false);
     expect(controls.inert).toBe(true);
     const speakModes = within(screen.getByTestId('panel-speak-mode'));
-    expect(speakModes.queryByTestId('segmented-off')).toBeNull();
-    for (const mode of ['hold', 'auto']) {
+    for (const mode of ['off', 'hold', 'auto']) {
       expect(speakModes.getByTestId(`segmented-${mode}`)).toBeDisabled();
     }
     await fireEvent.click(speakModes.getByTestId('segmented-auto'));
@@ -1424,5 +1493,23 @@ describe('B3-1 回归修复', () => {
     );
     await fireEvent.click(screen.getByTestId('panel-speak-switch-system'));
     expect(onSetListenSource).toHaveBeenCalledWith('system');
+  });
+});
+
+describe('面板里结束本场的重试', () => {
+  it('回执挂着时开了新的一场：重试不停它', async () => {
+    const meetings = fakeMeetings();
+    vi.mocked(commands.meetingEnd).mockImplementation(async () => ({ status: 'ok', data: meetings.end() }));
+    vi.mocked(commands.meetingEndRetry).mockImplementation(async (id) => ({ status: 'ok', data: meetings.retry(id) }));
+    render(PanelBody, props({ speakMode: 'hold' }));
+    await fireEvent.click(screen.getByTestId('meeting-end'));
+    await fireEvent.click(screen.getByTestId('meeting-end-confirm'));
+    await waitFor(() => expect(screen.getByTestId('meeting-retry')).toBeInTheDocument());
+    meetings.startNext();
+    await fireEvent.click(screen.getByTestId('meeting-retry'));
+    await waitFor(() => expect(screen.getByTestId('meeting-receipt')).toHaveTextContent('这里不会停它们'));
+    expect(meetings.recording()).toBe(2);
+    expect(meetings.ends()).toBe(1);
+    expect(screen.queryByTestId('meeting-retry')).toBeNull();
   });
 });

@@ -2,7 +2,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup } from '@testing-library/svelte';
+import { invoke } from '@tauri-apps/api/core';
 import { copyText, saveAsFile } from './download';
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }));
 import { minutesToMarkdown, minutesToText } from './minutes';
 import { highlightParts, isFilterActive, normalizeForSearch, searchLines } from './search';
 import {
@@ -444,18 +447,12 @@ describe('export 复制与保存', () => {
     expect(await copyText('x')).toBe(false);
   });
 
-  it('saveAsFile 生成带文件名的下载链接', () => {
-    const create = vi.fn(() => 'blob:x');
-    const revoke = vi.fn();
-    Object.defineProperty(URL, 'createObjectURL', { value: create, configurable: true });
-    Object.defineProperty(URL, 'revokeObjectURL', { value: revoke, configurable: true });
-    let name = '';
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
-      name = this.download;
-    });
-    expect(saveAsFile('a.srt', 'x', 'text/plain')).toBe(true);
-    expect(name).toBe('a.srt');
-    expect(create).toHaveBeenCalled();
+  it('saveAsFile 走后端写盘：成功给路径，失败给 null', async () => {
+    vi.mocked(invoke).mockResolvedValueOnce('/Users/a/Downloads/a.srt');
+    expect(await saveAsFile('a.srt', 'x')).toBe('/Users/a/Downloads/a.srt');
+    expect(invoke).toHaveBeenLastCalledWith('export_save', { name: 'a.srt', content: 'x' });
+    vi.mocked(invoke).mockRejectedValueOnce(new Error('disk full'));
+    expect(await saveAsFile('a.srt', 'x')).toBeNull();
   });
 });
 
@@ -543,5 +540,38 @@ describe('导出的中断事实（票 72：与界面同一套 sessionFacts）', 
     expect(sessionText(s)).not.toContain('状态：');
     const doc = JSON.parse(sessionJson(s));
     expect(doc).toMatchObject({ status: 'ended', ended_reason: null, facts: [] });
+  });
+});
+
+describe('勾选范围对每种格式生效（读实际文件内容）', () => {
+  const session: HistorySessionExport = {
+    startedAt: 0,
+    endedAt: 60_000,
+    title: '周会',
+    status: 'ended',
+    summary: '总结正文ZZZ',
+    minutes: ['纪要条目YYY'],
+    lines: [{ id: 1, ts: 1_000, chain: 'listen', speaker: '甲', raw: 'raw-XXX', translated: '译文WWW' }],
+  };
+  const noTranscript = { summary: true, minutes: true, transcript: false };
+  const onlyTranscript = { summary: false, minutes: false, transcript: true };
+  const content = (kind: 'md' | 'txt' | 'json' | 'day' | 'srt', parts: typeof noTranscript) =>
+    buildHistoryExport(kind, session, [session], parts).content;
+
+  it.each(['md', 'txt', 'json', 'day'] as const)('%s：没勾逐字稿就不含原文和译文，勾掉的总结与纪要也不含', (kind) => {
+    const c = content(kind, noTranscript);
+    expect(c).not.toContain('raw-XXX');
+    expect(c).not.toContain('译文WWW');
+    expect(c).toContain('总结正文ZZZ');
+    expect(c).toContain('纪要条目YYY');
+    const t = content(kind, onlyTranscript);
+    expect(t).toContain('译文WWW');
+    expect(t).not.toContain('总结正文ZZZ');
+    expect(t).not.toContain('纪要条目YYY');
+  });
+
+  it('SRT 只有译文：没勾逐字稿不生成', () => {
+    expect(() => content('srt', noTranscript)).toThrow();
+    expect(content('srt', onlyTranscript)).toContain('译文WWW');
   });
 });

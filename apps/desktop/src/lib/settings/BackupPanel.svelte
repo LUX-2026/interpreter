@@ -56,7 +56,7 @@
     busy = true;
     try {
       const text = await onExport();
-      if (saveAsFile('ptt-settings.json', text, 'application/json')) {
+      if ((await saveAsFile('ptt-settings.json', text)) !== null) {
         notes = [t('settings.backup.export_done')];
       } else {
         error = t('settings.backup.export_failed');

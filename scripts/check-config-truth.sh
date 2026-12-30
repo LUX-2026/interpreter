@@ -526,7 +526,7 @@ def selftest():
             encoding="utf-8",
         )
         (td / "apps/desktop/src-tauri/src/lib.rs").write_text(
-            '#[cfg(test)]\nmod tests { fn t(c: &Config) { let _ = c.get_bool("run.enabled"); } }\n'
+            '#[cfg(test)]\nmod tests {\n// source=\'x\' }\nfn s(v: &\'static str) {}\nfn r() { let _ = r#"{ \'" }"#; }\nfn t(c: &Config) { let _ = c.get_bool("run.enabled"); }\n}\n'
             'fn prod(next: &Config) { let _ = next.get("scenes"); let _ = next.get_bool(RUN_ENABLED); }\n',
             encoding="utf-8",
         )
@@ -577,6 +577,18 @@ def collect_schema_paths(schema):
     return leaves, sections
 
 
+def skip_opaque(text: str, j: int) -> int:
+    """`j` 处若是行注释或原始字符串，返回其后的位置（里面的引号与花括号不参与配平）；否则原样返回。"""
+    if text.startswith("//", j):
+        eol = text.find("\n", j)
+        return len(text) if eol < 0 else eol
+    raw = re.compile(r'b?r(#*)"').match(text, j)
+    if raw and not (j > 0 and (text[j - 1].isalnum() or text[j - 1] == "_")):
+        close = text.find('"' + raw.group(1), raw.end())
+        return len(text) if close < 0 else close + 1 + len(raw.group(1))
+    return j
+
+
 def strip_cfg_test_blocks(text: str) -> str:
     """Remove only #[cfg(test)] items (brace-delimited blocks or semicolon items), keeping later code."""
     out: list[str] = []
@@ -594,6 +606,9 @@ def strip_cfg_test_blocks(text: str) -> str:
         in_str = None
         while j < n:
             c = text[j]
+            if not in_str and skip_opaque(text, j) != j:
+                j = skip_opaque(text, j)
+                continue
             if in_str:
                 if c == "\\":
                     j += 2
@@ -617,6 +632,9 @@ def strip_cfg_test_blocks(text: str) -> str:
                 depth = 0
                 while j < n:
                     ch = text[j]
+                    if not in_str and skip_opaque(text, j) != j:
+                        j = skip_opaque(text, j)
+                        continue
                     if in_str:
                         if ch == "\\":
                             j += 2

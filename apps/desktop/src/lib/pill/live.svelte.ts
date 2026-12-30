@@ -1,6 +1,7 @@
 // 状态胶囊的真实信号接线：字幕窗与主窗口首页共用（N-299：原 windows/overlay 下的重复副本已删）。
 // 字幕窗的状态胶囊 + “记录中”：把真实信号接到 `createPillStore`（07 §A0），组件只读 `state/rec/level`。
 // 信号来自 `PillApi`（生产 = bindings 的 events/commands；测试注入替身），再加 OverlayWindow 推进来的 tray_state / speak 链相位。
+import { Freshness } from '$lib/stores/freshness';
 import type { AudioLevelsData } from '$lib/bindings';
 import { commands, events } from '$lib/bindings';
 import { unwrap } from '$lib/ipc';
@@ -89,6 +90,7 @@ export class PillLive {
   level = $state<number | null>(null);
 
   private store: PillStore;
+  private recEvents = new Freshness();
   private off: (() => void) | null = null;
   private token = 0;
 
@@ -104,6 +106,11 @@ export class PillLive {
       this.state = s;
       this.announce = this.store.announce;
     });
+  }
+
+  /** 记录开关的回复是否还算数：发起之后来过 `record_changed` 就以事件为准。 */
+  recordMark(): () => boolean {
+    return this.recEvents.mark();
   }
 
   /** 推入输入（tray_state / speak 链相位 / 撤回窗口等由 OverlayWindow 汇总后调用）。 */
@@ -138,7 +145,11 @@ export class PillLive {
           a.powerEvent((d) => {
             if (d.kind === 'wake') this.store.wake();
           }),
-        () => a.recordChanged((d) => (this.rec = d.on === true)),
+        () =>
+          a.recordChanged((d) => {
+            this.recEvents.touch();
+            this.rec = d.on === true;
+          }),
       ]);
       if (token !== this.token) {
         off();
@@ -152,10 +163,11 @@ export class PillLive {
     void a
       .levelsWatch(true)
       .catch(() => {});
+    const fresh = this.recEvents.mark();
     void a
       .recordState()
       .then((r) => {
-        if (r && token === this.token) this.rec = r.on;
+        if (r && token === this.token && fresh()) this.rec = r.on;
       })
       .catch(() => {});
     return () => this.detach();

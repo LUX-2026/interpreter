@@ -4,7 +4,7 @@
 
 ## 通用规则
 - 命令：前端→Rust，返回 `Result<T, AppError>`（见 errors.md）。
-- 事件：Rust→前端，信封 `{seq:u64, chain:"speak"|"listen"|"global", gen:u32, ts:i64, type:string, data:{}}`。`seq` 全局单调递增；`gen` 为**该 chain 的**代际号（speak 与 listen 各自独立计数，`global` 事件如 perm_changed/download_progress 恒为 0 且不过滤）。speak 链每次"取消发言""会话开始/结束"加 1，listen 链每次"会话开始/结束""暂停→继续"加 1；前端按 chain 维护当前 gen，丢弃该 chain 内 `gen` 小于当前的事件（防过期异步结果），不同 chain 互不影响。
+- 事件：Rust→前端，信封 `{seq:u64, chain:"speak"|"listen"|"global", gen:u32, ts:i64, type:string, data:{}}`。`seq` 全局单调递增；`gen` 为**该 chain 的**代际号（speak 与 listen 各自独立计数，`global` 事件如 perm_changed/download_progress 恒为 0 且不过滤）。speak 链每次"取消发言""会话开始/结束"加 1，listen 链每次"会话开始/结束""暂停→继续"加 1；前端按 chain 维护当前 gen，丢弃该 chain 内 `gen` 小于当前的事件（防过期异步结果），不同 chain 互不影响。表示“某样东西现在是什么”的状态事件（相位、记录、分享、发言方式、静音、直通、纪要条数、托盘与系统快照等）在后端发出前按键比对 `seq`，比已发出的旧就丢弃，慢操作之后才发出的事件不会盖掉更新的状态；字幕、回执、错误等一次性事件照常送达。命令回复与状态事件写同一份界面状态时，发起之后来过事件，回复即作废。
 - 高频事件（level、sys_stats）前端限频渲染 ≤30fps，Rust 侧节流：level 20Hz，sys_stats 1Hz。
 - 旁听顺序与计数（T-ORD-1）：普通 `subtitle_final` 按 `utt_id` 严格递增；落盘补识别以 `subtitle_final{late:true}` 原位回填，**不走** `subtitle_patch`（见 08b）。识别进入顺序由顺序闸门决定（闸门值只取 `AsrSpill.live` 的最小 seq）；进入落盘补识别时发一次 `perf_warning{kind:"asr_backlog"}`（`value`=当时队列深度；本版无界面）。`sys_stats` 的 `asr_live_depth`/`asr_drop_total`/`draft_drop_total` 是 **e2e 断言项**（仅 `PTT_E2E=1`），不是线上指标。
 - 事实来源在 Rust；前端启动先调 `get_snapshot` 再订阅事件。

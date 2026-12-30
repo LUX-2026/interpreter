@@ -203,7 +203,7 @@
             type="button"
             class="empty-action sub"
             data-testid="subtitle-empty-action-keys"
-            onclick={() => void commands.quickOpenMain('settings/keys')}
+            onclick={() => void commands.quickOpenMain('settings?focus=set-speak-mode')}
           >{idle.sub}</button>
         {/if}
       </div>

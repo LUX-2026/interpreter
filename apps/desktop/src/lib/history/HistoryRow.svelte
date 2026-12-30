@@ -274,7 +274,7 @@
         <!-- 记录中的场次不能删（§3.3）：留同宽占位，避免其它行的勾选框左右跳动。 -->
         <span class="w-6 shrink-0" aria-hidden="true"></span>
       {:else}
-        <label class="flex shrink-0 items-center pl-1.5">
+        <label class="flex w-6 shrink-0 items-center justify-center">
           <input
             type="checkbox"
             class="h-3.5 w-3.5 accent-[var(--accent-listen)]"

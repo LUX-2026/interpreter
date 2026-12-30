@@ -165,7 +165,7 @@ impl SystemBannerProbe {
         foundations.models = !crate::ipc_models::local_models_required(&cfg)
             || !pending.iter().any(|p| p == "models");
         // 票 132 PERM-7：麦克风地基按有效发言模式门控；只听用户不因麦克风被卡在权限卡。
-        let speak_required = !matches!(cfg.speak_mode(), ptt_core::SpeakMode::Off);
+        let speak_required = cfg.mic_required();
         EntryInputs {
             // 清单损坏按“安装包损坏”处理：向导期间也要报，不能让向导拿着空清单空转。
             pack: if manifest_broken {

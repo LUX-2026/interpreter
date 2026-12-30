@@ -140,7 +140,7 @@ export class QuickController {
     }
   }
 
-  private errorText(e: unknown): string {
+  errorText(e: unknown): string {
     return e instanceof IpcError && e.dto.user_message ? e.dto.user_message : t('quick.toast.generic_fail');
   }
 }

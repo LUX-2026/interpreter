@@ -92,11 +92,33 @@ pub async fn run_translate_test_measured(
     text: &str,
     source: &'static str,
 ) -> (TranslateTestResult, Option<u32>) {
+    let probe = (Chain::Listen, Lang::new("en"), Lang::new("zh"));
+    run_translate_sample(translator, cfg, text, source, probe).await
+}
+
+/// 试说用的语言方向：我的语言 → 对方语言；对方设为自动识别时按英语试。
+pub(crate) fn trial_langs(cfg: &Config) -> (String, String) {
+    let pick = |key: &str, fallback: &str| {
+        cfg.get_str(key)
+            .filter(|v| !v.is_empty() && *v != "auto")
+            .unwrap_or(fallback)
+            .to_string()
+    };
+    (pick("lang.mine", "zh"), pick("lang.peer", "en"))
+}
+
+async fn run_translate_sample(
+    translator: &dyn Translator,
+    cfg: &Config,
+    text: &str,
+    source: &'static str,
+    (chain, src_lang, dst_lang): (Chain, Lang, Lang),
+) -> (TranslateTestResult, Option<u32>) {
     let req = TranslateRequest {
         id: UtteranceId(0),
-        chain: Chain::Listen,
-        src_lang: Lang::new("en"),
-        dst_lang: Lang::new("zh"),
+        chain,
+        src_lang,
+        dst_lang,
         text: text.to_string(),
         speaker: None,
         context: Vec::new(),
@@ -184,6 +206,87 @@ pub async fn translate_test(
         run_translate_test_measured(&*probe, &svc.config.get(), text, "wizard").await;
     record_translate_probe(&svc.translate_probe, &result, first_token_ms);
     Ok(result)
+}
+
+/// 试说一句的结果。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct TrialTranslation {
+    pub result: TranslateTestResult,
+    /// 译文语言（本机试听按它挑声音）。
+    pub lang: String,
+}
+
+/// 放弃试说（换步、关卡片）：发起时刻不晚于 `ticket` 的录音立即关麦，没开的不再开。
+#[tauri::command]
+#[specta::specta]
+pub fn trial_cancel(state: State<'_, AppState>, ticket: u64) -> Res<()> {
+    if let Some(ear) = state.services().trial_ear.get() {
+        ear.cancel(ticket);
+    }
+    Ok(())
+}
+
+/// 试说第一步：用麦克风录一小段并在本机识别成文字。不落库、不写配置、不向任何输出送声音。
+#[tauri::command]
+#[specta::specta]
+pub async fn trial_hear(state: State<'_, AppState>, ticket: u64) -> Res<String> {
+    use crate::composition::trial_ear::TrialEarError;
+    let svc = state.services();
+    let ear = svc
+        .trial_ear
+        .get()
+        .cloned()
+        .ok_or_else(|| AppErrorDto::not_ready("trial_hear"))?;
+    let devices = crate::composition::platform_events::device_config_of(&svc.config.get());
+    let heard = tauri::async_runtime::spawn_blocking(move || {
+        let device = crate::platform::audio_inventory()
+            .and_then(|inv| ptt_platform::device_events::resolve_mic(&devices, &inv));
+        ear.hear(device, ticket)
+    })
+    .await
+    .map_err(|_| AppError::internal("trial_hear_join"))?;
+    heard.map_err(|e| match e {
+        TrialEarError::Mic => AppErrorDto::rejected(
+            "trial_mic_unavailable",
+            "麦克风打不开。检查麦克风权限和输入设备后再试。",
+        ),
+        TrialEarError::NoSpeech => {
+            AppErrorDto::rejected("trial_no_speech", "没听到声音，靠近麦克风再说一次。")
+        }
+        TrialEarError::Busy => {
+            AppErrorDto::rejected("trial_busy", "上一次试说还没结束，稍等再点。")
+        }
+        TrialEarError::Cancelled => AppErrorDto::rejected("trial_cancelled", "这次试说已取消。"),
+        TrialEarError::Release => AppErrorDto::rejected(
+            "trial_mic_not_released",
+            "麦克风没能关掉，请退出应用确认麦克风指示灯熄灭。",
+        ),
+        TrialEarError::Asr => AppErrorDto::rejected(
+            "trial_asr_unavailable",
+            "语音模型还用不了，下载完成后再试。",
+        ),
+    })
+}
+
+/// 试说隔离：把一句话按「我的语言 → 对方语言」翻一次。不写配置、不落历史、
+/// 不向会议送任何声音，也不改发言方式。
+#[tauri::command]
+#[specta::specta]
+pub async fn trial_translate(state: State<'_, AppState>, text: String) -> Res<TrialTranslation> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(AppErrorDto::rejected("sample_empty", "先写一句要试的话。"));
+    }
+    if text.chars().count() > MAX_SAMPLE_CHARS {
+        return Err(AppErrorDto::rejected("sample_too_long", "试听句子太长了。"));
+    }
+    let svc = state.services();
+    let cfg = svc.config.get();
+    let (mine, peer) = trial_langs(&cfg);
+    let probe = svc.translator.probe();
+    let langs = (Chain::Speak, Lang::new(&mine), Lang::new(&peer));
+    let (result, _) = run_translate_sample(&*probe, &cfg, text, "trial", langs).await;
+    Ok(TrialTranslation { result, lang: peer })
 }
 
 /// 测试连接结果 → 能力报告数据（N-1119）：成功记首 token，失败清空（不沿用旧值）。
@@ -978,6 +1081,17 @@ mod tests {
             .build()
             .unwrap()
             .block_on(f)
+    }
+
+    #[test]
+    fn trial_langs_go_from_mine_to_peer_and_never_stay_auto() {
+        let cfg = Config::default();
+        assert_eq!(trial_langs(&cfg), ("zh".to_string(), "en".to_string()));
+        let mut v = cfg.as_value().clone();
+        v["lang"]["mine"] = serde_json::json!("en");
+        v["lang"]["peer"] = serde_json::json!("auto");
+        let cfg = Config::from_value(v).unwrap();
+        assert_eq!(trial_langs(&cfg), ("en".to_string(), "en".to_string()));
     }
 
     // ── translate_test ──

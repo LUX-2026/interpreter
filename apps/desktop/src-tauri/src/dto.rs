@@ -95,6 +95,8 @@ pub enum ImportOutcome {
         migrated_from: Option<u32>,
         secrets_ignored: bool,
         needs_key: Vec<String>,
+        /// 文件想打开、导入没有照做的开关（点分路径）。
+        held_back: Vec<String>,
     },
     Rejected {
         issues: Vec<ImportIssue>,
@@ -110,6 +112,7 @@ impl From<CoreImportOutcome> for ImportOutcome {
                 migrated_from: a.migrated_from,
                 secrets_ignored: a.secrets_ignored,
                 needs_key: a.needs_key,
+                held_back: a.held_back,
             },
             CoreImportOutcome::Rejected(r) => ImportOutcome::Rejected {
                 issues: r.issues.into_iter().map(Into::into).collect(),

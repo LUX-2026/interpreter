@@ -22,6 +22,8 @@
   import ListenGroup from './ListenGroup.svelte';
   import RecordGroup from './RecordGroup.svelte';
   import RunGroup from './RunGroup.svelte';
+  import ShareBanner from './ShareBanner.svelte';
+  import MeetingEnd from '$lib/meeting/MeetingEnd.svelte';
   import SpeakGroup from './SpeakGroup.svelte';
   import type { GlossaryLike } from './panel-model';
   import { groupMuted } from './panel-model';
@@ -52,6 +54,8 @@
     outputName,
     inputs = [],
     outputs = [],
+    inUseInput = null,
+    inUseOutput = null,
     mine = 'zh',
     peer = 'en',
     tables = [],
@@ -71,6 +75,7 @@
     phaseLine = null,
     toast = '',
     maxHeight = Number.POSITIVE_INFINITY,
+    originalOut = false,
     onToggleRun,
     onGoFix,
     onRestart = undefined,
@@ -86,6 +91,10 @@
     onConfigureLink,
     onSetSpeakMode,
     onOpenPhrases,
+    onSpeakPhrase = undefined,
+    onFindOverlay = undefined,
+    stopReceipt = null,
+    onDismissReceipt = () => {},
     onToggleRecord,
     onToggleMinutes,
     minutesAvailable = true,
@@ -139,6 +148,8 @@
     outputName: string;
     inputs?: { name: string; uid?: string }[];
     outputs?: { name: string; uid?: string }[];
+    inUseInput?: string | null;
+    inUseOutput?: string | null;
     mine?: string;
     peer?: string;
     tables?: readonly GlossaryLike[];
@@ -166,11 +177,12 @@
     toast?: string;
     /** 面板最大高度（屏幕可用高 − 48，逻辑像素）；Infinity = 不限（浏览器演示 / 测试）。 */
     maxHeight?: number;
+    originalOut?: boolean;
     onToggleRun: (enabled: boolean) => void;
     onGoFix?: () => void;
     onRestart?: () => void;
-    onSetInput: (name: string | null) => void;
-    onSetOutput: (name: string | null) => void;
+    onSetInput: (name: string | null, uid: string) => void;
+    onSetOutput: (name: string | null, uid: string) => void;
     /** 翻译字幕（`listen.enabled`）：与字幕窗顶栏第一开关同一份真值。 */
     onToggleTranslate?: (on: boolean) => void;
     /** 字幕窗可见性（`subtitle.enabled`）：只显隐窗口，不启动翻译。 */
@@ -186,6 +198,11 @@
     onSetSpeakMode: (mode: 'off' | 'hold' | 'auto') => void;
     /** 票 76：打开常用语列表（设置二级页）。 */
     onOpenPhrases?: () => void;
+    onSpeakPhrase?: (id: string) => void;
+    /** 字幕窗找不到时：复位位置并显示。 */
+    onFindOverlay?: () => void;
+    stopReceipt?: import('$lib/bindings').RecordSetResultDto | null;
+    onDismissReceipt?: () => void;
     onToggleRecord: (on: boolean) => void;
     onToggleMinutes: (on: boolean) => void;
     minutesAvailable?: boolean;
@@ -213,6 +230,11 @@
     onGrantMic?: () => void;
     onError?: (e: unknown) => void;
   } = $props();
+
+  const deviceUid = (key: 'mic_uid' | 'tts_out_uid'): string | null => {
+    const v = (config as { devices?: Record<string, unknown> } | null)?.devices?.[key];
+    return typeof v === 'string' && v !== '' ? v : null;
+  };
 
   let root = $state<HTMLElement | null>(null);
   let scrollerEl = $state<HTMLElement | null>(null);
@@ -351,10 +373,20 @@
       {permissionDenied}
       {restartPending}
       {phaseLine}
+      {originalOut}
+      speakLine={{
+        mode: t(speakMode === 'off' ? 'panel.speak.mode_off' : speakMode === 'hold' ? 'panel.speak.mode_hold' : 'panel.speak.mode_auto'),
+        key: speakMode === 'hold' ? (hotkeys.hold ?? '') : speakMode === 'auto' ? (hotkeys.toggle ?? '') : '',
+      }}
       onToggleRun={onToggleRun}
       onGoFix={onGoFix}
       {onRestart}
     />
+    <ShareBanner />
+    <div class="meeting-slot">
+      <MeetingEnd
+        active={sessionActiveNow(derived) || (derived.runEnabled && speakMode !== 'off') || (config as { lan_captions?: { enabled?: boolean } } | null)?.lan_captions?.enabled === true} onOpenRecord={onOpenLast} />
+    </div>
   </div>
 
   <!-- 滚动区：听 → 说 → 设备 → 记 → 语言 → 术语表；只在需要时出现纵向滚动条，永不横向滚动。 -->
@@ -425,6 +457,7 @@
         {vmicStatus}
         {onVmicAcknowledge}
         {onOpenPhrases}
+        {onSpeakPhrase}
         roomBlocked={listenSource !== null && speakBlockedByListenSource(listenSource.source)}
         {onGrantMic}
         onSwitchToSystem={onSetListenSource ? () => onSetListenSource('system') : undefined}
@@ -437,6 +470,9 @@
       inert={groupMuted(derived.runEnabled, 'record')}
     >
       <RecordGroup
+        {stopReceipt}
+        {onDismissReceipt}
+        onOpenRecord={onOpenLast}
         {recording}
         {minutesOn}
         {minutesAvailable}
@@ -457,8 +493,12 @@
       {outputName}
       {inputs}
       {outputs}
+      {inUseInput}
+      {inUseOutput}
       {mic}
       {ttsOut}
+      micUid={deviceUid('mic_uid')}
+      ttsOutUid={deviceUid('tts_out_uid')}
       {warnings}
       {defaultInput}
       onSetInput={onSetInput}
@@ -490,6 +530,12 @@
       />
     </div>
 
+    {#if onFindOverlay}
+      <button type="button" class="link panel-link find-overlay" data-testid="panel-find-overlay" onclick={onFindOverlay}>
+        {t('panel.find_overlay')}
+      </button>
+    {/if}
+
     <Group id="share" title={t('panel.share.title')}>
       <LanCaptionsRow />
       <LastMeetingRow {displaySeq} onOpen={onOpenLast} />
@@ -514,6 +560,13 @@
 </main>
 
 <style>
+  .meeting-slot {
+    padding: 0 12px;
+  }
+  .find-overlay {
+    align-self: flex-start;
+    margin: 4px 12px;
+  }
   .panel {
     box-sizing: border-box;
     display: flex;

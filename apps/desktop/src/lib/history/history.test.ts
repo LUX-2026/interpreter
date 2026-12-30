@@ -34,8 +34,12 @@ import {
 import HistoryPage from './HistoryPage.svelte';
 import { setReadOnlyInfo } from '$lib/read-only';
 
-const { saveAsFile } = vi.hoisted(() => ({ saveAsFile: vi.fn(() => true) }));
-vi.mock('$lib/export/download', () => ({ saveAsFile, copyText: vi.fn(async () => true) }));
+// 后端 `export_save` 返回写入的完整路径。
+const { saveAsFile, revealExport } = vi.hoisted(() => ({
+  saveAsFile: vi.fn(() => '/Users/u/Downloads/同传箱_2026-11-06_11月6日 10 02 的会议.md'),
+  revealExport: vi.fn(async () => true),
+}));
+vi.mock('$lib/export/download', () => ({ saveAsFile, revealExport, copyText: vi.fn(async () => true) }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}), emit: vi.fn() }));
 
@@ -269,7 +273,7 @@ describe('搜索（§3.5）', () => {
     await fireEvent.input(screen.getByTestId('hp-query'), { target: { value: 'revenue' } });
     await waitFor(() => expect(screen.getByTestId('hp-hit-count')).toHaveTextContent('共 2 处'));
     await waitFor(() => expect(screen.getAllByTestId('hist-row').length).toBeGreaterThan(0));
-    expect(screen.getByTestId('hp-transcript-toggle')).toHaveTextContent('收起原文');
+    expect(screen.getByTestId('hp-transcript-toggle')).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('记录中的场次已形成句子也能搜到', async () => {
@@ -285,6 +289,26 @@ describe('搜索（§3.5）', () => {
     await screen.findAllByTestId('hp-session');
     await fireEvent.input(screen.getByTestId('hp-query'), { target: { value: 'revenue' } });
     await waitFor(() => expect(screen.getByTestId('hp-hit-count')).toHaveTextContent('共 2 处'));
+  });
+});
+
+describe('搜索失败', () => {
+  it('不冒充「没有结果」；重试成功后给命中', async () => {
+    let attempts = 0;
+    const api = fakeApi([LIVE], {
+      searchHistory: vi.fn(() => {
+        attempts += 1;
+        if (attempts === 1) return Promise.reject(new Error('db locked'));
+        return ok<SearchHitDto[]>([hit(LIVE, 91, { ts: LIVE.started_at + 5000, raw: 'Revenue', translated: '收入' })]);
+      }),
+    });
+    mount({ api });
+    await screen.findAllByTestId('hp-session');
+    await fireEvent.input(screen.getByTestId('hp-query'), { target: { value: 'revenue' } });
+    await waitFor(() => expect(screen.getByTestId('hp-hits-failed')).toBeInTheDocument());
+    expect(screen.queryByTestId('hp-hits-empty')).toBeNull();
+    await fireEvent.click(screen.getByTestId('hp-search-retry'));
+    await waitFor(() => expect(screen.getByTestId('hp-hit-count')).toBeInTheDocument());
   });
 });
 
@@ -410,7 +434,7 @@ describe('清空全部记录（§3.10）', () => {
   });
 
   it('先导出再清空：每场总结并入 Markdown；无总结的场次不出现空总结段（N-1101）', async () => {
-    saveAsFile.mockImplementation(() => true);
+    saveAsFile.mockImplementation(() => '/Users/u/Downloads/x.md');
     const api = fakeApi([TODAY, YEST], {
       getSession: vi.fn((id: number) =>
         ok<SessionDetail>({
@@ -432,6 +456,29 @@ describe('清空全部记录（§3.10）', () => {
     // 只有有总结的那场出现总结段；另一场不出现空标题
     expect(content.match(/## 会后总结/g)).toHaveLength(1);
     expect(api.clearHistory).not.toHaveBeenCalled();
+  });
+
+  it('清空前备份按勾选写文件：逐字稿默认不带、勾上才带，分段纪要默认带', async () => {
+    saveAsFile.mockImplementation(() => '/Users/u/Downloads/x.md');
+    const items = [{ id: 1, topic_id: null, kind: 'decision', text: '纪要里定下周三发布', src_seg_ids: [], pinned: false, user_edited: false }];
+    const api = fakeApi([TODAY], { getMinutes: vi.fn(() => ok({ items, topics: [] } as never)) });
+    mount({ api });
+    await screen.findAllByTestId('hp-session');
+    const raw = 'Revenue is up twelve percent';
+    await fireEvent.click(screen.getByTestId('hp-clear-all'));
+    expect(screen.getByTestId('export-part-transcript')).not.toBeChecked();
+    await fireEvent.click(screen.getByTestId('hp-clear-export'));
+    await waitFor(() => expect(saveAsFile).toHaveBeenCalledTimes(1));
+    const without = (saveAsFile.mock.calls[0] as unknown as [string, string])[1];
+    expect(without).toContain('纪要里定下周三发布');
+    expect(without).not.toContain(raw);
+
+    await fireEvent.click(screen.getByTestId('export-part-transcript'));
+    await fireEvent.click(screen.getByTestId('hp-clear-export'));
+    await waitFor(() => expect(saveAsFile).toHaveBeenCalledTimes(2));
+    const withAll = (saveAsFile.mock.calls[1] as unknown as [string, string])[1];
+    expect(withAll).toContain(raw);
+    expect(withAll).toContain('纪要里定下周三发布');
   });
 
   it('确认清空后进入空库态；后端拒绝时提示并刷新计数与按钮态', async () => {
@@ -530,7 +577,7 @@ describe('占用空间与批量删除（票 78）', () => {
     expect(screen.getByTestId('hp-batch-count')).toHaveTextContent('已选 2 场');
 
     await fireEvent.click(screen.getByTestId('hp-batch-delete'));
-    expect(screen.getByTestId('hp-batch-text')).toHaveTextContent('删除 2 场？原文、译文、总结都会删掉，不能恢复。');
+    expect(screen.getByTestId('hp-batch-text')).toHaveTextContent(/删除 2 场（[\d/]+( – [\d/]+)?，共 \d+ 句）？原文、译文、总结都会删掉，不能恢复。/);
     await fireEvent.click(screen.getByTestId('hp-batch-cancel'));
     expect(api.deleteSession).not.toHaveBeenCalled();
 
@@ -568,6 +615,7 @@ describe('占用空间与批量删除（票 78）', () => {
     await fireEvent.click(screen.getByTestId('hp-batch-delete'));
     await fireEvent.click(screen.getByTestId('hp-batch-yes'));
     expect(await screen.findByTestId('hp-batch-notice')).toHaveTextContent('这场还在记录');
+    expect(screen.getByTestId('hp-batch-notice')).toHaveTextContent('已删除 1 场，1 场没删');
     expect((api.deleteSession as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0])).toEqual([2, 1]);
   });
 });
@@ -667,6 +715,11 @@ describe('空库态（§3.11）', () => {
   });
 });
 
+/** 没有整篇总结的场次默认停在逐字稿；看总结页要切过去。 */
+async function openSummaryTab() {
+  await fireEvent.click(await screen.findByTestId('hp-summary-tab'));
+}
+
 describe('会后总结（§3.6 / §3.8）', () => {
   const withSummary = (id: number) =>
     ok<SessionDetail>({
@@ -692,7 +745,7 @@ describe('会后总结（§3.6 / §3.8）', () => {
     expect(origins[1]).toHaveTextContent('说话人 1 等 2 句');
     await fireEvent.click(origins[1] as HTMLElement);
     await waitFor(() => expect(document.querySelector('[data-focus="true"]')?.id).toBe('hist-line-21'));
-    expect(screen.getByTestId('hp-transcript-toggle')).toHaveTextContent('收起原文');
+    expect(screen.getByTestId('hp-transcript-toggle')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('hp-session-summary-status')).toHaveTextContent('已生成总结');
   });
 
@@ -714,6 +767,7 @@ describe('会后总结（§3.6 / §3.8）', () => {
   it('完全没有总结：「还没有总结」+「生成总结」+ 隐私句，不是空库文案', async () => {
     mount();
     await screen.findAllByTestId('hp-session');
+    await openSummaryTab();
     expect(await screen.findByTestId('hp-summary-empty')).toHaveTextContent('还没有总结');
     expect(screen.getByTestId('hp-summary-generate')).toHaveTextContent('生成总结');
     expect(screen.getByTestId('hp-summary-privacy')).toHaveTextContent('录音和声音默认不上云，生成总结时只发文字');
@@ -723,6 +777,7 @@ describe('会后总结（§3.6 / §3.8）', () => {
   it('生成面板就地展开：告知句、占位、提交按钮；没有总结不出现「重新生成会替换」', async () => {
     mount();
     await screen.findAllByTestId('hp-session');
+    await openSummaryTab();
     await fireEvent.click(await screen.findByTestId('hp-summary-generate'));
     expect(screen.getByTestId('hp-generate-notice')).toHaveTextContent('这场文字将发给 OpenAI 兼容');
     expect(screen.getByTestId('hp-generate-prompt')).toHaveAttribute('placeholder', '想让总结侧重什么？');
@@ -797,6 +852,7 @@ describe('复制纪要（§3.6 / 票 15）', () => {
   it('只有右列在展示及时条目时给「复制纪要」；没有条目、或已有会后总结时不给', async () => {
     mount();
     await screen.findAllByTestId('hp-session');
+    await openSummaryTab();
     expect(await screen.findByTestId('hp-summary-empty')).toBeTruthy();
     expect(screen.queryByTestId('hp-summary-copy')).toBeNull();
 
@@ -938,11 +994,12 @@ describe('导出（§3.9）', () => {
     return screen.getByTestId('export-menu');
   }
 
-  it('默认层只有「这场 · Markdown · 含总结」（标「默认」）与「更多」；更多里是 TXT / SRT / 当天全部，SRT 附说明', async () => {
+  it('默认层按内容勾选导出 Markdown（逐字稿默认不勾）与「更多」；更多里是 TXT / SRT / 当天全部，SRT 附说明', async () => {
     mount({ api: fakeApi([{ ...TODAY, has_summary: true }], { getSession: vi.fn((id: number) => withSummary(id)) }) });
     await openMenu();
-    expect(screen.getByTestId('export-default')).toHaveTextContent('这场 · Markdown · 含总结');
-    expect(screen.getByTestId('export-default-badge')).toHaveTextContent('默认');
+    expect(screen.getByTestId('export-default')).toHaveTextContent('导出 Markdown');
+    await waitFor(() => expect(screen.getByTestId('export-part-summary')).toBeChecked());
+    expect(screen.getByTestId('export-part-transcript')).not.toBeChecked();
     expect(screen.getByTestId('export-more')).toHaveTextContent('更多');
     expect(screen.queryByTestId('export-txt')).toBeNull();
     expect(screen.queryByTestId('export-srt')).toBeNull();
@@ -955,7 +1012,7 @@ describe('导出（§3.9）', () => {
   });
 
   it('默认项导出 Markdown 含总结；SRT 只含译文和时间；文件名按数据.md', async () => {
-    saveAsFile.mockImplementation(() => true);
+    saveAsFile.mockImplementation(() => '/Users/u/Downloads/同传箱_2026-11-06_11月6日 10 02 的会议.md');
     mount({ api: fakeApi([{ ...TODAY, has_summary: true }], { getSession: vi.fn((id: number) => withSummary(id)) }) });
     await openMenu();
     await fireEvent.click(screen.getByTestId('export-default'));
@@ -963,10 +1020,15 @@ describe('导出（§3.9）', () => {
     const [name, content] = saveAsFile.mock.calls[0] as unknown as [string, string];
     expect(name).toBe('同传箱_2026-11-06_11月6日 10 02 的会议.md');
     expect(content).toContain('本场结论');
-    expect(content).toContain('收入增长了百分之十二');
+    expect(content).not.toContain('收入增长了百分之十二');
+    expect(await screen.findByTestId('export-saved')).toHaveTextContent('已保存到下载文件夹');
+    await fireEvent.click(screen.getByTestId('export-reveal'));
+    expect(revealExport).toHaveBeenCalledWith('/Users/u/Downloads/同传箱_2026-11-06_11月6日 10 02 的会议.md');
 
-    await fireEvent.click(screen.getByTestId('hp-export-open'));
+    // SRT 只有译文：没勾逐字稿时不可用。
     await fireEvent.click(screen.getByTestId('export-more'));
+    expect(screen.getByTestId('export-srt')).toBeDisabled();
+    await fireEvent.click(screen.getByTestId('export-part-transcript'));
     await fireEvent.click(screen.getByTestId('export-srt'));
     await waitFor(() => expect(saveAsFile).toHaveBeenCalledTimes(2));
     const [srtName, srt] = saveAsFile.mock.calls[1] as unknown as [string, string];
@@ -976,8 +1038,25 @@ describe('导出（§3.9）', () => {
     expect(srt).not.toContain('说话人');
   });
 
+  it('没勾逐字稿时，「更多」里的 TXT / JSON / 当天全部写出的文件都不含逐字稿', async () => {
+    saveAsFile.mockImplementation(() => '/Users/u/Downloads/x');
+    mount({ api: fakeApi([{ ...TODAY, has_summary: true }], { getSession: vi.fn((id: number) => withSummary(id)) }) });
+    await openMenu();
+    await waitFor(() => expect(screen.getByTestId('export-part-summary')).toBeChecked());
+    await fireEvent.click(screen.getByTestId('export-more'));
+    for (const [i, kind] of (['txt', 'json', 'day'] as const).entries()) {
+      await fireEvent.click(screen.getByTestId(`export-${kind}`));
+      await waitFor(() => expect(saveAsFile).toHaveBeenCalledTimes(i + 1));
+      const [, content] = saveAsFile.mock.calls[i] as unknown as [string, string];
+      expect(content, kind).toContain('本场结论');
+      expect(content, kind).not.toContain('收入增长了百分之十二');
+      expect(content, kind).not.toContain('Revenue is up twelve percent');
+      await waitFor(() => expect(screen.queryByTestId('export-busy')).toBeNull());
+    }
+  });
+
   it('当天全部 Markdown 合并当天各场；导出中就地显示「导出中」；失败给「没导出来，再试一次」与「重试」', async () => {
-    saveAsFile.mockImplementation(() => false);
+    saveAsFile.mockImplementation(() => null as never);
     const api = fakeApi([{ ...TODAY, has_summary: true }, YEST, SEP, AUG], { getSession: vi.fn((id: number) => withSummary(id)) });
     mount({ api });
     await openMenu();
@@ -992,13 +1071,13 @@ describe('导出（§3.9）', () => {
     expect(api.getSession).not.toHaveBeenCalledWith(1);
     expect(api.getSession).not.toHaveBeenCalledWith(40);
 
-    saveAsFile.mockImplementation(() => true);
+    saveAsFile.mockImplementation(() => '/Users/u/Downloads/x.md');
     await fireEvent.click(screen.getByTestId('export-retry'));
     await waitFor(() => expect(saveAsFile).toHaveBeenCalledTimes(2));
     expect(screen.queryByTestId('export-failed')).toBeNull();
   });
 
-  it('导出进行中就地显示「导出中」，导出完就收起（不弹窗、不弹成功提示）', async () => {
+  it('导出进行中就地显示「导出中」，导出完给保存回执（不弹窗）', async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => {
       release = r;
@@ -1436,6 +1515,7 @@ describe('同词全篇替换（ADR-0021，票 13）', () => {
       expect(within(rows[0]!).getByTestId('hist-translation')).toHaveTextContent('营收增长了百分之十二');
     });
     await fireEvent.click(screen.getByTestId('hp-export-open'));
+    await fireEvent.click(screen.getByTestId('export-part-transcript'));
     await fireEvent.click(screen.getByTestId('export-default'));
     await waitFor(() => expect(saveAsFile).toHaveBeenCalled());
     const exportCalls = saveAsFile.mock.calls as unknown as [string, string, string?][];
@@ -1521,7 +1601,7 @@ describe('历史页「纪要」入口（bl-10）', () => {
     await screen.findAllByTestId('hp-session');
     const toggle = await screen.findByTestId('hp-minutes-toggle');
     expect(toggle).toHaveTextContent('分段纪要（1）');
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
     expect(screen.queryByTestId('minutes-panel')).toBeNull();
 
     await fireEvent.click(toggle);
@@ -1529,11 +1609,10 @@ describe('历史页「纪要」入口（bl-10）', () => {
     // 总开关关着：旧纪要照常可看，条上方写说明，不出现「立即生成」。
     expect(screen.getByTestId('minutes-off-note')).toHaveTextContent('纪要总开关现在是关闭的');
     expect(screen.queryByTestId('minutes-refresh')).toBeNull();
-    // 入口与总结互不影响：总结仍在。
-    expect(screen.getByTestId('hp-summary-title')).toBeTruthy();
-
-    await fireEvent.click(screen.getByTestId('hp-minutes-toggle'));
+    // 分页：回到总结页，纪要收起、总结在。
+    await openSummaryTab();
     expect(screen.queryByTestId('minutes-panel')).toBeNull();
+    expect(screen.getByTestId('hp-timely')).toBeInTheDocument();
   });
 
   it('有会后总结时入口照样出现（不只在「没有总结」时才列及时条目）', async () => {
@@ -1551,6 +1630,7 @@ describe('历史页「纪要」入口（bl-10）', () => {
   it('没有纪要条目时不显示入口', async () => {
     mount();
     await screen.findAllByTestId('hp-session');
+    await openSummaryTab();
     await screen.findByTestId('hp-summary-empty');
     expect(screen.queryByTestId('hp-minutes-toggle')).toBeNull();
   });

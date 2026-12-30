@@ -287,7 +287,7 @@ fn quick_run_unavailable_items_always_have_a_way_out() {
         ("cmd.window.history", "history"),
         ("cmd.window.settings", "settings"),
         ("cmd.window.scenes", "settings/scenes"),
-        ("cmd.window.data", "settings/history"),
+        ("cmd.window.data", "settings?modal=privacy"),
     ] {
         let x = r.run(id);
         assert!(

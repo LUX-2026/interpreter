@@ -1,6 +1,7 @@
 <script lang="ts">
   import Settings from '@lucide/svelte/icons/settings';
   import X from '@lucide/svelte/icons/x';
+  import ShareMark from './ShareMark.svelte';
   import IconButton from '$lib/components/hud/IconButton.svelte';
   import HudTooltip from '$lib/components/hud/Tooltip.svelte';
   import { t } from '$lib/i18n';
@@ -20,6 +21,7 @@
     copied = false,
     fontSize = 18,
     hotkeys,
+    sharing = false,
     oncopy,
     onsettings,
     onhide,
@@ -33,6 +35,7 @@
     /** 条文字号（px，`subtitle.bar.font`）。 */
     fontSize?: number;
     hotkeys: Record<string, string>;
+    sharing?: boolean;
     oncopy: () => void;
     onsettings: () => void;
     onhide: () => void;
@@ -67,6 +70,7 @@
     </button>
   {/snippet}
   <HudTooltip content={t('overlay.copy_latest')} trigger={copyEl} />
+  {#if sharing}<ShareMark />{/if}
   <IconButton icon={Settings} label={t('hud.bar.settings')} data-testid="top-bar-settings" onclick={onsettings} />
   <IconButton icon={X} label={withKey('hud.hide', hotkeys.toggle_overlay)} data-testid="overlay-hide" onclick={onhide} />
 </div>

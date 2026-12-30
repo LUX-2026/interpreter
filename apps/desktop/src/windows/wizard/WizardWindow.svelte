@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getPath } from '$lib/settings/logic';
   // 首次引导（票 35）：4 步（欢迎 → 权限 → 语言对 → 翻译服务），完成页不占步骤编号。
   // 状态与外部能力全部经 `WizardServices`；纯判定在 `$lib/wizard/flow`；各步细节在 `steps/*.svelte`。
   import { onDestroy, onMount, tick } from 'svelte';
@@ -22,7 +23,7 @@
   import { trapFocus } from '$lib/wizard/focusTrap';
   import { parseWizardRoute } from '$lib/wizard/route';
   import { notReadyServices } from '$lib/wizard/services';
-  import type { DriverStatus, PermEntry, PermKind, PermState, PackStatus, WizardServices, VmicStatusView } from '$lib/wizard/types';
+  import type { DriverStatus, PermEntry, PermKind, PermState, PackStatus, WizardServices, VmicStatusView, WizardTask } from '$lib/wizard/types';
   import { driverInstallErrorInfo, INITIAL_VMIC_OP, isVmicOpBusy, type VmicOpState } from '$lib/wizard/vmicInstall';
   import type { VmicState } from '$lib/vmic/logic';
   import WelcomeStep from './steps/WelcomeStep.svelte';
@@ -61,6 +62,60 @@
   let translateStepRef = $state<{ cancelPendingKey: () => void; commit: () => Promise<boolean> } | undefined>(undefined);
   let languageStepRef = $state<{ commit: () => Promise<boolean> } | undefined>(undefined);
 
+  const task = $derived.by(() => {
+    const v = config ? getPath(config, 'onboarding.task') : undefined;
+    return v === 'listen' || v === 'speak' || v === 'both' ? v : undefined;
+  });
+  // 「开始」要等任务写下、读回来确认、再按它读过权限才放行。
+  // 三代计数：`taskGen` 是用户最后一次选择，`savedGen` 是已读回确认的那次，`permsGen` 是权限清单所属的那次。
+  let requestedTask = $state<WizardTask | undefined>();
+  let taskGen = $state(0);
+  let settledGen = $state(0);
+  let savedGen = $state(0);
+  let permsGen = $state<number | null>(null);
+  let permSeq = 0;
+  let taskWrites: Promise<unknown> = Promise.resolve();
+  const shownTask = $derived(requestedTask ?? task);
+  const taskBusy = $derived(settledGen !== taskGen);
+  const permsCurrent = $derived(savedGen === taskGen && permsGen === taskGen);
+  async function chooseTask(next: WizardTask): Promise<void> {
+    requestedTask = next;
+    taskGen += 1;
+    const mine = taskGen;
+    permsGen = null;
+    await tryNotice(async () => {
+      // 写入排队：后选的一定后写。
+      const write = taskWrites.then(() => services.setTask?.(next));
+      taskWrites = write.catch(() => {});
+      await write;
+      const saved = await refreshConfig(false);
+      if (mine !== taskGen) return;
+      if (services.loadConfig) {
+        if (!saved) return;
+        if (getPath(saved, 'onboarding.task') !== next) {
+          notice = t('wizard.task.unsaved');
+          return;
+        }
+      }
+      savedGen = mine;
+      await refreshPerms();
+    });
+    if (mine === taskGen) settledGen = mine;
+  }
+  async function retryTask(): Promise<void> {
+    if (savedGen !== taskGen && requestedTask) await chooseTask(requestedTask);
+    else await refreshPerms();
+  }
+
+  /** 完成页：选了发言但发言还关着时，由用户点一下开启按住说话。 */
+  async function enableSpeak(): Promise<void> {
+    await tryNotice(async () => {
+      await services.enableHoldSpeak?.();
+      await refreshConfig(false);
+      await refreshPerms();
+    });
+  }
+
   const vmicState = $derived(vmicStatus ? (vmicStatus.state as VmicState) : null);
   const modelSummary = $derived(deriveModelSummary(mctl, packStatus, modelLater, t('wizard.model.failed_item_fallback')));
   const localKind = $derived<'ollama' | 'lmstudio'>(tr.localProvider === 'lmstudio' ? 'lmstudio' : 'ollama');
@@ -82,7 +137,8 @@
   const view = $derived(completionBundle.view);
 
   const canNext = $derived(
-    step === 2 ? perms.length > 0 && perms.every((p) => !p.required || p.satisfied)
+    step === 1 ? shownTask !== undefined && !taskBusy && permsCurrent
+      : step === 2 ? perms.length > 0 && perms.every((p) => !p.required || p.satisfied)
       : step === 4 ? translateReady(tr.choice, tr.keyVerified === true, tr.sysmtState === 'installed', realtimeUsable)
       : true,
   );
@@ -102,10 +158,14 @@
     }
   }
 
+  let configSeq = 0;
   async function refreshConfig(applyForm = false): Promise<ConfigView | null> {
     if (!services.loadConfig) return null;
+    const seq = ++configSeq;
     try {
       const cfg = await services.loadConfig();
+      // 更晚发出的读取已经套用过：这份只还给发起方，不覆盖界面。
+      if (seq !== configSeq) return cfg;
       config = cfg;
       if (!cfg) return null;
       const parsed = parseLangFromConfig(cfg, { originalDone, reviewMode, langUserTouched: lang.userTouched });
@@ -139,7 +199,22 @@
     return tryNotice(() => services.saveProgress(persistedNow(done, flowFinished, atStep, guided)));
   }
   async function refreshPerms() {
-    try { perms = await services.getPerms(); } catch (e) { notice = friendlyMessage(e); } finally { permsLoading = false; }
+    const seq = ++permSeq;
+    // 发起时已确认保存的那次选择；写入途中的读取不算数。
+    const gen = savedGen;
+    try {
+      const next = await services.getPerms();
+      // 更晚发出的读取已经在路上或已经回来：这份作废。
+      if (seq !== permSeq) return;
+      perms = next;
+      permsGen = gen;
+    } catch (e) {
+      if (seq !== permSeq) return;
+      permsGen = null;
+      notice = friendlyMessage(e);
+    } finally {
+      permsLoading = false;
+    }
   }
   async function authorize(kind: PermKind) {
     const before = perms.find((p) => p.kind === kind)?.state ?? 'not_determined';
@@ -347,6 +422,7 @@
 
   function goStep(n: WizardStepNo) {
     if (step === 4 && n !== 4) { savedVerifySeq++; translateStepRef?.cancelPendingKey(); }
+    nav += 1;
     onCompletion = false;
     step = n;
     if (n > maxReached) maxReached = n;
@@ -367,20 +443,37 @@
   }
   async function enterCompletion() {
     if (onCompletion) return;
+    const at = nav;
     if (tr.choice === 'local') await probeLocalNow();
     await refreshConfig(false);
-    if (!(await persistCompletion(true))) return;
+    if (at !== nav || !(await persistCompletion(true)) || at !== nav) return;
+    nav += 1;
     onCompletion = true;
     notice = null;
     focusTitle();
   }
 
+  // 导航编号：每换一步（含上一步、路由跳转、进完成页）加一。等保存的「下一步」回来时
+  // 号变了就放弃，后点的操作说了算。同一步上保存未回时的重复点击丢弃。
+  let nav = 0;
+  let advancingFrom: number | null = null;
   async function next() {
-    if (!canNext) return;
+    if (!canNext || advancingFrom === nav) return;
+    const at = nav;
+    advancingFrom = at;
+    try {
+      await advance(at);
+    } finally {
+      if (advancingFrom === at) advancingFrom = null;
+    }
+  }
+  async function advance(at: number) {
     if (step === 3 && !(await (languageStepRef?.commit() ?? Promise.resolve(true)))) return;
+    if (at !== nav) return;
     if (step === 4) {
       savedVerifySeq++;
       if (!(await (translateStepRef?.commit() ?? Promise.resolve(true)))) return;
+      if (at !== nav) return;
       if (!doneSteps.includes('ai')) doneSteps = [...doneSteps, 'ai'];
     }
     if (step === 2 && !doneSteps.includes('perms')) doneSteps = [...doneSteps, 'perms'];
@@ -403,8 +496,16 @@
     closing = true;
     if (!(await tryNotice(() => services.closeWindow()))) closing = false;
   }
+  // 关闭意图的代号：变了之后，已经在路上的试说结果一律作废。
+  let trialEpoch = $state(0);
+  function dismissTrial(): void {
+    trialEpoch += 1;
+    void services.cancelTrial?.().catch(() => {});
+  }
   async function requestClose(opts: { save: boolean }) {
     if (closing) return;
+    // 要走了就别再收音：首次关闭只弹提示、窗口还在，试说录音也要现在停。
+    dismissTrial();
     if (showCloseHint) return acknowledgeCloseHint();
     if (closeHintSeen === false) {
       showCloseHint = true;
@@ -431,7 +532,10 @@
     const row = document.querySelector<HTMLElement>(`[data-wizard-gap="${first}"]`);
     row?.scrollIntoView?.({ block: 'nearest' }); row?.focus();
   }
-  const finish = async () => { if (await persistCompletion(true, true)) await performClose(); };
+  const finish = async () => {
+    dismissTrial();
+    if (await persistCompletion(true, true)) await performClose();
+  };
 
   let unsubOpen: (() => void) | undefined;
   let unsubPerm: (() => void) | undefined;
@@ -559,11 +663,11 @@
       {#key stepKey}
         <div class="step-panel {!onCompletion && step === 1 ? 'my-auto' : ''}" data-testid="wizard-step-panel">
           {#if onCompletion}
-            <DoneStep {services} {mctl} {view} {vmicOp} {vmicInstallerOpened} onNotice={(m) => (notice = m)} onAuthorize={authorize} onProbeLocal={probeLocalNow} onModelsRun={modelsRun} onInstallVmic={installVmic} onRepairVmic={repairVmic} onFallbackInstallVmic={fallbackInstallVmic} onLoopbackVmic={loopbackVmic} onRefreshVmic={recheckVmic} onRefreshPerms={refreshPerms} onRestartApp={restartApp} />
+            <DoneStep {trialEpoch} {services} {mctl} {view} {vmicOp} {vmicInstallerOpened} onNotice={(m) => (notice = m)} onAuthorize={authorize} onProbeLocal={probeLocalNow} onModelsRun={modelsRun} onInstallVmic={installVmic} onRepairVmic={repairVmic} onFallbackInstallVmic={fallbackInstallVmic} onLoopbackVmic={loopbackVmic} onRefreshVmic={recheckVmic} onRestartApp={restartApp} onEnableSpeak={enableSpeak} />
           {:else if step === 1}
-            <WelcomeStep />
+            <WelcomeStep task={shownTask} onTask={(v) => void chooseTask(v)} />
           {:else if step === 2}
-            <AuthorizeStep {services} {modelsSupply} {mctl} {perms} {permsLoading} {sysAudioRestart} bind:vmicStatus {vmicInstallerOpened} {vmicOp} modelBlockKind={modelSummary.modelBlockKind} modelFailures={modelSummary.modelFailures} modelPausedBytes={modelSummary.modelPausedBytes} plan={packStatus?.plan ?? 'recommended'} onModelLater={(v) => (modelLater = v)} bind:laterSteps onNotice={(m) => (notice = m)} onRefreshPerms={refreshPerms} onRefreshVmic={recheckVmic} onRefreshPack={refreshPack} onAuthorize={authorize} onInstallVmic={installVmic} onRepairVmic={repairVmic} onFallbackInstallVmic={fallbackInstallVmic} onLoopbackVmic={loopbackVmic} onRestartApp={restartApp} onSaveProgress={() => save(false)} onModelsRun={modelsRun} />
+            <AuthorizeStep {services} {modelsSupply} {mctl} {perms} {permsLoading} {sysAudioRestart} bind:vmicStatus vmicHidden={task === 'listen'} {vmicInstallerOpened} {vmicOp} modelBlockKind={modelSummary.modelBlockKind} modelFailures={modelSummary.modelFailures} modelPausedBytes={modelSummary.modelPausedBytes} plan={packStatus?.plan ?? 'recommended'} onModelLater={(v) => (modelLater = v)} bind:laterSteps onNotice={(m) => (notice = m)} onRefreshPerms={refreshPerms} onRefreshVmic={recheckVmic} onRefreshPack={refreshPack} onAuthorize={authorize} onInstallVmic={installVmic} onRepairVmic={repairVmic} onFallbackInstallVmic={fallbackInstallVmic} onLoopbackVmic={loopbackVmic} onRestartApp={restartApp} onSaveProgress={() => save(false)} onModelsRun={modelsRun} />
           {:else if step === 4}
             <TranslateStep bind:this={translateStepRef} {services} {config} bind:tr bind:rt {realtimeView} onNotice={(m) => (notice = m)} onRefreshConfig={refreshConfig} onProbeLocal={probeLocalNow} onLoadSystemMt={loadSystemMt} onLoadRealtime={loadRealtime} onVerifySaved={verifySaved} />
           {:else}
@@ -591,6 +695,9 @@
       {:else}
         {#if step > 1}<Button variant="ghost" onclick={back} data-testid="wizard-back">{t('common.prev')}</Button>{/if}
         {#if step === 4}<Button variant="ghost" onclick={() => void skipTranslate()} data-testid="wizard-tr-later">{t('wizard.tr.later')}</Button>{/if}
+        {#if step === 1 && shownTask !== undefined && !taskBusy && !permsCurrent && !permsLoading}
+          <Button variant="secondary" onclick={() => void retryTask()} data-testid="wizard-perms-retry">{t('wizard.perms.retry')}</Button>
+        {/if}
         <Button class={step === 1 ? '' : 'ml-auto'} full={step === 1} variant="primary" disabled={!canNext} onclick={() => void next()} data-testid="wizard-next">{t(step === 1 ? 'wizard.welcome.start' : 'common.next')}</Button>
       {/if}
     </footer>

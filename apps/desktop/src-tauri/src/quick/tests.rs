@@ -155,7 +155,7 @@ fn quick_toast_for_fills_key_placeholder_and_maps_muted_busy_event() {
     for (reason, needle) in [
         (BusyReason::RoomMic, "同室收音中"),
         (BusyReason::RoomMicUnset, "还没选房间麦克风"),
-        (BusyReason::CloudConsent, "确认告知"),
+        (BusyReason::CloudConsent, "确认启用"),
         (BusyReason::CloudDegraded, "重试云端"),
     ] {
         let ev = map_ui_event(Chain::Speak, &UiEvent::HotkeyBusy { reason }, env).unwrap();

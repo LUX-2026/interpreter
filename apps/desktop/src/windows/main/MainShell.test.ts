@@ -161,7 +161,7 @@ describe('左栏骨架（D1）', () => {
 });
 
 describe('旧页回退（F-09：不被占位顶掉）', () => {
-  it('#/settings 是单页五组；旧标签深链归一到对应弹窗（票 16）', async () => {
+  it('#/settings 是单页任务分组；旧标签深链归一到对应弹窗（票 16）', async () => {
     await mount();
     location.hash = '#/settings';
     window.dispatchEvent(new HashChangeEvent('hashchange'));
@@ -169,8 +169,8 @@ describe('旧页回退（F-09：不被占位顶掉）', () => {
     expect(screen.getByTestId('settings-group-devices')).toBeTruthy();
     expect(screen.getByTestId('settings-group-language')).toBeTruthy();
     expect(screen.getByTestId('settings-group-speak')).toBeTruthy();
-    expect(screen.getByTestId('settings-group-tools')).toBeTruthy();
-    expect(screen.getByTestId('settings-group-about')).toBeTruthy();
+    expect(screen.getByTestId('settings-group-data')).toBeTruthy();
+    expect(screen.getByTestId('settings-group-help')).toBeTruthy();
     expect(screen.queryByTestId('simple-settings')).toBeNull();
     expect(screen.queryByTestId('simple-adv-btn')).toBeNull();
     expect(location.hash).toBe('#/settings');
@@ -189,6 +189,16 @@ describe('旧页回退（F-09：不被占位顶掉）', () => {
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     await waitFor(() => expect(location.hash).toBe('#/home'));
     expect(screen.getByTestId('home-page')).toBeTruthy();
+  });
+
+  it('旧深链 #/settings/advanced/memory 打开「纪要与记录」分组', async () => {
+    await mount();
+    location.hash = '#/settings/advanced/memory';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await waitFor(() => expect(page()).toBe('settings?section=minutes'));
+    const group = (await screen.findByTestId('settings-group-minutes')) as HTMLDetailsElement;
+    await waitFor(() => expect(group.open).toBe(true));
+    expect(screen.getByTestId('set-adv-memory-minutes-interval')).toBeTruthy();
   });
 
   it('D3：深链 #/settings?section=link-cloud 直接打开云端音到音弹框（不再打开高级设置弹窗）', async () => {

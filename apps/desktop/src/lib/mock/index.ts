@@ -259,6 +259,21 @@ export function installMock(): void {
   if (location.pathname.includes('/windows/main/') && new URLSearchParams(location.search).get('vmicblock') === '1') {
     setTimeout(() => document.querySelector<HTMLElement>('[data-testid="segmented-auto"]')?.click(), 1500);
   }
+  // 几何断言：`?confirm=1` 让字幕窗出现待确认的发言面板（订阅完成后补发一条）。
+  if (location.pathname.includes('/overlay/') && new URLSearchParams(location.search).get('confirm') === '1') {
+    setTimeout(
+      () =>
+        emit('confirm_request', 'speak', {
+          utt_id: 901,
+          raw: '请把发布日期挪到十五号',
+          translated: 'Please move the launch to the 15th',
+          dir: 'mine_to_peer',
+          forced: 'number',
+          highlights: ['15'],
+        }),
+      900,
+    );
+  }
   document.documentElement.dataset.mock = sc;
   // 票 13 截图：闲置 1.5s 会把顶栏四开关整条淡出；截屏前补一次指针移动，让基线图停在完全可见态，
   // 不把 160ms 的淡出过渡拍成半透明残影（只影响演示模式）。

@@ -7,7 +7,7 @@
 
 use ptt_core::{Action, Chain, Config, UiEvent};
 
-pub use ptt_runtime::pipeline::PipelineHandle;
+pub use ptt_runtime::pipeline::{CaptureStatus, PipelineHandle};
 
 /// 串行分发队列：状态机每一步产出的链路调用（配置快照、UI 事件、动作、会话起止）必须按**状态机步进的顺序**
 /// 交给链路，而不是按各线程抢到 CPU 的顺序（热键线程、命令线程、actor 回灌线程会并发调用 `AppState`）。
@@ -135,6 +135,13 @@ impl PipelineHandle for FanOutPipeline {
     fn live_started(&self) {
         self.handles.iter().for_each(|h| h.live_started());
     }
+    fn capture_status(&self) -> CaptureStatus {
+        self.handles
+            .iter()
+            .map(|h| h.capture_status())
+            .max()
+            .unwrap_or_default()
+    }
     fn activity_changed(&self, active: bool) {
         self.handles.iter().for_each(|h| h.activity_changed(active));
     }
@@ -169,6 +176,8 @@ pub mod testing {
     #[derive(Debug, Default)]
     pub struct RecordingPipeline {
         pub calls: Mutex<Vec<Call>>,
+        /// 模拟“采集还没停完”。
+        pub capture_busy: std::sync::atomic::AtomicBool,
     }
 
     impl RecordingPipeline {
@@ -183,6 +192,13 @@ pub mod testing {
     }
 
     impl PipelineHandle for RecordingPipeline {
+        fn capture_status(&self) -> CaptureStatus {
+            if self.capture_busy.load(std::sync::atomic::Ordering::SeqCst) {
+                CaptureStatus::Busy
+            } else {
+                CaptureStatus::Idle
+            }
+        }
         fn run_actions(&self, chain: Chain, actions: &[Action]) {
             self.push(Call::Actions(chain, actions.to_vec()));
         }

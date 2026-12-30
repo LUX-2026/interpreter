@@ -312,13 +312,13 @@ describe('完成页缺口动作是描边次级按钮（票 22）', () => {
 });
 
 describe('完成页试一试（票 22 / 票 31 P2-4）', () => {
-  it('可用：说明去主窗口「说」里试，动作「打开主窗口试一试」走主窗口', async () => {
+  it('可用：就地给试译卡，动作「打开主窗口」走主窗口', async () => {
     const onOpenMain = vi.fn();
     render(StepFinish, { view: { ...base, trial: 'ready' }, ...actions, onOpenMain });
-    expect(screen.getByTestId('wizard-try-hint')).toHaveTextContent('点按钮会切到「按住说话」并打开主窗口');
-    expect(screen.getByTestId('wizard-try-hint')).toHaveTextContent('按住提示的按键说一句试试');
+    expect(screen.getByTestId('wizard-try-hint')).toHaveTextContent('不会送进会议');
+    expect(screen.getByTestId('trial-card')).toBeInTheDocument();
     const action = screen.getByTestId('wizard-try-action');
-    expect(action).toHaveTextContent('打开主窗口试一试');
+    expect(action).toHaveTextContent('打开主窗口');
     expect(action).toHaveAttribute('data-variant', 'secondary');
     await fireEvent.click(action);
     expect(onOpenMain).toHaveBeenCalledTimes(1);
@@ -348,5 +348,18 @@ describe('完成页试一试（票 22 / 票 31 P2-4）', () => {
     expect(screen.getByTestId('wizard-try')).toBeInTheDocument();
     await fireEvent.click(screen.getByTestId('wizard-try-action'));
     expect(onOpenMain).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('选了发言但发言还关着', () => {
+  it('写明现在是关的，点一下开启按住说话；开着时不出现', async () => {
+    const onEnableSpeak = vi.fn();
+    const { rerender } = render(StepFinish, { view: { ...base, speakOff: true }, ...actions, onEnableSpeak });
+    const row = screen.getByTestId('wizard-speak-off');
+    expect(row).toHaveTextContent('发言现在是关的');
+    await fireEvent.click(screen.getByTestId('wizard-speak-enable'));
+    expect(onEnableSpeak).toHaveBeenCalledTimes(1);
+    await rerender({ view: { ...base, speakOff: false }, ...actions, onEnableSpeak });
+    expect(screen.queryByTestId('wizard-speak-off')).toBeNull();
   });
 });

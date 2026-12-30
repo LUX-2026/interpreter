@@ -8,7 +8,9 @@ type Rgb = readonly [number, number, number];
 export const BG_RGB: Rgb = HUD_BG_RGB;
 export const TRANS_RGB: Rgb = [0xf2, 0xf7, 0xf6];
 export const RAW_RGB: Rgb = [0xdc, 0xe2, 0xe0];
-/** 旧句渐淡的透明度下限：取值保证原文在“最亮背景 + 默认不透明度”下仍 ≥4.5:1（见测试）。 */
+/** 译文色，与 `--hud-tr` 同值（见测试）。 */
+export const TR_RGB: Rgb = [0x3e, 0xcf, 0xb2];
+/** 旧句渐淡的透明度下限；实际值由 [`oldRowAlpha`] 按行内最暗的文字抬高。 */
 export const OLD_ROW_ALPHA = 0.75;
 /** 系统“增强对比度”时底色不透明度。 */
 export const HIGH_CONTRAST_OPACITY = 0.95;
@@ -49,10 +51,13 @@ export function worstCaseContrast(fg: Rgb, bgOpacity: number, fgAlpha = 1): numb
   );
 }
 
-/** 旧句渐淡的实际透明度：默认 OLD_ROW_ALPHA；底色不透明度偏低时抬高，保证原文最坏情形仍 ≥4.5:1。 */
+/**
+ * 旧句渐淡的实际透明度：抬到原文和译文在最坏情形下都 ≥4.5:1。
+ * 底色调得太透时译文即使不渐淡也到不了（0.7 时白底约 3.6:1），此时返回 1。
+ */
 export function oldRowAlpha(opacity: number): number {
   const o = Math.min(1, Math.max(0.7, Number.isFinite(opacity) ? opacity : 0.82));
-  const ok = (a: number) => worstCaseContrast(RAW_RGB, o, a) >= 4.5;
+  const ok = (a: number) => [RAW_RGB, TR_RGB].every((fg) => worstCaseContrast(fg, o, a) >= 4.5);
   if (ok(OLD_ROW_ALPHA)) return OLD_ROW_ALPHA;
   let lo = OLD_ROW_ALPHA;
   let hi = 1;

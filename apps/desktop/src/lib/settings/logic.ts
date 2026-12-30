@@ -135,6 +135,7 @@ export function importNotes(o: Extract<ImportOutcome, { kind: 'applied' }>): str
   if (o.needs_key.length > 0) {
     notes.push(tf('settings.backup.import_needs_key', { names: o.needs_key.join('、') }));
   }
+  if ((o.held_back?.length ?? 0) > 0) notes.push(t('settings.backup.import_held_back'));
   return notes;
 }
 

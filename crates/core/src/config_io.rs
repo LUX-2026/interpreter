@@ -39,6 +39,8 @@ pub struct ImportApplied {
     pub secrets_ignored: bool,
     /// 导入后仍缺 Key 的云后端名（需用户重新填写）。
     pub needs_key: Vec<String>,
+    /// 文件想打开、导入没有照做的开关（点分路径）：分享、云端告知同意、「绝不用云兜底」的放宽。
+    pub held_back: Vec<String>,
 }
 
 /// 导入失败：当前配置未动。
@@ -219,12 +221,18 @@ pub fn config_import(current: &Config, text: &str) -> ImportOutcome {
             // 必须在默认值补齐之后再沿用 Key/base_url：文件缺 llm.backends 或缺某个后端时，
             // 补齐出的空 Key 不能覆盖当前 Key（spec/ipc.md：导入既不带入也不清除密钥）。
             let config = carry_over_keys(current, config);
+            let (config, held_back) = never_escalate(current, config);
+            // 本场临时覆盖不随文件搬运。
+            let mut v = config.as_value().clone();
+            crate::preset::set_path(&mut v, crate::cfg_keys::SPEAK_CONFIRM_MEETING, Value::Null);
+            let config = Config::from_value(v).unwrap_or(config);
             let needs_key = backends_missing_key(&config);
             ImportOutcome::Applied(ImportApplied {
                 config,
                 migrated_from,
                 secrets_ignored,
                 needs_key,
+                held_back,
             })
         }
         Err(issues) => {
@@ -234,6 +242,45 @@ pub fn config_import(current: &Config, text: &str) -> ImportOutcome {
                 truncated,
             })
         }
+    }
+}
+
+/// 会让内容离开本机的开关，导入只能收紧、不能放开：`(路径, 放开方向的取值)`。
+/// 当前配置不是该取值时，文件里的该取值被还原为当前值。
+const ESCALATIONS: &[(&str, bool)] = &[
+    ("lan_captions.enabled", true),
+    ("link.cloud.consent.gemini", true),
+    ("link.cloud.consent.doubao", true),
+    ("llm.never_cloud_fallback", false),
+];
+
+/// 返回 `(收紧后的配置, 被还原的路径)`。分享与告知同意是这台机器上用户的当场决定，
+/// 不能由一个文件替用户做出；缩短历史保留期会删记录，也一样。
+fn never_escalate(current: &Config, imported: Config) -> (Config, Vec<String>) {
+    let mut value = imported.as_value().clone();
+    let mut held_back = Vec::new();
+    for &(path, loose) in ESCALATIONS {
+        if imported.get_bool(path) == Some(loose) && current.get_bool(path) != Some(loose) {
+            crate::preset::set_path(&mut value, path, Value::Bool(!loose));
+            held_back.push(path.to_string());
+        }
+    }
+    // 保留期变短会让下次清理删掉旧记录：同样不由文件决定。
+    let days = |c: &Config| c.get_i64(crate::cfg_keys::PRIVACY_RETENTION_DAYS);
+    if let Some(new) = days(&imported) {
+        if days(current).is_none_or(|old| new < old) {
+            let kept = days(current).map_or(Value::Null, Value::from);
+            crate::preset::set_path(&mut value, crate::cfg_keys::PRIVACY_RETENTION_DAYS, kept);
+            held_back.push(crate::cfg_keys::PRIVACY_RETENTION_DAYS.to_string());
+        }
+    }
+    if held_back.is_empty() {
+        return (imported, held_back);
+    }
+    match Config::from_value(value) {
+        Ok(cfg) => (cfg, held_back),
+        // 只改了已通过校验的键，走不到这里；真走到了就保持当前配置，绝不放行导入值。
+        Err(_) => (current.clone(), held_back),
     }
 }
 
@@ -420,6 +467,82 @@ mod tests {
             ImportOutcome::Applied(a) => a,
             ImportOutcome::Rejected(r) => panic!("应成功：{r:?}"),
         }
+    }
+
+    #[test]
+    fn config_import_never_turns_on_sharing_consent_or_cloud_fallback() {
+        let mut v = Config::default().as_value().clone();
+        v["lan_captions"]["enabled"] = json!(true);
+        v["link"]["cloud"]["consent"]["gemini"] = json!(true);
+        v["link"]["cloud"]["consent"]["doubao"] = json!(true);
+        v["llm"]["never_cloud_fallback"] = json!(false);
+        let mut cur = Config::default().as_value().clone();
+        cur["llm"]["never_cloud_fallback"] = json!(true);
+        let cur = Config::from_value(cur).unwrap();
+        let a = applied(config_import(&cur, &v.to_string()));
+        assert_eq!(a.config.get_bool("lan_captions.enabled"), Some(false));
+        assert_eq!(a.config.get_bool("link.cloud.consent.gemini"), Some(false));
+        assert_eq!(a.config.get_bool("link.cloud.consent.doubao"), Some(false));
+        assert_eq!(a.config.get_bool("llm.never_cloud_fallback"), Some(true));
+        assert_eq!(
+            a.held_back,
+            vec![
+                "lan_captions.enabled",
+                "link.cloud.consent.gemini",
+                "link.cloud.consent.doubao",
+                "llm.never_cloud_fallback",
+            ]
+        );
+    }
+
+    #[test]
+    fn config_import_never_shortens_history_retention() {
+        let file = |days: Value| {
+            let mut v = Config::default().as_value().clone();
+            v["privacy"]["retention_days"] = days;
+            v.to_string()
+        };
+        let keep = |days: Value| {
+            let mut v = Config::default().as_value().clone();
+            v["privacy"]["retention_days"] = days;
+            Config::from_value(v).unwrap()
+        };
+        // 当前永久保留：文件里的 7 天不照做。
+        let a = applied(config_import(&keep(Value::Null), &file(json!(7))));
+        assert_eq!(a.config.get_i64("privacy.retention_days"), None);
+        assert_eq!(a.held_back, vec!["privacy.retention_days"]);
+        // 当前 90 天：更短的不照做，更长与永久照做。
+        let a = applied(config_import(&keep(json!(90)), &file(json!(30))));
+        assert_eq!(a.config.get_i64("privacy.retention_days"), Some(90));
+        assert_eq!(a.held_back, vec!["privacy.retention_days"]);
+        let a = applied(config_import(&keep(json!(90)), &file(json!(365))));
+        assert_eq!(a.config.get_i64("privacy.retention_days"), Some(365));
+        assert!(a.held_back.is_empty());
+        let a = applied(config_import(&keep(json!(90)), &file(Value::Null)));
+        assert_eq!(a.config.get_i64("privacy.retention_days"), None);
+        assert!(a.held_back.is_empty());
+    }
+
+    #[test]
+    fn config_import_may_still_turn_sharing_and_consent_off() {
+        let mut cur = Config::default().as_value().clone();
+        cur["lan_captions"]["enabled"] = json!(true);
+        cur["link"]["cloud"]["consent"]["gemini"] = json!(true);
+        let cur = Config::from_value(cur).unwrap();
+        let a = applied(config_import(&cur, &config_export(&Config::default())));
+        assert_eq!(a.config.get_bool("lan_captions.enabled"), Some(false));
+        assert_eq!(a.config.get_bool("link.cloud.consent.gemini"), Some(false));
+        assert!(a.held_back.is_empty());
+    }
+
+    #[test]
+    fn config_import_keeps_consent_already_given_on_this_machine() {
+        let mut cur = Config::default().as_value().clone();
+        cur["link"]["cloud"]["consent"]["gemini"] = json!(true);
+        let cur = Config::from_value(cur).unwrap();
+        let a = applied(config_import(&cur, &config_export(&cur)));
+        assert_eq!(a.config.get_bool("link.cloud.consent.gemini"), Some(true));
+        assert!(a.held_back.is_empty());
     }
 
     #[test]

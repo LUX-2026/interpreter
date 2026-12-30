@@ -26,7 +26,7 @@ import {
   translateReady,
   WIZARD_STEP_IDS,
   WIZARD_TOTAL_STEPS,
-} from './flow';
+  deriveWizardCompletion } from './flow';
 import { focusables, nextFocusIndex } from './focusTrap';
 import type { PermEntry, PermKind, PermState } from './types';
 
@@ -400,5 +400,39 @@ describe('焦点陷阱的纯函数（D61④）', () => {
     const root = document.createElement('div');
     root.innerHTML = '<button id="a">a</button><div hidden><button id="b">b</button></div><button id="c">c</button>';
     expect(focusables(root).map((el) => el.id)).toEqual(['a', 'c']);
+  });
+});
+
+describe('只发言不欠系统声音', () => {
+  const base = {
+    sysAudioRestart: false, micRequired: true, trChoice: 'cloud' as const, trProvider: 'deepseek', trLocalProvider: 'ollama',
+    localProbe: null, sysmtState: 'installed' as const, realtimeUsable: false, rtBothCloud: false, rtProvider: 'gemini' as const,
+    keyVerified: true, config: null, modelReady: true, modelsUnreadable: false, vmicState: null, realtimeLabel: (p: string) => p,
+  };
+  const perms = (systemRequired: boolean) => [
+    { kind: 'system_audio' as const, state: 'denied' as const, required: systemRequired, satisfied: false },
+    { kind: 'microphone' as const, state: 'granted' as const, required: true, satisfied: true },
+  ];
+
+  it('后端说系统声音不是必需时，没授权也不进缺口', () => {
+    expect(deriveWizardCompletion({ ...base, perms: perms(false) }).completion.missing).toEqual([]);
+    expect(deriveWizardCompletion({ ...base, perms: perms(true) }).completion.missing).toEqual(['system_audio']);
+  });
+});
+
+describe('麦克风只在需要时进缺口', () => {
+  const base = {
+    sysAudioRestart: false, trChoice: 'cloud' as const, trProvider: 'deepseek', trLocalProvider: 'ollama',
+    localProbe: null, sysmtState: 'installed' as const, realtimeUsable: false, rtBothCloud: false, rtProvider: 'gemini' as const,
+    keyVerified: true, config: null, modelReady: true, modelsUnreadable: false, vmicState: null, realtimeLabel: (p: string) => p,
+    perms: [
+      { kind: 'system_audio' as const, state: 'granted' as const, required: true, satisfied: true },
+      { kind: 'microphone' as const, state: 'denied' as const, required: false, satisfied: false },
+    ],
+  };
+
+  it('只听时拒绝麦克风不挡完成页；要发言才列出', () => {
+    expect(deriveWizardCompletion({ ...base, micRequired: false }).completion.missing).toEqual([]);
+    expect(deriveWizardCompletion({ ...base, micRequired: true }).completion.missing).toEqual(['microphone']);
   });
 });

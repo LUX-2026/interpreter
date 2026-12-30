@@ -4,7 +4,7 @@
 
 > 本册覆盖局域网字幕页：服务骨架与生命周期、访问令牌与字幕事件推送、手机页面与开关/二维码 UI，以及安全与生命周期联测（拒绝同形、关闭竞态、注入字符的帧/文本边界、日志不泄露）。
 >
-> 隐私口径：只在本机所在局域网内、由用户显式开启后向页面推送文本；本功能不发送音频与识别中间数据；服务不落盘、不写库、不接受输入。默认关；`lan_captions.enabled` 是持久用户意愿，应用下次启动时若为 true 则随运行恢复服务，关闭或退出即停。
+> 隐私口径：只在本机所在局域网内、由用户显式开启后向页面推送文本；本功能不发送音频与识别中间数据；服务不落盘、不写库、不接受输入。默认关；分享按场次开启：应用启动时 `lan_captions.enabled` 一律复位为 false、不绑端口；关闭、结束本场（`meeting_end`）或退出即停。
 >
 > 文案口径（`spec/ui.md`）：对外不出现「局域网 / 令牌 / 端口 / 服务」等技术名词，叫「同网络看字幕」「访问链接」。**令牌只存在于访问链接内部，界面不单独展示、不单独命名。**
 
@@ -14,7 +14,7 @@
 
 | 命令 | 参数 | 返回 | 说明 |
 |---|---|---|---|
-| lan_captions_set | {enabled:boolean} | `LanCaptionsState` | 用户显式开关。写 `lan_captions.enabled`（持久）后立即应用：true = 绑定局域网地址起本地服务；false = 停服务、释放端口、页面立即失效。起不来时配置仍保留 true（用户意愿），状态为 `failed`；再调一次 true 即重试。 |
+| lan_captions_set | {enabled:boolean} | `LanCaptionsState` | 用户显式开关。写 `lan_captions.enabled`（持久）后立即应用：true = 绑定局域网地址起本地服务；false = 停服务、释放端口、页面立即失效。起不来时配置仍保留 true（用户意愿），状态为 `failed`；再调一次 true 即重试。命令报错（配置写不进）表示什么都没变：界面保留已确认的状态与停止入口，另起一行写没做成，不得改显示为 `failed`。 |
 | lan_captions_status | — | `LanCaptionsState` | 只读当前状态，无副作用。页面打开/窗口重开时取初值；不启停服务、不重试。 |
 
 `LanCaptionsState`：
@@ -35,12 +35,12 @@
 
 | type | data | 说明 |
 |---|---|---|
-| lan_captions_state | 同 `LanCaptionsState` | 状态**发生实质变化**时发一次：开启成功（off/failed→on）、关闭（on/failed→off）、启动失败（→failed，含原因）、运行中端口改变导致重启后的新状态、令牌轮换后的新链接。同值不重发。启动时若 `enabled=true` 而服务已随 `compose` 启动，也发一次当前状态（前端未就绪时以 `lan_captions_status` 兜底）。 |
+| lan_captions_state | 同 `LanCaptionsState` | 状态**发生实质变化**时发一次：开启成功（off/failed→on）、关闭（on/failed→off）、启动失败（→failed，含原因）、运行中端口改变导致重启后的新状态、令牌轮换后的新链接。同值不重发。启动时服务恒为 `off`，不发事件（页面以 `lan_captions_status` 取初值）。 |
 
 应用规则：
 - **入口**：设置/主窗口与快捷面板的「同网络看字幕」开关（界面形态与二维码见下文；本册只定义命令、状态事件与页面事件流）。
 - **配置路径同样生效**：经通用 `set_config` 写入 `lan_captions.enabled` / `lan_captions.port` 时，与 `lan_captions_set` 走同一条应用逻辑：运行中改端口会停旧服务并按新端口重绑；重绑失败转 `failed`，不静默保留旧端口（旧链接同时失效）。
-- **启动**：应用启动时读 `lan_captions.enabled`，为 true 才起服务（随运行启停）；启动失败照常进入 `failed`，等用户重试或关闭。
+- **启动**：应用启动时把 `lan_captions.enabled` 复位为 false，不起服务、不发事件；要分享需用户本场再开一次。
 - **退出/关闭**：关闭开关或应用退出即停监听、释放端口、断开所有页面连接；无后台常驻、不写盘、不保留页面连接。进程退出后页面立即不可达。
 
 ## 访问令牌

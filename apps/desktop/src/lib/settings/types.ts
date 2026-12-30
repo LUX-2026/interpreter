@@ -36,6 +36,8 @@ export type ImportOutcome =
       secrets_ignored: boolean;
       /** 导入后仍缺 Key 的云后端名。 */
       needs_key: string[];
+      /** 文件想打开、导入没有照做的开关（点分路径）。 */
+      held_back?: string[];
     }
   | { kind: 'rejected'; issues: ImportIssue[]; truncated: boolean };
 

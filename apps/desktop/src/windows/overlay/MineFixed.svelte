@@ -12,6 +12,7 @@
     view,
     phase,
     confirm = null,
+    tight = false,
     sendKey = null,
     discardKey = null,
     busy = null,
@@ -30,6 +31,8 @@
     sendKey?: string | null;
     /** 待确认放弃的真实全局键位（`tray_state.hotkeys.confirm_discard`）；null/空 = 不渲染键帽。 */
     discardKey?: string | null;
+    /** 窗口矮到放不下整张卡：待确认时译文与按钮同一行，原文与状态词让位（状态仍朗读）。 */
+    tight?: boolean;
     /** 按键被忽略的就地提示（「上一句还在处理」）。 */
     busy?: string | null;
     /** 短暂提示（「上一句已丢弃」）。 */
@@ -66,12 +69,14 @@
     if (capturing) return t('overlay.mine.recording');
     return t('overlay.mine.sending');
   });
+  const oneLine = $derived(tight && confirm !== null && showText && view.translated !== '');
   const transPending = $derived(!view.failed && !view.unrecognized && view.translated === '');
 </script>
 
 {#if active}
   <div
     class="mine"
+    class:one-line={oneLine}
     data-testid="mine-fixed"
     data-status={view.unrecognized ? 'unrecognized' : view.failed ? 'failed' : confirm !== null || phase === 'await_confirm' ? 'pending' : capturing ? 'recording' : 'sending'}
     role="group"
@@ -80,7 +85,11 @@
   >
     <div class="head">
       <span class="avatar" aria-hidden="true">{t('overlay.speaker.me')}</span>
-      <span class="status" data-testid="mine-status" role="status">{status}</span>
+      <span class="status" class:sr-only={oneLine} data-testid="mine-status" role="status">{status}</span>
+      {#if oneLine}
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+        <p class="trans" data-testid="mine-trans" tabindex="0">{view.translated}</p>
+      {/if}
       {#if confirm !== null}
         {@const confirmTarget = confirm.id ?? view.utt}
         <span class="actions">
@@ -128,7 +137,7 @@
     {:else if notice}
       <p class="notice" data-testid="mine-notice" role="status">{notice}</p>
     {/if}
-    {#if showText}
+    {#if showText && !oneLine}
       {#if view.raw !== ''}
         <p class="raw" data-testid="mine-raw">{view.raw}</p>
       {/if}
@@ -289,6 +298,20 @@
     color: var(--hud-speak);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+  /* 矮窗待确认：长句在原地滚动看全，不截掉。 */
+  .mine.one-line {
+    padding: 1px 8px;
+  }
+  .one-line .avatar {
+    display: none;
+  }
+  .one-line .trans {
+    flex: 1;
+    min-width: 0;
+    max-height: 2.4em;
+    line-height: 1.2;
+    overflow-y: auto;
   }
   .trans.pending {
     color: var(--hud-ink-2);

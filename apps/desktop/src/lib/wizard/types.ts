@@ -111,10 +111,10 @@ export interface WizardServices {
   getPerms(): Promise<PermEntry[]>;
   /** 第 4 步：写语言对（canonical：自动识别=`lang.per_sentence=true`，`lang.peer` 永远是真语言码；只提交改动的一侧）。可选。 */
   setLanguages?(patch: { mine?: string; peer?: string; per_sentence?: boolean }): Promise<void>;
-  /** 第 3 步：写 `speak.mode`（D3）。 */
-  setSpeakMode(mode: 'off' | 'hold' | 'auto'): Promise<void>;
-  /** 当前发言方式（`speak_mode_get`）：完成页「试一试」先确认是否已按住说话，避免重复设置。 */
-  getSpeakMode(): Promise<'off' | 'hold' | 'auto'>;
+  /** 第 1 步选的用途（`onboarding.task`）；决定欠哪些权限。 */
+  setTask?(task: WizardTask): Promise<void>;
+  /** 开启按住说话（`speak_mode_set`）；只在用户点按钮时调用。 */
+  enableHoldSpeak?(): Promise<void>;
   /** 「去授权」：触发一次系统授权请求（WA-4），返回请求后的状态；被拒 / 请求后仍无法判定由调用方退化为 `openSystemSettings`。 */
   authorize(kind: PermKind): Promise<PermState>;
   openSystemSettings(kind: PermKind): Promise<void>;
@@ -194,4 +194,8 @@ export interface WizardServices {
   /** 订阅窗口已开时到达的落点（`quick://open`）；返回取消订阅函数。可选。 */
   onOpen?(cb: (route: string) => void): () => void;
   closeWindow(): Promise<void>;
+  /** 放弃进行中的试说录音。 */
+  cancelTrial?(): Promise<void>;
 }
+
+export type WizardTask = 'listen' | 'speak' | 'both';

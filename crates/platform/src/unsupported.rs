@@ -35,6 +35,7 @@ pub fn unsupported_services(caps: PlatformCaps) -> PlatformServices {
         capture: u.clone(),
         mic: u.clone(),
         room_mic: u.clone(),
+        trial_mic: u.clone(),
         output: u.clone(),
         default_input: u.clone(),
         vmic: u.clone(),

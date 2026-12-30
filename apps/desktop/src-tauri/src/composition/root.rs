@@ -1146,6 +1146,13 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
         crate::speak::vad_config_of(&cfg),
     )));
     let speak_asr_prepped: Arc<Mutex<dyn ptt_asr::AsrEngine + Send>> = speak_asr_prep.clone();
+    let _ = services
+        .trial_ear
+        .set(Arc::new(super::trial_ear::MicTrialEar::new(
+            Arc::clone(&platform.trial_mic),
+            Arc::clone(&speak_asr_prepped),
+            super::trial_ear::TRIAL_WINDOW,
+        )));
     // 「我」的本地识别：与发言共用同一识别引擎（off 模式下发言不会同时识别），切句器独立一份。
     let self_rec = {
         let (vad, vcfg) = (Arc::clone(&engines.vad), crate::speak::vad_config_of(&cfg));
@@ -1350,6 +1357,7 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
     let mode_life = super::mode_wiring::SpeakModeLifecycle::new(&cfg);
     handles.push(Arc::clone(&mode_life) as Arc<dyn PipelineHandle>);
     handles.push(Arc::clone(&mic_pump) as Arc<dyn PipelineHandle>);
+    handles.push(Arc::clone(&arbiter) as Arc<dyn PipelineHandle>);
     if let Some(s) = &speak {
         let sp = Arc::new(SpeakPipeline::new(
             Arc::clone(s),
@@ -1837,10 +1845,12 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
     if let Some((code, tag)) = tts_hub.startup_notice() {
         (emit.out)(&state.error_out(code, Some(tag)));
     }
-    // 同网络看字幕（ADR-0022，票 07）：enabled=true 时随运行恢复；启动失败如实上报（不阻断启动）。
-    // 默认 false = 不绑任何端口。状态事件在前端未就绪时以 `lan_captions_status` 兜底（spec/ipc/20）。
-    let lan_captions_boot = state.lan_captions_apply();
-    for ev in &lan_captions_boot.events {
+    // 上一次运行留下的本场覆盖作废。
+    if let Err(e) = state.clear_meeting_overrides() {
+        tracing::warn!(target: "ptt::app", code = ?e.code, "cannot reset meeting overrides at boot");
+    }
+    // 同网络看字幕（ADR-0022）：分享按场次开启，启动时复位开关、不绑端口。
+    for ev in &state.lan_captions_boot().events {
         (emit.out)(ev);
     }
 

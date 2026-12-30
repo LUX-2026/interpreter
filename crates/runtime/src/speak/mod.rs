@@ -498,6 +498,8 @@ impl UttOverride {
 /// 发往 UI/上层的通知。
 #[derive(Debug, Clone, PartialEq)]
 pub enum Notice {
+    /// 一条 `Input::RunChanged` 处理完了。
+    RunApplied,
     Phase(Phase),
     Ui(UiEvent),
     Banner(ErrorCode),
@@ -3087,7 +3089,11 @@ impl Actor {
             }
             Input::Configure(c) => self.reconfigure(*c),
             Input::AttachEvents(e) => self.events = Some(e.0),
-            Input::RunChanged { enabled } => self.apply_run_flag(enabled),
+            Input::RunChanged { enabled } => {
+                self.apply_run_flag(enabled);
+                // 排在本次产生的采集开关通知之后：收到它时麦克风开关已经转给仲裁点。
+                self.notify(Notice::RunApplied);
+            }
             Input::PeerSpeech { dur_ms } => {
                 self.dispatch(Event::PeerSpeech { dur_ms });
             }

@@ -497,7 +497,7 @@
       {/if}
     </SettingRow>
     <details class="rounded-md border border-[var(--line)] px-3 py-1.5" open={doubaoCredMode === 'pair'}>
-      <summary class="cursor-pointer select-none text-small" style="color: var(--ink-2)">{t('settings.cloud.doubao_cred_pair')}</summary>
+      <summary class="min-h-6 cursor-pointer select-none text-small leading-6" style="color: var(--ink-2)">{t('settings.cloud.doubao_cred_pair')}</summary>
     <SettingRow title={t('settings.cloud.doubao_appkey')} testid="set-lang-s2s-doubao-appkey" path="link.cloud.doubao.app_key">
       {#if doubao.hasAppKey && !editing.appKey}
         <span class="select-none font-mono tracking-[0.15em]" aria-label={t('settings.v3.key.mask_aria')} data-testid="set-s2s-appkey-mask">••••••••</span>
@@ -697,7 +697,7 @@
     class="rounded-md border border-[var(--line)] px-3 py-1.5"
     bind:open={advOpen}
   >
-    <summary class="cursor-pointer select-none text-small" style="color: var(--ink-2)">{t('settings.cloud.advanced_section')}</summary>
+    <summary class="min-h-6 cursor-pointer select-none text-small leading-6" style="color: var(--ink-2)">{t('settings.cloud.advanced_section')}</summary>
   {#if desc.caps.supportsProject}
     <SettingRow
       title={t('settings.cloud.project')}

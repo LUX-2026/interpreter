@@ -4,6 +4,7 @@
   import { onMount } from 'svelte';
   import { t } from '$lib/i18n';
   import type { QuickController } from '$lib/quick/controller.svelte';
+  import { PassthroughWatch, type PassthroughFeed } from '$lib/stores/passthrough.svelte';
   import {
     liveStoppedStep,
     tauriLiveStoppedFeed,
@@ -14,14 +15,20 @@
   let {
     controller,
     feed = tauriLiveStoppedFeed,
-  }: { controller: QuickController; feed?: LiveStoppedFeed } = $props();
+    passthroughFeed = undefined,
+  }: { controller: QuickController; feed?: LiveStoppedFeed; passthroughFeed?: PassthroughFeed } =
+    $props();
+
+  const passthrough = new PassthroughWatch();
 
   let kind = $state<LiveStoppedKind | null>(null);
   const mode = $derived(controller.state.tray?.speak_mode ?? 'off');
   const visible = $derived(kind !== null && mode === 'auto');
   const fact = $derived(
     kind === 'fallback'
-      ? t('overlay.live_stopped.fallback')
+      ? passthrough.passing
+        ? t('overlay.live_stopped.fallback')
+        : t('overlay.live_stopped.fallback_no_original')
       : kind === 'failed'
         ? t('overlay.live_stopped.failed')
         : t('overlay.live_stopped.half'),
@@ -32,6 +39,8 @@
   $effect(() => {
     if (mode !== 'auto') kind = null;
   });
+
+  onMount(() => passthrough.attach(passthroughFeed));
 
   onMount(() => {
     let off: (() => void) | null = null;

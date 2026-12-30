@@ -30,10 +30,11 @@ function fakeFeed() {
   return { feed, emit };
 }
 
-async function mount(mode: string) {
+async function mount(mode: string, passState = 'passing') {
   const { controller, run } = fakeController(mode);
   const { feed, emit } = fakeFeed();
-  render(LiveStoppedNotice, { controller, feed });
+  const passthroughFeed = { get: async () => passState, listen: async () => () => {} };
+  render(LiveStoppedNotice, { controller, feed, passthroughFeed });
   await waitFor(() => expect(feed.listen).toHaveBeenCalled());
   await tick();
   return { run, emit };
@@ -59,6 +60,15 @@ describe('字幕窗一直说停止原因', () => {
     expect(row.textContent).toContain(zh['overlay.live_stopped.fallback_hint']);
     await fireEvent.click(screen.getByTestId('live-stopped-reopen'));
     expect(run).toHaveBeenCalledWith('cmd.speak_mode.auto');
+  });
+
+  it('降级但原声直通没在送出：不写「原声 →」', async () => {
+    const { emit } = await mount('auto', 'off');
+    emit('fallback');
+    await tick();
+    const row = screen.getByTestId('live-stopped');
+    expect(row.textContent).toContain(zh['overlay.live_stopped.fallback_no_original']);
+    expect(row.textContent).not.toContain('原声 →');
   });
 
   it('送出失败与半句丢弃各有如实文案；重开后（live）消失', async () => {

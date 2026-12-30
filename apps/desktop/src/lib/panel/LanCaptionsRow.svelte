@@ -31,13 +31,9 @@
     if (!flow.on) expanded = false;
   });
 
-  // 行名：关 / 打不开 → 执行打开（打不开即重试）；已开启 → 展开 / 收起二维码与复制链接。
+  // 行名只管展开 / 收起二维码与复制链接；开启分享只认开关（分享会外发字幕，不能靠点标题触发）。
   function onName(): void {
-    if (flow.on) {
-      expanded = !expanded;
-      return;
-    }
-    void flow.setEnabled(true);
+    if (flow.on) expanded = !expanded;
   }
 </script>
 
@@ -64,6 +60,10 @@
       onchange={(v) => void flow.setEnabled(v)}
     />
   </div>
+
+  {#if flow.commandError}
+    <p class="command-error" role="alert" data-testid="panel-lan-error">{t(flow.commandError)}</p>
+  {/if}
 
   {#if flow.on}
     <!-- 地址带访问令牌，且很长：展开才显示。 -->
@@ -123,6 +123,12 @@
   .name:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
+  }
+
+  .command-error {
+    margin: 0;
+    font-size: var(--fs-small);
+    color: var(--bad);
   }
 
   .address {

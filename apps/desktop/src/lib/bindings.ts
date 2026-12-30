@@ -112,8 +112,21 @@ export const commands = {
 	 *  旁听/字幕/发言不以记录为前提（应用启动即常开）。`session_start/session_end` 是它的包装。
 	 */
 	recordSet: (on: boolean) => typedError<RecordSetResultDto, AppErrorDto>(__TAURI_INVOKE("record_set", { on })),
+	/**
+	 *  “记录 + 实时纪要”：一次调用完成开记录与打开纪要（见 [`AppState::record_with_minutes`]）。
+	 *  纪要没跑起来时记录保留、开关还原，返回 `rejected:minutes_unavailable`。
+	 */
+	recordWithMinutes: () => typedError<RecordSetResultDto, AppErrorDto>(__TAURI_INVOKE("record_with_minutes")),
 	/**  记录状态（只读）：`{on, since_ms?, count}`；变化跟 `record_changed` 事件。 */
 	recordStateGet: () => typedError<RecordStateDto, AppErrorDto>(__TAURI_INVOKE("record_state_get")),
+	/**  结束本场：停分享、保存记录、停采集，返回逐项回执。 */
+	meetingEnd: () => typedError<MeetingEndReceiptDto, AppErrorDto>(__TAURI_INVOKE("meeting_end")),
+	/**  重试上一张回执里没做成的记录保存，并再确认一次采集状态。 */
+	meetingEndRetry: (recordId: number | null) => typedError<MeetingEndReceiptDto, AppErrorDto>(__TAURI_INVOKE("meeting_end_retry", { recordId })),
+	/**  把导出内容存进「下载」文件夹，返回完整路径。 */
+	exportSave: (name: string, content: string) => typedError<string, AppErrorDto>(__TAURI_INVOKE("export_save", { name, content })),
+	/**  在访达里定位刚导出的文件；不在「下载」文件夹里的路径一律拒绝。 */
+	exportReveal: (path: string) => typedError<boolean, AppErrorDto>(__TAURI_INVOKE("export_reveal", { path })),
 	/**  四路退出共用的判定（P-03 / 票 27）。`confirm` 时与托盘/⌘Q 同路：打开主窗口并广播 `quit_confirm`。 */
 	quitRequest: () => typedError<QuitDecisionDto, AppErrorDto>(__TAURI_INVOKE("quit_request")),
 	/**  退出保存握手（P-04）：成功 `done`，失败 `failed`（界面就地「没保存上 · 重试 / 仍要退出」）。 */
@@ -239,6 +252,15 @@ export const commands = {
 	cloudGeminiCatalog: (auth: string | null, apiKey: string | null, project: string | null) => typedError<GeminiCatalogDto, AppErrorDto>(__TAURI_INVOKE("cloud_gemini_catalog", { auth, apiKey, project })),
 	/**  向导试听/AI 测试：`text` 省略 = 固定样例句。失败不是命令级错误，返回 `ok=false` + 标准错误。 */
 	translateTest: (text: string | null) => typedError<TranslateTestResult, AppErrorDto>(__TAURI_INVOKE("translate_test", { text })),
+	/**
+	 *  试说隔离：把一句话按「我的语言 → 对方语言」翻一次。不写配置、不落历史、
+	 *  不向会议送任何声音，也不改发言方式。
+	 */
+	trialTranslate: (text: string) => typedError<TrialTranslation, AppErrorDto>(__TAURI_INVOKE("trial_translate", { text })),
+	/**  试说第一步：用麦克风录一小段并在本机识别成文字。不落库、不写配置、不向任何输出送声音。 */
+	trialHear: (ticket: number) => typedError<string, AppErrorDto>(__TAURI_INVOKE("trial_hear", { ticket })),
+	/**  放弃试说（换步、关卡片）：发起时刻不晚于 `ticket` 的录音立即关麦，没开的不再开。 */
+	trialCancel: (ticket: number) => typedError<null, AppErrorDto>(__TAURI_INVOKE("trial_cancel", { ticket })),
 	/**
 	 *  真实基准（全量，约 15 秒）。软件自动、不出声、无人参与；逐步进度走 `bench_step` 事件。
 	 *  **全仓唯一会真跑基准的入口**（自动触发路径不得调用，`bench_svc` 有源码扫描守卫）。
@@ -698,6 +720,9 @@ export type AudioDevicesDto = {
 	self_monitor: SelfMonitorDto,
 	/**  设备设反提醒（票 71）：只有读到明确反常识组合时才有；读不到不返回（宁可不提示）。 */
 	warnings?: DeviceWarningDto[] | null,
+	/**  按当前配置与运行时解析规则此刻实际会用的麦克风 / 朗读输出；界面在“已选设备掉线”时另行说明。 */
+	in_use_input?: AudioDeviceDto | null,
+	in_use_output?: AudioDeviceDto | null,
 };
 
 /**
@@ -1507,7 +1532,9 @@ export type ImportIssue = {
 	message: string,
 };
 
-export type ImportOutcome = { kind: "applied"; config: Value; migrated_from: number | null; secrets_ignored: boolean; needs_key: string[] } | { kind: "rejected"; issues: ImportIssue[]; truncated: boolean };
+export type ImportOutcome = { kind: "applied"; config: Value; migrated_from: number | null; secrets_ignored: boolean; needs_key: string[]; 
+/**  文件想打开、导入没有照做的开关（点分路径）。 */
+held_back: string[] } | { kind: "rejected"; issues: ImportIssue[]; truncated: boolean };
 
 /**
  *  `list_interruptions` 的一条（N-701）：休眠中断 / 发送失败 / 异常区间三类之一。
@@ -1824,6 +1851,36 @@ export type LocalModelDto = {
 };
 
 export type Locality = "cloud" | "local";
+
+/**  `meeting_end` 回执。 */
+export type MeetingEndReceiptDto = {
+	share: MeetingStep,
+	record: MeetingStep,
+	/**  本场记录的会话 id（保存成功或待重试时给出，供直达这一场）。 */
+	record_id: number | null,
+	count: number | null,
+	duration_s: number | null,
+	capture: MeetingStep,
+	/**  原声直通此刻仍在送出：结束本场后会议软件仍能经同传箱麦克风听到用户。 */
+	original_voice: boolean,
+	/**  现在还有记录、分享或收听翻译在进行，回执之外的这些没有停、重试也不会停。 */
+	superseded: boolean,
+};
+
+/**  一步的结果。 */
+export type MeetingStep = 
+/**  做了并且成功。 */
+"done" | 
+/**  本来就没在进行，无事可做。 */
+"skipped" | 
+/**  没做成：停止没写进去，或记录没存上（记录可用 `meeting_end_retry` 补存）。 */
+"failed" | 
+/**  已经下令、还没做完（只有停采集会这样）；再调一次确认。 */
+"pending" | 
+/**  要补存的那一场记录已经被删掉了。 */
+"gone" | 
+/**  停止已经下达，但采集设备没能关掉；重复停止无效。 */
+"device_stuck";
 
 /**
  *  `mic_ready`：发言麦克风是否已出第一个采样块（N-038/S1；`chain:"speak"`）。
@@ -2599,6 +2656,8 @@ export type QuickToast = {
 	undo?: QuickReceipt | null,
 	/**  可选的动作按钮（前端据此多出一个按钮）：`speak_unmute` = [恢复]（发言静音挡住按键时，波 4b-E）。 */
 	action?: string | null,
+	/**  `open_record` 时指向刚存好的那一场。 */
+	record_id?: number | null,
 };
 
 /**  `quick_undo` 的返回。 */
@@ -2700,7 +2759,7 @@ export type RecordChangedEvent = {
 	data: RecordChangedData,
 };
 
-/**  `record_set` 的返回（唯一结构）：开 → `record_id`；关 → 回执 `count/duration_s`（原本就没开记录则全空）。 */
+/**  `record_set` 的返回（唯一结构）：开 → `record_id`；关 → 这一场的 `record_id` 与回执 `count/duration_s`（原本就没开记录则全空）。 */
 export type RecordSetResultDto = {
 	record_id: number | null,
 	count: number | null,
@@ -3836,6 +3895,13 @@ export type TrayStateEvent = {
 	ts: number,
 	type: string,
 	data: TrayState,
+};
+
+/**  试说一句的结果。 */
+export type TrialTranslation = {
+	result: TranslateTestResult,
+	/**  译文语言（本机试听按它挑声音）。 */
+	lang: string,
 };
 
 /**

@@ -132,7 +132,7 @@ describe('票 23：更多 · 公用朗读与播放小节', () => {
     await waitFor(() => expect(patch).toHaveBeenCalledWith('listen.voice_volume', 1.05, 'set-voice-volume'));
     expect(within(section).getByTestId('set-voice-zh')).toBeInTheDocument();
     expect(within(section).getByTestId('set-voice-speed')).toBeInTheDocument();
-    expect(within(screen.getByTestId('settings-group-recognition')).getByTestId('set-more-response-speed')).toBeInTheDocument();
+    expect(within(screen.getByTestId('set-more-recognition')).getByTestId('set-more-response-speed')).toBeInTheDocument();
   });
 
   it('追赶倍率：合法值失焦写 voice.catchup.max_rate', async () => {

@@ -246,12 +246,17 @@ pub struct QuickToast {
     /// 可选的动作按钮（前端据此多出一个按钮）：`speak_unmute` = [恢复]（发言静音挡住按键时，波 4b-E）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<String>,
+    /// `open_record` 时指向刚存好的那一场。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record_id: Option<u64>,
 }
 
 /// [`QuickToast::action`] 的取值：点按钮 = 调 `speak_mute{muted:false}`。
 pub const ACTION_SPEAK_UNMUTE: &str = "speak_unmute";
 /// [`QuickToast::action`] 的取值：点按钮 = 重新打开关闭态三选一面板（`ui_speak_off_reopen` 窗口事件）。
 pub const ACTION_SPEAK_OFF_REOPEN: &str = "speak_off_reopen";
+/// [`QuickToast::action`] 的取值：点按钮 = 打开 `record_id` 那一场记录。
+pub const ACTION_OPEN_RECORD: &str = "open_record";
 
 /// 要求调用方打开主窗口某页（不可用项的“出路”）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -281,6 +286,7 @@ pub fn toast_for(key: &str, arg: Option<&str>) -> QuickToast {
         undo: None,
         // 关闭态「保持关闭」后的按键反馈：带一个 [重新选择] 按钮，点了重新打开三选一面板（票 11）。
         action: (key == "speak_off_hold").then(|| ACTION_SPEAK_OFF_REOPEN.to_string()),
+        record_id: None,
     }
 }
 
@@ -356,6 +362,7 @@ impl QuickResult {
                 text: text.into(),
                 undo,
                 action: None,
+                record_id: None,
             }),
             ..Self::ok()
         }
@@ -369,6 +376,7 @@ impl QuickResult {
                 text: text.into(),
                 undo: None,
                 action: None,
+                record_id: None,
             }),
             open: route.map(|r| QuickOpen {
                 window: "main".into(),
@@ -386,6 +394,7 @@ impl QuickResult {
                 text: text.into(),
                 undo: None,
                 action: None,
+                record_id: None,
             }),
             open: None,
             needs_confirm: Some(true),

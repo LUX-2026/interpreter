@@ -21,7 +21,7 @@ import {
 } from '$lib/link/readiness';
 import type { ConfigView } from '../types';
 import type { MessageKey } from '$lib/i18n';
-import { layerBackends, type FailureStrategy } from './translateLayers';
+import { layerBackends, type FailureStrategy, failureStrategy, textPrimary } from './translateLayers';
 
 export type TranslateMethod = 'local' | 'text' | 'cloud';
 
@@ -214,6 +214,11 @@ export function localDraft(view: ConfigView | null | undefined): LocalConfigDraf
   };
 }
 
+/** 这个服务商下「用云端识别我说的话」此刻是否真的生效（总开关开着且没设为仅本机听写）。 */
+export function effectiveCloudAsr(view: ConfigView | null | undefined, providerId: string): boolean {
+  return getPath(view, 'speak.cloud_asr') !== false && normalizeAsrMode(backendEntry(view, providerId)?.asrMode) !== 'off';
+}
+
 export function textDraft(view: ConfigView | null | undefined): TextConfigDraft {
   const providerId = defaultTextId(view);
   const form = backendEntry(view, providerId);
@@ -223,14 +228,15 @@ export function textDraft(view: ConfigView | null | undefined): TextConfigDraft 
     providerId,
     baseUrl: form?.baseUrl ?? provider.baseUrl,
     model: form?.model ?? provider.model,
-    asrMode: rawAsrMode === 'off' ? 'auto' : rawAsrMode,
+    // `off` 原样保留：只改别的字段时不得改动识别设置（用户打开识别开关时弹框才改它）。
+    asrMode: rawAsrMode,
     asrModel: form?.asrModel ?? '',
     hasKey: form?.hasKey ?? false,
     apiKey: '',
     // 已存的“本机为主”原样保留：只改别的字段时不得静默颠倒调用顺序。
     failure: failureStrategyOf(view),
     sysmtFallback: getPath(view, 'llm.fallback.system_mt') !== false,
-    speakCloudAsr: getPath(view, 'speak.cloud_asr') !== false && rawAsrMode !== 'off',
+    speakCloudAsr: effectiveCloudAsr(view, providerId),
   };
 }
 
@@ -385,11 +391,13 @@ export function textSavePatch(
       : draft.failure === 'local_primary' && localId !== null
         ? { mode: 'primary_fallback', primary: localId, fallback: p.id }
         : { mode: 'cloud', primary: p.id, fallback: null };
+  // 旧配置里认不出的主备（如两个云端）对话框只能显示成单一服务；用户没动主服务和失败策略时原样保留。
+  const keepRoute = draft.failure === 'single' && failureStrategy(view) === null && textPrimary(view) === p.id;
   return {
     path: 'llm',
     value: {
       backends: { [p.id]: entry },
-      tasks: { translate },
+      ...(keepRoute ? {} : { tasks: { translate } }),
       fallback: { system_mt: draft.sysmtFallback },
     },
   };

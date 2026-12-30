@@ -204,7 +204,7 @@ describe('两方向独立与首次告知', () => {
     await fireEvent.click(screen.getByTestId('segmented-cloud'));
     expect(onScheme).not.toHaveBeenCalled();
     expect(screen.getByTestId('scheme-listen-consent')).toBeTruthy();
-    expect(screen.getByTestId('scheme-listen-consent').textContent).toContain('会议音频将发送给 Gemini');
+    expect(screen.getByTestId('scheme-listen-consent').textContent).toContain('会议声音会发给 Gemini');
     await fireEvent.click(screen.getByTestId('scheme-listen-consent-confirm'));
     expect(onConfirm).toHaveBeenCalledWith('gemini', 'cloud');
   });
@@ -234,7 +234,7 @@ describe('两方向独立与首次告知', () => {
     await fireEvent.change(select, { target: { value: 'doubao' } });
     expect(onProvider).not.toHaveBeenCalled();
     expect(select.value).toBe('gemini');
-    expect(screen.getByTestId('scheme-listen-consent').textContent).toContain('会议音频将发送给 豆包');
+    expect(screen.getByTestId('scheme-listen-consent').textContent).toContain('会议声音会发给 豆包');
     // 音色克隆告知只对豆包出现（票 15a），且取消按钮是「取消」（不改方案）。
     expect(screen.getByTestId('scheme-listen-consent-voice').textContent).toContain('语音克隆');
     expect(screen.getByTestId('scheme-listen-consent-cancel').textContent).toBe('取消');
@@ -259,14 +259,14 @@ describe('两方向独立与首次告知', () => {
   it('Gemini 的告知卡不出现音色克隆说明', async () => {
     picker();
     await fireEvent.click(screen.getByTestId('segmented-cloud'));
-    expect(screen.getByTestId('scheme-listen-consent').textContent).toContain('会议音频将发送给 Gemini');
+    expect(screen.getByTestId('scheme-listen-consent').textContent).toContain('会议声音会发给 Gemini');
     expect(screen.queryByTestId('scheme-listen-consent-voice')).toBeNull();
   });
 
   it('配置已是云端但未记账：常驻告知卡，确认补记账 / 改用本地写回本地', async () => {
     const { onConfirm, onScheme } = picker({ scheme: 'cloud', provider: 'gemini' });
     const card = screen.getByTestId('scheme-listen-consent');
-    expect(card.textContent).toContain('云端音到音已经选了，但还没确认告知，云端不会开始。');
+    expect(card.textContent).toContain('还没确认，云端音到音不会开始。');
     await fireEvent.click(screen.getByTestId('scheme-listen-consent-confirm'));
     expect(onConfirm).toHaveBeenCalledWith('gemini', null);
     await fireEvent.click(screen.getByTestId('scheme-listen-consent-cancel'));

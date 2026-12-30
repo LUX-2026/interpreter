@@ -21,6 +21,7 @@ pub struct MockHandles {
     pub mic: Arc<MockMic>,
     /// 房间麦克风（旁听同室收音，票 A2）：与 `mic` 是两个独立实例，可分别断言谁被打开、用的是哪支设备。
     pub room_mic: Arc<MockMic>,
+    pub trial_mic: Arc<MockMic>,
     pub output: Arc<MockOutput>,
     /// 系统默认输入读写（票 16）：记录每次写入，可脚本化失败。
     pub default_input: Arc<MockDefaultInput>,
@@ -93,6 +94,7 @@ pub fn build() -> (PlatformServices, MockHandles) {
         capture: Arc::new(MockCapture::new(perms.clone())),
         mic: Arc::new(MockMic::new(perms.clone())),
         room_mic: Arc::new(MockMic::new(perms.clone())),
+        trial_mic: Arc::new(MockMic::new(perms.clone())),
         output: Arc::new(MockOutput::new()),
         default_input: Arc::new(MockDefaultInput::new()),
         vmic: Arc::new(MockVmic::new()),
@@ -115,6 +117,7 @@ pub fn build() -> (PlatformServices, MockHandles) {
         capture: h.capture.clone(),
         mic: h.mic.clone(),
         room_mic: h.room_mic.clone(),
+        trial_mic: h.trial_mic.clone(),
         output: h.output.clone(),
         default_input: h.default_input.clone(),
         vmic: h.vmic.clone(),
@@ -217,10 +220,24 @@ struct CaptureState {
     last_opts: Option<CaptureOpts>,
     /// `start` 次数（e2e 断言“同一选择不重建”）。
     starts: usize,
+    /// 让下一次 `start` 停在打开设备里，直到发送端放行（测启动与停止交错）。
+    hold_start: Option<std::sync::mpsc::Receiver<()>>,
+    fail_next_stop: bool,
     /// AC-01 声道探测（默认 C=N=2、探测成功）。
     tap_caps: TapCaps,
 }
 impl MockCapture {
+    /// 下一次 `start` 阻塞到返回的发送端发一条或被丢弃。
+    pub fn hold_next_start(&self) -> std::sync::mpsc::Sender<()> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        lock(&self.state).hold_start = Some(rx);
+        tx
+    }
+
+    pub fn fail_next_stop(&self) {
+        lock(&self.state).fail_next_stop = true;
+    }
+
     fn new(perms: Arc<MockPerms>) -> Self {
         Self {
             perms,
@@ -295,6 +312,10 @@ impl SystemAudioCapture for MockCapture {
         lock(&self.state).tap_caps.clone()
     }
     fn start(&self, opts: CaptureOpts) -> PResult<CaptureHandle> {
+        let held = lock(&self.state).hold_start.take();
+        if let Some(rx) = held {
+            let _ = rx.recv();
+        }
         let mut s = lock(&self.state);
         if s.revoked || self.perms.state(PermKind::SystemAudio) == PermState::Denied {
             s.active = None;
@@ -317,6 +338,9 @@ impl SystemAudioCapture for MockCapture {
     }
     fn stop(&self, h: CaptureHandle) -> PResult<()> {
         let mut s = lock(&self.state);
+        if std::mem::take(&mut s.fail_next_stop) {
+            return Err(PlatformError::Os("stop failed".into()));
+        }
         if s.active == Some(h.id) {
             s.active = None;
             Ok(())
@@ -348,6 +372,8 @@ struct MicState {
     stops: usize,
     devices: Vec<Option<DeviceId>>,
     fail_next: Option<PlatformError>,
+    fail_next_stop: bool,
+    hold_stop: Option<std::sync::mpsc::Receiver<()>>,
     /// 最近一次 `start` 请求的 AEC 模式（AC-02 验收：开关值确实到达平台）。
     aec: bool,
     /// 接收到的参考帧数（24kHz 单声道，按 `push_reference` 调用计）。
@@ -359,6 +385,17 @@ struct MicState {
 /// 假 AEC 对注入参考信号的固定衰减（AC-02）：不模拟真实 DSP，只证明接线与衰减量。
 pub const MOCK_AEC_ATTEN_DB: f32 = -12.0;
 impl MockMic {
+    /// 下一次 `stop` 阻塞到返回的发送端发一条或被丢弃。
+    pub fn hold_next_stop(&self) -> std::sync::mpsc::Sender<()> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        lock(&self.state).hold_stop = Some(rx);
+        tx
+    }
+
+    pub fn fail_next_stop(&self) {
+        lock(&self.state).fail_next_stop = true;
+    }
+
     fn new(perms: Arc<MockPerms>) -> Self {
         Self {
             perms,
@@ -477,7 +514,14 @@ impl MicCapture for MockMic {
         }
     }
     fn stop(&self, h: CaptureHandle) -> PResult<()> {
+        let held = lock(&self.state).hold_stop.take();
+        if let Some(rx) = held {
+            let _ = rx.recv();
+        }
         let mut s = lock(&self.state);
+        if std::mem::take(&mut s.fail_next_stop) {
+            return Err(PlatformError::Os("stop failed".into()));
+        }
         if s.active == Some(h.id) {
             s.active = None;
             s.stops += 1;

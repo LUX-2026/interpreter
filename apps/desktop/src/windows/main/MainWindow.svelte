@@ -50,10 +50,8 @@
   import {
     focusInputDeviceRow,
     focusListenSourceRow,
-    focusSpeakRow,
     INPUT_DEVICE_FOCUS,
     LISTEN_SOURCE_FOCUS,
-    SPEAK_FOCUS,
   } from '$lib/listen/source';
   import { QuitFlow } from '$lib/quit/quit.svelte';
   import QuitConfirm from '$lib/quit/QuitConfirm.svelte';
@@ -257,8 +255,6 @@
         void tick().then(() => focusListenSourceRow(focus));
       } else if (focus === INPUT_DEVICE_FOCUS) {
         void tick().then(() => focusInputDeviceRow(focus));
-      } else if (focus === SPEAK_FOCUS) {
-        void tick().then(() => focusSpeakRow(focus));
       }
       go({ ...route, focus: null }, true);
     });

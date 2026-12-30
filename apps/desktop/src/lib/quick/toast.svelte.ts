@@ -95,6 +95,13 @@ export class ToastStore {
     return item;
   }
 
+  /** 停记录回执：直达刚存好的那一场。 */
+  private recordActions(tt: QuickToast | null | undefined): ToastAction[] {
+    if (tt?.action !== 'open_record' || tt.record_id == null) return [];
+    const route = `hist?session=${tt.record_id}`;
+    return [{ label: t('meeting.open_record'), run: () => this.deps.open(route) }];
+  }
+
   /** `quick://toast` 的载荷。 */
   fromQuickToast(tt: QuickToast): ToastItem | null {
     if (tt.undo && this.isSeen(tt.undo.op_id)) return null;
@@ -105,6 +112,7 @@ export class ToastStore {
       // 先收起这条 toast 再重开三选一面板：面板出现时屏幕上只有面板（同类交互唯一组件）。
       extra.push({ label: t('quick.toast.reselect_btn'), run: () => this.reopenSpeakOff() });
     }
+    extra.push(...this.recordActions(tt));
     // 空数组也会被 push 当成“有额外按钮”而拉长到 10 秒，所以没有额外按钮时不传。
     return this.push(tt.text, { undo: tt.undo ?? null, extra: extra.length > 0 ? extra : undefined });
   }
@@ -124,7 +132,7 @@ export class ToastStore {
     const exit = firstSkipExit(res.skipped);
     const extra: ToastAction[] = exit
       ? [{ label: t(exit.labelKey), run: () => this.deps.open(exit.route) }]
-      : [];
+      : this.recordActions(res.toast);
     return this.push(text, {
       tone: res.ok ? 'info' : 'error',
       undo: res.toast?.undo ?? null,

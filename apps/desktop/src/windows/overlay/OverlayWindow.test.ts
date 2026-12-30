@@ -138,12 +138,12 @@ describe('overlay OverlayWindow 版式', () => {
     expect(screen.queryByTestId('subtitle-row')).toBeNull();
   });
 
-  it('空态两句都是动作：点「怎么说话」打开设置 · 快捷键', async () => {
+  it('空态两句都是动作：点「怎么说话」打开设置里的发言方式', async () => {
     render(OverlayWindow, { store: mk() });
     expect(screen.getByTestId('subtitle-empty-action-listen').tagName).toBe('BUTTON');
     await fireEvent.click(screen.getByTestId('subtitle-empty-action-keys'));
     await waitFor(() =>
-      expect(invoke).toHaveBeenCalledWith('quick_open_main', { route: 'settings/keys' }),
+      expect(invoke).toHaveBeenCalledWith('quick_open_main', { route: 'settings?focus=set-speak-mode' }),
     );
   });
 
@@ -589,6 +589,59 @@ describe('票 07 宽度决定每行字数（验收 P1-4）', () => {
       await tick();
       expect(screen.getByTestId('subtitle-row').getAttribute('data-slot-lines')).toBe('1');
       r2.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('最小高度且发言关着时，底栏让位给字幕；稍高就回来', async () => {
+    let cb: ResizeObserverCallback = () => {};
+    class RO {
+      constructor(c: ResizeObserverCallback) {
+        cb = c;
+      }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', RO);
+    try {
+      const r = render(OverlayWindow, { store: mk() });
+      await tick();
+      const size = (blockSize: number) =>
+        cb([{ borderBoxSize: [{ inlineSize: 360, blockSize }] } as unknown as ResizeObserverEntry], {} as ResizeObserver);
+      size(80);
+      await tick();
+      expect(screen.queryByTestId('bottom-bar')).toBeNull();
+      size(160);
+      await tick();
+      expect(screen.getByTestId('bottom-bar')).toBeInTheDocument();
+      r.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('矮窗里有待确认发言时，发言方式条让位给确认与字幕', async () => {
+    let cb: ResizeObserverCallback = () => {};
+    class RO {
+      constructor(c: ResizeObserverCallback) {
+        cb = c;
+      }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', RO);
+    try {
+      const store = mk();
+      const r = render(OverlayWindow, { store });
+      await tick();
+      cb([{ borderBoxSize: [{ inlineSize: 360, blockSize: 160 }] } as unknown as ResizeObserverEntry], {} as ResizeObserver);
+      await tick();
+      expect(screen.getByTestId('bottom-bar')).toBeInTheDocument();
+      store.confirm = { id: '1', forced: true } as unknown as typeof store.confirm;
+      await tick();
+      expect(screen.queryByTestId('bottom-bar')).toBeNull();
+      r.unmount();
     } finally {
       vi.unstubAllGlobals();
     }

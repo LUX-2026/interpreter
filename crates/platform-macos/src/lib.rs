@@ -214,6 +214,7 @@ pub fn services() -> PlatformServices {
         s.mic = Arc::new(mic_capture(s.perms.clone()));
         // 同室收音的房间麦（ADR-0023 / 票 A2）：独立实例，避免与发言麦抢同一句柄（互斥由 app 层状态机保证）。
         s.room_mic = Arc::new(mic_capture(s.perms.clone()));
+        s.trial_mic = Arc::new(mic_capture(s.perms.clone()));
         s.power = native_power_service();
         let presence = native_presence();
         s.idle = presence.clone();

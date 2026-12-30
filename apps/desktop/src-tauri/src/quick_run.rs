@@ -1178,9 +1178,7 @@ impl AppState {
                 listen_voice: cfg
                     .get_bool(ptt_core::cfg_keys::LISTEN_VOICE)
                     .unwrap_or(false),
-                speak_confirm: cfg
-                    .get_bool(ptt_core::cfg_keys::SPEAK_CONFIRM)
-                    .unwrap_or(true),
+                speak_confirm: cfg.speak_confirm(),
                 rehearsal: svc.rehearsal.load(std::sync::atomic::Ordering::SeqCst),
             },
             lang: LangPair {
@@ -1438,15 +1436,17 @@ impl AppState {
                 self.with_applied(QuickResult::ok_toast(text, undo), applied)
             }
             "cmd.session.end" => {
-                if !self.meeting_active() {
+                // 要停哪一场在这里认下，下面只停它。
+                let claim = self.record_claim();
+                if !self.meeting_active() && !claim.has_target() {
                     return self.done(QuickResult::ok_toast(t("quick.toast.no_session"), None));
                 }
                 // 一次点击即结束：会议会保存、不丢数据；菜单随后给 10 秒“再开一场”。
                 // （旧版的 `arg:{confirmed:true}` 仍可传，被忽略；不再产生 `needs_confirm`。）
                 let _ = arg;
                 let summary = self.end_summary();
-                let applied = self.session_end();
-                self.with_applied(QuickResult::ok_toast(summary, None), applied)
+                self.pause_point("quick.stop");
+                self.stop_record_result(claim, Some(summary))
             }
             "cmd.listen.pause_toggle" => {
                 let (r, text) = match self.tray_inputs().listen {
@@ -1548,19 +1548,11 @@ impl AppState {
             }
             // 记录开关（G07/G12）：菜单入口取代 `cmd.session.start/end`（旧 id 保留）；停止时回执「已保存 N 句 · M 分钟」。
             "cmd.record.toggle" => {
-                if self.record_state().on {
-                    let (applied, receipt) = self.session_end_receipt();
-                    let text = match receipt {
-                        Some((n, s)) if n > 0 => {
-                            format!(
-                                "{}：{n} 句 · {} 分钟",
-                                t("quick.toast.saved_prefix"),
-                                s / 60
-                            )
-                        }
-                        _ => t("quick.toast.record_empty"),
-                    };
-                    self.with_applied(QuickResult::ok_toast(text, None), applied)
+                // 有没存好的场时，再点一次是重试保存，不是开新场。
+                let claim = self.record_claim();
+                if claim.has_target() {
+                    self.pause_point("quick.stop");
+                    self.stop_record_result(claim, None)
                 } else {
                     let (_, applied) = self.record_set(true)?;
                     self.with_applied(
@@ -1810,7 +1802,7 @@ impl AppState {
             "cmd.window.settings" => self.done(open("settings")),
             "cmd.window.scenes" => self.done(open("settings/scenes")),
             // “本次不保存历史”横幅的出路：设置 → 历史（保留期、一键清除、磁盘占用都在那一页）。
-            "cmd.window.data" => self.done(open("settings/history")),
+            "cmd.window.data" => self.done(open("settings?modal=privacy")),
             // 虚拟麦横幅的出路：向导窗口（落点 `wizard/vmic`；窗口由后端直接打开，步骤落点由向导自己按未完成项给）。
             // 重看引导：从欢迎页开始，关窗不把已完成的 onboarding.done 降级（P2-7；票 07）。
             "cmd.window.wizard" => self.done(wizard_open("wizard/replay")),
@@ -1875,9 +1867,7 @@ impl AppState {
                 self.toggle_leaf("listen.voice", json!(target), &text)
             }
             "toggle.speak_confirm" => {
-                let now = cfg
-                    .get_bool(ptt_core::cfg_keys::SPEAK_CONFIRM)
-                    .unwrap_or(true);
+                let now = cfg.speak_confirm();
                 let live_unsafe = now
                     && cfg.get_str(ptt_core::cfg_keys::SPEAK_TRIGGER) == Some("live")
                     && !cfg
@@ -1973,6 +1963,37 @@ impl AppState {
     }
 
     /// 结束会议的一行摘要（结束前取数：不保存的会话结束后正文已清空）。
+    /// 菜单 / 快捷键 / 字幕窗停记录：失败如实说，成功给出直达这一场的按钮。
+    fn stop_record_result(
+        &self,
+        claim: crate::ipc::RecordClaim,
+        summary: Option<String>,
+    ) -> Result<QuickRun, AppError> {
+        let (applied, result) = self.finish_claimed(claim);
+        let result = match result {
+            Err(e) => QuickResult::blocked(t(crate::ipc::save_failed_key(&e)), None),
+            Ok(r) => {
+                let text = summary.filter(|s| s != "会议已结束").unwrap_or_else(|| {
+                    match (r.count, r.duration_s) {
+                        (Some(n), Some(s)) if n > 0 => format!(
+                            "{}：{n} 句 · {} 分钟",
+                            t("quick.toast.saved_prefix"),
+                            s / 60
+                        ),
+                        _ => t("quick.toast.record_empty"),
+                    }
+                });
+                let mut done = QuickResult::ok_toast(text, None);
+                if let (Some(toast), Some(id)) = (done.toast.as_mut(), r.record_id) {
+                    toast.action = Some(crate::quick::ACTION_OPEN_RECORD.into());
+                    toast.record_id = Some(id);
+                }
+                done
+            }
+        };
+        self.with_applied(result, applied)
+    }
+
     fn end_summary(&self) -> String {
         let svc = self.services();
         let Some(id) = self

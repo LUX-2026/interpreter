@@ -188,14 +188,18 @@ describe('表驱动：替换后每处选项与默认值逐项一致', () => {
       runEnabled: true,
       inputName: '',
       outputName: '',
-      inputs: [{ name: 'AirPods 麦克风' }],
+      inputs: [
+        { name: 'AirPods 麦克风', uid: 'u1' },
+        { name: 'AirPods 麦克风', uid: 'u2' },
+      ],
       outputs: [],
       mic: null,
       ttsOut: null,
       onSetInput,
       onSetOutput: vi.fn(),
     });
-    await fireEvent.change(screen.getByTestId('panel-device-input'), { target: { value: 'AirPods 麦克风' } });
-    expect(onSetInput).toHaveBeenCalledWith('AirPods 麦克风');
+    // 两台同名设备：选第二台就写第二台的 UID。
+    await fireEvent.change(screen.getByTestId('panel-device-input'), { target: { value: 'u2' } });
+    expect(onSetInput).toHaveBeenCalledWith('AirPods 麦克风', 'u2');
   });
 });

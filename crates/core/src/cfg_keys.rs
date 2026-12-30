@@ -72,6 +72,7 @@ pub const LAN_CAPTIONS_PORT: &str = "lan_captions.port";
 // ─── speak ───
 pub const SPEAK_TRIGGER: &str = "speak.trigger";
 pub const SPEAK_CONFIRM: &str = "speak.confirm";
+pub const SPEAK_CONFIRM_MEETING: &str = "speak.confirm_meeting";
 pub const SPEAK_CONFIRM_TIMEOUT_S: &str = "speak.confirm_timeout_s";
 pub const SPEAK_OUTPUT: &str = "speak.output";
 pub const SPEAK_MAX_RECORD_S: &str = "speak.max_record_s";
@@ -249,6 +250,7 @@ pub const ONBOARDING_DONE: &str = "onboarding.done";
 pub const ONBOARDING_AI_CHOICE: &str = "onboarding.ai_choice";
 pub const ONBOARDING_DONE_STEPS: &str = "onboarding.done_steps";
 pub const ONBOARDING_LATER_STEPS: &str = "onboarding.later_steps";
+pub const ONBOARDING_TASK: &str = "onboarding.task";
 
 // ─── device ───
 pub const DEVICE_DETECTED_TIER: &str = "device.detected_tier";

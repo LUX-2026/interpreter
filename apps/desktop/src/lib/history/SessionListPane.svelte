@@ -10,7 +10,10 @@
   import SelectField from '$lib/components/SelectField.svelte';
   import type { SearchHitDto } from '$lib/bindings';
   import { saveAsFile } from '$lib/export/download';
-  import { sessionMarkdown } from '$lib/export/history-export';
+  import { partsAcross, sessionMarkdown } from '$lib/export/history-export';
+  import type { ExportParts } from '$lib/export/history-export';
+  import ExportPartsPicker from './ExportPartsPicker.svelte';
+  import { loadSessionExport } from './session-export';
   import { t, tf } from '$lib/i18n';
   import { friendlyMessage } from '$lib/privacy/logic';
   import { isSessionRunning, type createHistoryServices } from '$lib/settings/history/services';
@@ -102,6 +105,8 @@
 
   let searchEl = $state<HTMLInputElement | null>(null);
   let searching = $state(false);
+  let searchFailed = $state(false);
+  let searchAttempt = $state(0);
   let searchSeq = 0;
   let batchBusy = $state(false);
   let batchNotice = $state('');
@@ -111,7 +116,9 @@
 
   $effect(() => {
     const text = query.trim();
+    void searchAttempt;
     const my = ++searchSeq;
+    searchFailed = false;
     if (text === '') {
       hits = null;
       searching = false;
@@ -124,7 +131,7 @@
         const r = await svc.search(text);
         if (my === searchSeq) hits = r;
       } catch {
-        if (my === searchSeq) hits = [];
+        if (my === searchSeq) searchFailed = true;
       } finally {
         if (my === searchSeq) searching = false;
       }
@@ -182,55 +189,58 @@
     batchNotice = '';
   }
 
+  // 删除前说清范围：哪几天、多少句。
+  const pickedScope = $derived.by(() => {
+    const rows = sessions.filter((s) => picked.has(s.id));
+    const days = rows.map((s) => s.started_at).sort((a, b) => a - b);
+    const day = (ms: number) => new Date(ms).toLocaleDateString('zh-CN');
+    const from = days.length ? day(days[0]!) : '';
+    const to = days.length ? day(days[days.length - 1]!) : '';
+    return { range: from === to ? from : `${from} – ${to}`, lines: rows.reduce((n, s) => n + (s.utt_count ?? 0), 0) };
+  });
+
   async function removeMany() {
     const ids = [...picked];
     if (ids.length === 0) return;
     batchBusy = true;
     batchNotice = '';
     let notice = '';
-    let deletedAny = false;
+    let done = 0;
     for (const id of ids) {
       try {
         await svc.remove(id);
-        deletedAny = true;
+        done += 1;
       } catch (e) {
-        notice = isSessionRunning(e) ? t('history.running') : friendlyMessage(e);
+        const reason = isSessionRunning(e) ? t('history.running') : friendlyMessage(e);
+        notice = done > 0 ? tf('history.batch.partial', { done: String(done), left: String(ids.length - done), reason }) : reason;
         break;
       }
     }
     batchBusy = false;
     batchOpen = false;
-    if (deletedAny) await onReclaimNow();
+    if (done > 0) await onReclaimNow();
     else await onRefresh(true);
     batchNotice = notice;
   }
+
+  /** 清空前备份带哪些内容：与单场导出同一套默认。 */
+  let exportChoice = $state<Partial<ExportParts>>({});
+  const exportParts = $derived(partsAcross(exportChoice));
 
   async function exportAll(): Promise<void> {
     clearBusy = true;
     clearNotice = '';
     try {
       const list = [...sessions].sort((a, b) => b.started_at - a.started_at);
+      const include = partsAcross(exportChoice);
       const parts: string[] = [];
       for (const s of list) {
-        const r = await svc.loadSession(s.id);
-        parts.push(
-          sessionMarkdown({
-            startedAt: s.started_at,
-            endedAt: s.ended_at,
-            title: displayTitle(s),
-            status: s.status ?? '',
-            endedReason: s.ended_reason ?? null,
-            lastAliveAt: s.last_alive_at ?? null,
-            lines: r.lines,
-            summary: r.summary?.text ?? null,
-          }),
-        );
+        parts.push(sessionMarkdown(await loadSessionExport(svc, s, displayTitle(s)), include));
       }
       const day = new Date(now());
       const stamp = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
-      if (!saveAsFile(`${t('history.export.all_name')}-${stamp}.md`, parts.join('\n\n'), 'text/markdown;charset=utf-8')) {
-        clearNotice = t('history.export.all_failed');
-      }
+      const path = await saveAsFile(`${t('history.export.all_name')}-${stamp}.md`, parts.join('\n\n'));
+      clearNotice = path === null ? t('history.export.all_failed') : tf('history.export.all_saved', { n: String(list.length) });
     } catch (e) {
       say(friendlyMessage(e), { warn: true });
       clearNotice = t('history.export.all_failed');
@@ -316,7 +326,7 @@
 {/if}
 {#if batchOpen && picked.size > 0}
   <div class="mb-3 rounded-[var(--radius-lg)] border border-[var(--accent-danger)] bg-[var(--surface)] px-4 py-3" data-testid="hp-batch-confirm">
-    <p class="m-0 text-body text-[var(--ink)]" data-testid="hp-batch-text">{tf('history.batch.confirm', { n: String(picked.size) })}</p>
+    <p class="m-0 text-body text-[var(--ink)]" data-testid="hp-batch-text">{tf('history.batch.confirm', { n: String(picked.size), range: pickedScope.range, lines: String(pickedScope.lines) })}</p>
     <div class="mt-2 flex flex-wrap gap-2">
       <Button size="sm" variant="danger" disabled={batchBusy} data-testid="hp-batch-yes" onclick={() => void removeMany()}>{t('history.batch.yes')}</Button>
       <Button size="sm" disabled={batchBusy} data-testid="hp-batch-cancel" onclick={() => (batchOpen = false)}>{t('history.clear.cancel')}</Button>
@@ -328,8 +338,12 @@
 {#if clearOpen}
   <div class="mb-3 rounded-[var(--radius-lg)] border border-[var(--accent-danger)] bg-[var(--surface)] px-4 py-3" data-testid="hp-clear-confirm">
     <p class="m-0 text-body text-[var(--ink)]" data-testid="hp-clear-text">{tf('history.clear.confirm', { n: String(sessions.length) })}</p>
+    <div class="mt-2">
+      <ExportPartsPicker parts={exportParts} onchange={(key, on) => (exportChoice = { ...exportChoice, [key]: on })} />
+      <p class="m-0 px-2 text-small text-[var(--ink-2)]" data-testid="hp-clear-export-note">{t('history.clear.export_note')}</p>
+    </div>
     <div class="mt-2 flex flex-wrap gap-2">
-      <Button size="sm" disabled={clearBusy} data-testid="hp-clear-export" onclick={() => void exportAll()}>{t('history.clear.export_first')}</Button>
+      <Button size="sm" disabled={clearBusy || (!exportParts.summary && !exportParts.minutes && !exportParts.transcript)} data-testid="hp-clear-export" onclick={() => void exportAll()}>{t('history.clear.export_first')}</Button>
       <Button size="sm" variant="danger" disabled={clearBusy} data-testid="hp-clear-yes" onclick={() => void clearAll()}>{t('history.clear.yes')}</Button>
       <Button size="sm" disabled={clearBusy} data-testid="hp-clear-cancel" onclick={() => { clearOpen = false; clearNotice = ''; }}>{t('history.clear.cancel')}</Button>
     </div>
@@ -341,6 +355,11 @@
   <nav aria-label={t('history.list.label')} class="hp-left shrink-0" data-testid="hp-left">
     {#if searchActive && searching && hitsIsNull}
       <p role="status" class="m-0 text-body text-[var(--ink-2)]" data-testid="hp-hits-searching">{t('history.hits.searching')}</p>
+    {:else if searchActive && searchFailed}
+      <div class="flex flex-col items-start gap-2" role="alert" data-testid="hp-hits-failed">
+        <p class="m-0 text-body" style="color: var(--bad)">{t('history.search.failed')}</p>
+        <Button size="sm" data-testid="hp-search-retry" onclick={() => searchAttempt++}>{t('common.retry')}</Button>
+      </div>
     {:else if searchActive && hitsEmpty}
       <div class="flex flex-col items-start gap-2" data-testid="hp-hits-empty">
         <p class="m-0 text-body text-[var(--ink)]">{t('history.search.no_result')}</p>

@@ -1,4 +1,5 @@
 // 字幕浮层的内联控制与反馈闭环（T-0050B，对照 快捷操作体系 §8 F3/F5/F6/F7）。
+import { IpcError } from '$lib/ipc';
 import zh from '$lib/i18n/zh-CN.json';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
@@ -61,6 +62,34 @@ describe('云端腿自动重建提示（link_recovered）', () => {
     await waitFor(() =>
       expect(screen.getByTestId('toast')).toHaveTextContent(zh['overlay.link_recovered']),
     );
+  });
+});
+
+// 翻译服务被自动切换时，会中就要看得到现在用的是谁（不只在设置页）。
+describe('翻译服务切换提示（llm_status switched）', () => {
+  it('翻译任务切换时提示现在用哪个；其它任务与状态不提示', async () => {
+    const f = fakeQuick({ tray: meeting });
+    let fire: ((d: { task: string; backend: string; state: string }) => void) | null = null;
+    const overlayEvents = {
+      focusHandle: async () => () => {},
+      relocated: async () => () => {},
+      modeChanged: async () => () => {},
+      recordChanged: async () => () => {},
+      llmStatus: async (cb: (d: { task: string; backend: string; state: string }) => void) => {
+        fire = cb;
+        return () => {};
+      },
+    } as unknown as OverlayEvents;
+    const quick = createOverlayQuick(f.api, f.events, overlayEvents);
+    render(OverlayWindow, { store: new OverlayStore({ clock: () => 0 }), quick });
+    await waitFor(() => expect(f.api.trayState).toHaveBeenCalled());
+    await waitFor(() => expect(fire).not.toBeNull());
+    fire!({ task: 'minutes', backend: 'deepseek', state: 'switched' });
+    fire!({ task: 'translate', backend: 'deepseek', state: 'degraded' });
+    await tick();
+    expect(screen.queryByTestId('toast')).toBeNull();
+    fire!({ task: 'translate', backend: 'deepseek', state: 'switched' });
+    await waitFor(() => expect(screen.getByTestId('toast')).toHaveTextContent('翻译现在用 DeepSeek'));
   });
 });
 
@@ -243,13 +272,12 @@ describe('底栏：发言三态（§4、验收 36/40）', () => {
     await setup();
     expect(screen.queryByTestId('typing-button')).toBeNull();
     expect(screen.getByTestId('speak-mode')).toHaveAttribute('role', 'group');
-    expect(screen.queryByTestId('segmented-off')).toBeNull();
-    for (const id of ['hold', 'auto']) {
+    for (const id of ['off', 'hold', 'auto']) {
       expect(screen.getByTestId(`segmented-${id}`)).toBeInTheDocument();
     }
   });
 
-  it('双态互斥与再点归零：选中态随 tray.speak_mode 刷新，再点已激活项切回 off', async () => {
+  it('三态单选：选中态随 tray.speak_mode 刷新，再点已选项不改，点「不翻译」关闭', async () => {
     const { f } = await setup({ ...meeting, speak_mode: 'off' });
     expect(screen.getByTestId('segmented-hold')).toHaveAttribute('data-state', 'off');
     expect(screen.getByTestId('segmented-auto')).toHaveAttribute('data-state', 'off');
@@ -261,11 +289,14 @@ describe('底栏：发言三态（§4、验收 36/40）', () => {
     expect(screen.getByTestId('segmented-auto')).toHaveAttribute('data-state', 'on');
     expect(screen.getByTestId('segmented-hold')).toHaveAttribute('data-state', 'off');
     await fireEvent.click(screen.getByTestId('segmented-auto'));
+    expect(f.api.quickRun).toHaveBeenLastCalledWith('cmd.speak_mode.hold', undefined);
+    await fireEvent.click(screen.getByTestId('segmented-off'));
     expect(f.api.quickRun).toHaveBeenLastCalledWith('cmd.speak_mode.off', undefined);
   });
 
   it('键盘：←/→ 在按住说话与一直说之间移动焦点，Home/End 到首尾', async () => {
-    const { f } = await setup({ ...meeting, speak_mode: 'off' });
+    const { f } = await setup({ ...meeting, speak_mode: 'hold' });
+    const off = screen.getByTestId('segmented-off');
     const hold = screen.getByTestId('segmented-hold');
     const auto = screen.getByTestId('segmented-auto');
     expect(hold).toHaveAttribute('tabindex', '0');
@@ -278,9 +309,9 @@ describe('底栏：发言三态（§4、验收 36/40）', () => {
     expect(f.api.quickRun).toHaveBeenLastCalledWith('cmd.speak_mode.auto', undefined);
 
     await fireEvent.keyDown(auto, { key: 'Home' });
-    expect(document.activeElement).toBe(hold);
+    expect(document.activeElement).toBe(off);
 
-    await fireEvent.keyDown(hold, { key: 'End' });
+    await fireEvent.keyDown(off, { key: 'End' });
     expect(document.activeElement).toBe(auto);
   });
 });
@@ -311,13 +342,13 @@ describe('底栏「自动发送」勾选（票 04）', () => {
     await waitFor(() => expect(autoSendBox().checked).toBe(true));
   });
 
-  it('勾上写 speak.confirm=false、取消写回 true，显示随真值回落', async () => {
+  it('勾上只写本场覆盖 speak.confirm_meeting，长期设置不动', async () => {
     const { f } = await setup(hold, { config: configWith(true) });
     await fireEvent.click(autoSendBox());
-    await waitFor(() => expect(f.api.setConfig).toHaveBeenCalledWith({ speak: { confirm: false } }));
+    await waitFor(() => expect(f.api.setConfig).toHaveBeenCalledWith({ speak: { confirm_meeting: false } }));
     await waitFor(() => expect(autoSendBox().checked).toBe(true));
     await fireEvent.click(autoSendBox());
-    await waitFor(() => expect(f.api.setConfig).toHaveBeenLastCalledWith({ speak: { confirm: true } }));
+    await waitFor(() => expect(f.api.setConfig).toHaveBeenLastCalledWith({ speak: { confirm_meeting: true } }));
     await waitFor(() => expect(autoSendBox().checked).toBe(false));
   });
 
@@ -534,5 +565,56 @@ describe('票 133：系统默认输入被虚拟麦占用（MIC-2 / MIC-5 / MIC-6
   it('正常（字段缺省）不占这一行', async () => {
     await setup(meeting);
     expect(screen.queryByTestId('default-input-notice')).toBeNull();
+  });
+});
+
+describe('字幕窗的分享标记跟实际分享服务', () => {
+  const lan = (state: string) => ({
+    status: async () => ({ state, address: null, error: state === 'failed' ? { reason: 'port_in_use' } : null }),
+    set: vi.fn(),
+    subscribe: async () => () => {},
+    copy: async () => {},
+  });
+  async function open(state: string, config: Record<string, unknown>) {
+    const f = fakeQuick({ tray: meeting, config });
+    const quick = createOverlayQuick(f.api, f.events);
+    const r = render(OverlayWindow, { store: new OverlayStore({ clock: () => 0 }), quick, lanApi: lan(state) as never });
+    await waitFor(() => expect(f.api.trayState).toHaveBeenCalled());
+    await tick();
+    return r;
+  }
+
+  it('端口被占打不开时，配置开着也不写「正在分享」', async () => {
+    await open('failed', { lan_captions: { enabled: true } });
+    await tick();
+    expect(screen.queryByTestId('topbar-sharing')).toBeNull();
+  });
+
+  it('实际在分享就写，单行条与收起条里也写', async () => {
+    for (const config of [{}, { subtitle: { collapsed: true } }]) {
+      await open('on', config);
+      await waitFor(() => expect(screen.getByTestId('topbar-sharing')).toBeInTheDocument());
+      cleanup();
+    }
+  });
+});
+
+describe('开纪要不能停掉记录', () => {
+  const llm = { backends: { deepseek: { kind: 'deepseek', base_url: 'https://api.deepseek.com/v1/', model: 'deepseek-chat', api_key: '********' } }, tasks: { translate: { mode: 'cloud', primary: 'deepseek' } } };
+
+  it('开纪要只发一次原子命令：不分两步开记录、写开关', async () => {
+    const { f } = await setup(meeting, { config: { llm } });
+    await fireEvent.click(screen.getByRole('switch', { name: zh['overlay.switch.minutes'] }));
+    await waitFor(() => expect(f.api.recordWithMinutes).toHaveBeenCalledTimes(1));
+    expect(f.api.recordSet).not.toHaveBeenCalled();
+    expect(f.api.setConfig).not.toHaveBeenCalledWith({ llm: { tasks: { minutes: { enabled: true } } } });
+    expect(f.api.quickRun).not.toHaveBeenCalled();
+  });
+
+  it('纪要没启动：照实说明原因', async () => {
+    const { f } = await setup(meeting, { config: { llm } });
+    f.api.recordWithMinutes.mockRejectedValueOnce(new IpcError({ code: 'E_REJECTED', user_message: '记录已开，但实时纪要没能启动。', detail: 'minutes_unavailable' } as never));
+    await fireEvent.click(screen.getByRole('switch', { name: zh['overlay.switch.minutes'] }));
+    await waitFor(() => expect(screen.getByTestId('toast')).toHaveTextContent('实时纪要没能启动'));
   });
 });
