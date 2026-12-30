@@ -1691,6 +1691,23 @@ impl AppState {
         }
     }
 
+    /// 设置里打开纪要开关后的联动开记录。写开关与开记录之间可能有停记录插进来（它会顺手关掉开关），
+    /// 所以拿到记录归属后以开关现值为准。
+    pub(crate) fn record_for_minutes(&self) -> Result<Option<Applied>, AppError> {
+        let mut gate = self.lock_records();
+        let wanted = self
+            .svc
+            .config
+            .get()
+            .get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_ENABLED)
+            == Some(true);
+        if !wanted || self.snapshot().session_id.is_some() || !self.is_live() {
+            return Ok(None);
+        }
+        self.record_on_locked(&mut gate)
+            .map(|(_, applied)| Some(applied))
+    }
+
     fn record_on_locked(
         &self,
         gate: &mut Option<Finalized>,
@@ -4862,6 +4879,20 @@ mod tests {
         let _ = s.finish_claimed(late);
         assert_eq!(s.open_record_id(), Some(b));
         assert!(minutes_on(&s));
+    }
+
+    /// 设置页写完纪要开关、还没轮到开记录时，记录被停掉（开关一并关上）：不能把它重新开起来。
+    #[test]
+    fn settings_minutes_never_reopens_a_record_stopped_in_between() {
+        let s = AppState::new();
+        // 允许丢弃：起旁听只是为了进入“运行中”，事件与本例无关。
+        let _ = s.listen_boot();
+        enable_minutes(&s);
+        assert!(s.record_for_minutes().unwrap().is_some());
+        assert!(s.record_state().on);
+        s.record_set(false).unwrap();
+        assert!(s.record_for_minutes().unwrap().is_none());
+        assert!(!s.record_state().on);
     }
 
     fn minutes_on(s: &AppState) -> bool {

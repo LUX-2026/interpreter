@@ -109,12 +109,10 @@ pub(crate) fn after_change(app: &AppHandle, state: &AppState, old: &Config, new:
         crate::apply_log_policy(app, new);
     }
     // 开启及时总结时先联动开启记录（取消 source='summary' 半状态），再派发 config_changed 让 Consumers::minutes 立即拉起采集。
-    if minutes_mode_transition(old, new) == Some(true)
-        && state.snapshot().session_id.is_none()
-        && state.is_live()
-    {
-        match state.record_set(true) {
-            Ok((_, rec_applied)) => emit_applied(app, &rec_applied),
+    if minutes_mode_transition(old, new) == Some(true) {
+        match state.record_for_minutes() {
+            Ok(Some(rec_applied)) => emit_applied(app, &rec_applied),
+            Ok(None) => {}
             Err(err) => {
                 tracing::warn!(target: "ptt::app", code = ?err.code, "failed to auto-start recording for minutes.enabled");
             }
