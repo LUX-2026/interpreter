@@ -98,7 +98,6 @@
   let summary = $state<SessionSummaryDto | null>(null);
   let timely = $state<MinutesItemDto[]>([]);
   let minutesSnap = $state<MinutesSnapshot | null>(null);
-  let minutesOpen = $state(false);
   let minutesFailed = $state(false);
   let copyBusy = $state(false);
   let copyNotice = $state<string | null>(null);
@@ -116,7 +115,9 @@
 
   let matchIndex = $state(0);
   let focusId = $state<number | null>(null);
-  let transcriptOpen = $state(untrack(() => initialTranscript));
+  /** 详情分三页：总结 / 分段纪要 / 逐字稿。没有总结时默认看逐字稿。 */
+  type DetailView = 'summary' | 'minutes' | 'transcript';
+  let view = $state<DetailView>(untrack(() => (initialTranscript ? 'transcript' : 'summary')));
   let interruptionsOpen = $state(false);
   let interruptionsBusy = $state(false);
   let interruptionsFailed = $state(false);
@@ -169,7 +170,6 @@
     summary = null;
     timely = [];
     minutesSnap = null;
-    minutesOpen = false;
     minutesFailed = false;
     try {
       const r = await svc.loadSession(id);
@@ -177,12 +177,14 @@
         lines = r.lines;
         summary = r.summary;
         // 没有总结时原文就是主内容，直接展开。
-        if (r.summary === null) transcriptOpen = true;
+        if (view !== 'transcript') view = r.summary === null ? 'transcript' : 'summary';
       }
       try {
         const mins = await svc.minutesSnapshot(id);
         if (my === detailSeq && mins !== null) {
           timely = r.summary === null ? mins.items : [];
+          // 只有会中条目、没有整篇总结时，条目就是这场的总结页。
+          if (timely.length > 0 && focusId === null && !searchActive) view = 'summary';
           minutesSnap = toSnapshot({
             session_id: id,
             round: mins.round ?? 0,
@@ -196,7 +198,10 @@
       } catch {
         if (my === detailSeq) minutesFailed = true;
       }
-      if (my === detailSeq && (openGenerate || initialGen)) genPanel = true;
+      if (my === detailSeq && (openGenerate || initialGen)) {
+        genPanel = true;
+        view = 'summary';
+      }
     } catch {
       if (my === detailSeq) detailFailed = true;
     } finally {
@@ -215,7 +220,6 @@
       summary = null;
       timely = [];
       minutesSnap = null;
-      minutesOpen = false;
       minutesFailed = false;
       detailLoading = false;
       detailFailed = false;
@@ -229,7 +233,7 @@
   $effect(() => {
     if (!focusRequest || selected?.id !== focusRequest.sessionId) return;
     focusId = focusRequest.uttId;
-    if (focusRequest.uttId !== null) transcriptOpen = true;
+    if (focusRequest.uttId !== null) view = 'transcript';
   });
 
   $effect(() => {
@@ -263,7 +267,7 @@
   });
 
   $effect(() => {
-    if (searchActive && sessionHits.some((h) => h.utterance_id !== null)) transcriptOpen = true;
+    if (searchActive && sessionHits.some((h) => h.utterance_id !== null)) view = 'transcript';
   });
   $effect(() => {
     if (matchIndex >= sessionHits.length) matchIndex = 0;
@@ -389,7 +393,7 @@
   }
 
   function jumpToLine(uttId: number) {
-    transcriptOpen = true;
+    view = 'transcript';
     focusId = uttId;
   }
 
@@ -425,7 +429,7 @@
     matchIndex = (matchIndex + delta + list.length) % list.length;
     const h = list[matchIndex];
     if (!h) return;
-    transcriptOpen = true;
+    view = 'transcript';
     focusId = h.utterance_id ?? null;
   }
 
@@ -515,11 +519,6 @@
       <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h2 class="m-0 text-title-sm font-semibold text-[var(--ink)]" data-testid="hp-summary-title">{t('history.summary.title')}</h2>
         <div class="flex flex-wrap items-center gap-2">
-          {#if minutesSnap !== null && minutesSnap.items.length > 0}
-            <Button size="sm" aria-expanded={minutesOpen} data-testid="hp-minutes-toggle" onclick={() => (minutesOpen = !minutesOpen)}>
-              {tf('history.minutes.entry', { n: String(minutesSnap.items.length) })}
-            </Button>
-          {/if}
           {#if summary === null && timely.length > 0}
             <Button size="sm" disabled={copyBusy} data-testid="hp-summary-copy" onclick={() => void copyTimely()}>
               {copyBusy ? t('history.copy.busy') : t('history.copy.button')}
@@ -582,7 +581,20 @@
           {/if}
         {/if}
       </div>
-      {#if (minutesOpen && minutesSnap !== null) || minutesFailed}
+      <div class="mb-2 flex flex-wrap gap-1" role="group" aria-label={t('history.view.label')} data-testid="hp-views">
+        <Button size="sm" variant={view === 'summary' ? 'secondary' : 'ghost'} aria-pressed={view === 'summary'} data-testid="hp-summary-tab" onclick={() => (view = 'summary')}>
+          {t('history.view.summary')}
+        </Button>
+        {#if minutesSnap !== null && minutesSnap.items.length > 0}
+          <Button size="sm" variant={view === 'minutes' ? 'secondary' : 'ghost'} aria-pressed={view === 'minutes'} data-testid="hp-minutes-toggle" onclick={() => (view = 'minutes')}>
+            {tf('history.minutes.entry', { n: String(minutesSnap.items.length) })}
+          </Button>
+        {/if}
+        <Button size="sm" variant={view === 'transcript' ? 'secondary' : 'ghost'} aria-pressed={view === 'transcript'} data-testid="hp-transcript-toggle" onclick={() => (view = 'transcript')}>
+          {t('history.view.transcript')}
+        </Button>
+      </div>
+      {#if (view === 'minutes' && minutesSnap !== null) || minutesFailed}
         <div class="mb-3" data-testid="hp-minutes">
           {#if minutesFailed}
             <Alert tone="warn" data-testid="hp-minutes-failed">
@@ -616,6 +628,7 @@
           {/if}
         </div>
       {/if}
+      {#if view === 'summary'}
       <SummaryCard
         sessionId={selected.id}
         {summary}
@@ -632,20 +645,9 @@
         onGenerate={(p) => void generate(p)}
         onJump={jumpToLine}
       />
-      <div class="mt-3">
-        <button
-          type="button"
-          class="inline-flex items-center gap-1 rounded-sm border-0 bg-transparent p-0 text-small text-[var(--ink-2)] outline-none hover:text-[var(--ink)] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
-          aria-expanded={transcriptOpen}
-          data-testid="hp-transcript-toggle"
-          onclick={() => (transcriptOpen = !transcriptOpen)}
-        >
-          {transcriptOpen ? t('history.transcript.hide') : t('history.transcript.show')}
-          <span class="inline-flex transition-transform duration-150" class:rotate-90={transcriptOpen} aria-hidden="true"><ChevronRight size={13} /></span>
-        </button>
-      </div>
-      {#if transcriptOpen}
-        <div class="mt-2 max-h-[46vh] min-h-[160px] overflow-auto rounded-[var(--radius-lg)] border border-[var(--line)] bg-[var(--surface)]">
+      {/if}
+      {#if view === 'transcript'}
+        <div class="max-h-[46vh] min-h-[160px] overflow-auto rounded-[var(--radius-lg)] border border-[var(--line)] bg-[var(--surface)]">
           <HistoryTranscript {lines} sessionStartMs={selected.started_at} markQuery={query} {focusId} colors={speakerColors} editable onSave={saveLine} onUndo={undoLine} />
         </div>
       {/if}

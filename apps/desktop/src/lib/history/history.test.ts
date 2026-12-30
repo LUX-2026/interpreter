@@ -269,7 +269,7 @@ describe('搜索（§3.5）', () => {
     await fireEvent.input(screen.getByTestId('hp-query'), { target: { value: 'revenue' } });
     await waitFor(() => expect(screen.getByTestId('hp-hit-count')).toHaveTextContent('共 2 处'));
     await waitFor(() => expect(screen.getAllByTestId('hist-row').length).toBeGreaterThan(0));
-    expect(screen.getByTestId('hp-transcript-toggle')).toHaveTextContent('收起原文');
+    expect(screen.getByTestId('hp-transcript-toggle')).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('记录中的场次已形成句子也能搜到', async () => {
@@ -687,6 +687,11 @@ describe('空库态（§3.11）', () => {
   });
 });
 
+/** 没有整篇总结的场次默认停在逐字稿；看总结页要切过去。 */
+async function openSummaryTab() {
+  await fireEvent.click(await screen.findByTestId('hp-summary-tab'));
+}
+
 describe('会后总结（§3.6 / §3.8）', () => {
   const withSummary = (id: number) =>
     ok<SessionDetail>({
@@ -712,7 +717,7 @@ describe('会后总结（§3.6 / §3.8）', () => {
     expect(origins[1]).toHaveTextContent('说话人 1 等 2 句');
     await fireEvent.click(origins[1] as HTMLElement);
     await waitFor(() => expect(document.querySelector('[data-focus="true"]')?.id).toBe('hist-line-21'));
-    expect(screen.getByTestId('hp-transcript-toggle')).toHaveTextContent('收起原文');
+    expect(screen.getByTestId('hp-transcript-toggle')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('hp-session-summary-status')).toHaveTextContent('已生成总结');
   });
 
@@ -734,6 +739,7 @@ describe('会后总结（§3.6 / §3.8）', () => {
   it('完全没有总结：「还没有总结」+「生成总结」+ 隐私句，不是空库文案', async () => {
     mount();
     await screen.findAllByTestId('hp-session');
+    await openSummaryTab();
     expect(await screen.findByTestId('hp-summary-empty')).toHaveTextContent('还没有总结');
     expect(screen.getByTestId('hp-summary-generate')).toHaveTextContent('生成总结');
     expect(screen.getByTestId('hp-summary-privacy')).toHaveTextContent('录音和声音默认不上云，生成总结时只发文字');
@@ -743,6 +749,7 @@ describe('会后总结（§3.6 / §3.8）', () => {
   it('生成面板就地展开：告知句、占位、提交按钮；没有总结不出现「重新生成会替换」', async () => {
     mount();
     await screen.findAllByTestId('hp-session');
+    await openSummaryTab();
     await fireEvent.click(await screen.findByTestId('hp-summary-generate'));
     expect(screen.getByTestId('hp-generate-notice')).toHaveTextContent('这场文字将发给 OpenAI 兼容');
     expect(screen.getByTestId('hp-generate-prompt')).toHaveAttribute('placeholder', '想让总结侧重什么？');
@@ -817,6 +824,7 @@ describe('复制纪要（§3.6 / 票 15）', () => {
   it('只有右列在展示及时条目时给「复制纪要」；没有条目、或已有会后总结时不给', async () => {
     mount();
     await screen.findAllByTestId('hp-session');
+    await openSummaryTab();
     expect(await screen.findByTestId('hp-summary-empty')).toBeTruthy();
     expect(screen.queryByTestId('hp-summary-copy')).toBeNull();
 
@@ -1543,7 +1551,7 @@ describe('历史页「纪要」入口（bl-10）', () => {
     await screen.findAllByTestId('hp-session');
     const toggle = await screen.findByTestId('hp-minutes-toggle');
     expect(toggle).toHaveTextContent('分段纪要（1）');
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
     expect(screen.queryByTestId('minutes-panel')).toBeNull();
 
     await fireEvent.click(toggle);
@@ -1551,11 +1559,10 @@ describe('历史页「纪要」入口（bl-10）', () => {
     // 总开关关着：旧纪要照常可看，条上方写说明，不出现「立即生成」。
     expect(screen.getByTestId('minutes-off-note')).toHaveTextContent('纪要总开关现在是关闭的');
     expect(screen.queryByTestId('minutes-refresh')).toBeNull();
-    // 入口与总结互不影响：总结仍在。
-    expect(screen.getByTestId('hp-summary-title')).toBeTruthy();
-
-    await fireEvent.click(screen.getByTestId('hp-minutes-toggle'));
+    // 分页：回到总结页，纪要收起、总结在。
+    await openSummaryTab();
     expect(screen.queryByTestId('minutes-panel')).toBeNull();
+    expect(screen.getByTestId('hp-timely')).toBeInTheDocument();
   });
 
   it('有会后总结时入口照样出现（不只在「没有总结」时才列及时条目）', async () => {
@@ -1573,6 +1580,7 @@ describe('历史页「纪要」入口（bl-10）', () => {
   it('没有纪要条目时不显示入口', async () => {
     mount();
     await screen.findAllByTestId('hp-session');
+    await openSummaryTab();
     await screen.findByTestId('hp-summary-empty');
     expect(screen.queryByTestId('hp-minutes-toggle')).toBeNull();
   });
