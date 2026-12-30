@@ -12,6 +12,7 @@
   import { tauriQuickEvents } from '$lib/quick/api';
   import { asSysPerm, type SysPerm } from '$lib/quick/health';
   import { createSharedState } from '$lib/stores/shared-state.svelte';
+  import { PassthroughWatch } from '$lib/stores/passthrough.svelte';
   import { displayHotkey } from '$lib/settings/hotkeys/rules';
   import {
     cfgBool,
@@ -42,6 +43,8 @@
 
   const shared = createSharedState();
   const quitFlow = new QuitFlow();
+  const passthrough = new PassthroughWatch();
+  let detachPassthrough: (() => void) | undefined;
   /** 票 76：与字幕窗顶栏同一个纯判据，≥5 秒才显示。 */
   const phaseLine = new LinkPhaseLine();
   let unsubLink: (() => void) | undefined;
@@ -178,6 +181,7 @@
 
   onMount(() => {
     void shared.init();
+    detachPassthrough = passthrough.attach();
     void refreshAvailableHeight();
     void loadDevices();
     void refreshVmicStatus();
@@ -223,6 +227,7 @@
 
   onDestroy(() => {
     shared.dispose();
+    detachPassthrough?.();
     offToast?.();
     unsubLink?.();
     unsubMic?.();
@@ -328,15 +333,13 @@
     undoNotice = !enabled && notice;
   }
 
-  async function setInput(name: string | null): Promise<void> {
-    const uid = devices.inputs.find((d) => d.name === name)?.uid ?? '';
+  async function setInput(name: string | null, uid: string): Promise<void> {
     if ((await applyConfig({ devices: { mic: name, mic_uid: uid } })) && !shared.derived.runEnabled) {
       deviceTouched = true;
     }
   }
 
-  async function setOutput(name: string | null): Promise<void> {
-    const uid = devices.outputs.find((d) => d.name === name)?.uid ?? '';
+  async function setOutput(name: string | null, uid: string): Promise<void> {
     if ((await applyConfig({ devices: { tts_out: name, tts_out_uid: uid } })) && !shared.derived.runEnabled) {
       deviceTouched = true;
     }
@@ -652,13 +655,14 @@
   phaseLine={phaseLine.text}
   toast={toastText}
   {maxHeight}
+  originalOut={passthrough.passing}
   onToggleRun={(enabled) => void toggleRun(enabled)}
   onGoFix={() => void goFix()}
   onRestart={() => void restartApp()}
   onGrantMic={() => void openPermSettings('microphone')}
   onError={(e) => fail(e)}
-  onSetInput={(name) => void setInput(name)}
-  onSetOutput={(name) => void setOutput(name)}
+  onSetInput={(name, uid) => void setInput(name, uid)}
+  onSetOutput={(name, uid) => void setOutput(name, uid)}
   onToggleTranslate={(on) => void toggleTranslate(on)}
   onToggleSubtitle={(on) => void toggleSubtitle(on)}
   onToggleListenVoice={(on) => void toggleListenVoice(on)}

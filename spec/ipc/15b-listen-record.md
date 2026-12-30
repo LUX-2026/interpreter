@@ -12,6 +12,7 @@
 | `recovery_abnormal_dismiss` | `() -> ()` | 清除 `recovery.last_abnormal`（同一场只提示一次） |
 | `unsaved_subtitle_has_content` | `() -> bool` | 本次运行是否已有定稿字幕内容（退出告知用）。**事实复位**：记录保存成功（`session_end` 成功、`quit_save` 成功、D8 重试收尾成功）或开新记录（`record_set{on:true}` 成功）时归 `false`；只有「本次运行看过字幕且从未成功保存过记录」才为 `true` |
 | 事件 `record_changed`（`chain:"global"`） | `{on, record_id?, since_ms?, count?, duration_s?}` | 开：`record_id/since_ms/count=0`；关：`record_id` + 回执 `count/duration_s` |
+| `meeting_end` | `() -> MeetingEndReceiptDto{share, record, record_id?, count?, duration_s?, capture, original_voice}` | **结束本场**：依次停分享（`lan_captions.enabled=false`）→ 保存记录（`record_set{on:false}` 语义）→ 停采集（`run.enabled=false`）。`share`/`record`/`capture` 各为 `done`/`skipped`/`failed`，互不阻断、逐项如实上报；记录保存失败时不给 `count`/`duration_s`，但给 `record_id`，再调一次只对同一场重试。`original_voice=true` 表示原声直通仍在送出（结束本场不关直通），界面必须如实说明 |
 | `session_start` / `session_end` | 不变 | **保留为 `record_set` 的包装**（`session_start` 在已有记录时仍 `E_INTERNAL session_already_active`）；旧行为不变；UI 一律调 `record_set` |
 - `TrayState.record_on` = 记录开；`meeting_active`（退出确认）只看记录/发言动作，不再因“旁听常开”恒真。
 - **“活动中”**（D57）= 记录开 ∨ 翻译开（`speak.mode≠off`）∨ 字幕收听开（旁听常开且未暂停且 `listen.enabled`）；`AppState::activity_active()`。防睡眠（`PipelineHandle::activity_changed`）挂它；模型预热在应用启动（`live_started`）。**清除/卸载/删模型的守卫不直接用“活动中”**（字幕收听常开会让它恒真）：`AppState::cleanup_busy()` = **记录开 ∨ 翻译开（发言方式≠不翻译）** 才返回 `rejected:session_running`；**仅字幕收听在跑**时不拒——`cleanup_pause`（守卫对象）自动暂停收听 → 执行 → drop 时恢复收听，并发一条 toast「清理期间已暂停字幕收听，现已恢复。」（收听本来就暂停则不动、也不替用户恢复）。`preflight_loopback` 的 busy **保持现状仍看记录**（不改）；其被动口径由新自测接管，届时本条随之作废。

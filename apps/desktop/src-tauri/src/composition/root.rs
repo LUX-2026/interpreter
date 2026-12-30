@@ -1837,10 +1837,8 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
     if let Some((code, tag)) = tts_hub.startup_notice() {
         (emit.out)(&state.error_out(code, Some(tag)));
     }
-    // 同网络看字幕（ADR-0022，票 07）：enabled=true 时随运行恢复；启动失败如实上报（不阻断启动）。
-    // 默认 false = 不绑任何端口。状态事件在前端未就绪时以 `lan_captions_status` 兜底（spec/ipc/20）。
-    let lan_captions_boot = state.lan_captions_apply();
-    for ev in &lan_captions_boot.events {
+    // 同网络看字幕（ADR-0022）：分享按场次开启，启动时复位开关、不绑端口。
+    for ev in &state.lan_captions_boot().events {
         (emit.out)(ev);
     }
 

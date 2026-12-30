@@ -267,8 +267,8 @@ describe('运行关：其余可见但置灰，设备与出口例外', () => {
     expect(screen.getByTestId('panel-exit-group').closest('.muted')).toBeNull();
 
     const select = screen.getByTestId('panel-device-input') as HTMLSelectElement;
-    await fireEvent.change(select, { target: { value: 'AirPods Pro' } });
-    expect(onSetInput).toHaveBeenCalledWith('AirPods Pro');
+    await fireEvent.change(select, { target: { value: 'm2' } });
+    expect(onSetInput).toHaveBeenCalledWith('AirPods Pro', 'm2');
   });
 
   it('运行开时中间各组不带 inert；运行关时正好 5 个 muted 层带 inert', () => {
@@ -354,9 +354,24 @@ describe('七态（只读，与字幕顶栏同一套词）', () => {
     ],
   ])('异常态「%s」合并进唯一主状态行', (text, input) => {
     expect(sevenState(deriveSharedState(input as SharedDerivedInput))).toBeDefined();
-    render(PanelBody, props({ derived: deriveSharedState(input as SharedDerivedInput) }));
+    render(
+      PanelBody,
+      props({
+        derived: deriveSharedState(input as SharedDerivedInput),
+        originalOut: text !== '原声 ←',
+      }),
+    );
     expect(screen.getByTestId('panel-run-conclusion')).toHaveTextContent(text);
     expect(screen.getAllByTestId('panel-run-conclusion')).toHaveLength(1);
+  });
+
+  it('一直说时直通暂停：翻译断了也不写「原声 →」（原声没有送出）', () => {
+    const derived = deriveSharedState(
+      baseInput({ speakMode: 'auto', problems: { ...baseInput().problems, translateDown: true } }),
+    );
+    expect(sevenState(derived)).not.toBe('raw_out');
+    render(PanelBody, props({ derived }));
+    expect(screen.getByTestId('panel-run-conclusion')).not.toHaveTextContent('原声 →');
   });
 
   it('受限只由结论行说一次，不再重复七态行（票 21）', () => {
@@ -532,8 +547,9 @@ describe('结论行与主状态合并', () => {
 describe('设备组（B3-1：只保留输入/输出设备选择，移除 VoiceSlots；保留已保存设备兜底）', () => {
   it('输入 / 输出保留简单选择，不再渲染 VoiceSlots', () => {
     render(PanelBody, props({ mic: 'AirPods Pro', ttsOut: 'AirPods Pro' }));
-    expect((screen.getByTestId('panel-device-input') as HTMLSelectElement).value).toBe('AirPods Pro');
-    expect((screen.getByTestId('panel-device-output') as HTMLSelectElement).value).toBe('AirPods Pro');
+    // 下拉值是设备 UID（同名设备按 UID 区分）。
+    expect((screen.getByTestId('panel-device-input') as HTMLSelectElement).value).toBe('m2');
+    expect((screen.getByTestId('panel-device-output') as HTMLSelectElement).value).toBe('o2');
     expect(screen.queryByTestId('voice-slots')).toBeNull();
   });
 

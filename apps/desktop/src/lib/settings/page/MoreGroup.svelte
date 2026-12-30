@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { deviceChoices } from '$lib/devices/options';
   import { onMount } from 'svelte';
   import { t, tf, type MessageKey } from '$lib/i18n';
   import Button from '$lib/components/Button.svelte';
@@ -92,13 +93,6 @@
   const isDevices = $derived(part === 'devices' || part === 'all');
   let fetchedDevices = $state<AudioDevicesDto | null>(null);
   const devices = $derived(sharedDevices !== undefined ? sharedDevices : fetchedDevices);
-  function withSavedDevice(list: readonly { uid?: string; name: string }[] | undefined, current: string | null) {
-    const options = [...(list ?? [])];
-    if (current && !options.some((d) => d.name === current)) options.push({ uid: '', name: current });
-    return options;
-  }
-  const inputOptions = $derived(isDevices ? withSavedDevice(devices?.inputs, getString(view, 'devices.mic') || null) : []);
-  const outputOptions = $derived(isDevices ? withSavedDevice(devices?.outputs, getString(view, 'devices.tts_out') || null) : []);
   const inputFollowLabel = $derived(t('home.device.follow_input'));
   const outputFollowLabel = $derived(t('home.device.follow_output'));
   const inputDefaultName = $derived(isDevices ? (devices?.inputs?.[0]?.name ?? '') : '');
@@ -162,13 +156,19 @@
     return null;
   }
 
-  function setInput(name: string) {
-    const uid = devices?.inputs.find((d) => d.name === name)?.uid ?? '';
-    void patch('devices', { mic: name === '' ? null : name, mic_uid: uid }, 'set-device-mic');
+  const inputChoice = $derived(
+    deviceChoices(devices?.inputs ?? [], getString(view, 'devices.mic') || null, getString(view, 'devices.mic_uid') || null),
+  );
+  const outputChoice = $derived(
+    deviceChoices(devices?.outputs ?? [], getString(view, 'devices.tts_out') || null, getString(view, 'devices.tts_out_uid') || null),
+  );
+  function setInput(value: string) {
+    const d = inputChoice.pick(value);
+    void patch('devices', { mic: d.name, mic_uid: d.uid }, 'set-device-mic');
   }
-  function setOutput(name: string) {
-    const uid = devices?.outputs.find((d) => d.name === name)?.uid ?? '';
-    void patch('devices', { tts_out: name === '' ? null : name, tts_out_uid: uid }, 'set-device-tts-out');
+  function setOutput(value: string) {
+    const d = outputChoice.pick(value);
+    void patch('devices', { tts_out: d.name, tts_out_uid: d.uid }, 'set-device-tts-out');
   }
 
   // ---- 同传箱麦克风（真实设备探测 + 设备选择 + 就地安装/确认）----
@@ -443,12 +443,12 @@
         aria-label={t('home.device.input')}
         data-testid="set-device-mic-select"
         {disabled}
-        value={getString(view, 'devices.mic')}
+        value={inputChoice.selected}
         onchange={(e) => setInput(e.currentTarget.value)}
       >
         <option value="">{inputFollowLabel}</option>
-        {#each inputOptions as d (d.uid || d.name)}
-          <option value={d.name}>{d.name}</option>
+        {#each inputChoice.options as d (d.value)}
+          <option value={d.value}>{d.label}</option>
         {/each}
       </SelectField>
     </SettingRow>
@@ -459,12 +459,12 @@
         aria-label={t('home.device.output')}
         data-testid="set-device-tts-out-select"
         {disabled}
-        value={getString(view, 'devices.tts_out')}
+        value={outputChoice.selected}
         onchange={(e) => setOutput(e.currentTarget.value)}
       >
         <option value="">{outputFollowLabel}</option>
-        {#each outputOptions as d (d.uid || d.name)}
-          <option value={d.name}>{d.name}</option>
+        {#each outputChoice.options as d (d.value)}
+          <option value={d.value}>{d.label}</option>
         {/each}
       </SelectField>
     </SettingRow>

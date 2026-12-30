@@ -248,3 +248,49 @@ describe('崩溃恢复行：session_id 为 null 时支持收起', () => {
     s.detach();
   });
 });
+
+describe('首页运行条：如实说在做什么，可直接开始听译与总停', () => {
+  const config = (over: Record<string, unknown>) => ({ ...structuredClone(BASE_CONFIG), ...over });
+
+  it('运行开着但听、说都关：不写「运行中」，给「开始听译」', async () => {
+    const s = await setup({ config: config({}) });
+    expect(screen.getByTestId('home-run-state')).toHaveTextContent('没在听，也没在发言');
+    await fireEvent.click(screen.getByTestId('home-run-start'));
+    await waitFor(() =>
+      expect(s.q.api.setConfig).toHaveBeenCalledWith({
+        run: { enabled: true },
+        listen: { enabled: true },
+        subtitle: { enabled: true },
+      }),
+    );
+    s.detach();
+  });
+
+  it('在听时给「全部停止」，不给「开始听译」', async () => {
+    const s = await setup({ config: config({ listen: { enabled: true, voice: false } }) });
+    expect(screen.getByTestId('home-run-state')).toHaveTextContent('翻译对方');
+    expect(screen.queryByTestId('home-run-start')).toBeNull();
+    await fireEvent.click(screen.getByTestId('home-run-stop'));
+    await waitFor(() => expect(s.q.api.setConfig).toHaveBeenCalledWith({ run: { enabled: false } }));
+    s.detach();
+  });
+
+  it('只开发言：写明没在听对方与当前发言方式和键位', async () => {
+    const s = await setup({
+      tray: tray({ speak_mode: 'hold', hotkeys: { hold: '⌃⌥Space' } }),
+      config: config({ speak: { mode: 'hold' }, hotkeys: { hold: 'ctrl+alt+space' } }),
+    });
+    expect(screen.getByTestId('home-run-state')).toHaveTextContent('没在听对方');
+    expect(screen.getByTestId('home-run-speak')).toHaveTextContent('按住说话');
+    expect(screen.getByTestId('home-run-speak').querySelector('kbd')).not.toBeNull();
+    s.detach();
+  });
+
+  it('总停后写「已停止」，只给「开始听译」', async () => {
+    const s = await setup({ config: config({ run: { enabled: false } }) });
+    expect(screen.getByTestId('home-run-state')).toHaveTextContent('已停止');
+    expect(screen.queryByTestId('home-run-stop')).toBeNull();
+    expect(screen.getByTestId('home-run-start')).toBeInTheDocument();
+    s.detach();
+  });
+});

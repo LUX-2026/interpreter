@@ -71,6 +71,7 @@
     phaseLine = null,
     toast = '',
     maxHeight = Number.POSITIVE_INFINITY,
+    originalOut = false,
     onToggleRun,
     onGoFix,
     onRestart = undefined,
@@ -166,11 +167,12 @@
     toast?: string;
     /** 面板最大高度（屏幕可用高 − 48，逻辑像素）；Infinity = 不限（浏览器演示 / 测试）。 */
     maxHeight?: number;
+    originalOut?: boolean;
     onToggleRun: (enabled: boolean) => void;
     onGoFix?: () => void;
     onRestart?: () => void;
-    onSetInput: (name: string | null) => void;
-    onSetOutput: (name: string | null) => void;
+    onSetInput: (name: string | null, uid: string) => void;
+    onSetOutput: (name: string | null, uid: string) => void;
     /** 翻译字幕（`listen.enabled`）：与字幕窗顶栏第一开关同一份真值。 */
     onToggleTranslate?: (on: boolean) => void;
     /** 字幕窗可见性（`subtitle.enabled`）：只显隐窗口，不启动翻译。 */
@@ -213,6 +215,11 @@
     onGrantMic?: () => void;
     onError?: (e: unknown) => void;
   } = $props();
+
+  const deviceUid = (key: 'mic_uid' | 'tts_out_uid'): string | null => {
+    const v = (config as { devices?: Record<string, unknown> } | null)?.devices?.[key];
+    return typeof v === 'string' && v !== '' ? v : null;
+  };
 
   let root = $state<HTMLElement | null>(null);
   let scrollerEl = $state<HTMLElement | null>(null);
@@ -351,6 +358,7 @@
       {permissionDenied}
       {restartPending}
       {phaseLine}
+      {originalOut}
       onToggleRun={onToggleRun}
       onGoFix={onGoFix}
       {onRestart}
@@ -459,6 +467,8 @@
       {outputs}
       {mic}
       {ttsOut}
+      micUid={deviceUid('mic_uid')}
+      ttsOutUid={deviceUid('tts_out_uid')}
       {warnings}
       {defaultInput}
       onSetInput={onSetInput}

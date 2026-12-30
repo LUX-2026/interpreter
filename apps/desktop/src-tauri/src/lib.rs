@@ -22,6 +22,7 @@ pub mod ipc_events;
 pub mod ipc_history;
 pub mod ipc_hotkey_test;
 pub mod ipc_lan_captions;
+pub mod ipc_meeting;
 pub mod ipc_models;
 pub mod ipc_preflight;
 pub mod ipc_replay;
@@ -937,16 +938,6 @@ pub fn run() -> tauri::Result<()> {
             if let Some(state) = app.try_state::<AppState>() {
                 let applied = state.listen_boot();
                 ipc::emit_applied(app.handle(), &applied);
-                if state
-                    .services()
-                    .config
-                    .get()
-                    .get_bool(ptt_core::cfg_keys::LAN_CAPTIONS_ENABLED)
-                    .unwrap_or(false)
-                {
-                    let lan = state.lan_captions_apply();
-                    ipc::emit_applied(app.handle(), &lan);
-                }
             }
         }
         setup_tray(app);

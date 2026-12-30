@@ -22,6 +22,7 @@
     permissionDenied = false,
     restartPending = false,
     phaseLine = null,
+    originalOut = false,
     onToggleRun,
     onGoFix,
     onRestart = undefined,
@@ -38,6 +39,8 @@
     restartPending?: boolean;
     /** 链路卡住 ≥5 秒的只读事实（票 76）；null = 不显示。 */
     phaseLine?: string | null;
+    /** 原声直通此刻确实在送出。 */
+    originalOut?: boolean;
     onToggleRun: (enabled: boolean) => void;
     onGoFix?: () => void;
     onRestart?: () => void;
@@ -50,7 +53,7 @@
   });
 
   const conclusion = $derived(conclusionLine(state));
-  const primaryStatus = $derived(primaryRunStatus(state, phaseLine));
+  const primaryStatus = $derived(primaryRunStatus(state, phaseLine, originalOut));
 </script>
 
 <Group id="run" title={t('panel.run.title')} hideTitle>

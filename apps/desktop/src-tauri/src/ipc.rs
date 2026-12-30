@@ -1907,6 +1907,12 @@ impl AppState {
     }
 
     /// 记录状态（`record_state_get`）：`on`、开始时刻、已记句数。
+    /// 还没保存完的记录：正在记的场次，或收尾写库失败、待重试的场次。
+    pub(crate) fn open_record_id(&self) -> Option<u64> {
+        let g = self.lock();
+        g.session.session_id().or(g.pending_end)
+    }
+
     pub fn record_state(&self) -> RecordStateDto {
         let (id, since) = {
             let g = self.lock();
@@ -3478,6 +3484,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             session_end,
             record_set,
             record_state_get,
+            crate::ipc_meeting::meeting_end,
             quit_request,
             quit_save,
             quit_now,
@@ -4474,6 +4481,63 @@ mod tests {
         );
         assert!(s.lock().pending_end.is_none(), "重试成功即清掉待收尾会话");
         assert!(!s.record_state().on);
+    }
+
+    use crate::ipc_meeting::MeetingStep;
+
+    /// 结束本场：保存记录、停分享、停采集；回执带确切场次 id。
+    #[test]
+    fn meeting_end_saves_the_record_stops_sharing_and_capture() {
+        let (s, _) = state_with_fault_store();
+        let (id, _) = s.session_start().unwrap();
+        s.services()
+            .config
+            .set_patch(&serde_json::json!({ "lan_captions": { "enabled": true } }))
+            .unwrap();
+        let end = s.meeting_end();
+        assert_eq!(end.receipt.share, MeetingStep::Done);
+        assert_eq!(end.receipt.record, MeetingStep::Done);
+        assert_eq!(end.receipt.capture, MeetingStep::Done);
+        assert_eq!(end.receipt.record_id, Some(id));
+        assert_eq!(end.receipt.count, Some(0));
+        let cfg = s.services().config.get();
+        assert_eq!(cfg.get_bool("run.enabled"), Some(false));
+        assert_eq!(cfg.get_bool("lan_captions.enabled"), Some(false));
+        assert!(!s.record_state().on);
+        assert!(end.keys.iter().any(|k| k == "run.enabled"));
+        assert!(end.keys.iter().any(|k| k == "lan_captions.enabled"));
+    }
+
+    /// 写库失败：回执如实报「记录没保存上」，其余步骤照做；重试对同一场收尾。
+    #[test]
+    fn meeting_end_reports_partial_failure_and_retries_the_same_session() {
+        let (s, fault) = state_with_fault_store();
+        let (id, _) = s.session_start().unwrap();
+        *fault.lock().unwrap() = Some(ptt_store::StoreError::DiskFull);
+        let end = s.meeting_end();
+        assert_eq!(end.receipt.record, MeetingStep::Failed);
+        assert_eq!(end.receipt.record_id, Some(id));
+        assert_eq!(end.receipt.count, None, "没保存上就不给句数回执");
+        assert_eq!(end.receipt.capture, MeetingStep::Done);
+        assert_eq!(s.services().config.get().get_bool("run.enabled"), Some(false));
+
+        *fault.lock().unwrap() = None;
+        let end = s.meeting_end();
+        assert_eq!(end.receipt.record, MeetingStep::Done);
+        assert_eq!(end.receipt.record_id, Some(id));
+        assert_eq!(end.receipt.share, MeetingStep::Skipped);
+        assert_eq!(end.receipt.capture, MeetingStep::Skipped);
+    }
+
+    /// 没开记录、没在分享：只停采集，不编造回执。
+    #[test]
+    fn meeting_end_without_a_record_skips_it() {
+        let s = AppState::new();
+        let end = s.meeting_end();
+        assert_eq!(end.receipt.record, MeetingStep::Skipped);
+        assert_eq!(end.receipt.share, MeetingStep::Skipped);
+        assert_eq!(end.receipt.record_id, None);
+        assert_eq!(end.receipt.capture, MeetingStep::Done);
     }
 
     /// P-04：退出保存握手失败如实回 `failed`（不返回假回执）；同一 `op_id` 重试对同一场再收尾，

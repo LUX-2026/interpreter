@@ -388,7 +388,7 @@
         "enabled": {
           "type": "boolean",
           "default": false,
-          "description": "用户显式开启后才起本地服务（默认关）。持久偏好：应用下次启动时若为 true，则随运行自动恢复服务；关闭开关/退出应用即停、页面失效。"
+          "description": "用户显式开启后才起本地服务（默认关）。按场次开启：应用启动时复位为 false；关闭开关、结束本场、退出应用即停、页面失效。"
         },
         "port": {
           "type": "integer",

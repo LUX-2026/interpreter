@@ -85,6 +85,9 @@ describe('settings 逻辑', () => {
     const all = importNotes({ ...base, migrated_from: 1, secrets_ignored: true, needs_key: ['a', 'b'] });
     expect(all).toHaveLength(4);
     expect(all[3]).toContain('a、b');
+    const held = importNotes({ ...base, held_back: ['lan_captions.enabled'] });
+    expect(held).toHaveLength(2);
+    expect(held[1]).toContain('没有照做');
   });
 
   it('settings 文案：一句白话，无错误码与术语表外词', () => {

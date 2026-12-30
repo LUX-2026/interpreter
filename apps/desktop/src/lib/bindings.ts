@@ -114,6 +114,8 @@ export const commands = {
 	recordSet: (on: boolean) => typedError<RecordSetResultDto, AppErrorDto>(__TAURI_INVOKE("record_set", { on })),
 	/**  记录状态（只读）：`{on, since_ms?, count}`；变化跟 `record_changed` 事件。 */
 	recordStateGet: () => typedError<RecordStateDto, AppErrorDto>(__TAURI_INVOKE("record_state_get")),
+	/**  结束本场：停分享、保存记录、停采集，返回逐项回执。 */
+	meetingEnd: () => typedError<MeetingEndReceiptDto, AppErrorDto>(__TAURI_INVOKE("meeting_end")),
 	/**  四路退出共用的判定（P-03 / 票 27）。`confirm` 时与托盘/⌘Q 同路：打开主窗口并广播 `quit_confirm`。 */
 	quitRequest: () => typedError<QuitDecisionDto, AppErrorDto>(__TAURI_INVOKE("quit_request")),
 	/**  退出保存握手（P-04）：成功 `done`，失败 `failed`（界面就地「没保存上 · 重试 / 仍要退出」）。 */
@@ -1507,7 +1509,9 @@ export type ImportIssue = {
 	message: string,
 };
 
-export type ImportOutcome = { kind: "applied"; config: Value; migrated_from: number | null; secrets_ignored: boolean; needs_key: string[] } | { kind: "rejected"; issues: ImportIssue[]; truncated: boolean };
+export type ImportOutcome = { kind: "applied"; config: Value; migrated_from: number | null; secrets_ignored: boolean; needs_key: string[]; 
+/**  文件想打开、导入没有照做的开关（点分路径）。 */
+held_back: string[] } | { kind: "rejected"; issues: ImportIssue[]; truncated: boolean };
 
 /**
  *  `list_interruptions` 的一条（N-701）：休眠中断 / 发送失败 / 异常区间三类之一。
@@ -1824,6 +1828,28 @@ export type LocalModelDto = {
 };
 
 export type Locality = "cloud" | "local";
+
+/**  `meeting_end` 回执。 */
+export type MeetingEndReceiptDto = {
+	share: MeetingStep,
+	record: MeetingStep,
+	/**  本场记录的会话 id（保存成功或待重试时给出，供直达这一场）。 */
+	record_id: number | null,
+	count: number | null,
+	duration_s: number | null,
+	capture: MeetingStep,
+	/**  原声直通此刻仍在送出：结束本场后会议软件仍能经同传箱麦克风听到用户。 */
+	original_voice: boolean,
+};
+
+/**  一步的结果。 */
+export type MeetingStep = 
+/**  做了并且成功。 */
+"done" | 
+/**  本来就没在进行，无事可做。 */
+"skipped" | 
+/**  做了但失败；再调一次 `meeting_end` 只重试没完成的步骤。 */
+"failed";
 
 /**
  *  `mic_ready`：发言麦克风是否已出第一个采样块（N-038/S1；`chain:"speak"`）。

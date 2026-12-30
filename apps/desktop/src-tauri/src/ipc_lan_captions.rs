@@ -82,6 +82,22 @@ impl AppState {
         }
     }
 
+    /// 应用启动：分享按场次开启，上一次运行留下的开关一律复位，不起服务。
+    /// 写不进配置（只读数据）时同样不起服务——宁可不分享。
+    pub fn lan_captions_boot(&self) -> Applied {
+        let svc = &self.services().config;
+        if svc
+            .get()
+            .get_bool(ptt_core::cfg_keys::LAN_CAPTIONS_ENABLED)
+            .unwrap_or(false)
+        {
+            if let Err(e) = svc.set_patch(&serde_json::json!({"lan_captions": {"enabled": false}})) {
+                tracing::warn!(target: "ptt::app", code = ?e.code, "lan captions: cannot reset switch at boot");
+            }
+        }
+        Applied::default()
+    }
+
     /// 只读当前状态（无副作用，不重试）。
     pub fn lan_captions_status_dto(&self) -> LanCaptionsStateData {
         state_dto(&self.services().lan_captions.status())

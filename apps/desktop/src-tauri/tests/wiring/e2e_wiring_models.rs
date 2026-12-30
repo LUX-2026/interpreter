@@ -505,6 +505,10 @@ async fn e2e_wiring_every_registered_command_answers_plainly_on_a_fresh_install(
     via_state!("panic_stop", Ok::<_, ptt_core::AppError>(state.panic_stop()));
     via_state!("session_end", Ok::<_, ptt_core::AppError>(state.session_end()));
     via_state!("record_set", state.record_set(true).map(|_| ()));
+    via_state!(
+        "meeting_end",
+        Ok::<_, ptt_core::AppError>(state.meeting_end().receipt)
+    );
     via_state!("panic_resume", Ok::<_, ptt_core::AppError>(state.panic_resume().1));
     via_state!("quick_run", Ok::<_, ptt_core::AppError>(state.quick_run("cmd.session.start", None).result.ok));
     state.session_end();

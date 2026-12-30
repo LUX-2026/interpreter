@@ -1,7 +1,7 @@
 //! 组合根装配测试·同网络看字幕（ADR-0022，票 07 骨架 / 票 08 令牌与事件桥）：真实 `compose()` + 真实本地 HTTP。
 //!
 //! 能真失败的接线点：
-//! - `compose()` 启动恢复（`enabled=true` 才起、失败如实上报）；
+//! - `compose()` 启动时分享一律复位为关（按场次开启，重启不恢复）；
 //! - `lan_captions_switch`（命令核心）写持久配置并立即启停；
 //! - `lan_captions_apply` 的 `lan_captions_state` 事件与命令返回同形；
 //! - **票 08**：访问链接带 ≥128 bit 随机令牌；缺/错令牌与未知路径同形 404；关闭/重开轮换令牌、旧链接失效；
@@ -376,34 +376,29 @@ async fn e2e_wiring_lan_captions_occupied_port_reports_and_retries_after_free() 
 }
 
 #[tokio::test]
-async fn e2e_wiring_lan_captions_boot_restores_enabled_and_emits_state() {
+async fn e2e_wiring_lan_captions_boot_never_reopens_sharing() {
     let r = rig(Opts {
         patch: json!({"lan_captions": {"enabled": true}}),
         ..Opts::default()
     })
     .await;
-    let status = r.root.state.services().lan_captions.status();
-    let boot_event = last_lan(&r).expect("enabled=true 启动后必须发一次 lan_captions_state");
-    match status {
-        LanCaptionsState::On { address } => {
-            assert_eq!(boot_event.data.state, "on");
-            assert_eq!(boot_event.data.address.as_deref(), Some(address.as_str()));
-            assert_page(&address);
-            r.shutdown();
-            wait_port_closed(&address);
-        }
-        LanCaptionsState::Failed { reason } => {
-            // 无局域网网卡环境：如实失败、事件同形。
-            assert_eq!(reason.as_str(), "no_lan_address");
-            assert_eq!(boot_event.data.state, "failed");
-            assert_eq!(
-                boot_event.data.error.as_ref().unwrap().reason,
-                "no_lan_address"
-            );
-            r.shutdown();
-        }
-        LanCaptionsState::Off => panic!("enabled=true 启动恢复后不得为 off"),
-    }
+    assert_eq!(
+        r.root.state.services().lan_captions.status(),
+        LanCaptionsState::Off,
+        "重启不得自行恢复分享"
+    );
+    assert_eq!(
+        r.root
+            .state
+            .services()
+            .config
+            .get()
+            .get_bool("lan_captions.enabled"),
+        Some(false),
+        "开关复位，界面不得显示仍在分享"
+    );
+    assert!(last_lan(&r).is_none(), "没有状态变化就不发事件");
+    r.shutdown();
 }
 
 /// 票 08：真实字幕链路的 final/patch 经 compose 的唯一事件出口到页面 SSE，数据逐字段一致。
