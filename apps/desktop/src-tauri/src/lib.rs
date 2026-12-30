@@ -1288,8 +1288,10 @@ mod tests {
         v["onboarding"]["task"] = serde_json::json!("speak");
         let speak = ptt_core::Config::from_value(v).unwrap();
         let f = entry_foundations(None, &speak, &roots);
-        assert!(f.system_audio && !f.microphone, "只发言：不欠系统声音，仍欠麦克风");
+        assert!(
+            f.system_audio && !f.microphone,
+            "只发言：不欠系统声音，仍欠麦克风"
+        );
         assert!(!entry_foundations(None, &ptt_core::Config::default(), &roots).system_audio);
     }
-
 }

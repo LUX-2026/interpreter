@@ -4537,7 +4537,10 @@ mod tests {
         assert_eq!(end.receipt.record_id, Some(id));
         assert_eq!(end.receipt.count, None, "没保存上就不给句数回执");
         assert_eq!(end.receipt.capture, MeetingStep::Done);
-        assert_eq!(s.services().config.get().get_bool("run.enabled"), Some(false));
+        assert_eq!(
+            s.services().config.get().get_bool("run.enabled"),
+            Some(false)
+        );
 
         *fault.lock().unwrap() = None;
         let end = s.meeting_end();

@@ -992,8 +992,11 @@ mod tests {
         ] {
             let c = cfg(task, mode, listen);
             assert_eq!(c.mic_required(), mic, "{task:?} {mode} {listen}");
-            assert_eq!(c.system_audio_required(), system, "{task:?} {mode} {listen}");
+            assert_eq!(
+                c.system_audio_required(),
+                system,
+                "{task:?} {mode} {listen}"
+            );
         }
     }
-
 }

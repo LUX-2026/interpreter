@@ -34,9 +34,8 @@ fn safe_name(name: &str) -> Option<(String, String)> {
 
 /// 写到 `dir` 下，重名就加「 (2)」「 (3)」……
 fn write_new(dir: &Path, name: &str, content: &str) -> std::io::Result<PathBuf> {
-    let (stem, ext) = safe_name(name).ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::InvalidInput, "bad export name")
-    })?;
+    let (stem, ext) = safe_name(name)
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "bad export name"))?;
     for n in 1..=MAX_COPIES {
         let file = if n == 1 {
             format!("{stem}.{ext}")

@@ -572,7 +572,7 @@
       {#key stepKey}
         <div class="step-panel {!onCompletion && step === 1 ? 'my-auto' : ''}" data-testid="wizard-step-panel">
           {#if onCompletion}
-            <DoneStep {services} {mctl} {view} {vmicOp} {vmicInstallerOpened} onNotice={(m) => (notice = m)} onAuthorize={authorize} onProbeLocal={probeLocalNow} onModelsRun={modelsRun} onInstallVmic={installVmic} onRepairVmic={repairVmic} onFallbackInstallVmic={fallbackInstallVmic} onLoopbackVmic={loopbackVmic} onRefreshVmic={recheckVmic} onRefreshPerms={refreshPerms} onRestartApp={restartApp} />
+            <DoneStep {services} {mctl} {view} {vmicOp} {vmicInstallerOpened} onNotice={(m) => (notice = m)} onAuthorize={authorize} onProbeLocal={probeLocalNow} onModelsRun={modelsRun} onInstallVmic={installVmic} onRepairVmic={repairVmic} onFallbackInstallVmic={fallbackInstallVmic} onLoopbackVmic={loopbackVmic} onRefreshVmic={recheckVmic} onRestartApp={restartApp} />
           {:else if step === 1}
             <WelcomeStep {task} onTask={(v) => void chooseTask(v)} />
           {:else if step === 2}

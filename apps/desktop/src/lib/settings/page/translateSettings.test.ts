@@ -99,7 +99,7 @@ describe('方式是否已配置', () => {
   });
 
   it('云端文字：旧的「云端主用 + 云端备用」在失败策略没动时原样保留，不因改模型名丢掉备用', () => {
-    const base = cfg() as Record<string, any>;
+    const base = cfg() as { llm: { backends: Record<string, unknown> } } & Record<string, unknown>;
     const view = {
       ...base,
       llm: {

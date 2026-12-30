@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { t } from '$lib/i18n';
   import StepFinish from '$lib/wizard/StepFinish.svelte';
   import { friendlyMessage } from '$lib/wizard/logic';
   import type { CompletionView } from '$lib/wizard/flow';
@@ -22,7 +21,6 @@
     onFallbackInstallVmic,
     onLoopbackVmic,
     onRefreshVmic,
-    onRefreshPerms,
     onRestartApp,
   }: {
     services: WizardServices;
@@ -39,7 +37,6 @@
     onFallbackInstallVmic: () => Promise<void>;
     onLoopbackVmic: () => Promise<void>;
     onRefreshVmic: () => Promise<void>;
-    onRefreshPerms: () => Promise<void>;
     onRestartApp: () => Promise<void>;
   } = $props();
 

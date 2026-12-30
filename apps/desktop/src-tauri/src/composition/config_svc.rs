@@ -176,7 +176,8 @@ fn patched(cur: &Config, patch: &Value) -> Result<Config, AppError> {
     let mut patch = patch.clone();
     strip_mask(&mut patch);
     // 写长期偏好（设置、方案套用）就让本场覆盖失效，免得改了没反应。
-    if patch.pointer("/speak/confirm").is_some() && patch.pointer("/speak/confirm_meeting").is_none()
+    if patch.pointer("/speak/confirm").is_some()
+        && patch.pointer("/speak/confirm_meeting").is_none()
     {
         patch["speak"]["confirm_meeting"] = Value::Null;
     }

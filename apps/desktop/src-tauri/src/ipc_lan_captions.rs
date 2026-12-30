@@ -91,7 +91,8 @@ impl AppState {
             .get_bool(ptt_core::cfg_keys::LAN_CAPTIONS_ENABLED)
             .unwrap_or(false)
         {
-            if let Err(e) = svc.set_patch(&serde_json::json!({"lan_captions": {"enabled": false}})) {
+            if let Err(e) = svc.set_patch(&serde_json::json!({"lan_captions": {"enabled": false}}))
+            {
                 tracing::warn!(target: "ptt::app", code = ?e.code, "lan captions: cannot reset switch at boot");
             }
         }

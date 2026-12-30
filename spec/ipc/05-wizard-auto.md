@@ -45,4 +45,4 @@
 - **API Key 测试**沿用 `translate_test`（`ptt_translate::conn_test::connection_test` 真翻一句）；向导只认"阶段=真翻一句且译文非空"为通过。试听页 live 模式逐句翻译内置英文样例，复用 `translate_test`，可选载荷 `{text?}`（省略=固定测试句）并在 `sample` 返回译文。**录音预检**沿用 `voice_record_stop → VoiceCheckResult`，质量分由前端换算。
 - 前端手写镜像类型：`apps/desktop/src/lib/wizard/types.ts`；生成 bindings 后改为引用（不手改 `bindings.ts`）。
 
-- `trial_translate{text} -> TrialTranslation{result: TranslateTestResult, lang}`：完成页试说。按 `lang.mine → lang.peer`（对方为 `auto` 时按 `en`）经当前翻译后端翻一句；不写配置、不落历史、不向会议送声音、不改发言方式。译文本机试听走 `voice_preview`。
+- `trial_translate{text} -> TrialTranslation{result: TranslateTestResult, lang}`：完成页试说。按 `lang.mine → lang.peer`（对方为 `auto` 时按 `en`）经当前翻译后端翻一句；不写配置、不落历史、不向会议送声音、不改发言方式。译文本机试听走 `voice_preview`。拒绝码：`rejected:sample_empty`（没写要试的话）、`rejected:sample_too_long`。

@@ -23,7 +23,7 @@
     el.querySelector<HTMLElement>('summary, input, select, button:not([disabled]), [tabindex="0"]')?.focus({ preventScroll: true });
   }
 
-  function jump(target: HTMLElement, block: ScrollLogicalPosition): void {
+  function jump(target: HTMLElement, block: 'start' | 'center'): void {
     revealElement(target, block);
     focusFirst(target);
   }
