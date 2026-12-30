@@ -114,7 +114,7 @@ impl AppState {
             _ if restarted => MeetingStep::Skipped,
             step => settled(step, self.capture_status()),
         };
-        let other_record = self.open_record_id().is_some_and(|id| Some(id) != target);
+        let other_record = self.live_record_other_than(target);
 
         MeetingEnd {
             receipt: MeetingEndReceiptDto {
@@ -150,9 +150,7 @@ impl AppState {
             }
         };
         let now = self.services().config.get();
-        let other_record = self
-            .open_record_id()
-            .is_some_and(|id| Some(id) != record_id);
+        let other_record = self.live_record_other_than(record_id);
         let superseded = run_on(&now) || sharing_on(&now) || other_record;
         let capture = if run_on(&now) {
             MeetingStep::Skipped
@@ -197,6 +195,11 @@ impl AppState {
             self.finish_claimed(claim)
         };
         (target, result)
+    }
+
+    /// 正在记的是不是别的场次（停了还没存上的不算“在进行”）。
+    fn live_record_other_than(&self, id: Option<u64>) -> bool {
+        self.record_state().on && self.open_record_id() != id
     }
 
     fn original_voice(&self) -> bool {

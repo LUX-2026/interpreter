@@ -5705,6 +5705,8 @@ mod tests {
         assert_ne!(again.record_id, Some(b), "不能链到 B");
         assert!(!ended(&s, b), "B 仍待保存");
         assert_eq!(s.open_record_id(), Some(b));
+        // B 只是停了还没存上、收听和分享都关着：不能说有东西“在进行”。
+        assert!(!again.superseded);
 
         s.record_set(false).unwrap();
         let later = s.meeting_end_retry(first.record_id).receipt;
