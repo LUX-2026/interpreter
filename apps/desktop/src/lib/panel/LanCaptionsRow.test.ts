@@ -53,18 +53,19 @@ describe('LanCaptionsRow（快捷面板出口组）', () => {
     expect(screen.queryByTestId('panel-lan-address')).toBeNull();
     await fireEvent.click(screen.getByTestId('panel-lan-name'));
     expect(api.set).toHaveBeenCalledWith(true);
-    await waitFor(() => expect(screen.getByTestId('panel-lan-address')).toHaveTextContent(`访问地址 ${ON.address}`));
   });
 
-  it('已开启：地址常显；点行名展开二维码与复制链接，再点收起', async () => {
+  it('已开启：地址默认收起；点行名展开地址、二维码与复制链接，再点收起', async () => {
     const { api } = sharedApi(ON);
     render(LanCaptionsRow, { props: { api } });
-    await waitFor(() => expect(screen.getByTestId('panel-lan-address')).toHaveTextContent(`访问地址 ${ON.address}`));
+    await waitFor(() => expect(screen.getByTestId('panel-lan-switch')).toBeChecked());
+    expect(screen.queryByTestId('panel-lan-address')).toBeNull();
     expect(screen.getByTestId('panel-lan-name')).toHaveTextContent('同网络看字幕');
     expect(screen.getByTestId('panel-lan-name')).not.toHaveTextContent('关闭同网络看字幕');
     expect(screen.queryByTestId('lan-details')).toBeNull();
     await fireEvent.click(screen.getByTestId('panel-lan-name'));
     expect(screen.getByTestId('lan-qr')).toBeInTheDocument();
+    expect(screen.getByTestId('panel-lan-address')).toHaveTextContent(`访问地址 ${ON.address}`);
     expect(screen.getByTestId('lan-copy')).toHaveTextContent('复制链接');
     await fireEvent.click(screen.getByTestId('panel-lan-name'));
     expect(screen.queryByTestId('lan-details')).toBeNull();
@@ -100,7 +101,9 @@ describe('LanCaptionsRow（快捷面板出口组）', () => {
     await waitFor(() => expect(api.subscribe).toHaveBeenCalledTimes(2));
 
     emit(ON);
-    await waitFor(() => expect(screen.getByTestId('panel-lan-address')).toHaveTextContent(String(ON.address)));
+    await waitFor(() => expect(screen.getByTestId('panel-lan-switch')).toBeChecked());
+    await fireEvent.click(screen.getByTestId('panel-lan-name'));
+    expect(screen.getByTestId('panel-lan-address')).toHaveTextContent(String(ON.address));
     expect(screen.getByTestId('panel-lan-name')).toHaveTextContent('同网络看字幕');
     expect(screen.getByTestId('set-more-lan')).toHaveTextContent('同网络看字幕');
     expect(screen.getByTestId('set-more-lan')).toHaveTextContent(String(ON.address));

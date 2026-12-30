@@ -137,6 +137,8 @@ pub struct SubtitleExtras {
     pub heard: Option<Vec<ptt_core::interpreter::HeardWord>>,
     /// 该句说话人标识（云端 = 供应商原始标识）。
     pub person: Option<String>,
+    /// 这句翻译终局失败的错误码（`spec/errors.md`）；只随失败的定稿 / `status=failed` 补丁出现。
+    pub fail_code: Option<&'static str>,
 }
 
 /// `backlog_level`：积压阶梯变化（升档持续 2s、降档持续 5s 后才发，防抖在 `BacklogTracker`）。

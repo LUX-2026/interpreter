@@ -5,14 +5,14 @@
 
 ---
 
-## 1. 窗口与激活生命周期（macOS `Accessory` 模式）
+## 1. 窗口与激活生命周期（macOS）
 
-在 macOS 上，当托盘图标创建成功时，应用以 `ActivationPolicyKind::Accessory` 运行（`apps/desktop/src-tauri/src/tray.rs`），隐藏 Dock 图标，使悬浮层能够停留在全屏会议应用之上。该模式下的窗口显示、隐藏与焦点激活遵循以下生命周期契约：
+应用以 `Regular` 激活策略运行，常驻程序坞（`LSUIElement=false`）。手动打开应用直接显示主窗口；开机自启与首启向导期间不弹主窗口。点菜单栏图标开合快捷面板：面板取得键盘焦点（非激活面板，不抢前台应用），点面板以外任何地方即收起。`Regular` 下字幕窗能否盖在其他应用的全屏空间上须真机确认。
 
 | 场景 / 时机 | 契约行为 | 关键不变量 | 相关符号 / 文件 |
 |---|---|---|---|
 | 打开系统设置（`perms_open_settings`）或外部 URL（`open_url` /「获取 Key」） | 在拉起系统设置或任何外部应用/URL 之前，显式隐藏 `Panel`（`platform::panel::hide(app)`）。 | `QuickPanel` 以 `PanelLevel::Floating`（`PANEL_WINDOW_LEVEL = 4`）与 `.hides_on_deactivate(false)` 构建，且 `schedule_outside_close` 仅在 `frontmost_is_self()` 为 `true` 时触发隐藏；外部跳转前必须主动隐藏，防止悬浮面板遮挡系统设置或浏览器。 | `apps/desktop/src-tauri/src/ipc_settings.rs`（`perms_open_settings`）、`apps/desktop/src-tauri/src/platform.rs`（`hide`、`schedule_outside_close`）、`apps/desktop/src/windows/panel/PanelWindow.svelte` |
-| 打开或聚焦 `WindowKind::Main` / `WindowKind::Wizard` | 只要 `show && kind.takes_focus()`（`Main`、`Wizard`），必须在 `w.set_focus()` 之前或同时通过 `NSApp.activateIgnoringOtherApps(true)`（或 `NSRunningApplication::currentApplication().activateWithOptions(ActivateIgnoringOtherApps)`）显式激活应用。 | `Accessory`（`LSUIElement`）模式下单独调用 `w.show()` + `w.set_focus()` 仅执行 `makeKeyAndOrderFront` 而不会激活应用；必须激活 `NSApp` 以保证输入框光标可见且窗口置于前台。 | `apps/desktop/src-tauri/src/windows.rs`（`open_inner`）、`crates/platform-macos/src/window.rs` |
+| 打开或聚焦 `WindowKind::Main` / `WindowKind::Wizard` | 只要 `show && kind.takes_focus()`（`Main`、`Wizard`），必须在 `w.set_focus()` 之前或同时通过 `NSApp.activateIgnoringOtherApps(true)`（或 `NSRunningApplication::currentApplication().activateWithOptions(ActivateIgnoringOtherApps)`）显式激活应用。 | 应用在后台时单独调用 `w.show()` + `w.set_focus()` 仅执行 `makeKeyAndOrderFront` 而不会激活应用；必须激活 `NSApp` 以保证输入框光标可见且窗口置于前台。 | `apps/desktop/src-tauri/src/windows.rs`（`open_inner`）、`crates/platform-macos/src/window.rs` |
 | 当 `Main` 或 `Wizard` 已打开时触发托盘点击 / `ReopenTrigger::TrayOpenMain` / `TrayOpenWizard` / `AppReopen` / `SecondInstance` | 托盘菜单项（「打开主界面」/「打开向导」）与 `reopen` 必须执行：若最小化则 `w.unminimize()`、调用 `w.show()`、激活应用（`activateIgnoringOtherApps`）并调用 `w.set_focus()`。 | 即使窗口此前被全屏会议应用或其他应用遮挡（`st.main_visible` / `st.wizard_visible`），也必须具备确定性的唤回前排路径。 | `apps/desktop/src-tauri/src/lib.rs`（`reopen`）、`apps/desktop/src-tauri/src/tray.rs`（`decide_reopen`）、`apps/desktop/src-tauri/src/windows.rs`（`open_inner`） |
 | 显示 `WindowKind::Overlay` / `WindowKind::Panel` | 保持非激活行为（`takes_focus() === false`，`no_activate(true)`），不得夺取会议应用的键盘焦点。 | 仅对 `takes_focus()` 窗口（`Main`、`Wizard`）或显式调用 `window_request_key` 时激活 `NSApp`。 | `apps/desktop/src-tauri/src/windows.rs`、`apps/desktop/src-tauri/src/window_key.rs` |
 
@@ -23,7 +23,7 @@
 ### 旅程 A：首次启动向导（`WizardWindow`）
 
 1. **目标**
-   在 4 个步骤内（`WIZARD_TOTAL_STEPS = 4`：`welcome` -> `permissions` -> `translate` -> `language_pair`，外加完成页，见 `apps/desktop/src/lib/wizard/flow.ts` 与 `apps/desktop/src/windows/wizard/WizardWindow.svelte`），引导首次使用的用户从冷启动到达可用的翻译基线（权限、翻译服务、语言对）。
+   在 4 个步骤内（`WIZARD_TOTAL_STEPS = 4`：`welcome` -> `permissions` -> `language_pair` -> `translate`，外加完成页，见 `apps/desktop/src/lib/wizard/flow.ts` 与 `apps/desktop/src/windows/wizard/WizardWindow.svelte`），引导首次使用的用户从冷启动到达可用的翻译基线（权限、语言对、翻译服务）。
 
 2. **上下文与分支**
    - **安装包类型（`packStatus.plan`）**：推荐包跳过可选模型下载（`modelBlock === 'hidden'`）；精简包在第 2 步展示 `wizard-model` 的下载/稍后选项。
@@ -36,12 +36,12 @@
      - 检查系统音频、麦克风、虚拟麦（`VmicStatusBlock.svelte`）及模型（仅精简包）。
      - *分支 — `vmicStatus.state === 'ready'`*：展示就绪状态、设备选择器（`vmic-select`）与「重新检查」（`vmic-recheck`）。**当 `vmicStatus.state === 'ready'` 时严禁渲染 `vmic-open-sound`（`onOpenSoundSettings`）**；仅在确实需要用户前往系统声音设置操作时（例如 `out_is_bh` / 路由修复）才展示 `onOpenSound`。
      - *恢复 — 权限被拒绝*：点击授权时先隐藏任何悬浮面板，再打开对应权限的系统设置面板，并在窗口重新获得焦点时自动重检。
-   - **第 3 步 — 翻译服务（`StepTranslate.svelte`）**：
+   - **第 3 步 — 语言对（`StepLanguage.svelte`）**：
+     - 用户选择 `mine` 与 `peer`（或 `auto` -> `per_sentence: true`）。通过 `flushLanguage()` 串行化保存以防止乱序覆盖；若保存失败，回滚 UI 选中态并阻止点击完成，直到保存成功。
+   - **第 4 步 — 翻译服务（`StepTranslate.svelte`）**：
      - 用户选择 `local` / `cloud` / `system_mt` / `realtime` / `later`。
      - *分支 — 填写 API Key 与「获取 Key / 打开官网」（`wizard-key-site`）*：点击 `onOpenSite`（`WizardWindow.svelte` 中的 `openSite()`）通过 Tauri opener / `open_url` **在系统默认浏览器中打开对应服务商的 Key 控制台 URL**（若 `Panel` 可见则先隐藏），同时保留行内站点提示（`wizard.tr.site_hint` / `notice`）作为 OS opener 失败时的兜底。
      - *恢复 — Key 校验失败*：保留已输入的 `keyValue`、`trBaseUrl`、`trModel` 不清空；展示行内错误与「重试」（`retryKey()`）。
-   - **第 4 步 — 语言对（`StepLanguage.svelte`）**：
-     - 用户选择 `mine` 与 `peer`（或 `auto` -> `per_sentence: true`）。通过 `flushLanguage()` 串行化保存以防止乱序覆盖；若保存失败，回滚 UI 选中态并阻止点击完成，直到保存成功。
    - **完成（`onCompletion`）**：
      - 评估 4 项基础能力（`system_audio`、`microphone`、`translate`、`models`；依据 `WA-1`/`WA-3`，虚拟麦不计入完成门槛）。
      - 若全部 4 项通过：写入 `onboarding.done = true` 与 `onboarding.guided = true`，提供「试一试」（`trialState`）或「进入主界面」（`Main`）。
@@ -52,8 +52,8 @@
 | 时机 | 行为 | 时序 |
 |---|---|---|
 | 步骤切换（`1 -> 2 -> 3 -> 4 -> Finish`） | 持久化 `onboarding.step`，将步骤容器滚动至顶部，并聚焦步骤标题。 | 切步时立即执行 |
-| 第 3 步点击 `openSite()` | 调用系统浏览器打开 `trProviderObj` URL；若 opener 报错则回退展示 `notice`。 | 点击后立即执行 |
-| `flushLanguage()` 保存 | 对连续选择做防抖/串行化处理；当 `langSaving` 进行中时禁用「完成」按钮。 | 异步串行队列 |
+| 第 4 步点击 `openSite()` | 调用系统浏览器打开 `trProviderObj` URL；若 opener 报错则回退展示 `notice`。 | 点击后立即执行 |
+| `flushLanguage()` 保存 | 对连续选择做防抖/串行化处理；当 `langSaving` 进行中时禁用「下一步」按钮。 | 异步串行队列 |
 
 ---
 
@@ -71,7 +71,7 @@
 3. **逐屏流程**
    - **首页检查列表（`HomePage.svelte` / `DeviceChecks.svelte`）**：
      - 全部就绪时展示「实时就绪摘要卡」（`home-ready-card`：状态点 + 结论 + 收音/听译/发言 3 格微摘要 + 「测一下设备」），不铺 6 行绿字；有缺口时按「系统授权 → 翻译服务与密钥 → 本地模型与虚拟麦」优先级展示可行动待办卡片（`home-todo-card-*`）及唯一修复动作；按 `speak.mode`、`listen.voice`、`link.*.scheme` 门控用不到的阻塞项；订阅 `perm_changed`、`device_changed`、`download_progress`、`config://changed` 实时刷新且 `selftest.running === false` 时不落入 `waiting`。
-     - 完整 6 项基线、实时麦克风电平条、独立测试音（`preflightLoopback(true, false)`）、`MicRoutingFacts`、`LatencyCard`、`CapabilityCard` 与 `CloudUsage` 默认收进 `CollapsibleSection`（`checks-detail`）。
+     - 完整 6 项基线、实时麦克风电平条、独立测试音（`preflightLoopback(true, false)`）、`MicRoutingFacts`、`LatencyCard` 与 `CloudUsage` 默认收进 `CollapsibleSection`（`checks-detail`）。
      - 若为 `open_settings:...`：若 `Panel` 打开则先隐藏，打开系统设置对应面板，并在 `Main` 重新获得焦点时重新运行检查。
      - 若为 `open_route:...`：将 `MainWindow` 导航至目标设置路由，并附带 `section` 与 `focus` 查询参数。
    - **设置目标解析（`SettingsShell.svelte` 与 `SubtitleTab.svelte`）**：
@@ -93,8 +93,8 @@
 ### 旅程 C：会中快捷面板三态切换与字幕 `Aa` 弹层
 
 1. **快捷面板三态切换**：
-   - `SchemePicker.svelte` 在 `compact` 模式下提供「纯本地 / 云端文字 / 云端音到音」三态切换；当所选云端方式（`text` 云端文字或 `cloud` 云端音到音）未配置可用凭证/后端时，点击不写入配置、不展开重表单，仅就地显示单行「未配置 · 去设置」跳转，且随时可一键切回「纯本地」。
-   - 字幕顶栏 `badgeText()` 同步区分三态：`本地方案` / `云端文字` / `云端方案`；面板「听」组开关文案为「翻译对方说话」（`listen.enabled`）与「显示字幕窗」（`subtitle.enabled`），避免与字幕内容切换混淆。
+   - `SchemePicker.svelte` 在 `compact` 模式下提供「本地 / 云端模型 / 云端音到音」三态切换；当所选云端方式（`text` 云端模型或 `cloud` 云端音到音）未配置可用凭证/后端时，点击不写入配置、不展开重表单，仅就地显示单行「未配置 · 去设置」跳转，且随时可一键切回「本地」。
+   - 字幕顶栏 `badgeText()` 同步区分三态：`本地` / `云端模型` / `云端音到音`；面板「听」组开关文案为「翻译对方」（`listen.enabled`）与「显示字幕窗」（`subtitle.enabled`），避免与字幕内容切换混淆。
 2. **字幕 `Aa` 显示弹层**：
    - `DisplayPopover.svelte` 锚定在右上角 `Aa` 按钮下方就近弹出（不放在底栏左下角），不重复渲染顶栏已有的「记录」开关；不透明度滑块使用本地 `$state` 同步外部 `opacity`，避免拖动回弹。
 

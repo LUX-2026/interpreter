@@ -51,7 +51,7 @@
   let detailOpen = $state(devParams?.get('detail') === 'open');
   const stutter = $derived(home?.stutter ?? false);
   function goPerf(): void {
-    navigate?.('settings?section=more');
+    navigate?.('settings?modal=adv&section=local');
   }
 
   let modelRows = $state<ModelRowDto[] | null>(null);

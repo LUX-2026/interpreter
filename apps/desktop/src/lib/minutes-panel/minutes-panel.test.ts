@@ -1,9 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import MinutesPanel from './MinutesPanel.svelte';
-import LangMismatchNotice from './LangMismatchNotice.svelte';
 import { ackAll, ackMark, applySnapshot, badgeCount, diffMarks, emptyView, groupItems, resolveSources } from './logic';
-import { DEFAULT_MISMATCH_N, LangGuard, MISMATCH_COOLDOWN_MS, MISMATCH_IGNORE_MS, dominantScript, scriptOfLang } from './lang-guard';
 import type { MinutesItem, SourceLine } from './types';
 
 afterEach(cleanup);
@@ -142,94 +140,6 @@ describe('minutes-panel 组件', () => {
   });
 });
 
-describe('minutes-panel 语种不符提示（连续 3 句才提示，不自动切换）', () => {
-  it('默认 N=3：前两句不提示，第三句提示一次，之后不重复', () => {
-    expect(DEFAULT_MISMATCH_N).toBe(3);
-    const g = new LangGuard('zh');
-    expect(g.observe('let us ship it on friday')).toBe(false);
-    expect(g.observe('the budget looks fine')).toBe(false);
-    expect(g.observe('we need another review')).toBe(true);
-    expect(g.observe('and one more sentence here')).toBe(false);
-  });
-
-  it('冷却：10 分钟内最多提示一次，期满后仍不符则再提示', () => {
-    let now = 0;
-    const g = new LangGuard('zh', 2, { clock: () => now });
-    const en = (i: number) => `english sentence number ${i}`;
-    expect(g.observe(en(1))).toBe(false);
-    expect(g.observe(en(2))).toBe(true);
-    g.observe('好的我们继续讨论下一项'); // 恢复一致，清掉 warned
-    now = MISMATCH_COOLDOWN_MS - 1;
-    expect(g.observe(en(3))).toBe(false);
-    expect(g.observe(en(4))).toBe(false); // 达到 N 但仍在冷却内
-    now = MISMATCH_COOLDOWN_MS;
-    expect(g.observe(en(5))).toBe(true); // 冷却期满，连续不符仍在继续
-  });
-
-  it('忽略 30 分钟：期间不提示，期满后可提示；改语言取消忽略', () => {
-    let now = 0;
-    const g = new LangGuard('zh', 2, { clock: () => now });
-    g.ignore();
-    now = 5000;
-    expect(g.observe('english sentence one')).toBe(false);
-    expect(g.observe('english sentence two')).toBe(false);
-    now = MISMATCH_IGNORE_MS - 1;
-    expect(g.observe('english sentence three')).toBe(false);
-    now = MISMATCH_IGNORE_MS;
-    expect(g.observe('english sentence four')).toBe(true);
-
-    const h = new LangGuard('zh', 2, { clock: () => now });
-    h.ignore();
-    h.setExpected('en');
-    h.setExpected('zh');
-    h.observe('english sentence one');
-    expect(h.observe('english sentence two')).toBe(true);
-  });
-
-  it('中间出现一句符合预期语言就重新计数，恢复后可再次提示', () => {
-    const g = new LangGuard('zh', 3);
-    g.observe('good morning everyone here');
-    g.observe('the budget looks fine');
-    expect(g.observe('好的我们继续讨论下一项')).toBe(false);
-    expect(g.observe('the budget looks fine')).toBe(false);
-    expect(g.observe('another english sentence')).toBe(false);
-    expect(g.observe('and a third english one')).toBe(true);
-  });
-
-  it('太短、纯数字符号的句子不计数也不打断', () => {
-    const g = new LangGuard('en', 2);
-    expect(g.observe('你好大家早上好')).toBe(false);
-    expect(g.observe('ok')).toBe(false);
-    expect(g.observe('12345 !!!')).toBe(false);
-    expect(g.observe('今天我们讨论预算')).toBe(true);
-  });
-
-  it('改语言设置后按新语言重新计数；N 非法时回退默认；文字系判断', () => {
-    const g = new LangGuard('en', 2);
-    g.observe('你好大家早上好');
-    g.setExpected('zh');
-    expect(g.observe('你好大家早上好')).toBe(false);
-    expect(new LangGuard('zh', Number.NaN).observe('a long english sentence')).toBe(false);
-    expect(scriptOfLang('zh-CN')).toBe('cjk');
-    expect(scriptOfLang('fr')).toBe('latin');
-    expect(dominantScript('abc')).toBeNull();
-    expect(dominantScript('こんにちは世界')).toBe('cjk');
-  });
-
-  it('提示组件：只在 visible 时出现，只提示、只有“去设置/知道了”，没有切换语言的按钮', async () => {
-    const onDismiss = vi.fn();
-    const onOpenSettings = vi.fn();
-    const { rerender } = render(LangMismatchNotice, { props: { visible: false, onDismiss, onOpenSettings } });
-    expect(screen.queryByTestId('lang-mismatch')).toBeNull();
-    await rerender({ visible: true, onDismiss, onOpenSettings });
-    expect(screen.getByTestId('lang-mismatch')).toHaveTextContent('不会自动切换');
-    expect(screen.getAllByRole('button')).toHaveLength(2);
-    await fireEvent.click(screen.getByTestId('lang-mismatch-dismiss'));
-    expect(onDismiss).toHaveBeenCalled();
-    await fireEvent.click(screen.getByTestId('lang-mismatch-settings'));
-    expect(onOpenSettings).toHaveBeenCalled();
-  });
-});
 
 describe('minutes-panel 组件：基线与会话切换', () => {
   it('先空挂载再收到带条目的首个快照：作基线，不标“新”、徽标为空', async () => {

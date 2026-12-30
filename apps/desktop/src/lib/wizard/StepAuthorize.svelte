@@ -317,8 +317,8 @@
           <Button size="sm" variant="ghost" class="wizard-quiet" onclick={onUseFound} data-testid="wizard-model-use-found">{t('wizard.model.use_found')}</Button>
         {:else if modelBlock === 'choose'}
           <div class="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="ghost" class="wizard-quiet" onclick={() => onChoosePlan('minimal')} data-testid="wizard-model-plan-minimal">{t('wizard.model.plan_minimal')}</Button>
-            <Button size="sm" variant="ghost" class="wizard-quiet" onclick={() => onChoosePlan('recommended')} data-testid="wizard-model-plan-recommended">{t('wizard.model.plan_recommended')}</Button>
+            <Button size="sm" variant="secondary" onclick={() => onChoosePlan('minimal')} data-testid="wizard-model-plan-minimal">{t('wizard.model.plan_minimal')}</Button>
+            <Button size="sm" variant="secondary" onclick={() => onChoosePlan('recommended')} data-testid="wizard-model-plan-recommended">{t('wizard.model.plan_recommended')}</Button>
             <Button size="sm" variant="ghost" class="wizard-quiet" onclick={onModelLater} data-testid="wizard-model-later-action">{t('wizard.model.later_action')}</Button>
           </div>
         {:else if modelBlock === 'later'}

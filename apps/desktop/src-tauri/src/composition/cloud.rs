@@ -825,6 +825,7 @@ fn port_draft(d: &ptt_core::interpreter::SubtitleDraftEvent) -> SubtitleDraft {
             ptt_core::interpreter::SubtitleStage::Cancel => DraftStage::Cancel,
         },
         ext: SubtitleExtras {
+            fail_code: None,
             scheme: Some(d.scheme),
             origin: d.origin,
             stable_len: d.stable_len,
@@ -850,6 +851,7 @@ fn port_final(f: &ptt_core::interpreter::SubtitleFinalEvent) -> SubtitleFinal {
         // 云端腿没有本地定稿释放位，不存在 1.5s 逃生口。
         translation_pending: false,
         ext: SubtitleExtras {
+            fail_code: None,
             scheme: Some(f.scheme),
             origin: f.origin,
             stable_len: f.stable_len,

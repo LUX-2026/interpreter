@@ -121,7 +121,7 @@ describe('P1-4：性能两键标注下一场会议生效', () => {
 });
 
 describe('票 23：更多 · 公用朗读与播放小节', () => {
-  it('听译文音量滑块：全渠道公用，松手按两位小数写 listen.voice_volume', async () => {
+  it('朗读译文音量滑块：全渠道公用，松手按两位小数写 listen.voice_volume', async () => {
     const { patch } = mount({ ...cfg(), listen: { voice_volume: 1 } });
     const section = screen.getByTestId('set-more-readaloud');
     expect(section).toHaveTextContent('朗读');
@@ -132,7 +132,7 @@ describe('票 23：更多 · 公用朗读与播放小节', () => {
     await waitFor(() => expect(patch).toHaveBeenCalledWith('listen.voice_volume', 1.05, 'set-voice-volume'));
     expect(within(section).getByTestId('set-voice-zh')).toBeInTheDocument();
     expect(within(section).getByTestId('set-voice-speed')).toBeInTheDocument();
-    expect(within(screen.getByTestId('set-more-devices-advanced')).getByTestId('set-more-response-speed')).toBeInTheDocument();
+    expect(within(screen.getByTestId('settings-group-recognition')).getByTestId('set-more-response-speed')).toBeInTheDocument();
   });
 
   it('追赶倍率：合法值失焦写 voice.catchup.max_rate', async () => {
@@ -196,15 +196,16 @@ describe('设备文案与声音下拉 + 高级折叠区', () => {
     expect(screen.getByTestId('set-more-mic')).toHaveTextContent('把你的译音送进腾讯会议、Zoom 等会议软件里');
   });
 
-  it('设备区高级折叠块包含 trim_output_mic_channels、aec 与性能两键', () => {
+  it('收音处理折叠块只含声道与回声两键；性能两键在高级设置', () => {
     const { patch } = mount({ ...cfg(), link: { listen: { aec: false, trim_output_mic_channels: false } } });
     const adv = screen.getByTestId('set-more-devices-advanced');
     expect(adv.tagName).toBe('DETAILS');
-    expect(adv).toHaveTextContent('高级');
-    expect(within(adv).getByTestId('set-subtitle-trim-mic')).toHaveTextContent('去掉自己的麦克风声道');
+    expect(adv).toHaveTextContent('收音处理');
+    expect(within(adv).getByTestId('set-subtitle-trim-mic')).toHaveTextContent('从会议声音里去掉我的麦克风');
     const aecRow = within(adv).getByTestId('set-subtitle-aec');
-    expect(aecRow).toHaveTextContent('房间麦克风回声消除');
-    expect(within(adv).getByTestId('set-more-perf')).toBeInTheDocument();
+    expect(aecRow).toHaveTextContent('外放时消除回声');
+    expect(within(adv).queryByTestId('set-more-perf')).toBeNull();
+    expect(within(screen.getByTestId('set-adv-perf-group')).getByTestId('set-more-perf')).toBeInTheDocument();
 
     const aecSwitch = within(aecRow).getByRole('switch');
     fireEvent.click(aecSwitch);

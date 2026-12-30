@@ -14,12 +14,12 @@ export function wordCount(table: GlossaryTable): number {
   return table.words.length;
 }
 
-/** 云端投递上限：两个方向合计（与 `lib/link/glossary.ts` 的 LIVE_GLOSSARY_MAX 同值）。 */
+/** 云端投递上限：两个方向合计（与 `crates/link/src/glossary.rs` 的 LIVE_GLOSSARY_MAX 同值）。 */
 export const MAX_COMBINED_WORDS = 200;
 
 /**
  * 某方向实际会投递的词数：只数启用的表与「真会发出去」的词（含 `both` 表，两侧各算一次，与镜像配置一致）。
- * 判据与投递链同源：「词与目标译名都非空」取自 `lib/link/glossary.ts` 的 `project`（后端 `crates/link/src/glossary.rs::project` 同判据），
+ * 判据与投递链同源：「词与目标译名都非空」取自 `crates/link/src/glossary.rs` 的 `project`（后端 `crates/link/src/glossary.rs::project` 同判据），
  * 「逐词开关开着」取自 `glossaryFromConfig`（glossary.ts）与后端 `cloud.rs` 的 `active_words(...).filter(|w| w.enabled)`——
  * 缺译名的行不会投递，不能算进合计（否则界面会虚报「只发送前 200 条」而实际发 0 条）。
  * 按词去重（与后端 `active_words` 同口径：首次出现的那条决定该词是否发送）。

@@ -103,7 +103,7 @@ export function toLines(d: SessionDetail): TranscriptLine[] {
   );
   return d.lines.map((l) => {
     const cloud = l.scheme === 'cloud';
-    // 云端方案没有 diarization（Gemini 等）：只有自动称呼时如实显示「对方」，不伪造「发言人 1」。
+    // 云端方案没有 diarization（Gemini 等）：只有自动称呼时如实显示「对方」，不伪造「说话人 1」。
     // 用户手工命名的名字仍然优先（`resolveName` 的统一优先级）。
     const resolved = historySpeaker(st, l.speaker_id);
     const noDiar =

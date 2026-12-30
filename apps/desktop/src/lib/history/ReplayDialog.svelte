@@ -15,6 +15,7 @@
 
 {#if part === 'entry'}
   <Button
+    variant="ghost"
     data-testid="hp-replay"
     aria-expanded={controller.showPanel}
     aria-controls="replay-panel"

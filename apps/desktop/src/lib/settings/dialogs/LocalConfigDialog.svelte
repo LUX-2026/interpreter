@@ -289,7 +289,7 @@
   {/if}
 
   {#if provider?.kind !== 'system_mt'}
-    <SettingRow title={t('settings.v3.row.test')} testid="set-lang-test">
+    <SettingRow title={t('settings.v3.row.test_title')} testid="set-lang-test">
       {#snippet descriptionSnippet()}
         {#if dirty && !onautosave}
           <span data-testid="set-lang-test-dirty">{t('settings.v3.dialog.test_saved_only')}</span>
@@ -301,6 +301,8 @@
               {t('settings.v3.test.ok')}
             {:else if testState === 'fail'}
               {testReason}
+            {:else if response?.grade}
+              <span data-testid="set-lang-response-value">{responseText}</span>
             {/if}
           </span>
         {/if}
@@ -312,13 +314,7 @@
         disabled={locked || (dirty && !onautosave) || testState === 'running'}
         loading={testState === 'running'}
         onclick={runTest}
-      >{t('settings.v3.row.test')}</Button>
-    </SettingRow>
-
-    <SettingRow title={t('settings.v3.row.response')} testid="set-lang-response">
-      {#snippet descriptionSnippet()}
-        <span data-testid="set-lang-response-value">{responseText}</span>
-      {/snippet}
+      >{dirty && onautosave ? t('settings.v3.row.save_test') : t('settings.v3.row.test')}</Button>
     </SettingRow>
 
     <SettingRow

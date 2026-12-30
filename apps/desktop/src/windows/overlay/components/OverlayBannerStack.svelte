@@ -109,7 +109,7 @@
           class="hud-btn"
           data-variant="quiet"
           data-testid="perf-settings"
-          onclick={() => void quick.controller.navigate('settings?section=more')}
+          onclick={() => void quick.controller.navigate('settings?modal=adv&section=local')}
         >
           {t('preflight.fix.open_route')}
         </button>

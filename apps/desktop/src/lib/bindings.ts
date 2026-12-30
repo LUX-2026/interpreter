@@ -1937,7 +1937,7 @@ export type MinutesItemDto = {
 	src_seg_ids: number[],
 	/**  该条最早来源句的 `ts`（毫秒，会话时间轴）；没有来源句时为空。供实时条目显示出处时间（F-P2-09）。 */
 	at_ms: number | null,
-	/**  该条最早来源句的说话人库内 id（跨发言人时仍取最早一句）；没有来源句时为空（F-P2-09）。 */
+	/**  该条最早来源句的说话人库内 id（跨说话人时仍取最早一句）；没有来源句时为空（F-P2-09）。 */
 	speaker_id: number | null,
 	pinned: boolean,
 	user_edited: boolean,
@@ -3509,6 +3509,8 @@ export type SubtitleFinalData = {
 	stable_len?: number | null,
 	heard?: HeardWordData[] | null,
 	person?: string | null,
+	/**  翻译终局失败的错误码（`spec/errors.md`）；只随失败事件出现。 */
+	fail_code?: string | null,
 	session_id?: number | null,
 };
 
@@ -3533,6 +3535,8 @@ export type SubtitlePatchData = {
 	speaker_uncertain?: boolean | null,
 	/**  双同传方案字段（ADR-0020；缺省 = 本地腿旧行为，不序列化）。 */
 	origin?: number | null,
+	/**  翻译终局失败的错误码（`spec/errors.md`）；只随失败事件出现。 */
+	fail_code?: string | null,
 	session_id?: number | null,
 };
 

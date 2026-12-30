@@ -40,7 +40,7 @@
 
 | 模块 / 窗口 | 结构边界 |
 | --- | --- |
-| `apps/desktop/src/lib/home/HomePage.svelte` | 状态与诊断壳层：顶部横幅 + `DeviceChecks`（含卡片化 `CapabilityCard.svelte` 与 `CollapsibleSection`）+ `MicRoutingFacts` + `LatencyCard` |
+| `apps/desktop/src/lib/home/HomePage.svelte` | 状态与诊断壳层：顶部横幅 + `DeviceChecks`（含 `CollapsibleSection`）+ `MicRoutingFacts` + `LatencyCard` |
 | `apps/desktop/src/lib/history/HistoryPage.svelte` | 两栏布局协调 + `history/SessionListPane.svelte` + `history/SessionDetailPane.svelte` + `history/ReplayDialog.svelte` |
 | `apps/desktop/src/windows/wizard/WizardWindow.svelte` | 步骤容器与导航 + `wizard/steps/{WelcomeStep,AuthorizeStep,TranslateStep,LanguageStep,DoneStep}.svelte` |
 | `apps/desktop/src/windows/overlay/OverlayWindow.svelte` | 窗口壳与焦点管理 + `overlay/components/{OverlayTopBar,OverlayBannerStack,OverlayFeed,OverlayBottomBar}.svelte` |

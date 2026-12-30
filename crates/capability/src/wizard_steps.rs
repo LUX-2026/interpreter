@@ -176,7 +176,7 @@ pub fn perms_satisfied(usage: Usage, perms: &[PermEntry]) -> bool {
 
 // ───────────────────── 首启四步与四项地基（票 35） ─────────────────────
 
-/// 首启引导的步数：欢迎 → 权限 → 翻译服务 → 语言对；完成页不占步骤编号（见 `docs/design/DESIGN.md`）。
+/// 首启引导的步数：欢迎 → 权限 → 语言对 → 翻译服务；完成页不占步骤编号（见 `docs/design/DESIGN.md`）。
 pub const ONBOARDING_STEP_COUNT: u8 = 4;
 
 /// 首启引导的四步（顺序即界面顺序）。
@@ -184,16 +184,16 @@ pub const ONBOARDING_STEP_COUNT: u8 = 4;
 pub enum OnboardingStep {
     Welcome,
     Permissions,
-    Translate,
     LanguagePair,
+    Translate,
 }
 
 impl OnboardingStep {
     pub const ALL: [Self; ONBOARDING_STEP_COUNT as usize] = [
         Self::Welcome,
         Self::Permissions,
-        Self::Translate,
         Self::LanguagePair,
+        Self::Translate,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -210,8 +210,8 @@ impl OnboardingStep {
         match self {
             Self::Welcome => 1,
             Self::Permissions => 2,
-            Self::Translate => 3,
-            Self::LanguagePair => 4,
+            Self::LanguagePair => 3,
+            Self::Translate => 4,
         }
     }
 }
@@ -296,7 +296,7 @@ impl Foundations {
 pub struct OnboardingCompletion {
     pub done: bool,
     pub missing: Vec<Foundation>,
-    /// 下次启动的续走步骤（`done` 时回到语言对；缺口时回到第一个未满足的地基所在步）。
+    /// 下次启动的续走步骤（`done` 时回到最后一步翻译服务；缺口时回到第一个未满足的地基所在步）。
     pub resume_step: OnboardingStep,
 }
 
@@ -308,7 +308,7 @@ pub fn onboarding_completion(
     let missing = foundations.missing(speak_required);
     let resume_step = missing
         .first()
-        .map_or(OnboardingStep::LanguagePair, |f| f.resume_step());
+        .map_or(OnboardingStep::Translate, |f| f.resume_step());
     OnboardingCompletion {
         done: missing.is_empty(),
         missing,
@@ -1801,7 +1801,7 @@ mod tests {
         assert!(c.missing.is_empty());
         assert_eq!(
             c.resume_step,
-            OnboardingStep::LanguagePair,
+            OnboardingStep::Translate,
             "不听不说不该回到修不好的权限步"
         );
 
@@ -2249,7 +2249,7 @@ mod tests {
         let names: Vec<&str> = OnboardingStep::ALL.iter().map(|s| s.as_str()).collect();
         assert_eq!(
             names,
-            vec!["welcome", "permissions", "translate", "language_pair"]
+            vec!["welcome", "permissions", "language_pair", "translate"]
         );
         let numbers: Vec<u8> = OnboardingStep::ALL.iter().map(|s| s.number()).collect();
         assert_eq!(numbers, vec![1, 2, 3, 4]);
@@ -2266,7 +2266,7 @@ mod tests {
         let c = onboarding_completion(all, false, true);
         assert!(c.done, "四项全通即 done，虚拟麦未装不拦");
         assert!(c.missing.is_empty());
-        assert_eq!(c.resume_step, OnboardingStep::LanguagePair);
+        assert_eq!(c.resume_step, OnboardingStep::Translate);
 
         for (flags, want_missing) in [
             (

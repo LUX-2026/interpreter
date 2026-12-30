@@ -1,5 +1,5 @@
 // 字幕窗顶栏（docs/design/DESIGN.md §4、§8）：四个开关与设置/快捷面板同源，窄窗收进「⋯」，
-// 关翻译字幕时若听译文/总结还在跑先就地确认「一起关」；顶栏是交互区（可点，不穿透）。
+// 关翻译对方时若朗读译文/总结还在跑先就地确认「一起关」；顶栏是交互区（可点，不穿透）。
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
@@ -63,7 +63,7 @@ describe('链路阶段只读行（票 76）', () => {
 });
 
 describe('顶栏四开关：同源真值与顺序', () => {
-  it('宽窗直接显示「翻译字幕 / 听译文 / 总结 / 记录」四个开关 + 收起，顺序固定', () => {
+  it('宽窗直接显示「翻译对方 / 朗读译文 / 总结 / 记录」四个开关 + 收起，顺序固定', () => {
     mount({ translateOn: true, voiceOn: true, minutesOn: true, recordOn: true });
     const bar = screen.getByTestId('subtitle-topbar');
     const ids = ['translate-switch', 'voice-switch', 'minutes-switch', 'record-switch', 'collapse-button'];
@@ -86,7 +86,7 @@ describe('顶栏四开关：同源真值与顺序', () => {
     expect(screen.getByRole('switch', { name: zh['overlay.switch.minutes'] })).toHaveAttribute('aria-checked', 'false');
   });
 
-  it('点开关把新值交给回调（听译文 / 总结 / 记录）；其余依赖不偷偷打开', async () => {
+  it('点开关把新值交给回调（朗读译文 / 总结 / 记录）；其余依赖不偷偷打开', async () => {
     const onVoice = vi.fn();
     const onMinutes = vi.fn();
     const onRecord = vi.fn();
@@ -121,7 +121,7 @@ describe('方案标识（ADR-0020 票 05）', () => {
   });
 });
 
-describe('关翻译字幕的依赖确认（字幕窗 §8.2）', () => {
+describe('关翻译对方的依赖确认（字幕窗 §8.2）', () => {
   it('没有依赖时点关直接写 false', async () => {
     const onTranslate = vi.fn();
     mount({ translateOn: true, voiceOn: false, minutesOn: false, onTranslate });
@@ -130,7 +130,7 @@ describe('关翻译字幕的依赖确认（字幕窗 §8.2）', () => {
     expect(screen.queryByTestId('switch-confirm')).toBeNull();
   });
 
-  it('听译文还开着：不直接关，就地确认；[一起关] 一次关掉全部依赖', async () => {
+  it('朗读译文还开着：不直接关，就地确认；[一起关] 一次关掉全部依赖', async () => {
     const onTranslate = vi.fn();
     const onTurnOffAll = vi.fn();
     mount({ translateOn: true, voiceOn: true, onTranslate, onTurnOffAll });
@@ -153,7 +153,7 @@ describe('关翻译字幕的依赖确认（字幕窗 §8.2）', () => {
     expect(screen.queryByTestId('switch-confirm')).toBeNull();
   });
 
-  it('确认框按 Esc 取消，焦点回到翻译字幕开关（票 15 键盘走查）', async () => {
+  it('确认框按 Esc 取消，焦点回到翻译对方开关（票 15 键盘走查）', async () => {
     const onTranslate = vi.fn();
     const onTurnOffAll = vi.fn();
     mount({ translateOn: true, voiceOn: true, onTranslate, onTurnOffAll });
@@ -216,14 +216,14 @@ describe('窄窗折叠（不换行、不挤压标题/收起）', () => {
 });
 
 describe('状态行：字幕开/关 · 相位（票 #134 6.1）', () => {
-  it('格式为「字幕：开 · 相位」，两项用「·」分隔，不连读成一句', () => {
+  it('格式为「翻译对方：开 · 相位」，两项用「·」分隔，不连读成一句', () => {
     mount({ translateOn: true, phaseWord: '未开始' });
     expect(screen.getByTestId('subtitle-top-status')).toHaveTextContent(
       `${zh['overlay.status.subtitle_on']} · 未开始`,
     );
   });
 
-  it('翻译字幕关 → 字幕：关；相位变化只换后一项', async () => {
+  it('翻译对方关 → 翻译对方：关；相位变化只换后一项', async () => {
     const r = mount({ translateOn: false, phaseWord: '未开始' });
     expect(screen.getByTestId('subtitle-top-status')).toHaveTextContent(
       `${zh['overlay.status.subtitle_off']} · 未开始`,
@@ -283,7 +283,7 @@ describe('单顶栏（D2 / 票 05）', () => {
   });
 
   // 契约 v7 §4：「只收麦克风」是新 fact kind，不复用 unavailable，状态行不进来来源。
-  it('AUD-4：麦克风兜底时 fact 槽渲染「只收麦克风」，状态行是「字幕：开 · 相位」且不出现来源', () => {
+  it('AUD-4：麦克风兜底时 fact 槽渲染「只收麦克风」，状态行是「翻译对方：开 · 相位」且不出现来源', () => {
     mount({
       translateOn: true,
       slots: [{ kind: 'mic_only', text: zh['overlay.status.mic_only'] }],
@@ -379,7 +379,7 @@ describe('内容放不下时四开关自动收进「⋯」（票 13 修复，字
     }
     vi.stubGlobal('ResizeObserver', TestRO as unknown as typeof ResizeObserver);
     try {
-      mount({ translateOn: true, voiceOn: true, minutesOn: true, recordOn: true, schemeLabel: '本地方案' });
+      mount({ translateOn: true, voiceOn: true, minutesOn: true, recordOn: true, schemeLabel: '本地' });
       const text = document.querySelector('.status-text') as HTMLElement;
       const switches = screen.getByTestId('topbar-switches');
       const spacer = document.querySelector('.spacer') as HTMLElement;

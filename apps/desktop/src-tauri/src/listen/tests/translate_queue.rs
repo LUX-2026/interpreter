@@ -222,3 +222,38 @@ async fn retry_system_mt_reply_is_explicit_and_idempotent() {
         "重复点击幂等（已在队列/正在补译）"
     );
 }
+
+/// 字幕行的「重试」不依赖记录会话；重译再失败要发失败补丁，这一行不能停在「翻译中」。
+#[tokio::test]
+async fn single_sentence_retry_works_without_session_and_reports_failure_again() {
+    use crate::listen::RetrySystemMtReply as Reply;
+    let tr = Arc::new(AlwaysUnavailable(AtomicUsize::new(0)));
+    let mut o = RigOpts::new(Box::new(script(&["a a a a"])), vec![]);
+    o.translator = Some(tr);
+    let rig = Rig::new(o);
+    // 应用启动即监听，不建会话（与生产 `listen_boot` 同一入口）。
+    let _ = rig.state.listen_boot();
+    assert!(wait_until(5, || rig.caps.capture.is_active()).await);
+    rig.play(&tone_stream(1, 600, 1_000)).await;
+    assert!(wait_until(8, || !rig.sink.finals().is_empty()).await);
+    let utt = rig.sink.finals()[0].utt_id;
+
+    for round in 1..=2 {
+        assert_eq!(
+            rig.pipeline.retry_system_mt(Some(utt)).await,
+            Reply::Accepted
+        );
+        assert!(
+            wait_until(8, || rig
+                .sink
+                .patches()
+                .iter()
+                .filter(|p| p.utt_id == utt && p.ext.fail_code.is_some())
+                .count()
+                >= round)
+            .await,
+            "第 {round} 次重试失败要有失败补丁：{:?}",
+            rig.sink.patches()
+        );
+    }
+}

@@ -161,6 +161,7 @@ export function createSubtitleFeed(src: FeedSource, opts: FeedOptions = {}): Sub
             // 01c:21 逃生口：无译文但还在路上（等 patch），不是失败。
             // 与线上口径一致：只有逃生口为 true；非逃逸路径不带这个键（缺省 = 明确失败）。
             ...(d.translation_pending === true ? { translationPending: true } : {}),
+            ...(d.fail_code ? { failCode: d.fail_code } : {}),
           });
         }),
         () => src.subtitlePatch(({ payload: e }) => {
@@ -178,7 +179,7 @@ export function createSubtitleFeed(src: FeedSource, opts: FeedOptions = {}): Sub
           }
           // status=failed = 逃生口句最终没有译文（回填通道的失败终态）：走失败收尾，不写正文。
           if (e.data.field === 'translated') {
-            if (e.data.status === 'failed') h.onTranslationFailed?.(String(e.data.utt_id), chain);
+            if (e.data.status === 'failed') h.onTranslationFailed?.(String(e.data.utt_id), chain, e.data.fail_code ?? undefined);
             else h.onTranslation(String(e.data.utt_id), e.data.text, chain);
           }
         }),

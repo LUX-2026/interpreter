@@ -5,10 +5,13 @@
   let {
     id,
     title,
+    hideTitle = false,
     children,
   }: {
     id: string;
     title: string;
+    /** 只留无障碍名、不画标题（底部按钮区不需要小标题）。 */
+    hideTitle?: boolean;
     children: Snippet;
   } = $props();
 </script>
@@ -19,7 +22,7 @@
   data-group={id}
   aria-label={title}
 >
-  <h2 class="title">{title}</h2>
+  {#if !hideTitle}<h2 class="title">{title}</h2>{/if}
   {@render children()}
 </section>
 

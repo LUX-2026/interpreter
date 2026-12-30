@@ -119,7 +119,7 @@
         try {
           lines = await api.sourceLines(sessionId);
         } catch {
-          // 出处句读不到：条目照常显示，出处行回落到「发言人 ?」，不整窗报错。
+          // 出处句读不到：条目照常显示，出处行回落到「说话人 ?」，不整窗报错。
         }
       }
     } catch {
@@ -558,6 +558,8 @@
     overflow-wrap: anywhere;
   }
   .actions {
+    order: 1;
+    margin-left: auto;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -625,6 +627,7 @@
     color: var(--hud-ink);
   }
   .sources {
+    order: 2;
     flex: 1 1 100%;
     padding: var(--space-1) var(--space-2);
     border-radius: var(--hud-r-sm);

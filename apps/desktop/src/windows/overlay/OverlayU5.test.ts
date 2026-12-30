@@ -138,11 +138,11 @@ describe('V2-04 / V2-06：说话人称呼与圆形代号（spec §5.1）', () =>
     for (let i = 0; i < 4; i++) store.final(fin(`b${i}`, null, '这一句也够长', 'spk1'));
     await tick();
     const shy = screen.getAllByTestId('speaker-name').map((el) => el.textContent?.trim());
-    expect(shy).not.toContain('发言人 1');
+    expect(shy).not.toContain('说话人 1');
     store.final(fin('b4', null, '这一句也够长', 'spk1'));
     await tick();
     const whos = screen.getAllByTestId('speaker-name').map((el) => el.textContent?.trim() ?? '');
-    expect(whos.some((s) => s.includes('发言人 1'))).toBe(true);
+    expect(whos.some((s) => s.includes('说话人 1'))).toBe(true);
   });
 
   it('我方消息靠右、代号固定「我」、不再重复写名字（L2-02）', async () => {

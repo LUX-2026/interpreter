@@ -102,6 +102,9 @@ pub struct SubtitleFinalData {
     pub heard: Option<Vec<HeardWordData>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub person: Option<String>,
+    /// 翻译终局失败的错误码（`spec/errors.md`）；只随失败事件出现。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fail_code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<u64>,
 }
@@ -121,6 +124,9 @@ pub struct SubtitlePatchData {
     /// 双同传方案字段（ADR-0020；缺省 = 本地腿旧行为，不序列化）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<u32>,
+    /// 翻译终局失败的错误码（`spec/errors.md`）；只随失败事件出现。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fail_code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<u64>,
 }
@@ -1114,6 +1120,7 @@ pub fn speak_final_event(
     UiOut::SubtitleFinal(SubtitleFinalEvent::new(
         env,
         SubtitleFinalData {
+            fail_code: None,
             utt_id,
             chain: ChainTag::Speak,
             speaker: String::new(),
@@ -1174,6 +1181,7 @@ pub fn final_event_for(env: Env, chain: ChainTag, f: SubtitleFinal) -> UiOut {
                     .collect()
             }),
             person: ext.person,
+            fail_code: ext.fail_code.map(str::to_owned),
             session_id: None,
         },
     ))
@@ -1195,6 +1203,7 @@ pub fn patch_event(env: Env, p: SubtitlePatch) -> UiOut {
             status: p.status.as_str().into(),
             speaker_uncertain: p.speaker_uncertain,
             origin,
+            fail_code: p.ext.fail_code.map(str::to_owned),
             session_id: None,
         },
     ))

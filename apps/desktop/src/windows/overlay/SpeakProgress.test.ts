@@ -105,7 +105,7 @@ describe('SpeakProgress：阶段×动作表（01 §5，V2-4）', () => {
     await tick();
     expect(screen.getByTestId('speak-progress-label')).toHaveTextContent('已发送 ✓');
     const replay = screen.getByTestId('speak-progress-replay');
-    expect(replay).toHaveTextContent('重播 ⌃⌥Z');
+    expect(replay).toHaveTextContent('再送一遍 ⌃⌥Z');
     await fireEvent.click(replay);
     expect(onAction).toHaveBeenCalledWith('replay');
     await vi.advanceTimersByTimeAsync(8100);

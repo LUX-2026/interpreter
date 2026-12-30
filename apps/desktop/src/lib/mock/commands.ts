@@ -261,12 +261,12 @@ export function handlers(sc: Scenario, config: Record<string, unknown>, emit: Em
   // 向导演示：?wiz=1..3 直接进入第几步（保存进度 onboarding.step，done=false）；
   // ?psys=nd|denied&pmic=nd|denied 让对应权限项处于“还没授权/被拒绝”（缺省已授权）；?vmic=explain|missing|reboot|failed 虚拟麦阶段（缺省 ready）。
   const wiz = Number(new URLSearchParams(location.search).get('wiz'));
-  if (wiz >= 1 && wiz <= 4) config.onboarding = { ...((config.onboarding as object) ?? {}), step: wiz, done: false, ai_choice: wiz >= 3 ? 'cloud' : null, done_steps: wiz >= 3 ? ['ai', 'perms'] : [], later_steps: [] };
+  if (wiz >= 1 && wiz <= 4) config.onboarding = { ...((config.onboarding as object) ?? {}), step: wiz, done: false, ai_choice: wiz >= 4 ? 'cloud' : null, done_steps: wiz >= 3 ? ['perms'] : [], later_steps: [] };
   // 截图场景：?later=1 表示在第 3 步点了「稍后再填」（完成页验证「当前翻译：还没设置」与缺失行并存）。
   if (new URLSearchParams(location.search).get('later') === '1' && config.onboarding) {
     (config.onboarding as Record<string, unknown>).ai_choice = 'later';
   }
-  // 截图场景：?wizchoice=local 让第 3 步 / 完成页按「本机 AI」恢复（本机探测另由 ?local= 指定状态）。
+  // 截图场景：?wizchoice=local 让第 4 步 / 完成页按「本机 AI」恢复（本机探测另由 ?local= 指定状态）。
   const wizChoice = new URLSearchParams(location.search).get('wizchoice');
   if ((wizChoice === 'local' || wizChoice === 'cloud' || wizChoice === 'later') && config.onboarding) {
     (config.onboarding as Record<string, unknown>).ai_choice = wizChoice;

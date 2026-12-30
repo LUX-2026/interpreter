@@ -1,35 +1,21 @@
 <script lang="ts">
-  // 快捷面板 · 出口组（票 27 / 票 47 / 票 06）：同网络看字幕 → 上次会议 → 打开主窗口 → 分隔 → 退出。
-  // 退出是唯一破坏性动作，降权并隔开；运行关着也始终可用。
+  // 快捷面板 · 底部固定区：打开主窗口 / 退出。
+  // 退出是唯一破坏性动作，降权并靠右；运行关着也始终可用。
   import { t } from '$lib/i18n';
   import Group from './Group.svelte';
-  import LanCaptionsRow from './LanCaptionsRow.svelte';
-  import LastMeetingRow from './LastMeetingRow.svelte';
 
-  let {
-    displaySeq = 0,
-    onOpenMain,
-    onOpenLast,
-    onQuit,
-  }: {
-    displaySeq?: number;
-    onOpenMain: () => void;
-    /** 点「上次会议」：宿主带 `hist?session=<id>` 直达该场并收起面板。 */
-    onOpenLast: (sessionId: number) => void;
-    onQuit: () => void;
-  } = $props();
+  let { onOpenMain, onQuit }: { onOpenMain: () => void; onQuit: () => void } = $props();
 </script>
 
-<Group id="exit" title={t('panel.exit.title')}>
-  <LanCaptionsRow />
-  <LastMeetingRow {displaySeq} onOpen={onOpenLast} />
-  <button type="button" class="exit-btn" data-variant="primary" data-testid="panel-open-main" onclick={onOpenMain}>
-    {t('panel.open_main')}
-  </button>
-  <hr class="separator" data-testid="panel-exit-separator" />
-  <button type="button" class="exit-btn panel-secondary" data-variant="quiet" data-testid="panel-exit" onclick={onQuit}>
-    {t('panel.exit')}
-  </button>
+<Group id="exit" title={t('panel.exit.title')} hideTitle>
+  <div class="exit-actions" data-testid="panel-exit-actions">
+    <button type="button" class="exit-btn" data-variant="primary" data-testid="panel-open-main" onclick={onOpenMain}>
+      {t('panel.open_main')}
+    </button>
+    <button type="button" class="exit-btn panel-secondary" data-variant="quiet" data-testid="panel-exit" onclick={onQuit}>
+      {t('panel.exit')}
+    </button>
+  </div>
 </Group>
 
 <style>
@@ -72,10 +58,9 @@
     color: var(--ink);
   }
 
-  .separator {
-    width: 100%;
-    margin: 2px 0 0;
-    border: 0;
-    border-top: 1px solid var(--line);
+  .exit-actions {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
   }
 </style>

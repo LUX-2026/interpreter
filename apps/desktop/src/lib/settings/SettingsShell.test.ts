@@ -1,5 +1,5 @@
 // 设置外壳（票 31 / 票 16 / 票 24，主窗口 §4.2 / §4.6.6）：默认页三组；高级设置是单页六分区
-// （云端实时 / 本机服务 / 会话记忆 / 字幕与识别 / 快捷键 / 通用），没有标签条。
+// （云端音到音 / 本机服务 / 会话记忆 / 字幕与识别 / 快捷键 / 通用），没有标签条。
 // 云端、本机服务、会话记忆默认折叠；字幕与识别、快捷键、通用默认展开。
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';

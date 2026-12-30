@@ -176,6 +176,8 @@
       if (my === detailSeq) {
         lines = r.lines;
         summary = r.summary;
+        // 没有总结时原文就是主内容，直接展开。
+        if (r.summary === null) transcriptOpen = true;
       }
       try {
         const mins = await svc.minutesSnapshot(id);

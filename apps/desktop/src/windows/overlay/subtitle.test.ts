@@ -2,7 +2,7 @@
 // 位置：贴当前可见文字行行尾——有译文贴译文，仅原文时贴原文；
 // 清除：只有后端 `subtitle_unread.spoken_utt_id`（该句实际播放成功）才清，点击/回放都不清。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { chains } from '$lib/stores/chains.svelte';
 import SubtitleRow from './SubtitleRow.svelte';
@@ -28,6 +28,7 @@ const row = (over: Partial<RowView> = {}): RowView => ({
   fullTrans: '你好',
   stage: 'final',
   transText: '你好',
+  failCode: null,
   transState: 'text',
   rawText: 'hello',
   fullRaw: 'hello',
@@ -109,5 +110,21 @@ describe('多句合并字幕译文不重复渲染「翻译中」', () => {
     expect(screen.getAllByTestId('pending-caret')).toHaveLength(1);
     const flow = trans.querySelector('.flow-inner')!;
     expect(flow.lastElementChild?.getAttribute('data-testid')).toBe('pending-caret');
+  });
+});
+
+describe('旁听失败句', () => {
+  it('知道原因时写出原因并给「重试」', async () => {
+    const onretrytranslation = vi.fn();
+    render(SubtitleRow, { row: row({ transText: '', fullTrans: '', transState: 'failed', failCode: 'E_TR_AUTH' }), show: 'both', onretrytranslation });
+    expect(screen.getByTestId('failed-mark')).toHaveTextContent('这句没翻成（密钥无效）');
+    await fireEvent.click(screen.getByTestId('retry-translation'));
+    expect(onretrytranslation).toHaveBeenCalledWith('5');
+  });
+
+  it('没有原因（云端腿）只写事实，不给点了没用的重试', () => {
+    render(SubtitleRow, { row: row({ transText: '', fullTrans: '', transState: 'failed' }), show: 'both', onretrytranslation: vi.fn() });
+    expect(screen.getByTestId('failed-mark')).toHaveTextContent('这句没翻成');
+    expect(screen.queryByTestId('retry-translation')).toBeNull();
   });
 });

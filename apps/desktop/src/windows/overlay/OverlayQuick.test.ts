@@ -385,7 +385,7 @@ describe('听不到声音分类提示（F5）', () => {
     expect(screen.getByTestId('subtitle-empty-action-keys')).toHaveTextContent('按住');
   });
 
-  it('翻译字幕打开后空态不再显示引导', async () => {
+  it('翻译对方打开后空态不再显示引导', async () => {
     const { f } = await setup(meeting, { config: { subtitle: { show: 'both', font_size: 20 }, listen: { enabled: true } } });
     f.emit.health({ kind: 'idle', since_ms: 3500 });
     await tick();
@@ -419,7 +419,7 @@ describe('HUD-1 管线阶段（票 #134 6.1）', () => {
   // 四态沿用既有 `status.*` 文案；托盘 tooltip 在 Rust 侧读同一个 `TrayState.phase`（`tray/icon.rs` 单测），
   // 两边都渲染同一个词条，所以这里断言 HUD 文案 = 该词条即等价于「两处渲染出的阶段字符串相等」。
   const phaseText = {
-    idle: zh['status.idle'],
+    idle: zh['overlay.status.standby'],
     listening: zh['status.listening'],
     translating: zh['status.translating'],
     speaking: zh['status.speaking'],

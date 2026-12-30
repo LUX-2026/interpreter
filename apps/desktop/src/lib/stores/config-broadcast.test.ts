@@ -102,7 +102,7 @@ describe('config://changed 全局订阅', () => {
     b.emitConfig(['listen.voice']);
     await tick();
 
-    expect(store.derived.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译字幕、听译文');
+    expect(store.derived.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译对方、朗读译文');
     store.dispose();
   });
 
@@ -137,7 +137,7 @@ describe('获焦重读兜底（漏掉广播也要自愈）', () => {
     b.focus();
     await tick();
 
-    expect(store.derived.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译字幕、记录');
+    expect(store.derived.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译对方、记录');
     // 票 29：获焦 / 从隐藏恢复也是面板重新定位记录组的真实显示信号。
     expect(store.displaySeq).toBe(1);
     store.dispose();
@@ -178,8 +178,8 @@ describe('两窗口以后端到达值为准', () => {
     await tick();
 
     expect(stores.map((s) => s.derived.listen.text)).toEqual([
-      '正在接收对方声音（系统声音）→ 翻译字幕、听译文',
-      '正在接收对方声音（系统声音）→ 翻译字幕、听译文',
+      '正在接收对方声音（系统声音）→ 翻译对方、朗读译文',
+      '正在接收对方声音（系统声音）→ 翻译对方、朗读译文',
     ]);
     stores.forEach((s) => s.dispose());
   });

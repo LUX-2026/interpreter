@@ -21,7 +21,7 @@
   };
 </script>
 
-<section class="flex flex-col gap-3" data-testid="wizard-step-4">
+<section class="flex flex-col gap-3" data-testid="wizard-step-3">
   <div class="panel">
     <div class="row" data-testid="wizard-lang-mine-row">
       <span class="flex-1" id="wizard-lang-mine-label">{t('wizard.lang.mine')}</span>

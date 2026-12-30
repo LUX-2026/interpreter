@@ -285,16 +285,10 @@
       }}
     />
   </label>
-  <div class="flex items-center gap-2">
-    <span class="whitespace-nowrap text-small text-[var(--ink-2)]" data-testid="hp-usage">{usageNote}</span>
-    <ReplayDialog controller={replay} part="entry" />
-    <Button data-testid="hp-clear-all" disabled={clearDisabled} onclick={() => (clearOpen = !clearOpen)}>{t('history.clear.button')}</Button>
-    {#if clearDisabled}<span class="text-small text-[var(--ink-2)]" data-testid="hp-clear-all-live">{t('history.clear.disabled')}</span>{/if}
-  </div>
 </div>
 {#if reclaimFailed}<p role="status" class="m-0 mb-3 text-small text-[var(--ink-2)]" data-testid="hp-usage-notice">{t('history.usage.reclaim_failed')}</p>{/if}
 
-<div class="mb-3 flex items-center gap-2" data-testid="hp-scheme-filter">
+<div class="mb-3 flex flex-wrap items-center gap-2" data-testid="hp-scheme-filter">
   <label class="text-small text-[var(--ink-2)]" for="hp-scheme-select">{t('history.scheme.filter')}</label>
   <SelectField id="hp-scheme-select" aria-label={t('history.scheme.filter')} bind:value={schemeFilter} data-testid="hp-scheme-select">
     <option value="all">{t('history.scheme.filter.all')}</option>
@@ -305,6 +299,12 @@
   {#if schemeFilter !== 'all' && schemeEmpty}
     <span class="text-small text-[var(--ink-2)]" data-testid="hp-scheme-empty">{t('history.scheme.filter.empty')}</span>
   {/if}
+  <div class="ml-auto flex items-center gap-2">
+    <span class="whitespace-nowrap text-small text-[var(--ink-2)]" data-testid="hp-usage">{usageNote}</span>
+    <ReplayDialog controller={replay} part="entry" />
+    <Button variant="ghost" data-testid="hp-clear-all" disabled={clearDisabled} onclick={() => (clearOpen = !clearOpen)}>{t('history.clear.button')}</Button>
+    {#if clearDisabled}<span class="text-small text-[var(--ink-2)]" data-testid="hp-clear-all-live">{t('history.clear.disabled')}</span>{/if}
+  </div>
 </div>
 
 {#if picked.size > 0}

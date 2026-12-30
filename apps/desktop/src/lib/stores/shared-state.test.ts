@@ -72,7 +72,7 @@ function fakeApi(config: Record<string, unknown> | null) {
 }
 
 describe('deriveSharedState：在听原因与顺序', () => {
-  it('四个消费者全开：按字幕 → 听译文 → 记录 → 及时总结固定顺序（与传入对象键序无关）', () => {
+  it('四个消费者全开：按字幕 → 朗读译文 → 记录 → 实时纪要固定顺序（与传入对象键序无关）', () => {
     const s = deriveSharedState(
       input({
         // 故意倒序传入，验证派生不依赖对象键顺序
@@ -85,7 +85,7 @@ describe('deriveSharedState：在听原因与顺序', () => {
       }),
     );
     expect(s.listen.reasons).toEqual(['subtitle', 'listen_voice', 'record', 'minutes']);
-    expect(s.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译字幕、听译文、记录、及时总结');
+    expect(s.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译对方、朗读译文、记录、实时纪要');
     expect(s.listen.active).toBe(true);
   });
 
@@ -99,7 +99,7 @@ describe('deriveSharedState：在听原因与顺序', () => {
       }),
     );
     expect(s.listen.reasons).toEqual(['record', 'minutes']);
-    expect(s.listen.text).toBe('正在接收对方声音（系统声音）→ 记录、及时总结');
+    expect(s.listen.text).toBe('正在接收对方声音（系统声音）→ 记录、实时纪要');
   });
 
   it('全关：旁听已关', () => {
@@ -207,17 +207,17 @@ describe('fromBackend：真实装配点（tray_state + 配置快照）', () => {
     expect(trayOn.runEnabled).toBe(true);
   });
 
-  it('翻译字幕开、记录开、听译文关：在听 · 翻译字幕、记录', () => {
+  it('翻译对方开、记录开、朗读译文关：在听 · 翻译对方、记录', () => {
     const derived = deriveSharedState(
       fromBackend({
         tray: trayFixture({ record_on: true }),
         config: { run: { enabled: true }, listen: { enabled: true } },
       }),
     );
-    expect(derived.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译字幕、记录');
+    expect(derived.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译对方、记录');
   });
 
-  it('听译文从 listen.voice 读取并强制翻译字幕；及时总结需 record_on 为真才生效', () => {
+  it('朗读译文从 listen.voice 读取并强制翻译对方；实时纪要需 record_on 为真才生效', () => {
     const gated = deriveSharedState(
       fromBackend({
         tray: trayFixture({ record_on: false }),
@@ -368,7 +368,7 @@ describe('#153 权限 / 来源腿 / 流快照 → 在听与结论', () => {
     });
     const d = deriveSharedState(i);
     expect(i.problems.permissionUnknown).toBe(false);
-    expect(d.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译字幕');
+    expect(d.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译对方');
     expect(d.conclusion.level).toBe('ready');
   });
 
@@ -403,7 +403,7 @@ describe('#153 权限 / 来源腿 / 流快照 → 在听与结论', () => {
       config: listenConfig,
     });
     const d = deriveSharedState(i);
-    expect(d.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译字幕');
+    expect(d.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译对方');
     expect(i.problems.permissionUnknown).toBe(false);
     expect(d.conclusion.level).toBe('ready');
   });
@@ -418,7 +418,7 @@ describe('#153 权限 / 来源腿 / 流快照 → 在听与结论', () => {
       config: listenConfig,
     });
     const d = deriveSharedState(i);
-    expect(d.listen.text).toBe('正在接收对方声音（房间麦）→ 翻译字幕');
+    expect(d.listen.text).toBe('正在接收对方声音（房间麦）→ 翻译对方');
     expect(i.problems.restricted).toBe(false);
     expect(i.problems.permissionUnknown).toBe(true);
     expect(d.conclusion.level).toBe('permission_unknown');
@@ -437,7 +437,7 @@ describe('#153 权限 / 来源腿 / 流快照 → 在听与结论', () => {
       config: listenConfig,
     });
     const systemSilent = deriveSharedState(systemSilentInput);
-    expect(systemSilent.listen.text).toBe('正在接收对方声音（房间麦）→ 翻译字幕');
+    expect(systemSilent.listen.text).toBe('正在接收对方声音（房间麦）→ 翻译对方');
     expect(systemSilentInput.problems.restricted).toBe(false);
 
     const sourceSilent = deriveSharedState(
@@ -464,7 +464,7 @@ describe('#153 权限 / 来源腿 / 流快照 → 在听与结论', () => {
       config: listenConfig,
     });
     const d = deriveSharedState(i);
-    expect(d.listen.text).toBe('正在接收对方声音（房间麦）→ 翻译字幕');
+    expect(d.listen.text).toBe('正在接收对方声音（房间麦）→ 翻译对方');
     expect(i.problems.permissionUnknown).toBe(false);
     expect(d.conclusion.level).toBe('ready');
   });
@@ -500,7 +500,7 @@ describe('#153 权限 / 来源腿 / 流快照 → 在听与结论', () => {
     const i = fromBackend({ tray: trayFixture({ health: 'ok' }), config: listenConfig });
     const d = deriveSharedState(i);
     expect(i.problems.permissionUnknown).toBe(false);
-    expect(d.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译字幕');
+    expect(d.listen.text).toBe('正在接收对方声音（系统声音）→ 翻译对方');
   });
 });
 

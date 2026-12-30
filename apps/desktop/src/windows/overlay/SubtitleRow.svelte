@@ -2,7 +2,7 @@
   // 字幕窗的一条消息（docs/design/DESIGN.md §5.1 / §5.2，票 66 按 spec 重建）。
   // 固定结构：圆形代号 + 称呼 → 原文行 → 译文行；译文比原文更醒目。
   // 我方靠右、代号固定「我」、不再重复写名字；v1 不做改名 / 行内编辑 / 重试 / 行菜单 / 彩色色条。
-  import { t, tf } from '$lib/i18n';
+  import { t, tf, tOr } from '$lib/i18n';
   import DiffText from './DiffText.svelte';
   import { OLD_ROW_ALPHA } from './appearance';
   import type { SubtitleShow } from './config';
@@ -28,6 +28,7 @@
     grouped = false,
     segs = undefined,
     onretry = () => {},
+    onretrytranslation = undefined,
   }: {
     row: RowView;
     segs?: readonly RowView[];
@@ -45,7 +46,7 @@
     nameSource?: NameSource | null;
     /** 云端方案没有说话人分离：只显示「我 / 对方」，不按供应商标签显示名字/编号。 */
     noDiar?: boolean;
-    /** 卡 13：本会话的发言人编号（`spkN`→N）；未达门槛的 `spkN` 显示「对方」。 */
+    /** 卡 13：本会话的说话人编号（`spkN`→N）；未达门槛的 `spkN` 显示「对方」。 */
     speakerNums?: ReadonlyMap<string, number>;
     /** 我方已送出句：「我」旁的小对勾（§5.1，不单独占行）。 */
     sent?: boolean;
@@ -54,6 +55,8 @@
     /** 与上一句同说话人连续说话：视觉上折叠重复头像与称呼，减半垂直跳动。 */
     grouped?: boolean;
     onretry?: (id: string) => void;
+    /** 旁听失败句的「重试」；只对带错误码的本地链路失败句出现。 */
+    onretrytranslation?: (id: string) => void;
   } = $props();
 
   const mine = $derived(row.chain === 'speak');
@@ -100,6 +103,16 @@
 </script>
 
 <!-- 草稿不让读屏播报（aria-hidden），定稿后同一节点原地更新 -->
+<!-- 失败句：原文保留、译文位写「这句没翻成」；知道原因时附上原因并给「重试」 -->
+{#snippet failedMark(seg: RowView, join: boolean)}
+  <span data-utt={seg.id} class="failed-mark" class:seg-join={join} data-testid="failed-mark"
+    >{seg.failCode ? tf('overlay.trans_failed_why', { reason: tOr(`overlay.fail_reason.${seg.failCode}`, 'overlay.fail_reason.other') }) : t('overlay.trans_failed')}</span
+  >{#if seg.failCode && onretrytranslation}
+    <button type="button" class="row-retry" data-testid="retry-translation" data-no-select onclick={() => onretrytranslation(seg.id)}
+      >{t('overlay.mine.retry')}</button
+    >{/if}
+{/snippet}
+
 <div
   data-testid="subtitle-row"
   data-utt={row.id}
@@ -183,7 +196,7 @@
                   <DiffText text={seg.karaokeStable !== null ? seg.fullTrans : seg.transText} stableLen={seg.karaokeStable} />
                 </span>
               {:else}
-                <span data-utt={seg.id} class:seg-join={idx > 0} class="failed-mark" data-testid="failed-mark">{t('overlay.trans_failed')}</span>
+                {@render failedMark(seg, idx > 0)}
               {/if}
             {/each}
             {#if hasPendingTrans}
@@ -196,8 +209,7 @@
           {:else if row.transText !== ''}
             <DiffText text={row.karaokeStable !== null ? row.fullTrans : row.transText} stableLen={row.karaokeStable} />
           {:else if row.transState === 'failed'}
-            <!-- 失败句：原文保留、译文位只写一行「这句没翻成」；不写原因、不给重试 -->
-            <span class="failed-mark" data-testid="failed-mark">{t('overlay.trans_failed')}</span>
+            {@render failedMark(row, false)}
           {:else}
             <span class="pending-text">{t('overlay.trans_pending')}</span><span
               class="pending-caret"

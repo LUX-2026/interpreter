@@ -99,13 +99,10 @@ describe('启用态文字不再下沉到 ink-3（§0 启用文字 bug）', () =>
     'src/lib/home/LatencyCard.svelte',
     'src/lib/history/SummaryCard.svelte',
     'src/lib/history/ExportMenu.svelte',
-    'src/lib/preflight/PreflightCard.svelte',
     'src/windows/wizard/WizardWindow.svelte',
     'src/lib/wizard/StepTranslate.svelte',
     'src/lib/wizard/StepFinish.svelte',
-    'src/lib/components/TextArea.svelte',
     'src/lib/settings/subpages/TermsPage.svelte',
-    'src/lib/settings/page/CapabilityMatrix.svelte',
   ];
 
   for (const file of noInk3) {

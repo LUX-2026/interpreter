@@ -197,7 +197,7 @@ describe('引导第 3 步本机 AI 真实探测（2026-11-25）', () => {
   });
 });
 
-describe('引导第 3 步「云端同传」（票 03）', () => {
+describe('引导第 3 步「云端音到音」（票 03）', () => {
   const realtime = (over: Partial<RealtimeView> = {}): RealtimeView => ({
     provider: 'gemini',
     auth: 'adc',
@@ -220,7 +220,7 @@ describe('引导第 3 步「云端同传」（票 03）', () => {
     expect(Array.from(auth.options).map((o) => o.value)).toEqual(['adc', 'api_key']);
     expect(screen.getByTestId('wizard-rt-project')).toBeInTheDocument();
     expect(screen.queryByTestId('wizard-key-input')).toBeNull();
-    expect(screen.getByTestId('wizard-current-translate')).toHaveTextContent('现在用：Gemini 实时同传');
+    expect(screen.getByTestId('wizard-current-translate')).toHaveTextContent('现在用：Gemini 云端音到音');
   });
 
   it('Gemini ADC 未登录：写原因、给重新检查与登录命令；已登录时不出现命令', async () => {
@@ -264,7 +264,7 @@ describe('引导第 3 步「云端同传」（票 03）', () => {
     expect(screen.getByTestId('wizard-rt-doubao-appkey')).toBeInTheDocument();
     expect(screen.getByTestId('wizard-rt-doubao-accesskey')).toBeInTheDocument();
     expect(screen.getByTestId('wizard-rt-doubao-key-saved')).toHaveTextContent('已保存');
-    expect(screen.getByTestId('wizard-current-translate')).toHaveTextContent('现在用：豆包 实时同传');
+    expect(screen.getByTestId('wizard-current-translate')).toHaveTextContent('现在用：豆包 云端音到音');
   });
 
   it('未确认告知：显示同一张首次告知卡；确认回调由上层记账', async () => {

@@ -302,11 +302,11 @@ export function replaceFailureText(detail: string | null | undefined, from = '')
   }
 }
 
-/** D12：历史展示的旁听说话人名 —— 用户改过名优先，否则「发言人 N」（`spk` 编号 + 1，合并沿链取较小号）。 */
+/** D12：历史展示的旁听说话人名 —— 用户改过名优先，否则「说话人 N」（`spk` 编号 + 1，合并沿链取较小号）。 */
 /**
  * 历史逐句的称呼与来源（票 26）：与字幕窗、导出共用同一个 `resolveName` 优先级。
  * 库内名字按 `nameSource` 分 user/profile；迁移前的旧行只有名字、按 user。
- * 本场自动称呼只对 `spkN` 编号；云端供应商标识/空标签一律「发言人 ?」，不伪造编号。
+ * 本场自动称呼只对 `spkN` 编号；云端供应商标识/空标签一律「说话人 ?」，不伪造编号。
  */
 export function historySpeaker(state: SpeakersState, id: number | null): ResolvedName {
   const fallback: ResolvedName = { name: t('speakers.unknown'), source: 'guess' };
@@ -328,12 +328,12 @@ export function historySpeakerName(state: SpeakersState, id: number | null): str
   return historySpeaker(state, id).name;
 }
 
-/** 总结段落的出处：取 `src` 中时间最早的一行；跨发言人时界面加「等 N 句」。 */
+/** 总结段落的出处：取 `src` 中时间最早的一行；跨说话人时界面加「等 N 句」。 */
 export interface Origin {
   uttId: number;
   /** `HH:MM`（记录里的墙钟时间）。 */
   time: string;
-  /** 「我」或「发言人 N」/改名后的称呼。 */
+  /** 「我」或「说话人 N」/改名后的称呼。 */
   speaker: string;
   /** 引用的句子数（=1 时不加「等 N 句」）。 */
   count: number;

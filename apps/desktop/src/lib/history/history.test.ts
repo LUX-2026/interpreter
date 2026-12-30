@@ -150,6 +150,13 @@ function mount(props: Record<string, unknown> = {}) {
   return { onToggleRecord, notify, api, unmount: rendered.unmount, rerender: rendered.rerender };
 }
 
+/** 展开原文（没有总结的场次默认已展开）。 */
+async function showTranscript(): Promise<void> {
+  const toggle = await screen.findByTestId('hp-transcript-toggle');
+  await waitFor(() => expect(screen.queryByTestId('hp-detail-loading')).toBeNull());
+  if (toggle.getAttribute('aria-expanded') !== 'true') await fireEvent.click(toggle);
+}
+
 describe('左列分组与行内容（§3.2–§3.3）', () => {
   it('今天 / 昨天 / 更早按月分组；组内新→旧；默认选中最新一场', async () => {
     const groups = groupSessions(ALL, NOW);
@@ -189,7 +196,7 @@ describe('左列分组与行内容（§3.2–§3.3）', () => {
     const endedDot = within(endedRow).getByTestId('hp-session-status-dot');
     expect(endedDot).toHaveAttribute('data-level', 'ready');
     expect(endedDot.getAttribute('style')).toContain('var(--state-ok)');
-    expect(within(endedRow).getByTestId('hp-session-summary-status')).toHaveTextContent('未总结');
+    expect(within(endedRow).getByTestId('hp-session-summary-status')).toHaveTextContent('未生成总结');
     // 状态点在文字旁，不是把状态色当文字色。
     expect(endedDot).toHaveAttribute('aria-hidden', 'true');
   });
@@ -670,7 +677,7 @@ describe('会后总结（§3.6 / §3.8）', () => {
       ]),
     });
 
-  it('默认展示整篇总结（不是原文）：出处「HH:MM · 发言人 N / 我」，多句跨发言人加「等 N 句」，点击跳原文', async () => {
+  it('默认展示整篇总结（不是原文）：出处「HH:MM · 说话人 N / 我」，多句跨说话人加「等 N 句」，点击跳原文', async () => {
     const api = fakeApi([{ ...TODAY, has_summary: true }], { getSession: vi.fn((id: number) => withSummary(id)) });
     mount({ api });
     await screen.findAllByTestId('hp-session');
@@ -680,16 +687,16 @@ describe('会后总结（§3.6 / §3.8）', () => {
     // 默认不展开原文
     expect(screen.queryAllByTestId('hist-row')).toHaveLength(0);
     const origins = screen.getAllByTestId('hp-origin');
-    expect(origins[0]).toHaveTextContent('10:02 · 发言人 1');
-    // 第二段引用了 21（旁听）与 22（发言）：取最早一句 21，跨发言人加「等 2 句」
-    expect(origins[1]).toHaveTextContent('发言人 1 等 2 句');
+    expect(origins[0]).toHaveTextContent('10:02 · 说话人 1');
+    // 第二段引用了 21（旁听）与 22（发言）：取最早一句 21，跨说话人加「等 2 句」
+    expect(origins[1]).toHaveTextContent('说话人 1 等 2 句');
     await fireEvent.click(origins[1] as HTMLElement);
     await waitFor(() => expect(document.querySelector('[data-focus="true"]')?.id).toBe('hist-line-21'));
     expect(screen.getByTestId('hp-transcript-toggle')).toHaveTextContent('收起原文');
-    expect(screen.getByTestId('hp-session-summary-status')).toHaveTextContent('已总结');
+    expect(screen.getByTestId('hp-session-summary-status')).toHaveTextContent('已生成总结');
   });
 
-  it('没有会后总结但有及时总结条目：先只读展示条目（带出处、可跳原文）并给「生成一整篇」', async () => {
+  it('没有会后总结但有实时纪要条目：先只读展示条目（带出处、可跳原文）并给「生成一整篇」', async () => {
     const items: MinutesItemDto[] = [
       { id: 1, kind: 'point', text: '及时条目：路线图下月定', state: 'open', src_seg_ids: [21], at_ms: TODAY.started_at + 5000, speaker_id: 11, pinned: false, user_edited: false },
     ];
@@ -697,7 +704,7 @@ describe('会后总结（§3.6 / §3.8）', () => {
     mount({ api });
     await screen.findAllByTestId('hp-session');
     expect(await screen.findByTestId('hp-timely')).toHaveTextContent('及时条目：路线图下月定');
-    expect(screen.getByTestId('hp-timely').querySelector('[data-testid="hp-origin"]')).toHaveTextContent('10:02 · 发言人 1');
+    expect(screen.getByTestId('hp-timely').querySelector('[data-testid="hp-origin"]')).toHaveTextContent('10:02 · 说话人 1');
     expect(screen.getByTestId('hp-summary-generate-one')).toHaveTextContent('生成一整篇');
     expect(screen.queryByTestId('hp-summary-empty')).toBeNull();
     await fireEvent.click(screen.getByTestId('hp-origin'));
@@ -769,7 +776,7 @@ describe('会后总结（§3.6 / §3.8）', () => {
   });
 });
 
-describe('复制及时总结（§3.6 / 票 15）', () => {
+describe('复制纪要（§3.6 / 票 15）', () => {
   const items: MinutesItemDto[] = [
     { id: 1, kind: 'point', text: '及时条目：路线图下月定', state: 'open', src_seg_ids: [21], at_ms: TODAY.started_at + 5000, speaker_id: 11, pinned: false, user_edited: false },
     { id: 2, kind: 'todo', text: '补发会议材料', state: 'done', src_seg_ids: [23], at_ms: TODAY.started_at + 9000, speaker_id: 12, pinned: false, user_edited: false },
@@ -787,7 +794,7 @@ describe('复制及时总结（§3.6 / 票 15）', () => {
     expect(copySuccessText({ html: true, rtfd: false, text: false })).toBe('已复制（富文本）');
   });
 
-  it('只有右列在展示及时条目时给「复制及时总结」；没有条目、或已有会后总结时不给', async () => {
+  it('只有右列在展示及时条目时给「复制纪要」；没有条目、或已有会后总结时不给', async () => {
     mount();
     await screen.findAllByTestId('hp-session');
     expect(await screen.findByTestId('hp-summary-empty')).toBeTruthy();
@@ -798,7 +805,7 @@ describe('复制及时总结（§3.6 / 票 15）', () => {
     mount({ api });
     await screen.findAllByTestId('hp-session');
     expect(await screen.findByTestId('hp-timely')).toHaveTextContent('及时条目：路线图下月定');
-    expect(screen.getByTestId('hp-summary-copy')).toHaveTextContent('复制及时总结');
+    expect(screen.getByTestId('hp-summary-copy')).toHaveTextContent('复制纪要');
 
     cleanup();
     const withSummary = fakeApi([{ ...TODAY, has_summary: true }], {
@@ -826,7 +833,7 @@ describe('复制及时总结（§3.6 / 票 15）', () => {
     expect(await screen.findByTestId('hp-copy-notice')).toHaveTextContent('已复制（富文本与 Markdown）');
     expect(screen.getByTestId('hp-copy-notice')).toHaveAttribute('data-failed', 'false');
     expect(screen.getByTestId('hp-summary-copy')).not.toBeDisabled();
-    expect(screen.getByTestId('hp-summary-copy')).toHaveTextContent('复制及时总结');
+    expect(screen.getByTestId('hp-summary-copy')).toHaveTextContent('复制纪要');
   });
 
   it('成功提示 10 秒后自动收起；收起前离开页面不报错', async () => {
@@ -860,7 +867,7 @@ describe('复制及时总结（§3.6 / 票 15）', () => {
     }
   });
 
-  it('条目已空：就地写「没有及时总结可复制」，不给重试', async () => {
+  it('条目已空：就地写「没有纪要可复制」，不给重试', async () => {
     const api = fakeApi([TODAY], {
       getMinutes: vi.fn(() => ok({ items })),
       minutesCopy: vi.fn(() => copyError('invalid:no_minutes')),
@@ -868,7 +875,7 @@ describe('复制及时总结（§3.6 / 票 15）', () => {
     mount({ api });
     await screen.findAllByTestId('hp-session');
     await fireEvent.click(await screen.findByTestId('hp-summary-copy'));
-    expect(await screen.findByTestId('hp-copy-notice')).toHaveTextContent('没有及时总结可复制');
+    expect(await screen.findByTestId('hp-copy-notice')).toHaveTextContent('没有纪要可复制');
     expect(screen.getByTestId('hp-copy-notice')).toHaveAttribute('data-failed', 'false');
     expect(screen.queryByTestId('hp-copy-retry')).toBeNull();
   });
@@ -912,7 +919,7 @@ describe('查看原文只读（§3.6）', () => {
     });
     mount({ api });
     await screen.findAllByTestId('hp-session');
-    await fireEvent.click(await screen.findByTestId('hp-transcript-toggle'));
+    await showTranscript();
     expect(screen.getByTestId('hist-failed')).toHaveTextContent('这句没翻成');
     expect(screen.getAllByTestId('hist-raw')[0]).toHaveTextContent('Revenue is up twelve percent');
     expect(screen.queryByTestId('hist-edit-input')).toBeNull();
@@ -966,7 +973,7 @@ describe('导出（§3.9）', () => {
     expect(srtName).toMatch(/\.srt$/);
     expect(srt).toContain('收入增长了百分之十二');
     expect(srt).not.toContain('Revenue is up twelve percent');
-    expect(srt).not.toContain('发言人');
+    expect(srt).not.toContain('说话人');
   });
 
   it('当天全部 Markdown 合并当天各场；导出中就地显示「导出中」；失败给「没导出来，再试一次」与「重试」', async () => {
@@ -1073,7 +1080,7 @@ describe('说话人配色受配置约束（subtitle.speaker_colors）', () => {
     );
     mount();
     await screen.findAllByTestId('hp-session');
-    await fireEvent.click(await screen.findByTestId('hp-transcript-toggle'));
+    await showTranscript();
     const badges = await screen.findAllByTestId('speaker-badge');
     expect(badges.length).toBeGreaterThan(0);
     await waitFor(() => {
@@ -1102,7 +1109,7 @@ describe('方案标注（票 17：混源逐句各标各的）', () => {
       id,
       ts: id,
       chain: 'listen' as const,
-      speaker: '发言人 1',
+      speaker: '说话人 1',
       raw: '',
       translated: '',
       scheme,
@@ -1184,8 +1191,8 @@ describe('下拉统一（票 77）：方案筛选选项与默认值逐项锁定'
     expect(Array.from(sel.options).map((o) => o.value)).toEqual(['all', 'local', 'cloud', 'mixed']);
     expect(Array.from(sel.options).map((o) => o.textContent?.trim() ?? '')).toEqual([
       '全部',
-      '本地方案',
-      '云端方案',
+      '本地',
+      '云端',
       '本地+云端',
     ]);
     expect(sel.value).toBe('all');
@@ -1209,7 +1216,7 @@ describe('逐句改译文与撤销（ADR-0021，票 12）', () => {
   async function openTranscript() {
     await screen.findAllByTestId('hp-session');
     await waitFor(() => expect(screen.queryByTestId('hp-loading')).toBeNull());
-    await fireEvent.click(screen.getByTestId('hp-transcript-toggle'));
+    await showTranscript();
     return await screen.findAllByTestId('hist-row');
   }
 
@@ -1405,7 +1412,7 @@ describe('同词全篇替换（ADR-0021，票 13）', () => {
     mount({ api });
     await screen.findAllByTestId('hp-session');
     await waitFor(() => expect(screen.queryByTestId('hp-loading')).toBeNull());
-    await fireEvent.click(screen.getByTestId('hp-transcript-toggle'));
+    await showTranscript();
     const line = (await screen.findAllByTestId('hist-row'))[0]!;
     expect(within(line).getByTestId('hist-translation')).toHaveTextContent('收入增长了百分之十二');
 
@@ -1513,7 +1520,7 @@ describe('历史页「纪要」入口（bl-10）', () => {
     mount({ api });
     await screen.findAllByTestId('hp-session');
     const toggle = await screen.findByTestId('hp-minutes-toggle');
-    expect(toggle).toHaveTextContent('纪要（1）');
+    expect(toggle).toHaveTextContent('分段纪要（1）');
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByTestId('minutes-panel')).toBeNull();
 
@@ -1538,7 +1545,7 @@ describe('历史页「纪要」入口（bl-10）', () => {
     mount({ api });
     await screen.findAllByTestId('hp-session');
     expect(await screen.findByTestId('hp-summary-body')).toHaveTextContent('会后总结正文');
-    expect(await screen.findByTestId('hp-minutes-toggle')).toHaveTextContent('纪要（1）');
+    expect(await screen.findByTestId('hp-minutes-toggle')).toHaveTextContent('分段纪要（1）');
   });
 
   it('没有纪要条目时不显示入口', async () => {

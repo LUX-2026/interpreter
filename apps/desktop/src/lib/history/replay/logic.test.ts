@@ -1,4 +1,4 @@
-// 重跑入口的纯逻辑（#135，界面内容契约 v4.7）：入口三种字、异常码到文案键、时间码、发言人编号。
+// 重跑入口的纯逻辑（#135，界面内容契约 v4.7）：入口三种字、异常码到文案键、时间码、说话人编号。
 // 文案本身在 zh-CN.json，逐字判据放在组件测试里；这里钉住“按码取键、不拼后端文本”。
 import { describe, expect, it } from 'vitest';
 import type { ReplayCurrentDto, ReplayLineDto } from '$lib/bindings';
@@ -108,7 +108,7 @@ describe('时间码与路径', () => {
   });
 });
 
-describe('发言人编号（RUI-19）', () => {
+describe('说话人编号（RUI-19）', () => {
   const line = (speaker: string | null): ReplayLineDto => ({
     index: 0,
     start_ms: 0,

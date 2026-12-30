@@ -1232,15 +1232,33 @@ impl LlmHub {
         let Some(router) = self.router() else {
             return BackendTest::failed(ErrorCode::TrUnconfigured, cloud_asr);
         };
-        let r = ptt_translate::conn_test::connection_test(
+        let probe = router.backend_probe(backend);
+        let mut r = ptt_translate::conn_test::connection_test(
             "backend",
-            &router.backend_probe(backend),
+            &probe,
             &TokioSleeper,
             &*self.clock,
             timeout_ms,
             &TraceSink,
         )
         .await;
+        // 返回异常 / 网络抖动 / 服务端错误常是一次性的：用户再点一下就好，这里替他再试一次。
+        // 超时、鉴权、额度、限流不重试。
+        if matches!(
+            r.code,
+            Some(ErrorCode::TrBad | ErrorCode::TrNet | ErrorCode::TrServer)
+        ) {
+            tracing::info!(target: "ptt::app", code = ?r.code, "backend test failed once; retrying");
+            r = ptt_translate::conn_test::connection_test(
+                "backend",
+                &probe,
+                &TokioSleeper,
+                &*self.clock,
+                timeout_ms,
+                &TraceSink,
+            )
+            .await;
+        }
         BackendTest {
             ok: r.ok,
             ms: r.elapsed_ms,

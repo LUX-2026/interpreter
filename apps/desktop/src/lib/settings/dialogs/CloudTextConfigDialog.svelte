@@ -11,7 +11,8 @@
   import { modelListCacheKey } from '../ai/modelList';
   import { realAiServices } from '../ai/services';
   import { providerById } from '../ai/providers';
-  import { backendEntry, nowUsingLine, providerForDisplay, testFailKey } from '../ai/logic';
+  import { backendEntry, providerForDisplay } from '../ai/logic';
+  import { cloudTextBackendUsable } from '$lib/link/readiness';
   import { pickMixBackends } from '../page/translateRouteMatch';
   import { realTranslateRouteServices, type TranslateRouteServices } from '../page/translateRoute';
   import type { AiServices, CloudAsrStatusDto, LlmTestResult, TranslateResponseInfo } from '../ai/types';
@@ -22,10 +23,10 @@
     validateTextDraft,
     textSavePatch,
     normalizeAsrMode,
+    failureStrategyOf,
     type AsrModeOverride,
     type TextConfigDraft,
   } from '../page/translateSettings';
-  import type { FailureStrategy } from '../page/translateLayers';
   import ConfigDialog from './ConfigDialog.svelte';
 
   // 票 09：云端文字配置弹框。草稿隔离：Key 输入框失焦不保存，只有「保存」才组一个 llm 补丁。
@@ -117,8 +118,8 @@
     cloudAsrStatus = null;
     audioTestRunning = false;
     audioTestError = null;
+    // 只有用了非预设地址或手动改过识别方式的人，才需要一打开就看到这一段。
     advOpen =
-      initial.providerId !== 'openai' ||
       !untrack(() => TEXT_PRESETS.some((p) => p.baseUrl === initial.baseUrl.trim())) ||
       initial.asrMode !== 'auto' ||
       initial.asrModel.trim() !== '';
@@ -134,17 +135,68 @@
   const keyInput = $derived(draft.apiKey.trim() !== '');
   const showMask = $derived(hasSavedKey && !editingKey && !keyInput);
   const mixed = $derived(pickMixBackends(view));
-  const TEXT_PRESETS = $derived([
-    { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1/', model: 'deepseek-chat' },
-    { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1/', model: 'gpt-4o-mini' },
-    { id: 'qwen', label: t('settings.ai.presets.qwen'), baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1/', model: 'qwen-plus' },
-    { id: 'zhipu', label: t('settings.ai.presets.zhipu'), baseUrl: 'https://open.bigmodel.cn/api/paas/v4/', model: 'glm-4-flash' },
-  ] as const);
-  const failureOptions = $derived([
-    { value: 'single', label: t('settings.v3.fail.single'), disabled: false },
-    { value: 'cloud_primary', label: t('settings.v3.fail.cloud_primary'), disabled: mixed === null },
-    { value: 'local_primary', label: t('settings.v3.fail.local_primary'), disabled: mixed === null },
+  const onFail = $derived(draft.failure === 'local_primary' ? 'local_first' : draft.failure !== 'single' ? 'local' : draft.sysmtFallback ? 'system' : 'none');
+  // “本机优先”不在这里新建，只在用户已经这样配着时列出来，让下拉框说的是实情。
+  const savedLocalFirst = $derived(failureStrategyOf(view) === 'local_primary');
+  const onFailOptions = $derived([
+    ...(savedLocalFirst ? [{ value: 'local_first', label: t('settings.v3.on_fail.local_first') }] : []),
+    { value: 'system', label: t('settings.v3.on_fail.system') },
+    ...(mixed !== null || draft.failure !== 'single' ? [{ value: 'local', label: t('settings.v3.on_fail.local') }] : []),
+    { value: 'none', label: t('settings.v3.on_fail.none') },
   ]);
+
+  function chooseOnFail(v: string) {
+    const failure = v === 'local_first' ? 'local_primary' : v === 'local' ? 'cloud_primary' : 'single';
+    draft = { ...draft, failure, sysmtFallback: v !== 'none' };
+  }
+
+  const originOf = (u: string) => {
+    try {
+      return new URL(u.trim()).origin;
+    } catch {
+      return u.trim();
+    }
+  };
+
+  /** 每个服务商各占一个配置槽位，换服务商不覆盖别家的地址和 Key；已经存过这家地址的槽位优先复用。 */
+  function choosePreset(preset: { slot: string; baseUrl: string; model: string }) {
+    const same = (id: string) => {
+      const saved = backendEntry(view, id);
+      return saved?.baseUrl !== undefined && originOf(saved.baseUrl) === originOf(preset.baseUrl);
+    };
+    const spare = `${preset.slot}_official`;
+    const taken = !same(preset.slot) && backendEntry(view, preset.slot)?.baseUrl !== undefined;
+    const id = [draft.providerId, 'openai', preset.slot, spare].find(same) ?? (taken ? spare : preset.slot);
+    const saved = same(id) ? backendEntry(view, id) : null;
+    const keepKey = saved?.hasKey === true;
+    draft = {
+      ...draft,
+      providerId: id,
+      baseUrl: preset.baseUrl,
+      model: saved?.model ?? preset.model,
+      asrMode: 'auto',
+      asrModel: '',
+      hasKey: keepKey,
+      apiKey: '',
+    };
+    editingKey = !keepKey;
+    localError = null;
+    testState = 'idle';
+    testResult = null;
+    cloudAsrStatus = null;
+    audioTestRunning = false;
+    audioTestError = null;
+    verifyGen += 1;
+    keyState = 'saved';
+    keyReason = '';
+  }
+
+  const TEXT_PRESETS = $derived([
+    { id: 'deepseek', slot: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1/', model: 'deepseek-chat' },
+    { id: 'openai', slot: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1/', model: 'gpt-4o-mini' },
+    { id: 'qwen', slot: 'aliyun', label: t('settings.ai.presets.qwen'), baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1/', model: 'qwen-plus' },
+    { id: 'zhipu', slot: 'bigmodel', label: t('settings.ai.presets.zhipu'), baseUrl: 'https://open.bigmodel.cn/api/paas/v4/', model: 'glm-4-flash' },
+  ] as const);
   const responseText = $derived.by(() => {
     const r = response;
     if (!r?.grade) return t('settings.v3.response.never');
@@ -246,7 +298,9 @@
   const currentText = $derived(
     routeActualProvider
       ? tf('translate.now', { provider: routeActualProvider.display })
-      : nowUsingLine(view),
+      : cloudTextBackendUsable(view, initial.providerId)
+        ? tf('translate.inline.in_use', { model: initial.model })
+        : t('translate.now.unset'),
   );
   const errorText = $derived(saveError ?? (localError ? t(localError) : null));
 
@@ -471,7 +525,7 @@
     </p>
   {/if}
 
-  <SettingRow title={t('settings.ai.presets.label')} testid="set-lang-text-presets">
+  <SettingRow title={t('settings.v3.row.provider')} testid="set-lang-text-presets">
     <div class="flex flex-wrap gap-1.5">
       {#each TEXT_PRESETS as preset (preset.id)}
         <Button
@@ -479,40 +533,7 @@
           variant={draft.baseUrl.trim() === preset.baseUrl ? 'primary' : 'secondary'}
           disabled={locked}
           data-testid={`set-lang-preset-${preset.id}`}
-          onclick={() => {
-            const originOf = (u: string) => {
-              try {
-                return new URL(u.trim()).origin;
-              } catch {
-                return u.trim();
-              }
-            };
-            const savedOpenAi = backendEntry(view, 'openai');
-            const keepKey =
-              draft.providerId === 'openai'
-                ? draft.hasKey && originOf(savedOpenAi?.baseUrl ?? draft.baseUrl) === originOf(preset.baseUrl)
-                : Boolean(savedOpenAi?.hasKey && savedOpenAi.baseUrl && originOf(savedOpenAi.baseUrl) === originOf(preset.baseUrl));
-            draft = {
-              ...draft,
-              providerId: 'openai',
-              baseUrl: preset.baseUrl,
-              model: preset.model,
-              asrMode: 'auto',
-              asrModel: '',
-              hasKey: keepKey,
-              apiKey: '',
-            };
-            editingKey = !keepKey;
-            localError = null;
-            testState = 'idle';
-            testResult = null;
-            cloudAsrStatus = null;
-            audioTestRunning = false;
-            audioTestError = null;
-            verifyGen += 1;
-            keyState = 'saved';
-            keyReason = '';
-          }}
+          onclick={() => choosePreset(preset)}
         >
           {preset.label}
         </Button>
@@ -579,7 +600,7 @@
     {/if}
   </SettingRow>
 
-  <SettingRow title={t('settings.v3.row.test')} testid="set-lang-test">
+  <SettingRow title={t('settings.v3.row.test_title')} testid="set-lang-test">
     {#snippet descriptionSnippet()}
       {#if dirty && !onautosave}
         <span data-testid="set-lang-test-dirty">{t('settings.v3.dialog.test_saved_only')}</span>
@@ -589,8 +610,8 @@
             {t('settings.v3.test.running')}
           {:else if testState === 'ok'}
             {t('settings.v3.test.ok')}
-          {:else if testState === 'fail'}
-            {t(testFailKey(testResult?.error?.code) as MessageKey)}
+          {:else if testState === 'idle' && response?.grade}
+            <span data-testid="set-lang-response-value">{responseText}</span>
           {/if}
         </span>
         {#if testState === 'fail'}
@@ -606,44 +627,19 @@
       disabled={locked || (dirty && !onautosave) || (!hasSavedKey && !keyInput) || testState === 'running'}
       loading={testState === 'running'}
       onclick={runTest}
-    >{t('settings.v3.row.test')}</Button>
+    >{dirty && onautosave ? t('settings.v3.row.save_test') : t('settings.v3.row.test')}</Button>
   </SettingRow>
 
-  <SettingRow title={t('settings.v3.row.response')} testid="set-lang-response">
-    {#snippet descriptionSnippet()}
-      <span data-testid="set-lang-response-value">{responseText}</span>
-    {/snippet}
-  </SettingRow>
-
-  <SettingRow
-    title={t('settings.v3.fail.row')}
-    description={mixed ? '' : t('settings.v3.fail.missing')}
-    testid="set-translate-mix"
-    path="llm.tasks.translate.mode,llm.tasks.translate.primary,llm.tasks.translate.fallback"
-  >
-    <Segmented
-      label={t('settings.v3.fail.row')}
-      options={failureOptions}
-      value={draft.failure}
-      controlled
+  <!-- 云端出问题时只问一件事：改用什么。没配本机模型就不给那个选项。 -->
+  <SettingRow title={t('settings.v3.on_fail.row')} testid="set-translate-on-fail" path="llm.tasks.translate.mode,llm.tasks.translate.primary,llm.tasks.translate.fallback,llm.fallback.system_mt">
+    <SelectField
+      class="w-56"
+      aria-label={t('settings.v3.on_fail.row')}
+      data-testid="set-translate-on-fail-select"
       disabled={locked}
-      onchange={(v) => (draft.failure = v as FailureStrategy)}
-      data-testid="set-translate-mix-seg"
-    />
-  </SettingRow>
-
-  <SettingRow
-    title={t('settings.tr.sysmt_fallback.row')}
-    description={t('settings.tr.sysmt_fallback.desc')}
-    testid="set-translate-sysmt-fallback"
-    path="llm.fallback.system_mt"
-  >
-    <Switch
-      label={t('settings.tr.sysmt_fallback.row')}
-      checked={draft.sysmtFallback}
-      controlled
-      disabled={locked}
-      onchange={(v) => (draft.sysmtFallback = v)}
+      value={onFail}
+      options={onFailOptions}
+      onchange={(e) => chooseOnFail(e.currentTarget.value)}
     />
   </SettingRow>
 
@@ -665,11 +661,11 @@
 
   {#if draft.speakCloudAsr && (audioTestError !== null || cloudAsrSummary !== null || (draft.asrMode !== 'off' && services.testCloudAsr))}
     <div
-      class="mt-1 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--line)] px-3 py-2 text-small"
+      class="my-1 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--line)] px-3 py-2 text-small"
       style:color={audioTestError ? 'var(--bad)' : 'var(--ink-2)'}
       data-testid="set-lang-text-asr-status"
     >
-      <span data-testid="set-lang-text-asr-summary">{audioTestError ?? cloudAsrSummary ?? ''}</span>
+      <span data-testid="set-lang-text-asr-summary">{audioTestError ?? cloudAsrSummary ?? t('settings.v3.text.asr_status.ready_untested')}</span>
       {#if draft.asrMode !== 'off' && services.testCloudAsr}
         <Button
           size="sm"
@@ -686,11 +682,11 @@
 
   <details class="rounded-md border border-[var(--line)] px-3 py-1.5" bind:open={advOpen} data-testid="set-lang-text-advanced">
     <summary class="cursor-pointer select-none text-small" style="color: var(--ink-2)">{t('settings.v3.text.advanced_section')}</summary>
-    <SettingRow title={t('settings.v3.row.provider')} testid="set-lang-provider" path="llm.tasks.translate.primary">
+    <SettingRow title={t('settings.v3.row.api_kind')} testid="set-lang-provider" path="llm.tasks.translate.primary">
       <SelectField
         id="set-lang-provider-select"
         class="w-56"
-        aria-label={t('settings.v3.row.provider')}
+        aria-label={t('settings.v3.row.api_kind')}
         data-testid="set-lang-provider-select"
         disabled={locked}
         value={draft.providerId}
@@ -730,15 +726,13 @@
         />
       </SettingRow>
 
+      {#if !isDeepSeek}
       <SettingRow
         title={t('settings.v3.text.asr_model.row')}
-        description={isDeepSeek
-          ? t('settings.v3.text.asr_model.deepseek_hint')
-          : t('settings.v3.text.asr_model.desc')}
+        description={t('settings.v3.text.asr_model.desc')}
         testid="set-lang-text-asr-model"
         path="llm.backends"
       >
-        {#if !isDeepSeek}
           <Input
             class="w-64 max-w-full"
             type="text"
@@ -752,8 +746,8 @@
               cloudAsrStatus = null;
             }}
           />
-        {/if}
       </SettingRow>
+      {/if}
     {/if}
   </details>
 </ConfigDialog>

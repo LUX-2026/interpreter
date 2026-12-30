@@ -3,22 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import QuickPhrasePanel from './QuickPhrasePanel.svelte';
 import { checkPhrase, friendlyMessage, hotkeyLabel, statusText } from './logic';
-import { notReadyApi, quickHotkeys, registerQuickHotkeys, runQuickAction } from './entries';
-import { MAX_PHRASES, type Phrase, type QuickSpeakApi } from './types';
+import { MAX_PHRASES, type Phrase, } from './types';
 
 afterEach(cleanup);
 
 const mk = (id: string, text: string, label = ''): Phrase => ({ id, label, text, lang: 'auto' });
 const six = Array.from({ length: 7 }, (_, i) => mk(`p${i + 1}`, `句子${i + 1}`, `名${i + 1}`));
 
-function fakeApi(): QuickSpeakApi & { calls: string[] } {
-  const calls: string[] = [];
-  return {
-    calls,
-    speakPhrase: async (id) => void calls.push(`phrase:${id}`),
-    replayLast: async () => void calls.push('replay'),
-  };
-}
 
 describe('quick-phrases 校验', () => {
   it('常用语：条数上限、空文本、超长、名称过长', () => {
@@ -48,39 +39,6 @@ describe('quick-phrases 校验', () => {
   });
 });
 
-describe('quick-phrases 入口分发', () => {
-  it('槽位 1..6 对应前 6 条；空槽位与越界忽略', async () => {
-    const api = fakeApi();
-    expect(await runQuickAction({ kind: 'phrase_slot', n: 2 }, six, api)).toBe('sent');
-    expect(await runQuickAction({ kind: 'phrase_slot', n: 7 }, six, api)).toBe('ignored');
-    expect(await runQuickAction({ kind: 'phrase_slot', n: 0 }, six, api)).toBe('ignored');
-    expect(await runQuickAction({ kind: 'phrase_slot', n: 3 }, [mk('a', 'x')], api)).toBe('ignored');
-    expect(api.calls).toEqual(['phrase:p2']);
-  });
-
-  it('重播与指定 id 直通；已删除的 id 忽略', async () => {
-    const api = fakeApi();
-    expect(await runQuickAction({ kind: 'replay' }, [], api)).toBe('sent');
-    expect(await runQuickAction({ kind: 'phrase', id: 'gone' }, six, api)).toBe('ignored');
-    expect(await runQuickAction({ kind: 'phrase', id: 'p1' }, six, api)).toBe('sent');
-    expect(api.calls).toEqual(['replay', 'phrase:p1']);
-  });
-
-  it('热键清单：⌃⌥1…6 + 重播键；注册为桩，返回可调用的注销函数', () => {
-    const hk = quickHotkeys('Ctrl+Alt+Z');
-    expect(hk.map((h) => h.accelerator)).toEqual([
-      'Ctrl+Alt+1', 'Ctrl+Alt+2', 'Ctrl+Alt+3', 'Ctrl+Alt+4', 'Ctrl+Alt+5', 'Ctrl+Alt+6', 'Ctrl+Alt+Z',
-    ]);
-    expect(hk[6]?.action).toEqual({ kind: 'replay' });
-    const off = registerQuickHotkeys(hk, () => {});
-    expect(typeof off).toBe('function');
-    off();
-  });
-
-  it('未接线的后端桩以 not_ready 失败', async () => {
-    await expect(notReadyApi().replayLast()).rejects.toMatchObject({ detail: 'not_ready:replay_last' });
-  });
-});
 
 describe('quick-phrases 常用语面板', () => {
   it('列出常用语、热键与缓存状态；点“播放”发送并按状态提示', async () => {

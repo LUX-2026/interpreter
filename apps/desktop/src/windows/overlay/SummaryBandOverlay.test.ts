@@ -1,5 +1,5 @@
 // 总结带接入字幕窗（字幕窗 §4 / §6.2 / §8）：打开「总结」只在内容区上方多一条带，
-// 不再整窗替换；翻译字幕被强制按开显示，关总结后回落到用户此前的手动意愿。
+// 不再整窗替换；翻译对方被强制按开显示，关总结后回落到用户此前的手动意愿。
 import zh from '$lib/i18n/zh-CN.json';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
@@ -70,8 +70,8 @@ describe('总结带：不整窗替换，字幕照常可见', () => {
   });
 });
 
-describe('总结与翻译字幕的强制 / 回落', () => {
-  it('总结打开 ⇒ 翻译字幕按开显示、状态行写「字幕：开」；关总结 ⇒ 回落手动意愿（关）', async () => {
+describe('总结与翻译对方的强制 / 回落', () => {
+  it('总结打开 ⇒ 翻译对方按开显示、状态行写「翻译对方：开」；关总结 ⇒ 回落手动意愿（关）', async () => {
     const { f } = await setup();
     await waitFor(() => expect(checked(zh['overlay.switch.translate'])).toBe('true'));
     expect(checked(zh['overlay.switch.minutes'])).toBe('true');
@@ -81,7 +81,7 @@ describe('总结与翻译字幕的强制 / 回落', () => {
     await fireEvent.click(screen.getByRole('switch', { name: zh['overlay.switch.minutes'] }));
     await waitFor(() => expect(screen.queryByTestId('summary-band')).toBeNull());
     expect(checked(zh['overlay.switch.minutes'])).toBe('false');
-    // 不误留为开：没有写回 listen.enabled，翻译字幕回到用户的手动意愿（关）
+    // 不误留为开：没有写回 listen.enabled，翻译对方回到用户的手动意愿（关）
     expect(checked(zh['overlay.switch.translate'])).toBe('false');
     expect(screen.getByTestId('subtitle-top-status')).toHaveTextContent(zh['overlay.status.subtitle_off']);
     const patches = vi.mocked(f.api.setConfig).mock.calls.map(([p]) => p);

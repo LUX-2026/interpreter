@@ -177,9 +177,9 @@ describe('overlay feed：后端事件 → SubtitleModel 输入', () => {
     fire<SubtitlePatchEvent>('subtitlePatch', {
       ...env(1),
       type: 'subtitle_patch',
-      data: { utt_id: 9, field: 'translated', text: '', status: 'failed' },
+      data: { utt_id: 9, field: 'translated', text: '', status: 'failed', fail_code: 'E_TR_NET' },
     });
-    expect(h.onTranslationFailed).toHaveBeenCalledWith('9', 'listen');
+    expect(h.onTranslationFailed).toHaveBeenCalledWith('9', 'listen', 'E_TR_NET');
     expect(h.onTranslation).not.toHaveBeenCalled();
     fire<SubtitlePatchEvent>('subtitlePatch', {
       ...env(1),

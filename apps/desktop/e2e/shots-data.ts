@@ -72,6 +72,9 @@ export const SHOTS: Record<string, Shot[]> = {
     { name: 'toast-speak-off', query: '&toast=speak_off_hold' },
     { name: 'toast-run-off', query: '&toast=run_off' },
     { name: 'vmicblock', query: '&vmicblock=1' },
+    { name: 'dialog-local', query: '&dlg=local#/settings', click: '[data-testid="set-lang-config-local"]', check: '[data-testid="set-lang-dialog-local"]' },
+    { name: 'dialog-text', query: '&dlg=text#/settings', click: '[data-testid="set-lang-config-text"]', check: '[data-testid="set-lang-dialog-text"]' },
+    { name: 'dialog-s2s', query: '&dlg=s2s#/settings', click: '[data-testid="set-lang-config-cloud"]', check: '[data-testid="set-lang-dialog-cloud"]' },
   ],
   panel: [
     { name: 'default', query: '' },
@@ -92,9 +95,9 @@ export const SHOTS: Record<string, Shot[]> = {
     { name: 'step-1', query: '&wiz=1' },
     { name: 'step-2', query: '&wiz=2' },
     { name: 'step-3', query: '&wiz=3' },
-    { name: 'step-3-local', query: '&wiz=3&wizchoice=local' },
-    { name: 'step-3-later', query: '&wiz=3&wizchoice=later' },
     { name: 'step-4', query: '&wiz=4' },
+    { name: 'step-4-local', query: '&wiz=4&wizchoice=local' },
+    { name: 'step-4-later', query: '&wiz=4&wizchoice=later' },
   ],
   overlay: [
     ...SCENARIOS.map((s) => ({ name: s, query: `&st=${s}` })),

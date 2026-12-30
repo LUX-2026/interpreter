@@ -9,6 +9,8 @@
   import SubtitleGroup from './SubtitleGroup.svelte';
   import SpeakGroup from './SpeakGroup.svelte';
   import MoreGroup from './MoreGroup.svelte';
+  import SettingsGroupSection from './SettingsGroupSection.svelte';
+  import SessionMemorySection from '../tabs/adv/SessionMemorySection.svelte';
 
   // 设置页六组排序（全弹窗化与顺序重排）：
   // 1. 设备与声音 → 2. 语言与翻译 → 3. 字幕与显示 → 4. 说话方式 → 5. 工具与高级设置 → 6. 关于与网络。
@@ -75,7 +77,7 @@
   });
 </script>
 
-<div class="flex flex-col gap-4" data-testid="settings-page" data-group-count="6">
+<div class="flex flex-col gap-4" data-testid="settings-page" data-group-count="9">
   {#if sessionRunning}
     <p class="m-0 px-1 text-small" style="color: var(--ink-2)" role="status" data-testid="settings-session-note">{t('settings.lock.hot_switch')}</p>
   {/if}
@@ -83,6 +85,11 @@
   <LanguageGroup {view} {ready} {patch} {languages} {sessionRunning} {cloudStatus} {onRecheckCloud} {section} {onNavigate} />
   <SubtitleGroup {view} {ready} {patch} {controller} {onNavigate} />
   <SpeakGroup {view} {ready} {patch} {onSpeakMode} {speakModeBlocked} {sharedDevices} {sharedDevicesPhase} />
+  <MoreGroup part="recognition" {view} {ready} {patch} {onNavigate} />
+  <SettingsGroupSection title={t('settings.v3.group.minutes')} testid="settings-group-minutes" id="sec-minutes" open={false}>
+    <SessionMemorySection {view} {ready} {patch} {languages} />
+  </SettingsGroupSection>
+  <MoreGroup part="content" {view} {ready} {patch} {onNavigate} />
   <MoreGroup part="tools" {view} {ready} {patch} {onNavigate} />
   <MoreGroup part="about" {view} {ready} {patch} {onNavigate} />
 </div>

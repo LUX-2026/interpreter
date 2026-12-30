@@ -181,7 +181,7 @@ describe('票 13：面板配置读不到', () => {
 });
 
 describe('听组两个可见性开关各写对键（票 05 / D4）', () => {
-  it('「翻译字幕」写 listen.enabled，「打开/收起字幕」写 subtitle.enabled，两行各自读自己的值', async () => {
+  it('「翻译对方」写 listen.enabled，「打开/收起字幕」写 subtitle.enabled，两行各自读自己的值', async () => {
     const onToggleTranslate = vi.fn();
     const onToggleSubtitle = vi.fn();
     render(PanelBody, props({ translateOn: false, subtitleOn: true, onToggleTranslate, onToggleSubtitle }));
@@ -200,7 +200,7 @@ describe('听组两个可见性开关各写对键（票 05 / D4）', () => {
     expect(onToggleTranslate).toHaveBeenCalledTimes(1);
   });
 
-  it('关翻译字幕时听译文在跑：先就地确认「一起关」，确认后一并关闭依赖', async () => {
+  it('关翻译对方时朗读译文在跑：先就地确认「一起关」，确认后一并关闭依赖', async () => {
     const onToggleTranslate = vi.fn();
     const onToggleListenVoice = vi.fn();
     render(
@@ -220,7 +220,7 @@ describe('听组两个可见性开关各写对键（票 05 / D4）', () => {
     expect(onToggleListenVoice).toHaveBeenCalledWith(false);
   });
 
-  it('打开及时总结时「打开/收起字幕」仍可主动点击切换', async () => {
+  it('打开实时纪要时「打开/收起字幕」仍可主动点击切换', async () => {
     const onToggleSubtitle = vi.fn();
     render(PanelBody, props({ minutesOn: true, subtitleOn: true, onToggleSubtitle }));
     const sw = within(screen.getByTestId('panel-subtitle-row')).getByRole('switch');
@@ -229,7 +229,7 @@ describe('听组两个可见性开关各写对键（票 05 / D4）', () => {
     expect(onToggleSubtitle).toHaveBeenCalledWith(false);
   });
 
-  it('写入补丁：翻译字幕只动 listen.enabled，字幕窗可见性只动 subtitle.enabled', () => {
+  it('写入补丁：翻译对方只动 listen.enabled，字幕窗可见性只动 subtitle.enabled', () => {
     expect(visibilityPatch('translate', true)).toEqual({ listen: { enabled: true } });
     expect(visibilityPatch('translate', false)).toEqual({ listen: { enabled: false } });
     expect(visibilityPatch('subtitle', true)).toEqual({ subtitle: { enabled: true } });
@@ -238,7 +238,7 @@ describe('听组两个可见性开关各写对键（票 05 / D4）', () => {
 });
 
 describe('8 段固定顺序', () => {
-  it('DOM 顺序 = 运行 → 设备 → 听 → 说 → 记 → 语言 → 术语表 → 出口', () => {
+  it('DOM 顺序 = 运行 → 听 → 说 → 设备 → 记 → 语言 → 术语表 → 出口', () => {
     render(PanelBody, props());
     const groups = [...screen.getByTestId('panel-shell').querySelectorAll('[data-group]')].map(
       (el) => el.getAttribute('data-group'),
@@ -425,7 +425,7 @@ describe('结论行与主状态合并', () => {
     expect(switchRow).toHaveTextContent('运行中');
     expect(switchRow).not.toContainElement(readonly);
     expect(readonly).toContainElement(conclusion);
-    expect(conclusion).toHaveTextContent('正在接收对方声音（系统声音）→ 翻译字幕');
+    expect(conclusion).toHaveTextContent('正在接收对方声音（系统声音）→ 翻译对方');
     expect(screen.queryByTestId('panel-run-status')).toBeNull();
     expect(screen.queryByTestId('panel-run-listen')).toBeNull();
     expect(screen.queryByTestId('panel-run-phase')).toBeNull();
@@ -549,12 +549,12 @@ describe('听、说、记', () => {
     const onToggleSubtitle = vi.fn();
     const onToggleListenVoice = vi.fn();
     render(PanelBody, props({ onToggleSubtitle, onToggleListenVoice }));
-    expect(screen.getByTestId('panel-translate-row')).toHaveTextContent('翻译对方说话');
+    expect(screen.getByTestId('panel-translate-row')).toHaveTextContent('翻译对方');
     expect(screen.getByTestId('panel-subtitle-row')).toHaveTextContent('字幕窗');
-    expect(screen.getByTestId('panel-listen-row')).toHaveTextContent('听译文');
+    expect(screen.getByTestId('panel-listen-row')).toHaveTextContent('朗读译文');
     await fireEvent.click(screen.getByRole('switch', { name: zh['panel.subtitle.switch_aria'] }));
     expect(onToggleSubtitle).toHaveBeenCalledWith(true);
-    await fireEvent.click(screen.getByRole('switch', { name: '听译文开关' }));
+    await fireEvent.click(screen.getByRole('switch', { name: '朗读译文开关' }));
     expect(onToggleListenVoice).toHaveBeenCalledWith(true);
   });
 
@@ -602,16 +602,16 @@ describe('听、说、记', () => {
     expect(onOpenPhrases).toHaveBeenCalledTimes(1);
   });
 
-  it('记组：记录中写「会议记录 / 正在记录」，及时总结独立开关', async () => {
+  it('记组：记录中写「会议记录 / 正在记录」，实时纪要独立开关', async () => {
     const onToggleRecord = vi.fn();
     const onToggleMinutes = vi.fn();
     render(PanelBody, props({ recording: true, minutesOn: true, onToggleRecord, onToggleMinutes }));
     expect(screen.getByTestId('panel-record-row')).toHaveTextContent('会议记录');
     expect(screen.getByTestId('panel-record-status')).toHaveTextContent('正在记录');
-    expect(screen.getByTestId('panel-minutes-row')).toHaveTextContent('及时总结');
+    expect(screen.getByTestId('panel-minutes-row')).toHaveTextContent('实时纪要');
     await fireEvent.click(screen.getByRole('switch', { name: '记录开关' }));
     expect(onToggleRecord).toHaveBeenCalledWith(false);
-    await fireEvent.click(screen.getByRole('switch', { name: '及时总结开关' }));
+    await fireEvent.click(screen.getByRole('switch', { name: '实时纪要开关' }));
     expect(onToggleMinutes).toHaveBeenCalledWith(false);
 
     cleanup();
@@ -749,22 +749,19 @@ describe('出口', () => {
     expect(onQuit).toHaveBeenCalledTimes(1);
   });
 
-  it('上次会议在打开主窗口之上；退出隔开并降权，点上次会议带 session id 回调（票 06）', async () => {
+  it('上次会议在打开主窗口之上；两个按钮同一行、退出降权，点上次会议带 session id 回调（票 06）', async () => {
     const onOpenLast = vi.fn();
     render(PanelBody, props({ onOpenLast }));
 
     const last = await screen.findByTestId('panel-last-meeting');
     const openMain = screen.getByTestId('panel-open-main');
-    const separator = screen.getByTestId('panel-exit-separator');
     const exit = screen.getByTestId('panel-exit');
 
     const follows = (a: HTMLElement, b: HTMLElement) =>
       (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
     expect(follows(last, openMain)).toBe(true);
-    expect(follows(openMain, separator)).toBe(true);
-    expect(follows(separator, exit)).toBe(true);
-    expect(separator.tagName).toBe('HR');
-    expect(screen.getByRole('separator')).toBe(separator);
+    expect(follows(openMain, exit)).toBe(true);
+    expect(openMain.parentElement).toBe(exit.parentElement);
     expect(openMain.getAttribute('data-variant')).not.toBe('quiet');
     expect(exit.getAttribute('data-variant')).toBe('quiet');
     // 票 21：退出恢复描边次级按钮，仍低于「打开主窗口」的主按钮权重。
@@ -833,7 +830,7 @@ describe('听组方案行（票 06）', () => {
     onSetRoomMic: vi.fn(),
   };
 
-  it('方案在听源与翻译字幕之前，且支持三选一（不渲染冗长后果段落）', () => {
+  it('方案在听源与翻译对方之前，且支持三选一（不渲染冗长后果段落）', () => {
     render(PanelBody, props({ link: { ...DEFAULT_LINK_CONFIG }, ...sourceProps }));
 
     const group = screen.getByTestId('panel-listen-group');
@@ -964,7 +961,7 @@ describe('窗口高度随内容，上限 = 屏幕可用高 − 48', () => {
     expect(clampPanelHeight(Number.NaN, 800)).toBe(1);
   });
 
-  it('运行 + 设备固定在滚动区外，听…术语表在滚动区内，出口固定在底部（U-25）', () => {
+  it('只有运行固定在滚动区外，听…术语表在滚动区内，出口固定在底部（U-25）', () => {
     render(PanelBody, props({ maxHeight: 560 }));
     const shell = screen.getByTestId('panel-shell');
     const top = screen.getByTestId('panel-fixed-top');
@@ -980,15 +977,15 @@ describe('窗口高度随内容，上限 = 屏幕可用高 − 48', () => {
     expect(screen.getByTestId('panel-scroll-wrap')).toContainElement(scroll);
 
     expect(top.querySelector('[data-group="run"]')).not.toBeNull();
-    expect(top.querySelector('[data-group="device"]')).not.toBeNull();
-    for (const id of ['listen', 'speak', 'record', 'language', 'glossary']) {
+    expect(top.querySelector('[data-group="device"]')).toBeNull();
+    for (const id of ['listen', 'speak', 'device', 'record', 'language', 'glossary']) {
       expect(scroll.querySelector(`[data-group="${id}"]`)).not.toBeNull();
       expect(top.querySelector(`[data-group="${id}"]`)).toBeNull();
     }
     expect(bottom.querySelector('[data-group="exit"]')).not.toBeNull();
     expect(scroll.querySelector('[data-group="exit"]')).toBeNull();
-    // 固定组不在滚动容器里：滚动只带走中间 5 段。
-    for (const id of ['run', 'device', 'exit']) {
+    // 固定组不在滚动容器里：滚动只带走中间 6 段。
+    for (const id of ['run', 'exit']) {
       expect(scroll.querySelector(`[data-group="${id}"]`)).toBeNull();
     }
   });
@@ -1003,11 +1000,11 @@ describe('窗口高度随内容，上限 = 屏幕可用高 − 48', () => {
     expect(screen.getByTestId('panel-shell').style.maxHeight).toBe('100vh');
   });
 
-  it('滚动容器只负责中间 5 段，自成一个滚动层（class = scroller）', () => {
+  it('滚动容器只负责中间 7 段，自成一个滚动层（class = scroller）', () => {
     render(PanelBody, props({ maxHeight: 560 }));
     const scroll = screen.getByTestId('panel-scroll');
     expect(scroll.classList.contains('scroller')).toBe(true);
-    expect(scroll.querySelectorAll('[data-group]')).toHaveLength(5);
+    expect(scroll.querySelectorAll('[data-group]')).toHaveLength(7);
   });
 
   it('内容高度报告给宿主（窗口据此 setSize）', async () => {
@@ -1135,7 +1132,7 @@ describe('听源（ADR-0023 / 票 A4）：面板与首页同一控件、同一�
   it('标签固定不换行，下拉框收缩以放下最长选项', () => {
     render(PanelBody, props({ listenSource: { source: 'both', roomMic: 'm1' }, onSetListenSource: vi.fn(), onSetRoomMic: vi.fn() }));
     const label = screen.getByTestId('listen-source').querySelector('.label') as HTMLElement;
-    expect(label).toHaveTextContent('听源');
+    expect(label).toHaveTextContent('听哪里的声音');
     // The select must shrink (min-w-0) and take the rest (flex-1), capped so the home page row
     // does not stretch across the whole window, instead of overflowing at the longest option.
     const select = screen.getByTestId('listen-source-select');
@@ -1190,7 +1187,7 @@ describe('听源（ADR-0023 / 票 A4）：面板与首页同一控件、同一�
     render(PanelBody, props({ listenSource: { source: 'both', roomMic: 'm1' }, onSetListenSource: vi.fn(), onSetRoomMic: vi.fn() }));
     const note = screen.getByTestId('panel-speak-room-blocked');
     expect(note).toHaveTextContent('同室收音中');
-    expect(note).toHaveTextContent('要说话先把听源切回系统声音');
+    expect(note).toHaveTextContent('要说话，先改回听系统声音');
     const controls = screen.getByTestId('panel-speak-mode').closest('.controls') as HTMLElement;
     expect(controls.classList.contains('muted')).toBe(false);
     expect(controls.inert).toBe(true);

@@ -1,18 +1,11 @@
 // 批 1 基础组件：状态 / 键盘 / aria（05 册 5.3、5.4）。真实组件 + FakeHudDriver，不 mock 组件本身。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import { createRawSnippet } from 'svelte';
 import Pause from '@lucide/svelte/icons/pause';
 import IconButton from './hud/IconButton.svelte';
 import Segmented from './hud/Segmented.svelte';
 import Slider from './hud/Slider.svelte';
-import PopoverHarness from './PopoverHarness.test.svelte';
-import TextField from './TextField.svelte';
-import TextArea from './TextArea.svelte';
 import Switch from './Switch.svelte';
-import HudSurface from './HudSurface.svelte';
-import ListRow from './ListRow.svelte';
-import Kbd from './Kbd.svelte';
 import { FakeHudDriver, setHudDriver } from '$lib/window/hud';
 
 let fake: FakeHudDriver;
@@ -26,7 +19,6 @@ afterEach(() => {
   restore();
 });
 
-const text = (s: string) => createRawSnippet(() => ({ render: () => `<span>${s}</span>` }));
 
 describe('IconButton', () => {
   it('label 同时是 aria-label；点击触发；pressed 映射 aria-pressed；HUD 皮肤带 variant 标记', async () => {
@@ -101,47 +93,7 @@ describe('Slider', () => {
   });
 });
 
-describe('Popover', () => {
-  it('点触发打开；Esc 关闭并把焦点还给触发按钮', async () => {
-    render(PopoverHarness);
-    const trg = screen.getByRole('button', { name: '显示设置' });
-    trg.focus(); // 真实点击会先聚焦按钮
-    await fireEvent.click(trg);
-    await waitFor(() => expect(screen.getByTestId('popover')).toBeInTheDocument());
-    expect(screen.getByRole('dialog', { name: '显示设置' })).toBeInTheDocument();
-    await fireEvent.keyDown(screen.getByTestId('popover'), { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByTestId('popover')).toBeNull());
-    await waitFor(() => expect(trg).toHaveFocus());
-  });
-});
 
-describe('TextField / TextArea', () => {
-  it('label 关联控件；错误态 aria-invalid + 文字（不只靠颜色）', () => {
-    render(TextField, { props: { label: '名称', error: '不能为空' } });
-    const input = screen.getByLabelText('名称');
-    expect(input).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByRole('alert')).toHaveTextContent('不能为空');
-  });
-  it('hudKey：pointerdown 取键；取键失败走 onFail（可进兜底）', async () => {
-    const onFail = vi.fn();
-    fake.keyResult = { key: false, reason: 'timeout' };
-    render(TextArea, { props: { label: '键入', hudKey: { label: 'overlay', onFail } } });
-    const ta = screen.getByLabelText('键入');
-    expect(ta).toHaveAttribute('data-wants-key');
-    await fireEvent.pointerDown(ta);
-    await waitFor(() => expect(onFail).toHaveBeenCalledWith('timeout'));
-    expect(fake.calls[0]).toEqual({ op: 'requestKey', arg: 'overlay' });
-  });
-  it('没给 hudKey 就不取键、没有 data-wants-key 的申请', async () => {
-    render(TextField, { props: { label: '名称' } });
-    await fireEvent.pointerDown(screen.getByLabelText('名称'));
-    expect(fake.count('requestKey')).toBe(0);
-  });
-  it('TextArea 给 maxlength 显示计数', async () => {
-    render(TextArea, { props: { label: '备注', value: '你好', maxlength: 10 } });
-    expect(screen.getByTestId('text-area-count')).toHaveTextContent('2/10');
-  });
-});
 
 describe('Switch（bits-ui）', () => {
   it('非受控：点击翻转并回调', async () => {
@@ -171,43 +123,4 @@ describe('Switch（bits-ui）', () => {
   });
 });
 
-describe('HudSurface / ListRow / Kbd', () => {
-  it('HudSurface：opacity 只覆盖背景 alpha（并夹到 0–1）；pill 为胶囊', () => {
-    render(HudSurface, { props: { opacity: 0.7, pill: true, children: text('x') } });
-    const el = screen.getByTestId('hud-surface');
-    expect(el.getAttribute('style')).toContain('rgba(12, 18, 20, 0.7)');
-    expect(el).toHaveClass('hud-pill');
-  });
-  it('ListRow：无 onclick 是 div；有 onclick 整行是按钮', async () => {
-    const onclick = vi.fn();
-    const { unmount } = render(ListRow, { props: { title: '透明度', description: '字幕背景' } });
-    expect(screen.getByTestId('list-row').tagName).toBe('DIV');
-    unmount();
-    render(ListRow, { props: { title: '透明度', onclick } });
-    await fireEvent.click(screen.getByRole('button', { name: /透明度/ }));
-    expect(onclick).toHaveBeenCalled();
-  });
-  it('Kbd 渲染 kbd 元素', () => {
-    render(Kbd, { props: { children: text('⌃⌥S') } });
-    expect(screen.getByTestId('kbd').tagName).toBe('KBD');
-  });
-});
 
-describe('TextArea hudKey 参数更新（N-833 复核）', () => {
-  it('hudKey 参数变化不重建 action：data-wants-key 保持、新 label 生效', async () => {
-    const { rerender } = render(TextArea, { props: { label: '键入', hudKey: { label: 'a' } } });
-    const ta = screen.getByLabelText('键入');
-    expect(ta).toHaveAttribute('data-wants-key');
-    await rerender({ label: '键入', hudKey: { label: 'b' } });
-    expect(ta).toHaveAttribute('data-wants-key');
-    await fireEvent.pointerDown(ta);
-    await waitFor(() => expect(fake.calls.some((c) => c.op === 'requestKey' && c.arg === 'b')).toBe(true));
-  });
-  it('卸载后移除 data-wants-key', async () => {
-    const { unmount } = render(TextArea, { props: { label: '键入', hudKey: 'overlay' } });
-    const ta = screen.getByLabelText('键入');
-    expect(ta).toHaveAttribute('data-wants-key');
-    unmount();
-    expect(ta).not.toHaveAttribute('data-wants-key');
-  });
-});

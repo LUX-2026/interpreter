@@ -13,7 +13,7 @@
   import type { ConfigView, LangOption, PatchFn } from '../../types';
 
   // 高级设置·会话记忆（票 24）：纪要的间隔/语言与任务路由、固定会议背景（多行）、背景开关、上下文轮数。
-  // 纪要开关 `llm.tasks.minutes.enabled` 的唯一主位置在纪要面板（MinutesScreen），这里不重复。
+  // 纪要开关 `llm.tasks.minutes.enabled` 在快捷面板与字幕窗顶栏，这里不重复。
   // 全部经外壳 patch → set_config，行内保存状态按 SettingRow 的 testid 显式归属。
   let {
     view = null,

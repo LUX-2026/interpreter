@@ -283,6 +283,12 @@ pub(super) enum Msg {
         utt: u64,
         res: Result<TranslateResponse, TranslateError>,
     },
+    /// 用户点「重试」的单句结果：不走补译队列，成败都要让这一行有下文。
+    RetryDone {
+        epoch: u64,
+        item: BackfillItem,
+        res: Result<TranslateResponse, TranslateError>,
+    },
     /// VAD 重建结果（X-05）：失败后在阻塞线程里新建引擎，回到 actor 重装 `Segmenter`。
     VadRebuilt(Result<Box<dyn ptt_audio::VadEngine + Send>, ptt_audio::VadError>),
     /// 同室双路（both）房间腿：订阅已建（帧/事件接收端交回 actor）。
@@ -463,6 +469,8 @@ pub(super) struct Utt {
     pub(super) tr_first_shown: bool,
     /// 本句实时翻译已因不可重试/未配置/鉴权/额度/系统翻译不支持而终局失败：落库直接记 `Stage::Failed`，不阻塞纪要摄取。
     pub(super) tr_failed: bool,
+    /// 实时翻译终局失败的错误码：随失败事件带给界面显示原因。
+    pub(super) fail_code: Option<&'static str>,
     /// 逐句判方向（`lang.per_sentence`）判定这句已是我的语言：不调翻译，原文直接作译文。
     pub(super) same_lang: bool,
     /// 该句实际使用的翻译引擎（`Some("system_mt")` = 系统翻译兜底）；一旦标出不被后续补译改写。
@@ -666,7 +674,7 @@ pub(super) struct DraftState {
     pub(super) mt_last_src: String,
 }
 
-struct BackfillItem {
+pub(super) struct BackfillItem {
     utt: u64,
     raw: String,
     speaker: String,
@@ -1310,6 +1318,10 @@ pub(super) struct Actor {
     pub(super) history: VecDeque<ContextTurn>,
     backfill: VecDeque<BackfillItem>,
     backfilling: bool,
+    /// 自动补译放弃或挤出队列的失败句：留给用户手动重试（上限同 [`BACKFILL_MAX`]）。
+    dropped: VecDeque<BackfillItem>,
+    /// 用户点过重试、且正好是队头在途的句子：它失败时也要发失败补丁。
+    user_retry: std::collections::HashSet<u64>,
     pub(super) sys_mt_usable: Option<bool>,
     /// 最近一次快译草稿命中的 `(原文, 译文)` 缓存：本地系统翻译定稿原文一致时直接复用，省去重复 helper 往返。
     pub(super) last_fast_mt: Option<(String, TranslateResponse)>,
@@ -1475,6 +1487,8 @@ impl Actor {
             history: VecDeque::new(),
             backfill: VecDeque::new(),
             backfilling: false,
+            dropped: VecDeque::new(),
+            user_retry: std::collections::HashSet::new(),
             sys_mt_usable: None,
             last_fast_mt: None,
             bf_epoch: 0,
@@ -1900,6 +1914,10 @@ impl Actor {
             }
             // 过期补译代际的迟到结果（会话已结束/重开）
             Msg::BackfillDone { .. } => {}
+            Msg::RetryDone { epoch, item, res } if epoch == self.bf_epoch => {
+                self.on_retry_done(item, res);
+            }
+            Msg::RetryDone { .. } => {}
             // 过期代际的迟到结果
             Msg::AsrDone { .. }
             | Msg::TrDone { .. }
@@ -3685,6 +3703,7 @@ impl Actor {
                 prompt_wait_deadline: None,
                 tr_first_shown: false,
                 tr_failed: false,
+                fail_code: None,
                 same_lang: false,
                 engine: None,
                 seg_start_sample: s.start_sample,
@@ -4281,32 +4300,94 @@ impl Actor {
         }
     }
 
-    /// 系统翻译「重试」（票 19 遗留②）：会话内把失败句放回补译队列并立即触发补译（幂等）。
-    /// 句级错误（PACK/UNSUPPORTED）已被 P2-8 摘出队列，这里按用户显式重试重新入队一次。
+    /// 「重试」（票 19 遗留②）：`None` = 会话内立即补译队列；`Some` = 单独重译这一句（幂等）。
+    /// 单句重试不要求在记录中：字幕不依赖会话（C16）。
     fn on_retry_system_mt(&mut self, utt: Option<u64>) -> super::RetrySystemMtReply {
         use super::RetrySystemMtReply as Reply;
-        if self.session.is_none() {
-            return Reply::NotInSession;
-        }
         let Some(id) = utt else {
+            if self.session.is_none() {
+                return Reply::NotInSession;
+            }
             if self.backfill.is_empty() {
                 return Reply::NoFailedSentence;
             }
             self.start_backfill();
             return Reply::Accepted;
         };
-        if self.backfill.iter().any(|b| b.utt == id) {
-            self.start_backfill();
+        if self.user_retry.contains(&id) {
             return Reply::Accepted;
         }
-        // 失败句仍留在 `utts`（`dst` 为空）；已摘出队列的句级错误在此重新入队。
-        if self.utts.get(&id).is_some_and(|u| u.dst.is_none()) {
-            self.queue_backfill(id);
-            self.start_backfill();
-            Reply::Accepted
-        } else {
-            Reply::NoFailedSentence
+        if self.backfilling && self.backfill.front().is_some_and(|b| b.utt == id) {
+            self.user_retry.insert(id);
+            return Reply::Accepted;
         }
+        // 失败句仍留在 `utts`（`dst` 为空、还没摘出）时先走一次正常摘出。
+        if self
+            .utts
+            .get(&id)
+            .is_some_and(|u| u.dst.is_none() && u.tr_failed)
+        {
+            self.queue_backfill(id);
+        }
+        let item = if let Some(i) = self.backfill.iter().position(|b| b.utt == id) {
+            self.backfill.remove(i)
+        } else {
+            self.dropped
+                .iter()
+                .position(|b| b.utt == id)
+                .and_then(|i| self.dropped.remove(i))
+        };
+        let Some(item) = item else {
+            return Reply::NoFailedSentence;
+        };
+        self.user_retry.insert(id);
+        self.spawn_backfill_translate(
+            item.raw.clone(),
+            item.speaker.clone(),
+            id,
+            move |epoch, res| Msg::RetryDone { epoch, item, res },
+        );
+        Reply::Accepted
+    }
+
+    fn on_retry_done(
+        &mut self,
+        item: BackfillItem,
+        res: Result<TranslateResponse, TranslateError>,
+    ) {
+        self.user_retry.remove(&item.utt);
+        match res {
+            Ok(r) => {
+                self.apply_backfilled(&item, &r);
+                self.note_translate_result(true);
+            }
+            Err(e) => {
+                let utt = item.utt;
+                self.keep_dropped(item);
+                self.emit_patch_failed_with(utt, AppError::from(e).code.as_str());
+            }
+        }
+    }
+
+    fn keep_dropped(&mut self, item: BackfillItem) {
+        if self.dropped.len() >= BACKFILL_MAX {
+            self.dropped.pop_front();
+        }
+        self.dropped.push_back(item);
+    }
+
+    fn emit_patch_failed_with(&self, utt: u64, code: &'static str) {
+        self.d.sink.subtitle_patch(SubtitlePatch {
+            utt_id: utt,
+            field: PatchField::Translated,
+            text: Secret(String::new()),
+            status: PatchStatus::Failed,
+            speaker_uncertain: None,
+            ext: SubtitleExtras {
+                fail_code: Some(code),
+                ..SubtitleExtras::default()
+            },
+        });
     }
 
     /// 用户“重新识别”（G18）：落盘/失败的句子回到补识别队列；识别失败时状态机已摘除这一句，须重新登记在途。
@@ -4344,6 +4425,7 @@ impl Actor {
                     prompt_wait_deadline: None,
                     tr_first_shown: false,
                     tr_failed: false,
+                    fail_code: None,
                     same_lang: false,
                     engine: None,
                     seg_start_sample: 0,
@@ -5217,6 +5299,13 @@ impl Actor {
         });
     }
 
+    fn fail_extras(&self, utt: u64) -> SubtitleExtras {
+        SubtitleExtras {
+            fail_code: self.utts.get(&utt).and_then(|u| u.fail_code),
+            ..SubtitleExtras::default()
+        }
+    }
+
     /// 译文后到的原位补回（逃生口定稿 / 补译共用）。
     fn emit_patch(&self, utt: u64, text: &str) {
         self.d.sink.subtitle_patch(SubtitlePatch {
@@ -5240,7 +5329,7 @@ impl Actor {
             text: Secret(String::new()),
             status: PatchStatus::Failed,
             speaker_uncertain: None,
-            ext: SubtitleExtras::default(),
+            ext: self.fail_extras(utt),
         });
     }
 
@@ -5284,7 +5373,11 @@ impl Actor {
             interrupted: p.interrupted,
             late,
             translation_pending,
-            ext: SubtitleExtras::default(),
+            ext: if p.translated.is_none() && !translation_pending {
+                self.fail_extras(utt)
+            } else {
+                SubtitleExtras::default()
+            },
         });
         // 定稿后槽只等晚到的标签（用来发 patch）；标签已到或标注已结束即可清掉。
         if let Some(slot) = self.diar.get_mut(&utt) {
@@ -5460,7 +5553,9 @@ impl Actor {
         self.tr_deferred.retain(|x| *x != utt);
         if let Some(u) = self.utts.remove(&utt) {
             if self.backfill.len() >= BACKFILL_MAX {
-                self.backfill.pop_front();
+                if let Some(old) = self.backfill.pop_front() {
+                    self.keep_dropped(old);
+                }
                 tracing::warn!(target: "ptt::listen", count = BACKFILL_MAX, "backfill queue full, oldest dropped");
             }
             // 补译沿用发起时定死的提示词快照（08b「不回头补」），不读显示用的 `Utt::speaker`。
@@ -5487,6 +5582,8 @@ impl Actor {
         self.bf_tok.cancel();
         self.bf_tok = CancellationToken::new();
         self.backfill.clear();
+        self.dropped.clear();
+        self.user_retry.clear();
         self.backfilling = false;
         self.bf_retry_at = None;
     }
@@ -5509,6 +5606,21 @@ impl Actor {
             self.backfilling = false;
             return;
         };
+        self.spawn_backfill_translate(raw, speaker, utt, move |epoch, res| Msg::BackfillDone {
+            epoch,
+            utt,
+            res,
+        });
+    }
+
+    /// 补译与单句重试共用：非流式翻译，结果按 `done` 回投；与实时翻译共用并发上限。
+    fn spawn_backfill_translate(
+        &mut self,
+        raw: String,
+        speaker: String,
+        utt: u64,
+        done: impl FnOnce(u64, Result<TranslateResponse, TranslateError>) -> Msg + Send + 'static,
+    ) {
         self.refresh_doc_context();
         let req = self.build_req(&raw, &speaker, utt);
         let (tr, tx) = (Arc::clone(&self.d.translator), self.tx.clone());
@@ -5524,8 +5636,43 @@ impl Actor {
                 r = translate_nonstream(&*tr, &req, deadline) => r,
                 () = tok.cancelled() => return,
             };
-            let _ = tx.send(Msg::BackfillDone { epoch, utt, res });
+            let _ = tx.send(done(epoch, res));
         });
+    }
+
+    fn apply_backfilled(&mut self, item: &BackfillItem, r: &TranslateResponse) {
+        // 补译也是旁听定稿：同样做数字校验，只记录条数、不改写译文正文。
+        if let Some((missing, extra)) = listen_numcheck(&item.raw, &r.text) {
+            tracing::warn!(
+                target: "ptt::listen",
+                stage = "numcheck",
+                utt = item.utt,
+                missing,
+                extra,
+                "listen translation number mismatch"
+            );
+        }
+        // `store_id = None`（暂停保存/写库失败期间没入库的句子）：库里没有这一行，只更新字幕，明确不崩。
+        if let Some(id) = item.store_id {
+            let now = self.d.clock.now_ms();
+            if self.save.should_attempt(now) {
+                let res = crate::blocking::run_blocking(|| {
+                    let mut store = self
+                        .d
+                        .store
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    store.set_translation(id, &r.text, &r.backend, &r.model, None)
+                });
+                if let Err(e) = &res {
+                    if !self.save.is_paused() {
+                        tracing::warn!(target: "ptt::listen", err = %e, "backfill persist failed");
+                    }
+                }
+                self.note_save_result(&res, now);
+            }
+        }
+        self.emit_patch(item.utt, r.text.as_str());
     }
 
     fn on_backfill_done(&mut self, utt: u64, res: Result<TranslateResponse, TranslateError>) {
@@ -5537,38 +5684,8 @@ impl Actor {
                     .position(|b| b.utt == utt)
                     .and_then(|i| self.backfill.remove(i));
                 if let Some(item) = item {
-                    // 补译也是旁听定稿：同样做数字校验，只记录条数、不改写译文正文。
-                    if let Some((missing, extra)) = listen_numcheck(&item.raw, &r.text) {
-                        tracing::warn!(
-                            target: "ptt::listen",
-                            stage = "numcheck",
-                            utt,
-                            missing,
-                            extra,
-                            "listen translation number mismatch"
-                        );
-                    }
-                    // `store_id = None`（暂停保存/写库失败期间没入库的句子）：库里没有这一行，只更新字幕，明确不崩。
-                    if let Some(id) = item.store_id {
-                        let now = self.d.clock.now_ms();
-                        if self.save.should_attempt(now) {
-                            let res = crate::blocking::run_blocking(|| {
-                                let mut store = self
-                                    .d
-                                    .store
-                                    .lock()
-                                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                                store.set_translation(id, &r.text, &r.backend, &r.model, None)
-                            });
-                            if let Err(e) = &res {
-                                if !self.save.is_paused() {
-                                    tracing::warn!(target: "ptt::listen", err = %e, "backfill persist failed");
-                                }
-                            }
-                            self.note_save_result(&res, now);
-                        }
-                    }
-                    self.emit_patch(utt, r.text.as_str());
+                    self.user_retry.remove(&utt);
+                    self.apply_backfilled(&item, &r);
                 }
                 self.note_translate_result(true);
                 self.backfill_next();
@@ -5578,6 +5695,9 @@ impl Actor {
             // 也不无限调付费 API；Auth/额度/未配置/熔断是“等用户处理”的整体状态，保持队列不计次。
             Err(e) => {
                 use ptt_translate::TrKind;
+                if self.user_retry.remove(&utt) {
+                    self.emit_patch_failed_with(utt, AppError::from(e.clone()).code.as_str());
+                }
                 match e.kind {
                     // 句级错误：这一句本身翻不了（语言包缺失/语言对不支持），摘出队列并保留失败标记
                     // （实时失败时已发 TranslationPending + 落库），立即继续后面的句子，不占队头。
@@ -5587,6 +5707,7 @@ impl Actor {
                                 if let Some(sid) = item.store_id {
                                     self.mark_backfill_failed(&[sid]);
                                 }
+                                self.keep_dropped(item);
                             }
                         }
                         tracing::warn!(
@@ -5668,6 +5789,7 @@ impl Actor {
                 if let Some(sid) = item.store_id {
                     self.mark_backfill_failed(&[sid]);
                 }
+                self.keep_dropped(item);
             }
             tracing::warn!(target: "ptt::listen", "backfill gave up on an unparsable/rejected sentence");
         } else if fails >= BACKFILL_ROTATE_AFTER && i + 1 < self.backfill.len() {
@@ -6069,6 +6191,7 @@ mod helper_tests {
             prompt_wait_deadline: None,
             tr_first_shown: false,
             tr_failed: false,
+            fail_code: None,
             same_lang: false,
             engine: None,
             seg_start_sample: 0,

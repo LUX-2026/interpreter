@@ -260,8 +260,8 @@ describe('云端音到音设置弹框', () => {
       props: { open: true, initial: cloudDraft(view), view, status, onsave, onclose: vi.fn() },
     });
     const keepalive = screen.getByTestId('set-s2s-keepalive-input') as HTMLInputElement;
-    expect(keepalive).toHaveValue(15000);
-    await fireEvent.change(keepalive, { target: { value: '20000' } });
+    expect(keepalive).toHaveValue(15);
+    await fireEvent.change(keepalive, { target: { value: '20' } });
     const fb = screen.getByTestId('set-s2s-fallback-switch');
     expect(fb).toHaveAttribute('aria-checked', 'true');
     await fireEvent.click(fb);
@@ -420,10 +420,11 @@ describe('云端音到音设置弹框', () => {
     render(CloudS2SDialog, {
       props: { open: true, initial: cloudDraft(view), view, status, onsave, onclose: vi.fn() },
     });
-    const locInput = screen.getByTestId('set-s2s-location-input') as HTMLInputElement;
-    expect(locInput).toHaveValue('global');
-    await fireEvent.change(screen.getByTestId('set-s2s-location-preset'), { target: { value: 'us-central1' } });
-    expect(locInput).toHaveValue('us-central1');
+    const preset = screen.getByTestId('set-s2s-location-preset') as HTMLSelectElement;
+    expect(preset).toHaveValue('global');
+    expect(screen.queryByTestId('set-s2s-location-input')).toBeNull();
+    await fireEvent.change(preset, { target: { value: 'us-central1' } });
+    expect(preset).toHaveValue('us-central1');
     await fireEvent.click(screen.getByTestId('set-lang-dialog-cloud-save'));
     expect(onsave).toHaveBeenCalledTimes(1);
     expect(onsave.mock.calls[0]![0]).toMatchObject({
@@ -504,19 +505,48 @@ describe('云端模型设置弹框', () => {
     expect(screen.getByTestId('set-lang-dialog-text-title')).toHaveTextContent('云端模型设置');
     expect(screen.getByTestId('set-lang-text-asr-model-input')).toHaveValue('google/gemini-2.5-flash');
     await waitFor(() => {
-      expect(screen.getByTestId('set-lang-text-asr-summary')).toHaveTextContent('点「测试听音」可验权限');
+      expect(screen.getByTestId('set-lang-text-asr-summary')).toHaveTextContent('还没测过云端识别能不能用');
     });
     expect(testCloudAsr).not.toHaveBeenCalled();
 
     await fireEvent.click(screen.getByTestId('set-lang-text-asr-test'));
     await waitFor(() => expect(testCloudAsr).toHaveBeenCalledWith('openai'));
     await waitFor(() => {
-      expect(screen.getByTestId('set-lang-text-asr-summary')).toHaveTextContent('听音实测可用');
+      expect(screen.getByTestId('set-lang-text-asr-summary')).toHaveTextContent('云端识别可用');
     });
 
     await fireEvent.click(screen.getByTestId('set-lang-preset-deepseek'));
     expect(screen.queryByTestId('set-lang-text-asr-model-input')).toBeNull();
-    expect(screen.getByTestId('set-lang-text-asr-model')).toHaveTextContent('DeepSeek 固定走 /tools/asr');
+    // DeepSeek 没有可填的识别模型：整行不出现。
+    expect(screen.queryByTestId('set-lang-text-asr-model')).toBeNull();
+  });
+
+  it('换服务商存进各自的槽位，不覆盖已存的地址和 Key；「云端出问题时」只有一个选择', async () => {
+    const view = cfg({
+      llm: {
+        backends: {
+          openai: { kind: 'openai_compat', base_url: 'https://api.deepseek.com/v1/', model: 'deepseek-chat', api_key: '********' },
+        },
+        tasks: { translate: { mode: 'cloud', primary: 'openai', fallback: null } },
+      },
+    });
+    const onsave = vi.fn();
+    render(CloudTextConfigDialog, {
+      props: { open: true, initial: textDraft(view), view, services: services(), onsave, onclose: vi.fn() },
+    });
+    const select = screen.getByTestId('set-translate-on-fail-select') as HTMLSelectElement;
+    // 没配本机模型：不给「改用本机模型」。
+    expect([...select.options].map((o) => o.value)).toEqual(['system', 'none']);
+    await fireEvent.change(select, { target: { value: 'none' } });
+
+    await fireEvent.click(screen.getByTestId('set-lang-preset-qwen'));
+    await fireEvent.input(screen.getByTestId('set-lang-key-input'), { target: { value: 'test-key' } });
+    await fireEvent.click(screen.getByTestId('set-lang-dialog-text-save'));
+    expect(onsave).toHaveBeenLastCalledWith(expect.objectContaining({ providerId: 'aliyun', sysmtFallback: false }));
+
+    await fireEvent.click(screen.getByTestId('set-lang-preset-deepseek'));
+    await fireEvent.click(screen.getByTestId('set-lang-dialog-text-save'));
+    expect(onsave).toHaveBeenLastCalledWith(expect.objectContaining({ providerId: 'openai', hasKey: true, apiKey: '' }));
   });
 
   it('locked=true 时禁用测试连接；听音探测抛异常时显示失败提示不置空；S2S 选自定义区域保留状态', async () => {
@@ -565,5 +595,21 @@ describe('云端模型设置弹框', () => {
     const preset = screen.getByTestId('set-s2s-location-preset') as HTMLSelectElement;
     await fireEvent.change(preset, { target: { value: '__custom__' } });
     expect(preset.value).toBe('__custom__');
+    expect(screen.getByTestId('set-s2s-location-input')).toBeInTheDocument();
+  });
+
+  it('云端模型弹框的「现在用」只说云端服务，不受听方向本机翻译影响', () => {
+    const view = cfg({
+      link: { listen: { scheme: 'local' }, speak: { scheme: 'text' } },
+      llm: {
+        local: { primary: 'system_mt' },
+        backends: { openai: { kind: 'openai_compat', base_url: 'https://api.example.com/v1/', model: 'm-1', api_key: '********' } },
+        tasks: { translate: { primary: 'openai' } },
+      },
+    });
+    render(CloudTextConfigDialog, {
+      props: { open: true, initial: textDraft(view), view, services: services(), onsave: vi.fn(), onclose: vi.fn() },
+    });
+    expect(screen.getByTestId('set-lang-current')).toHaveTextContent('现在用：m-1');
   });
 });

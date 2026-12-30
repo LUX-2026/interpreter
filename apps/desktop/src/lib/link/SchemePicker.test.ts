@@ -266,7 +266,7 @@ describe('两方向独立与首次告知', () => {
   it('配置已是云端但未记账：常驻告知卡，确认补记账 / 改用本地写回本地', async () => {
     const { onConfirm, onScheme } = picker({ scheme: 'cloud', provider: 'gemini' });
     const card = screen.getByTestId('scheme-listen-consent');
-    expect(card.textContent).toContain('云端实时已经选了，但还没确认告知，云端不会开始。');
+    expect(card.textContent).toContain('云端音到音已经选了，但还没确认告知，云端不会开始。');
     await fireEvent.click(screen.getByTestId('scheme-listen-consent-confirm'));
     expect(onConfirm).toHaveBeenCalledWith('gemini', null);
     await fireEvent.click(screen.getByTestId('scheme-listen-consent-cancel'));

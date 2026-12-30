@@ -16,7 +16,7 @@ sherpa-onnx 静态库需 x86_64 与 arm64 各一份，缺则分别 `cargo build 
 | `NSMicrophoneUsageDescription` | 用于录下你说的话并翻译（默认只在本机处理；启用云端实时同传时会上传音频） | 麦克风（说话链路） |
 | `NSAudioCaptureUsageDescription` | 用于听取会议声音并生成字幕（默认只在本机处理；启用云端实时同传时会上传音频） | Core Audio tap 系统音频录制（v1 运行环境 macOS ≥26.0） |
 | `NSLocalNetworkUsageDescription` | 用于让同一网络下的手机查看字幕（只传文字） | 同网络看字幕（局域网字幕页；默认关，仅本机局域网传文本） |
-| `LSUIElement` | `true`（菜单栏常驻，无 Dock 图标；主窗口打开时临时切 Regular） | Accessory 策略 |
+| `LSUIElement` | `false`（常驻程序坞，同时保留菜单栏图标） | Regular 策略 |
 | `LSMinimumSystemVersion` | `26.0` | 低于此系统 Finder 即拒绝启动。**这是「系统太旧」的唯一门禁**；运行时不弹窗、不阻断，只记一条 warn 日志（口径见 `spec/errors.md` E_OS_TOO_OLD 注） |
 | `NSAppleEventsUsageDescription` | （不添加） | **不需要**：虚拟声卡安装由 macOS 系统安装器完成，软件不代执行、不重启音频服务，不再需要向其他应用发 Apple Event |
 | `NSHighResolutionCapable` | `true` | — |

@@ -20,6 +20,8 @@
   import TermsPage from './subpages/TermsPage.svelte';
   import PhrasesPage from './phrases/PhrasesPage.svelte';
   import AboutPage from './subpages/AboutPage.svelte';
+  import PrivacyPage from './subpages/PrivacyPage.svelte';
+  import MoreGroup from './page/MoreGroup.svelte';
   import { configKnown } from '$lib/link/readiness';
   import { speakModeBlockedByVmic } from '$lib/speak/vmic';
 
@@ -155,7 +157,7 @@
         : rawModal,
   );
 
-  const MODAL_TITLE: Record<SettingsModalId, 'settings.v3.more.models' | 'settings.v3.more.shortcuts' | 'settings.v3.more.scenes' | 'settings.v3.more.terms' | 'settings.v3.more.phrases' | 'settings.v3.more.advanced' | 'settings.v3.more.about'> = {
+  const MODAL_TITLE: Record<SettingsModalId, 'settings.v3.more.models' | 'settings.v3.more.shortcuts' | 'settings.v3.more.scenes' | 'settings.v3.more.terms' | 'settings.v3.more.phrases' | 'settings.v3.more.advanced' | 'settings.v3.more.about' | 'settings.v3.more.privacy'> = {
     models: 'settings.v3.more.models',
     keys: 'settings.v3.more.shortcuts',
     scenes: 'settings.v3.more.scenes',
@@ -163,6 +165,7 @@
     phrases: 'settings.v3.more.phrases',
     adv: 'settings.v3.more.advanced',
     about: 'settings.v3.more.about',
+    privacy: 'settings.v3.more.privacy',
   };
 
   function handleNavigate(r: string) {
@@ -273,6 +276,8 @@
             <PhrasesPage />
           {:else if activeModal === 'about'}
             <AboutPage />
+          {:else if activeModal === 'privacy'}
+            <PrivacyPage />
           {:else if activeModal === 'adv'}
             <div class="flex flex-col gap-4" data-testid="settings-adv-page" data-section-count="2">
               {#if sessionRunning}
@@ -280,6 +285,7 @@
               {/if}
               <Fold secKey="local" title={t('settings.adv.section.local')} forceOpen={section === 'local'} defaultOpen testid="set-adv-local">
                 <LocalServiceSection {view} {ready} {patch} />
+                <MoreGroup part="memory" {view} {ready} {patch} />
               </Fold>
 
               <Fold secKey="general" title={t('settings.adv.section.general')} forceOpen={section === 'general'} defaultOpen testid="set-adv-general">

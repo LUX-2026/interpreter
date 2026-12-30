@@ -112,7 +112,7 @@ export interface ReplayDisplayLine {
 }
 
 /**
- * 发言人编号（RUI-19）：只给 `spk` 前缀的标签按本运行内首次出现从 1 连续编号；
+ * 说话人编号（RUI-19）：只给 `spk` 前缀的标签按本运行内首次出现从 1 连续编号；
  * 非 `spk`（含「我」）与 `null` 不显示、也不占号。编号表跨轮询保留，同一标签全程同号。
  */
 export class SpeakerNumbering {

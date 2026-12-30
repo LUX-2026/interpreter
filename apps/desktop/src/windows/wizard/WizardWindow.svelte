@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 首次引导（票 35）：4 步（欢迎 → 权限 → 翻译服务 → 语言对），完成页不占步骤编号。
+  // 首次引导（票 35）：4 步（欢迎 → 权限 → 语言对 → 翻译服务），完成页不占步骤编号。
   // 状态与外部能力全部经 `WizardServices`；纯判定在 `$lib/wizard/flow`；各步细节在 `steps/*.svelte`。
   import { onDestroy, onMount, tick } from 'svelte';
   import { t, tf, type MessageKey } from '$lib/i18n';
@@ -83,7 +83,7 @@
 
   const canNext = $derived(
     step === 2 ? perms.length > 0 && perms.every((p) => !p.required || p.satisfied)
-      : step === 3 ? translateReady(tr.choice, tr.keyVerified === true, tr.sysmtState === 'installed', realtimeUsable)
+      : step === 4 ? translateReady(tr.choice, tr.keyVerified === true, tr.sysmtState === 'installed', realtimeUsable)
       : true,
   );
   const progress = $derived(tf('wizard.step.progress', { n: String(reachedStep(maxReached)), total: String(WIZARD_TOTAL_STEPS) }));
@@ -346,14 +346,14 @@
   }
 
   function goStep(n: WizardStepNo) {
-    if (step === 3 && n !== 3) { savedVerifySeq++; translateStepRef?.cancelPendingKey(); }
+    if (step === 4 && n !== 4) { savedVerifySeq++; translateStepRef?.cancelPendingKey(); }
     onCompletion = false;
     step = n;
     if (n > maxReached) maxReached = n;
     notice = null;
-    if (n === 3 && tr.choice === 'local') void probeLocalNow();
-    if (n === 3 && tr.choice === 'system_mt' && !tr.sysmtBusy) void loadSystemMt();
-    if (n === 3 && tr.choice === 'realtime' && rt.loaded) void loadRealtime(false);
+    if (n === 4 && tr.choice === 'local') void probeLocalNow();
+    if (n === 4 && tr.choice === 'system_mt' && !tr.sysmtBusy) void loadSystemMt();
+    if (n === 4 && tr.choice === 'realtime' && rt.loaded) void loadRealtime(false);
     focusTitle();
   }
   async function persistCompletion(force = false, guided = false): Promise<boolean> {
@@ -377,12 +377,12 @@
 
   async function next() {
     if (!canNext) return;
-    if (step === 3) {
+    if (step === 3 && !(await (languageStepRef?.commit() ?? Promise.resolve(true)))) return;
+    if (step === 4) {
       savedVerifySeq++;
       if (!(await (translateStepRef?.commit() ?? Promise.resolve(true)))) return;
       if (!doneSteps.includes('ai')) doneSteps = [...doneSteps, 'ai'];
     }
-    if (step === 4 && !(await (languageStepRef?.commit() ?? Promise.resolve(true)))) return;
     if (step === 2 && !doneSteps.includes('perms')) doneSteps = [...doneSteps, 'perms'];
     if (step < WIZARD_TOTAL_STEPS) { goStep((step + 1) as WizardStepNo); await save(false); }
     else await enterCompletion();
@@ -423,8 +423,7 @@
   async function skipTranslate() {
     savedVerifySeq++; translateStepRef?.cancelPendingKey(); tr.keyBusy = false; tr.choice = 'later';
     if (!laterSteps.includes('ai')) laterSteps = [...laterSteps, 'ai'];
-    goStep(4);
-    await save(false);
+    await enterCompletion();
   }
   function focusFirstGap() {
     const first = view.rows[0];
@@ -565,7 +564,7 @@
             <WelcomeStep />
           {:else if step === 2}
             <AuthorizeStep {services} {modelsSupply} {mctl} {perms} {permsLoading} {sysAudioRestart} bind:vmicStatus {vmicInstallerOpened} {vmicOp} modelBlockKind={modelSummary.modelBlockKind} modelFailures={modelSummary.modelFailures} modelPausedBytes={modelSummary.modelPausedBytes} plan={packStatus?.plan ?? 'recommended'} onModelLater={(v) => (modelLater = v)} bind:laterSteps onNotice={(m) => (notice = m)} onRefreshPerms={refreshPerms} onRefreshVmic={recheckVmic} onRefreshPack={refreshPack} onAuthorize={authorize} onInstallVmic={installVmic} onRepairVmic={repairVmic} onFallbackInstallVmic={fallbackInstallVmic} onLoopbackVmic={loopbackVmic} onRestartApp={restartApp} onSaveProgress={() => save(false)} onModelsRun={modelsRun} />
-          {:else if step === 3}
+          {:else if step === 4}
             <TranslateStep bind:this={translateStepRef} {services} {config} bind:tr bind:rt {realtimeView} onNotice={(m) => (notice = m)} onRefreshConfig={refreshConfig} onProbeLocal={probeLocalNow} onLoadSystemMt={loadSystemMt} onLoadRealtime={loadRealtime} onVerifySaved={verifySaved} />
           {:else}
             <LanguageStep bind:this={languageStepRef} {services} bind:lang onNotice={(m) => (notice = m)} onLanguageChanged={() => { if (tr.choice === 'system_mt' || translatePrimary(config) === 'system_mt') void loadSystemMt(); }} />
@@ -591,7 +590,7 @@
         {/if}
       {:else}
         {#if step > 1}<Button variant="ghost" onclick={back} data-testid="wizard-back">{t('common.prev')}</Button>{/if}
-        {#if step === 3}<Button variant="ghost" onclick={() => void skipTranslate()} data-testid="wizard-tr-later">{t('wizard.tr.later')}</Button>{/if}
+        {#if step === 4}<Button variant="ghost" onclick={() => void skipTranslate()} data-testid="wizard-tr-later">{t('wizard.tr.later')}</Button>{/if}
         <Button class={step === 1 ? '' : 'ml-auto'} full={step === 1} variant="primary" disabled={!canNext} onclick={() => void next()} data-testid="wizard-next">{t(step === 1 ? 'wizard.welcome.start' : 'common.next')}</Button>
       {/if}
     </footer>

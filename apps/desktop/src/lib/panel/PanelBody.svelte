@@ -15,6 +15,9 @@
   import ExitGroup from './ExitGroup.svelte';
   import { fitPanelHeight, frameHeightOf, measurePanelFit } from './fit';
   import GlossaryGroup from './GlossaryGroup.svelte';
+  import Group from './Group.svelte';
+  import LanCaptionsRow from './LanCaptionsRow.svelte';
+  import LastMeetingRow from './LastMeetingRow.svelte';
   import LanguageGroup from './LanguageGroup.svelte';
   import ListenGroup from './ListenGroup.svelte';
   import RecordGroup from './RecordGroup.svelte';
@@ -338,7 +341,7 @@
       {/if}
     </div>
   {:else}
-  <!-- 固定区上部（§8 / U-25）：运行与设备两组在任意滚动位置都不滚出视野。 -->
+  <!-- 固定区上部：只有运行一组，听与说留在首屏。 -->
   <div class="pin" data-testid="panel-fixed-top" bind:this={pinTopEl}>
     <RunGroup
       runEnabled={derived.runEnabled}
@@ -352,25 +355,9 @@
       onGoFix={onGoFix}
       {onRestart}
     />
-
-    <DeviceGroup
-      runEnabled={derived.runEnabled}
-      {deviceTouched}
-      {inputName}
-      {outputName}
-      {inputs}
-      {outputs}
-      {mic}
-      {ttsOut}
-      {warnings}
-      {defaultInput}
-      onSetInput={onSetInput}
-      onSetOutput={onSetOutput}
-      onFixWarnings={onFixWarnings}
-    />
   </div>
 
-  <!-- 滚动区（§8 / U-25）：听 → 说 → 记 → 语言 → 术语表；只在需要时出现纵向滚动条，永不横向滚动。 -->
+  <!-- 滚动区：听 → 说 → 设备 → 记 → 语言 → 术语表；只在需要时出现纵向滚动条，永不横向滚动。 -->
   <div class="scroll-wrap" data-testid="panel-scroll-wrap">
     <div class="scroller" data-testid="panel-scroll" bind:this={scrollerEl} onscroll={updateFade}>
     <div
@@ -459,6 +446,25 @@
       />
     </div>
 
+    <!-- 会前设一次的东西收在这里；设备有告警时自动展开，不能藏住。 -->
+    <details class="more" data-testid="panel-more" open={(warnings?.length ?? 0) > 0 || deviceTouched} ontoggle={reportHeight}>
+      <summary data-testid="panel-more-toggle">{t('panel.more')}</summary>
+
+    <DeviceGroup
+      runEnabled={derived.runEnabled}
+      {deviceTouched}
+      {inputName}
+      {outputName}
+      {inputs}
+      {outputs}
+      {mic}
+      {ttsOut}
+      {warnings}
+      {defaultInput}
+      onSetInput={onSetInput}
+      onSetOutput={onSetOutput}
+      onFixWarnings={onFixWarnings}
+    />
     <div
       class="muted-wrap"
       class:muted={groupMuted(derived.runEnabled, 'language')}
@@ -484,6 +490,12 @@
       />
     </div>
 
+    <Group id="share" title={t('panel.share.title')}>
+      <LanCaptionsRow />
+      <LastMeetingRow {displaySeq} onOpen={onOpenLast} />
+    </Group>
+    </details>
+
     {#if toast}
       <p class="toast" role="status" data-testid="panel-toast">{toast}</p>
     {/if}
@@ -497,7 +509,7 @@
 
   <!-- 固定区底部（§8 / U-25）：出口始终可达，不被内容挤出。 -->
   <div class="pin pin-bottom" data-testid="panel-fixed-bottom" bind:this={pinBottomEl}>
-    <ExitGroup {displaySeq} {onOpenMain} {onOpenLast} {onQuit} />
+    <ExitGroup {onOpenMain} {onQuit} />
   </div>
 </main>
 
@@ -635,6 +647,18 @@
   .muted-wrap.muted {
     opacity: 0.38;
     pointer-events: none;
+  }
+
+  .more > summary {
+    padding: 8px 14px;
+    border-top: 1px solid var(--line);
+    color: var(--ink-2);
+    font-size: var(--fs-small);
+    cursor: pointer;
+  }
+  .more > summary:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
   }
 
   .toast {

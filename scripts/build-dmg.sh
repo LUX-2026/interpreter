@@ -925,7 +925,7 @@ build_one_pack() { # <minimal|recommended> [reuse_minimal_app: 0|1]
   [ -n "$(plist_get NSMicrophoneUsageDescription)" ] || die "产物 Info.plist 缺 NSMicrophoneUsageDescription（检查 src-tauri/Info.plist 是否被合并）。"
   [ -n "$(plist_get NSAudioCaptureUsageDescription)" ] || die "产物 Info.plist 缺 NSAudioCaptureUsageDescription。"
   [ -n "$(plist_get NSLocalNetworkUsageDescription)" ] || die "产物 Info.plist 缺 NSLocalNetworkUsageDescription（同网络看字幕，ADR-0022）。"
-  [ "$(plist_get LSUIElement)" = "true" ] || warn "产物 LSUIElement 不是 true（菜单栏常驻应用应为 true）。"
+  [ "$(plist_get LSUIElement)" != "true" ] || warn "产物 LSUIElement 是 true（应用应常驻程序坞）。"
 
   # ---- 签名：由内到外逐个，不用 --deep
   sign_one() {

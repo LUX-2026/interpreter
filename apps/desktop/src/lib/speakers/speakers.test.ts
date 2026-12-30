@@ -347,7 +347,7 @@ const panelSpk: Speaker[] = [
 describe('speakers 面板', () => {
   it('空状态给一句白话', () => {
     render(SpeakersPanel);
-    expect(screen.getByTestId('spk-empty')).toHaveTextContent('开始会议后，这里会列出识别到的说话人。');
+    expect(screen.getByTestId('spk-empty')).toHaveTextContent('开始同传后，这里会列出识别到的说话人。');
   });
 
   it('行内改名：点名字→输入→回车，调用回调并更新显示', async () => {

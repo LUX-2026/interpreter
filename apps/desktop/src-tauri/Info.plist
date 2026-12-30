@@ -12,7 +12,7 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>用于让同一网络下的手机查看字幕（只传文字）</string>
 	<key>LSUIElement</key>
-	<true/>
+	<false/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>

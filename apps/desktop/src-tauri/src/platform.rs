@@ -581,27 +581,6 @@ pub fn device_feed() -> crate::composition::platform_events::DeviceFeed {
     }
 }
 
-/// 应用激活策略（T-0026）。macOS：Accessory = 无 Dock 图标/菜单栏常驻，Regular = 普通应用；其它平台无此概念，空操作。
-/// 失败只返回错误给调用方记录，不 panic。
-pub fn set_activation_policy<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    kind: crate::tray::ActivationPolicyKind,
-) -> tauri::Result<()> {
-    #[cfg(target_os = "macos")]
-    {
-        use crate::tray::ActivationPolicyKind::{Accessory, Regular};
-        app.set_activation_policy(match kind {
-            Accessory => tauri::ActivationPolicy::Accessory,
-            Regular => tauri::ActivationPolicy::Regular,
-        })
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (app, kind);
-        Ok(())
-    }
-}
-
 // ---------------------------------------------------------------- 快捷面板宿主（票 08，ADR 0019）
 
 /// `tauri-nspanel` 插件：把 `WebviewPanelManager` 注册进 App，`to_panel()` 依赖它在状态里的单例。
@@ -707,6 +686,18 @@ pub fn activate_app<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     #[cfg(not(target_os = "macos"))]
     {
         let _ = app;
+    }
+}
+
+/// 快捷面板是否刚因点了别处而收起。
+pub fn panel_just_dismissed() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        macos_panel::just_dismissed()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
     }
 }
 
@@ -980,8 +971,24 @@ mod macos_panel {
     fn schedule_outside_close<R: Runtime>(app: tauri::AppHandle<R>) {
         let h = app.clone();
         let _ = app.run_on_main_thread(move || {
-            hide(&h);
+            if visible(&h) {
+                *DISMISSED_AT
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                    Some(std::time::Instant::now());
+                hide(&h);
+            }
         });
+    }
+
+    static DISMISSED_AT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+    /// 面板是否刚因失焦收起：点菜单栏图标时“失焦收起”可能先于点击事件，此时不能又弹回来。
+    pub fn just_dismissed() -> bool {
+        DISMISSED_AT
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(300))
     }
 
     fn create<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> {
@@ -1053,8 +1060,8 @@ mod macos_panel {
             // `LogicalSize` 直接按点写入，不经过窗口当前屏的缩放换算。
             let _ = win.set_size(tauri::Size::Logical(tauri::LogicalSize::new(w, h)));
         }
-        panel.show();
-        panel.order_front_regardless();
+        // 要拿到 key，点别处时才会收到 resign-key 从而收起；非激活面板不抢前台应用。
+        panel.show_and_make_key();
         Ok(())
     }
 

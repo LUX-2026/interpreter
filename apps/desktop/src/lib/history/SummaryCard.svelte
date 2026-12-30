@@ -102,7 +102,7 @@
     {#if !panel}
       <div class="flex flex-col items-start gap-1">
         <Button size="sm" disabled={!minutesAvailable} data-testid="hp-summary-regenerate" onclick={() => (panel = true)}>
-          {t('history.menu.summary')}
+          {t('history.summary.regenerate')}
         </Button>
         {#if configLoadFailed}
           <div class="flex items-center gap-2 text-small text-[var(--ink-2)]" role="status" data-testid="hp-summary-config-error">
