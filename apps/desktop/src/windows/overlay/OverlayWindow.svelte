@@ -5,6 +5,7 @@
   import type { SubtitleEvent } from '$lib/a11y/announcer';
   import { commands, type AppErrorDto, type LinkStateData, type OverlayModeChangedData, type RecordChangedData } from '$lib/bindings';
   import { t } from '$lib/i18n';
+  import { routeNotice } from './route-notice';
   import { swapLangs } from '$lib/lang/swap';
   import { capabilitiesFor } from '$lib/link/capabilities';
   import { asProvider, badgeText, DEFAULT_LINK_CONFIG, type LinkConfigView, type RuntimeLinkState } from '$lib/link/scheme';
@@ -519,6 +520,7 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
         onMinutesMode: (on) => { if (on && collapsed) void quick?.settings.setCollapsed(false); },
         onLinkState: (p: LinkStateData) => { if (p.direction === 'listen' || p.direction === 'speak') liveLink = { ...liveLink, [p.direction]: p }; },
         onLinkRecovered: () => { quick.controller.toasts.push(t('overlay.link_recovered')); },
+        onRouteSwitched: (backend) => { quick.controller.toasts.push(routeNotice(backend)); },
       }).then((u) => (disposed ? u() : (detachOverlay = u))).catch(() => {});
     }
     const timer = setInterval(() => store.tick(), tickMs);

@@ -64,6 +64,34 @@ describe('云端腿自动重建提示（link_recovered）', () => {
   });
 });
 
+// 翻译服务被自动切换时，会中就要看得到现在用的是谁（不只在设置页）。
+describe('翻译服务切换提示（llm_status switched）', () => {
+  it('翻译任务切换时提示现在用哪个；其它任务与状态不提示', async () => {
+    const f = fakeQuick({ tray: meeting });
+    let fire: ((d: { task: string; backend: string; state: string }) => void) | null = null;
+    const overlayEvents = {
+      focusHandle: async () => () => {},
+      relocated: async () => () => {},
+      modeChanged: async () => () => {},
+      recordChanged: async () => () => {},
+      llmStatus: async (cb: (d: { task: string; backend: string; state: string }) => void) => {
+        fire = cb;
+        return () => {};
+      },
+    } as unknown as OverlayEvents;
+    const quick = createOverlayQuick(f.api, f.events, overlayEvents);
+    render(OverlayWindow, { store: new OverlayStore({ clock: () => 0 }), quick });
+    await waitFor(() => expect(f.api.trayState).toHaveBeenCalled());
+    await waitFor(() => expect(fire).not.toBeNull());
+    fire!({ task: 'minutes', backend: 'deepseek', state: 'switched' });
+    fire!({ task: 'translate', backend: 'deepseek', state: 'degraded' });
+    await tick();
+    expect(screen.queryByTestId('toast')).toBeNull();
+    fire!({ task: 'translate', backend: 'deepseek', state: 'switched' });
+    await waitFor(() => expect(screen.getByTestId('toast')).toHaveTextContent('翻译现在用 DeepSeek'));
+  });
+});
+
 // 场景 chip 已随 V2-2a 退役（D12：场景降级，手柄条不再放）；场景切换的控制器行为由 lib/quick/controller.test.ts 守护。
 
 describe('窗口临时撑高（UI设计 §22.5）', () => {

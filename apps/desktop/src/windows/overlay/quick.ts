@@ -1,6 +1,6 @@
 // 字幕窗的“快捷操作”装配：控制器（动作+反馈+状态）与持久化设置。生产入口 main.ts 注入；测试注入替身。
 import { listen } from '@tauri-apps/api/event';
-import { events, type LinkRecoveredData, type LinkStateData, type OverlayModeChangedData, type RecordChangedData } from '$lib/bindings';
+import { events, type LinkRecoveredData, type LinkStateData, type LlmStatusData, type OverlayModeChangedData, type RecordChangedData } from '$lib/bindings';
 import { t } from '$lib/i18n';
 import { RESET_POS_EVENT } from '$lib/window/overlayReset';
 import { SPEAK_OFF_REOPEN_EVENT } from '$lib/window/speakOffReopen';
@@ -37,6 +37,8 @@ export interface OverlayEvents {
   linkState?(cb: (p: LinkStateData) => void): Promise<() => void>;
   /** `link_recovered`（fix-04）：云端腿断线后自动重建成功 → 一行「已重启，本场继续」轻提示。 */
   linkRecovered?(cb: (p: LinkRecoveredData) => void): Promise<() => void>;
+  /** `llm_status`：翻译服务被自动切换（或切回）时，会中就要看得到现在用谁。 */
+  llmStatus?(cb: (p: LlmStatusData) => void): Promise<() => void>;
 }
 
 // 事件名放常量：这两个事件由 Rust 侧 raw emit（overlay_events.rs），未进 bindings.ts；字面量 listen 会被契约漂移检查当成“前端监听了后端不存在的事件”（F-08，同 lib/window/hud.ts 的做法）。
@@ -56,6 +58,7 @@ export const tauriOverlayEvents: OverlayEvents = {
   minutesMode: (cb) => events.overlayMinutesMode.listen((e) => cb(e.payload.data.on)),
   linkState: (cb) => events.linkState.listen((e) => cb(e.payload.data)),
   linkRecovered: (cb) => events.linkRecovered.listen((e) => cb(e.payload.data)),
+  llmStatus: (cb) => events.llmStatus.listen((e) => cb(e.payload.data)),
 };
 
 export interface OverlayQuick {
@@ -80,6 +83,7 @@ export interface OverlayQuick {
     onMinutesMode?: (on: boolean) => void;
     onLinkState?: (p: LinkStateData) => void;
     onLinkRecovered?: (p: LinkRecoveredData) => void;
+    onRouteSwitched?: (backend: string) => void;
   }): Promise<() => void>;
   /** 订阅 `config://changed`：设置页改了配置后即时重读（N-044）；返回取消订阅函数。订阅失败/无事件通道时是空操作。 */
   watchConfig(): Promise<() => void>;
@@ -121,11 +125,17 @@ export function createOverlayQuick(
       const subs: Array<() => Promise<() => void>> = [
         () => overlayEvents.focusHandle(h.onFocusHandle),
       ];
-      const { onRelocated, onModeChanged, onRecordChanged, onResetPosition, onMinutesSeen, onAutoCaptionHint, onMinutesMode, onSpeakOffReopen, onLinkState, onLinkRecovered } = h;
+      const { onRelocated, onModeChanged, onRecordChanged, onResetPosition, onMinutesSeen, onAutoCaptionHint, onMinutesMode, onSpeakOffReopen, onLinkState, onLinkRecovered, onRouteSwitched } = h;
       const ls = overlayEvents.linkState?.bind(overlayEvents);
       if (onLinkState && ls) subs.push(() => ls(onLinkState));
       const lr = overlayEvents.linkRecovered?.bind(overlayEvents);
       if (onLinkRecovered && lr) subs.push(() => lr(onLinkRecovered));
+      const llm = overlayEvents.llmStatus?.bind(overlayEvents);
+      if (onRouteSwitched && llm) {
+        subs.push(() => llm((p) => {
+          if (p.task === 'translate' && p.state === 'switched') onRouteSwitched(p.backend);
+        }));
+      }
       const mm = overlayEvents.minutesMode?.bind(overlayEvents);
       if (onSpeakOffReopen && overlayEvents.speakOffReopen) {
         subs.push(() => overlayEvents.speakOffReopen!(onSpeakOffReopen));
