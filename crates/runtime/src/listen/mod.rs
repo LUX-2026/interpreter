@@ -119,8 +119,11 @@ pub struct ListenDeps {
 
 /// 与 actor 任务共享、需要在调用线程上立即生效的状态（一键全停不等队列）。
 pub struct Shared {
-    /// 采集句柄还没归还（含停止中）；actor 每处理完一件事就刷新。
-    pub capture_active: std::sync::atomic::AtomicBool,
+    /// 采集收尾状态（[`CaptureStatus`](crate::pipeline::CaptureStatus) 的序号）；actor 每处理完一件事就刷新。
+    pub capture_status: std::sync::atomic::AtomicU8,
+    /// 已排给 actor 的控制命令序号与 actor 处理到的序号：有排着队的命令时状态还不算数。
+    pub capture_sent: std::sync::atomic::AtomicU64,
+    pub capture_seen: std::sync::atomic::AtomicU64,
     /// 当前朗读的取消令牌；`panic_stop` 在调用线程上同步 `cancel`。
     pub tts_cancel: Mutex<CancellationToken>,
     /// 最近进入朗读流程的译文（`(utt_id, 译文)`，仅内存、会话结束清空）：`tts_replay` 补读/重播旁听句用，
@@ -268,7 +271,9 @@ impl ListenPipeline {
     pub fn spawn(deps: ListenDeps, rt: &tokio::runtime::Handle) -> Arc<Self> {
         let (tx, rx) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared {
-            capture_active: std::sync::atomic::AtomicBool::new(false),
+            capture_status: std::sync::atomic::AtomicU8::new(0),
+            capture_sent: std::sync::atomic::AtomicU64::new(0),
+            capture_seen: std::sync::atomic::AtomicU64::new(0),
             tts_cancel: Mutex::new(CancellationToken::new()),
             replay: Mutex::new(VecDeque::new()),
             store_ids: Mutex::new(VecDeque::new()),
@@ -362,6 +367,14 @@ impl ListenPipeline {
     fn send(&self, m: Msg) {
         // 链路已退出（运行时关闭）时静默丢弃。
         let _ = self.tx.send(m);
+    }
+
+    /// 会开关采集设备的命令：后面跟一个序号，actor 处理到它才算这条命令生效。
+    fn send_capture_command(&self, m: Msg) {
+        use std::sync::atomic::Ordering::SeqCst;
+        let mark = self.shared.capture_sent.fetch_add(1, SeqCst) + 1;
+        self.send(m);
+        self.send(Msg::CaptureMark(mark));
     }
 
     /// 测试专用：某句的标注槽是否还在（AC-03 去重清槽用例）。
@@ -604,7 +617,7 @@ impl ports::ListenReplay for ListenPipeline {
 impl PipelineHandle for ListenPipeline {
     fn run_actions(&self, chain: Chain, actions: &[Action]) {
         if chain == Chain::Listen {
-            self.send(Msg::Actions(actions.to_vec()));
+            self.send_capture_command(Msg::Actions(actions.to_vec()));
         }
     }
 
@@ -619,25 +632,36 @@ impl PipelineHandle for ListenPipeline {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .cancel();
-        self.send(Msg::Panic);
+        self.send_capture_command(Msg::Panic);
     }
 
     fn session_started(&self, session_id: u64) {
-        self.send(Msg::SessionStarted(session_id));
+        self.send_capture_command(Msg::SessionStarted(session_id));
     }
 
     fn session_ended(&self, _session_id: u64) {
-        self.send(Msg::SessionEnded);
+        self.send_capture_command(Msg::SessionEnded);
     }
 
     fn live_started(&self) {
-        self.send(Msg::LiveStarted);
+        self.send_capture_command(Msg::LiveStarted);
     }
 
-    fn capture_active(&self) -> bool {
-        self.shared
-            .capture_active
-            .load(std::sync::atomic::Ordering::SeqCst)
+    fn capture_status(&self) -> crate::pipeline::CaptureStatus {
+        use crate::pipeline::CaptureStatus;
+        use std::sync::atomic::Ordering::SeqCst;
+        // 先读“处理到哪”再读状态：actor 按“状态、序号”的顺序发布。
+        let seen = self.shared.capture_seen.load(SeqCst);
+        let status = self.shared.capture_status.load(SeqCst);
+        if status == CaptureStatus::StopFailed as u8 {
+            CaptureStatus::StopFailed
+        } else if status == CaptureStatus::Busy as u8
+            || seen < self.shared.capture_sent.load(SeqCst)
+        {
+            CaptureStatus::Busy
+        } else {
+            CaptureStatus::Idle
+        }
     }
 
     fn run_ui(&self, events: &[(Chain, UiEvent)]) {
@@ -647,6 +671,6 @@ impl PipelineHandle for ListenPipeline {
     }
 
     fn configure(&self, cfg: &Config) {
-        self.send(Msg::Config(Box::new(cfg.clone())));
+        self.send_capture_command(Msg::Config(Box::new(cfg.clone())));
     }
 }

@@ -1357,6 +1357,7 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
     let mode_life = super::mode_wiring::SpeakModeLifecycle::new(&cfg);
     handles.push(Arc::clone(&mode_life) as Arc<dyn PipelineHandle>);
     handles.push(Arc::clone(&mic_pump) as Arc<dyn PipelineHandle>);
+    handles.push(Arc::clone(&arbiter) as Arc<dyn PipelineHandle>);
     if let Some(s) = &speak {
         let sp = Arc::new(SpeakPipeline::new(
             Arc::clone(s),

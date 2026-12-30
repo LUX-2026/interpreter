@@ -200,6 +200,12 @@ pub(super) enum Msg {
         draft: Result<Box<dyn ptt_asr::StreamingAsr + Send>, ptt_asr::AsrError>,
     },
     CaptureStopped,
+    /// 一次关设备做完了（`ok=false` = 平台报错，设备可能还开着）。
+    DeviceClosed {
+        ok: bool,
+    },
+    /// 控制命令的序号（见 `ListenPipeline::send_capture_command`）。
+    CaptureMark(u64),
     /// 草稿线程的新假设（`gen` 过滤迟到结果；文本是用户语音内容，不得进日志）。
     DraftText {
         gen: u64,
@@ -1205,6 +1211,11 @@ pub(super) struct Actor {
     // 采集
     want_capture: bool,
     cap: CapState,
+    /// 还没回来的开设备与关设备线程数；关失败留痕；处理到的命令序号。
+    opening: u32,
+    closing: u32,
+    close_failed: bool,
+    capture_mark: u64,
     /// 采集启动代际：每次 `start_capture`/`stop_capture` 自增，过期代际的订阅/启动/引擎结果一律丢弃。
     cap_gen: u64,
     frames: Option<broadcast::Receiver<AudioFrame>>,
@@ -1432,6 +1443,10 @@ impl Actor {
             next_utt: 1,
             want_capture: false,
             cap: CapState::Idle,
+            opening: 0,
+            closing: 0,
+            close_failed: false,
+            capture_mark: 0,
             cap_gen: 0,
             frames: None,
             cap_events: None,
@@ -1575,15 +1590,34 @@ impl Actor {
                 },
                 _ = tick.tick() => self.on_tick(),
             }
-            let room_live = self
-                .room
-                .as_ref()
-                .is_some_and(|r| !matches!(r.cap, CapState::Idle));
-            self.shared.capture_active.store(
-                room_live || !matches!(self.cap, CapState::Idle),
-                Ordering::SeqCst,
-            );
+            self.publish_capture_status();
         }
+    }
+
+    /// 有设备正开着、正在开或正在关就是忙；关失败一直算失败，直到下一次成功打开。
+    fn publish_capture_status(&self) {
+        use crate::pipeline::CaptureStatus;
+        let room_live = self
+            .room
+            .as_ref()
+            .is_some_and(|r| !matches!(r.cap, CapState::Idle));
+        let busy = room_live
+            || !matches!(self.cap, CapState::Idle)
+            || self.opening > 0
+            || self.closing > 0;
+        let status = if self.close_failed {
+            CaptureStatus::StopFailed
+        } else if busy {
+            CaptureStatus::Busy
+        } else {
+            CaptureStatus::Idle
+        };
+        self.shared
+            .capture_status
+            .store(status as u8, Ordering::SeqCst);
+        self.shared
+            .capture_seen
+            .store(self.capture_mark, Ordering::SeqCst);
     }
 
     pub(super) fn fb(&self, ev: Event) -> bool {
@@ -1774,7 +1808,11 @@ impl Actor {
                     self.room_events = Some(events);
                 }
             }
-            Msg::RoomStarted { gen, aec, result } => self.on_room_started(gen, aec, result),
+            Msg::RoomStarted { gen, aec, result } => {
+                self.opening = self.opening.saturating_sub(1);
+                self.close_failed &= result.is_err();
+                self.on_room_started(gen, aec, result);
+            }
             Msg::AecDegraded => {
                 if !self.aec_degraded_sent {
                     self.aec_degraded_sent = true;
@@ -1796,7 +1834,11 @@ impl Actor {
                 aec,
                 perm_evidence,
                 result,
-            } => self.on_capture_started(gen, src, deferred, aec, perm_evidence, result),
+            } => {
+                self.opening = self.opening.saturating_sub(1);
+                self.close_failed &= result.is_err();
+                self.on_capture_started(gen, src, deferred, aec, perm_evidence, result);
+            }
             Msg::SystemAudioPermChanged { granted } => self.on_system_audio_perm_changed(granted),
             Msg::PermEvidenceRefreshed { gen, pre, tap } => {
                 self.on_perm_evidence_refreshed(gen, pre, tap)
@@ -1831,6 +1873,11 @@ impl Actor {
                 terminator_s,
                 boundaries,
             } => self.on_draft_text(gen, text, terminator_s, &boundaries),
+            Msg::CaptureMark(mark) => self.capture_mark = self.capture_mark.max(mark),
+            Msg::DeviceClosed { ok } => {
+                self.closing = self.closing.saturating_sub(1);
+                self.close_failed |= !ok;
+            }
             Msg::CaptureStopped => {
                 self.cap = CapState::Idle;
                 // #153：采集停了，旧来源腿的帧事实与权限证据都不再适用。
@@ -2279,13 +2326,15 @@ impl Actor {
 
     /// 停采集句柄并把 `CaptureStopped` 交回 actor（句柄必须交回**开它的那个**平台实例）。
     /// `notify=false` 用于过期代际的迟到句柄：只回收，不影响当前采集状态。
-    fn spawn_stop(&self, src: CapSrc, h: CaptureHandle, notify: bool) {
+    fn spawn_stop(&mut self, src: CapSrc, h: CaptureHandle, notify: bool) {
+        self.closing += 1;
         let tx = self.tx.clone();
         match src {
             CapSrc::System => {
                 let capture = Arc::clone(&self.d.capture);
                 tokio::task::spawn_blocking(move || {
-                    let _ = capture.stop(h);
+                    let ok = capture.stop(h).is_ok();
+                    let _ = tx.send(Msg::DeviceClosed { ok });
                     if notify {
                         let _ = tx.send(Msg::CaptureStopped);
                     }
@@ -2294,7 +2343,8 @@ impl Actor {
             CapSrc::Room => {
                 let room_mic = Arc::clone(&self.d.room_mic);
                 tokio::task::spawn_blocking(move || {
-                    let _ = room_mic.stop(h);
+                    let ok = room_mic.stop(h).is_ok();
+                    let _ = tx.send(Msg::DeviceClosed { ok });
                     if notify {
                         let _ = tx.send(Msg::CaptureStopped);
                     }
@@ -2497,6 +2547,7 @@ impl Actor {
             None
         };
         let tx = self.tx.clone();
+        self.opening += 1;
         self.vad_banner_sent = false;
         self.vad_fail_streak = 0;
         self.vad_ok_pushes = 0;
@@ -2593,7 +2644,7 @@ impl Actor {
 
     /// 一次停掉主腿与（both 的）房间腿，两个句柄都归还后只发一条 `CaptureStopped`。
     fn spawn_stop_pair(
-        &self,
+        &mut self,
         main_src: CapSrc,
         main: Option<CaptureHandle>,
         room: Option<CaptureHandle>,
@@ -2607,20 +2658,19 @@ impl Actor {
             Arc::clone(&self.d.room_mic),
             self.tx.clone(),
         );
+        self.closing += 1;
         tokio::task::spawn_blocking(move || {
+            let mut ok = true;
             if let Some(h) = main {
                 match main_src {
-                    CapSrc::System => {
-                        let _ = capture.stop(h);
-                    }
-                    CapSrc::Room => {
-                        let _ = room_mic.stop(h);
-                    }
+                    CapSrc::System => ok &= capture.stop(h).is_ok(),
+                    CapSrc::Room => ok &= room_mic.stop(h).is_ok(),
                 }
             }
             if let Some(h) = room {
-                let _ = room_mic.stop(h);
+                ok &= room_mic.stop(h).is_ok();
             }
+            let _ = tx.send(Msg::DeviceClosed { ok });
             if notify {
                 let _ = tx.send(Msg::CaptureStopped);
             }
@@ -2767,6 +2817,7 @@ impl Actor {
         );
         let aec_cfg = self.cfg.aec;
         let aec_eligible = Arc::clone(&self.d.aec_eligible);
+        self.opening += 1;
         tokio::task::spawn_blocking(move || {
             let aec = aec_cfg && aec_eligible();
             // 订阅先于启动：不丢首帧（与主腿同序）。

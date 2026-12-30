@@ -6,6 +6,7 @@
 use super::*;
 use crate::quick::{ListenSourceActual, ListenState, SystemAudioPermission, TrayState};
 use ptt_platform::{CaptureEvent, PlatformError, TapProbe, TccPreflight};
+use ptt_runtime::pipeline::CaptureStatus;
 
 fn both_patch() -> serde_json::Value {
     serde_json::json!({"link": {"listen": {"source": "both", "room_mic": "uid-both"}}})
@@ -506,18 +507,74 @@ async fn both_permission_lost_publishes_unknown_before_the_reread_lands() {
     rig.state.session_end();
 }
 
-/// 「结束本场」靠这个标记判断采集是否停干净：采集中为真，停下并归还句柄后回到假。
+/// 「结束本场」靠采集状态判断是否停干净：采集中忙，停下并归还句柄后回到空闲。
 #[tokio::test]
-async fn capture_active_follows_the_capture_handle() {
-    use ptt_runtime::pipeline::PipelineHandle as _;
+async fn capture_status_follows_the_capture_handle() {
     let rig = rig_with(None);
     rig.start_session().await;
-    assert!(wait_until(5, || rig.pipeline.capture_active()).await);
+    assert!(wait_until(5, || status(&rig) == CaptureStatus::Busy).await);
+    run_off(&rig);
+    assert!(wait_until(5, || status(&rig) == CaptureStatus::Idle).await);
+}
+
+/// 停止命令刚下、链路还没处理到时就已经不算停完。
+#[tokio::test]
+async fn a_queued_stop_already_counts_as_busy() {
+    let rig = rig_with(None);
+    rig.start_session().await;
+    assert!(wait_until(5, || status(&rig) == CaptureStatus::Busy).await);
+    run_off(&rig);
+    assert_eq!(
+        status(&rig),
+        CaptureStatus::Busy,
+        "当前线程运行时里链路还没动"
+    );
+    assert!(wait_until(5, || status(&rig) == CaptureStatus::Idle).await);
+    // 反向同理：开采集的命令刚排上队，就不能说空闲。
+    rig.state
+        .services()
+        .config
+        .set_patch(&serde_json::json!({ "run": { "enabled": true } }))
+        .unwrap();
+    rig.state.config_changed(vec!["run.enabled".into()]);
+    assert_eq!(status(&rig), CaptureStatus::Busy);
+}
+
+/// 设备还在打开时结束本场：打开返回、句柄归还之前一直是忙。
+#[tokio::test]
+async fn a_stop_during_startup_stays_busy_until_the_late_handle_is_returned() {
+    let rig = rig_with(None);
+    let release = rig.caps.capture.hold_next_start();
+    rig.state.session_start().unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    run_off(&rig);
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert_eq!(status(&rig), CaptureStatus::Busy);
+    release.send(()).unwrap();
+    assert!(wait_until(5, || status(&rig) == CaptureStatus::Idle).await);
+}
+
+/// 关设备失败要一直说失败，不能当成已停。
+#[tokio::test]
+async fn a_failed_device_stop_is_reported() {
+    let rig = rig_with(None);
+    rig.start_session().await;
+    assert!(wait_until(5, || status(&rig) == CaptureStatus::Busy).await);
+    rig.caps.capture.fail_next_stop();
+    run_off(&rig);
+    assert!(wait_until(5, || status(&rig) == CaptureStatus::StopFailed).await);
+}
+
+fn status(rig: &Rig) -> CaptureStatus {
+    use ptt_runtime::pipeline::PipelineHandle as _;
+    rig.pipeline.capture_status()
+}
+
+fn run_off(rig: &Rig) {
     rig.state
         .services()
         .config
         .set_patch(&serde_json::json!({ "run": { "enabled": false } }))
         .unwrap();
     rig.state.config_changed(vec!["run.enabled".into()]);
-    assert!(wait_until(5, || !rig.pipeline.capture_active()).await);
 }

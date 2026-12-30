@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, State};
 
+use ptt_runtime::pipeline::CaptureStatus;
+
 use crate::ipc::{emit_applied, AppState, Applied, Res};
 
 /// 一步的结果。
@@ -125,11 +127,7 @@ impl AppState {
         };
 
         // 停采集是异步的：没停完不说停了。
-        let capture = if capture != MeetingStep::Failed && self.capture_active() {
-            MeetingStep::Pending
-        } else {
-            capture
-        };
+        let capture = settled(capture, self.capture_status());
 
         MeetingEnd {
             receipt: MeetingEndReceiptDto {
@@ -149,9 +147,9 @@ impl AppState {
         }
     }
 
-    /// 采集设备是否还没停干净。
-    pub(crate) fn capture_active(&self) -> bool {
-        self.services().pipeline.capture_active()
+    /// 采集设备此刻的收尾状态。
+    pub(crate) fn capture_status(&self) -> CaptureStatus {
+        self.services().pipeline.capture_status()
     }
 
     /// 清掉只对本场有效的覆盖；没有覆盖 → `None`。
@@ -191,6 +189,15 @@ impl AppState {
     }
 }
 
+/// 停采集是异步的：没停完不说停了，停不掉说失败。
+fn settled(step: MeetingStep, status: CaptureStatus) -> MeetingStep {
+    match status {
+        CaptureStatus::Idle => step,
+        CaptureStatus::Busy if step != MeetingStep::Failed => MeetingStep::Pending,
+        CaptureStatus::Busy | CaptureStatus::StopFailed => MeetingStep::Failed,
+    }
+}
+
 fn merge(into: &mut Applied, more: Applied) {
     into.events.extend(more.events);
     into.tray = more.tray;
@@ -207,16 +214,32 @@ pub async fn meeting_end(app: AppHandle, state: State<'_, AppState>) -> Res<Meet
     let mut receipt = end.receipt;
     // 给采集一小段时间停干净，通常回执里直接是「已停止」。
     for _ in 0..CAPTURE_WAIT_STEPS {
-        if receipt.capture != MeetingStep::Pending || !state.capture_active() {
+        if receipt.capture != MeetingStep::Pending || state.capture_status() != CaptureStatus::Busy
+        {
             break;
         }
         tokio::time::sleep(CAPTURE_WAIT_STEP).await;
     }
-    if receipt.capture == MeetingStep::Pending && !state.capture_active() {
-        receipt.capture = MeetingStep::Done;
+    if receipt.capture == MeetingStep::Pending {
+        receipt.capture = settled(MeetingStep::Done, state.capture_status());
     }
     Ok(receipt)
 }
 
 const CAPTURE_WAIT_STEP: std::time::Duration = std::time::Duration::from_millis(50);
 const CAPTURE_WAIT_STEPS: u32 = 40;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capture_step_never_claims_done_while_a_device_is_open_or_stuck() {
+        use CaptureStatus::{Busy, Idle, StopFailed};
+        use MeetingStep::{Done, Failed, Pending, Skipped};
+        assert_eq!(settled(Done, Idle), Done);
+        assert_eq!(settled(Skipped, Busy), Pending);
+        assert_eq!(settled(Done, StopFailed), Failed);
+        assert_eq!(settled(Failed, Busy), Failed);
+    }
+}

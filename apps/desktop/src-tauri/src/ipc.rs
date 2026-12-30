@@ -1713,7 +1713,7 @@ impl AppState {
 
     /// “记录 + 实时纪要”一次做完：开记录（已开则沿用）、打开纪要开关、确认纪要确实跑起来。
     /// 全程持记录归属，停记录请求插不进中间，也就不会有迟到的第二步把停掉的记录重新开起来。
-    pub(crate) fn record_with_minutes(
+    pub fn record_with_minutes(
         &self,
     ) -> (Applied, Vec<String>, Result<RecordSetResultDto, AppError>) {
         let mut gate = self.lock_records();
@@ -1731,7 +1731,10 @@ impl AppState {
         if worker_ok {
             return (applied, keys, Ok(dto));
         }
-        if self.set_minutes_locked(false, &mut applied, &mut keys).is_err() {
+        if self
+            .set_minutes_locked(false, &mut applied, &mut keys)
+            .is_err()
+        {
             applied.events.push(Self::minutes_off_failed_toast());
         }
         (
@@ -1750,8 +1753,7 @@ impl AppState {
         let old = self.svc.config.get();
         let patch = serde_json::json!({ "llm": { "tasks": { "minutes": { "enabled": on } } } });
         let new = crate::ipc_settings::set_patch_with_hotkey_preflight(&self.svc, &patch)?;
-        let changed =
-            crate::composition::config_svc::changed_keys(old.as_value(), new.as_value());
+        let changed = crate::composition::config_svc::changed_keys(old.as_value(), new.as_value());
         if !changed.is_empty() {
             merge_applied(applied, self.config_changed(changed.clone()));
             keys.extend(changed);
@@ -4884,7 +4886,9 @@ mod tests {
                 }
                 tx.send(()).unwrap();
             });
-            assert!(rx.recv_timeout(std::time::Duration::from_millis(100)).is_err());
+            assert!(rx
+                .recv_timeout(std::time::Duration::from_millis(100))
+                .is_err());
             assert!(!s.record_state().on);
             drop(owner);
             t.join().unwrap();
@@ -4909,12 +4913,14 @@ mod tests {
             Arc::new(crate::speak::MonotonicClock::new()),
             h.system_mt.clone(),
         );
-        let _ = svc.minutes.set(crate::composition::minutes_svc::MinutesHub::new(
-            Arc::clone(&svc.store),
-            llm,
-            &svc.config.get(),
-            Arc::clone(&svc.terms),
-        ));
+        let _ = svc
+            .minutes
+            .set(crate::composition::minutes_svc::MinutesHub::new(
+                Arc::clone(&svc.store),
+                llm,
+                &svc.config.get(),
+                Arc::clone(&svc.terms),
+            ));
         let (_, _, result) = s.record_with_minutes();
         assert_eq!(
             result.expect_err("纪要没起来").detail.as_deref(),
