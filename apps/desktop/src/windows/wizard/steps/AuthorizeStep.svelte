@@ -15,6 +15,7 @@
     permsLoading,
     sysAudioRestart,
     vmicStatus = $bindable(),
+    vmicHidden = false,
     vmicInstallerOpened,
     vmicOp,
     modelBlockKind,
@@ -43,6 +44,8 @@
     permsLoading: boolean;
     sysAudioRestart: boolean;
     vmicStatus: VmicStatusView | null;
+    /** 只听对方时不需要虚拟麦。 */
+    vmicHidden?: boolean;
     vmicInstallerOpened: boolean;
     vmicOp: VmicOpState;
     modelBlockKind: ModelBlockKind;
@@ -103,7 +106,7 @@
   {perms}
   {permsLoading}
   {sysAudioRestart}
-  {vmicStatus}
+  vmicStatus={vmicHidden ? null : vmicStatus}
   {vmicInstallerOpened}
   {vmicOp}
   modelBlock={modelBlockKind}

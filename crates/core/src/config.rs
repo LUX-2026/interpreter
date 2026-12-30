@@ -356,6 +356,21 @@ impl Config {
             .unwrap_or(true)
     }
 
+    /// 麦克风是不是现在欠着的权限：发言模式开着，或向导里选了要发言。
+    pub fn mic_required(&self) -> bool {
+        !matches!(self.speak_mode(), crate::SpeakMode::Off)
+            || matches!(
+                self.get_str(crate::cfg_keys::ONBOARDING_TASK),
+                Some("speak" | "both")
+            )
+    }
+
+    /// 系统声音是不是现在欠着的权限：只有向导选了「只发言」且听译没开时才不欠。
+    pub fn system_audio_required(&self) -> bool {
+        self.get_str(crate::cfg_keys::ONBOARDING_TASK) != Some("speak")
+            || self.get_bool(crate::cfg_keys::LISTEN_ENABLED) == Some(true)
+    }
+
     pub fn get_bool(&self, path: &str) -> Option<bool> {
         self.get(path)?.as_bool()
     }
@@ -955,4 +970,30 @@ mod tests {
         assert_eq!(s.on_interrupt, OnInterrupt::Ignore);
         assert_eq!(s.budget_on_cap, BudgetOnCap::Stop);
     }
+    /// 向导选的用途决定欠哪些权限：只听不欠麦克风，只发言不欠系统声音；之后打开听译仍然要系统声音。
+    #[test]
+    fn onboarding_task_decides_which_permissions_are_required() {
+        let cfg = |task: Option<&str>, mode: &str, listen: bool| {
+            let mut v = Config::default().as_value().clone();
+            if let Some(t) = task {
+                v["onboarding"]["task"] = serde_json::json!(t);
+            }
+            v["speak"]["mode"] = serde_json::json!(mode);
+            v["listen"]["enabled"] = serde_json::json!(listen);
+            Config::from_value(v).unwrap()
+        };
+        for (task, mode, listen, mic, system) in [
+            (None, "off", false, false, true),
+            (None, "hold", false, true, true),
+            (Some("listen"), "off", false, false, true),
+            (Some("speak"), "off", false, true, false),
+            (Some("speak"), "off", true, true, true),
+            (Some("both"), "off", false, true, true),
+        ] {
+            let c = cfg(task, mode, listen);
+            assert_eq!(c.mic_required(), mic, "{task:?} {mode} {listen}");
+            assert_eq!(c.system_audio_required(), system, "{task:?} {mode} {listen}");
+        }
+    }
+
 }

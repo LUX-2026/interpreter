@@ -1551,6 +1551,15 @@
           "enum": ["cloud", "local", "system_mt", "realtime", "later"],
           "description": "向导里 AI 服务五选一：cloud=在线文字 AI / local=本机 AI / system_mt=系统翻译（无 Key、需已装语言包）/ realtime=云端同传（音到音，Gemini 或豆包）/ later=稍后配置（试听页用内置预置译文并标“演示”，首页常驻“去设置 AI”）"
         },
+        "task": {
+          "type": "string",
+          "enum": [
+            "listen",
+            "speak",
+            "both"
+          ],
+          "description": "向导第 1 步选的用途：只听对方 / 只发言 / 都要；缺省=没选，权限按发言模式判"
+        },
         "done_steps": {
           "type": "array",
           "items": { "type": "string", "enum": ["models", "vmic", "voice", "guide", "rehearsal", "perms", "ai", "mode"] },

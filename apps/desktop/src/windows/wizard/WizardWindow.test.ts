@@ -2,7 +2,7 @@
 // done 只看四项地基、done-degraded 不写完成标记、关闭/Esc 即暂停、权限被拒与自动复查、Key 三阶段。
 // 外部能力全部注入假服务（WizardServices）。
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import WizardWindow from './WizardWindow.svelte';
 import type { AiTestOutcome, PermEntry, PermKind, PermState, Persisted, WizardServices } from '$lib/wizard/types';
 import { keyFingerprint } from '$lib/wizard/flow';
@@ -2101,5 +2101,34 @@ describe('虚拟麦一键安装与修复（Issue #25）', () => {
     openHandler?.('wizard/permissions');
     await waitFor(() => expect(screen.queryByTestId('wizard-finish')).toBeNull());
     expect(screen.getByTestId('wizard-step-2')).toBeInTheDocument();
+  });
+});
+
+describe('先选任务（听对方 / 我发言 / 都要）', () => {
+  const withTask = (task?: string) => ({
+    loadConfig: vi.fn(async () => ({ lang: { mine: 'zh', peer: 'en', per_sentence: false }, onboarding: task ? { task } : {} })),
+  });
+
+  it('首屏三个任务默认都不选；选中即记下并重读权限快照', async () => {
+    const f = fakeServices({ setTask: vi.fn(async () => {}) });
+    mount(f.s);
+    await loaded();
+    const step1 = screen.getByTestId('wizard-step-1');
+    for (const task of ['listen', 'speak', 'both']) {
+      expect(within(step1).getByTestId(`segmented-${task}`)).toHaveAttribute('aria-checked', 'false');
+    }
+    const before = f.s.getPerms.mock.calls.length;
+    await fireEvent.click(within(step1).getByTestId('segmented-speak'));
+    await waitFor(() => expect(f.s.setTask).toHaveBeenCalledWith('speak'));
+    await waitFor(() => expect(f.s.getPerms.mock.calls.length).toBeGreaterThan(before));
+  });
+
+  it('只听对方：权限步不出现虚拟麦', async () => {
+    const f = fakeServices(withTask('listen'));
+    mount(f.s);
+    await loaded();
+    await fireEvent.click(screen.getByTestId('wizard-next'));
+    await screen.findByTestId('wizard-perms');
+    expect(screen.queryByTestId('wizard-vmic')).toBeNull();
   });
 });

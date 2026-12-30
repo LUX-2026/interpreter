@@ -833,15 +833,16 @@ pub struct PermCheckDto {
 #[specta::specta]
 pub async fn perms_check(state: State<'_, AppState>, kind: String) -> Res<PermCheckDto> {
     let perms = state.services().perms.get().cloned();
-    let speak_required = !matches!(
-        state.services().config.get().speak_mode(),
-        ptt_core::SpeakMode::Off
-    );
-    tauri::async_runtime::spawn_blocking(move || {
+    let cfg = state.services().config.get();
+    let speak_required = cfg.mic_required();
+    let system_required = cfg.system_audio_required();
+    let mut item = tauri::async_runtime::spawn_blocking(move || {
         perm_item_of(perms.as_deref(), &kind, speak_required)
     })
     .await
-    .map_err(|e| AppError::internal(format!("perms_check_join:{e}")))?
+    .map_err(|e| AppError::internal(format!("perms_check_join:{e}")))??;
+    item.required &= item.kind != "system_audio" || system_required;
+    Ok(item)
 }
 
 /// 权限快照的一项：`required` 取自 `required_perms`，`satisfied` 与 `perms_satisfied` 同一条判定。

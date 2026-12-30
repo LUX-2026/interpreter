@@ -684,7 +684,10 @@ export function deriveWizardCompletion(input: {
   const configConfigured = input.config !== null && aiConfigured(input.config);
   const localKind: 'ollama' | 'lmstudio' = input.trLocalProvider === 'lmstudio' ? 'lmstudio' : 'ollama';
   const foundations: Foundations = {
-    systemAudio: permFoundation(input.perms, 'system_audio') && !input.sysAudioRestart,
+    // 后端按向导任务与开关给 `required`；不是必需时系统声音不进缺口。
+    systemAudio:
+      input.perms.some((p) => p.kind === 'system_audio' && !p.required) ||
+      (permFoundation(input.perms, 'system_audio') && !input.sysAudioRestart),
     microphone: !input.micRequired || permFoundation(input.perms, 'microphone'),
     translate:
       input.trChoice === 'local'
@@ -700,7 +703,8 @@ export function deriveWizardCompletion(input: {
     models: input.modelReady,
   };
   const completion = foundationCompletion(foundations);
-  const speakOn = input.config ? getPath(input.config, 'speak.mode') !== 'off' : true;
+  const task = input.config ? getPath(input.config, 'onboarding.task') : undefined;
+  const speakOn = task === 'listen' ? false : task === 'speak' || task === 'both' || !input.config || getPath(input.config, 'speak.mode') !== 'off';
   const view = completionView({
     missing: completion.missing,
     vmicState: input.vmicState,

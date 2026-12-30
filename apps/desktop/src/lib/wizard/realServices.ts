@@ -313,6 +313,9 @@ export function createWizardServices(api: WizardApi = realApi, ai: AiServices = 
     setLanguages: async (patch) => {
       await ai.patchConfig({ lang: patch });
     },
+    setTask: async (task) => {
+      await ai.patchConfig({ onboarding: { task } });
+    },
     // 「去授权」先触发一次系统授权请求（WA-4）；被拒/已拒由界面退化为打开系统设置。
     authorize: async (kind: PermKind): Promise<PermState> => asPermState(unwrap(await api.permsRequest(kind))),
     openSystemSettings: async (kind: PermKind) => {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getPath } from '$lib/settings/logic';
   // 首次引导（票 35）：4 步（欢迎 → 权限 → 语言对 → 翻译服务），完成页不占步骤编号。
   // 状态与外部能力全部经 `WizardServices`；纯判定在 `$lib/wizard/flow`；各步细节在 `steps/*.svelte`。
   import { onDestroy, onMount, tick } from 'svelte';
@@ -22,7 +23,7 @@
   import { trapFocus } from '$lib/wizard/focusTrap';
   import { parseWizardRoute } from '$lib/wizard/route';
   import { notReadyServices } from '$lib/wizard/services';
-  import type { DriverStatus, PermEntry, PermKind, PermState, PackStatus, WizardServices, VmicStatusView } from '$lib/wizard/types';
+  import type { DriverStatus, PermEntry, PermKind, PermState, PackStatus, WizardServices, VmicStatusView, WizardTask } from '$lib/wizard/types';
   import { driverInstallErrorInfo, INITIAL_VMIC_OP, isVmicOpBusy, type VmicOpState } from '$lib/wizard/vmicInstall';
   import type { VmicState } from '$lib/vmic/logic';
   import WelcomeStep from './steps/WelcomeStep.svelte';
@@ -60,6 +61,18 @@
   let devPreview = false;
   let translateStepRef = $state<{ cancelPendingKey: () => void; commit: () => Promise<boolean> } | undefined>(undefined);
   let languageStepRef = $state<{ commit: () => Promise<boolean> } | undefined>(undefined);
+
+  const task = $derived.by(() => {
+    const v = config ? getPath(config, 'onboarding.task') : undefined;
+    return v === 'listen' || v === 'speak' || v === 'both' ? v : undefined;
+  });
+  async function chooseTask(next: WizardTask): Promise<void> {
+    await tryNotice(async () => {
+      await services.setTask?.(next);
+      await refreshConfig(false);
+      await refreshPerms();
+    });
+  }
 
   const vmicState = $derived(vmicStatus ? (vmicStatus.state as VmicState) : null);
   const modelSummary = $derived(deriveModelSummary(mctl, packStatus, modelLater, t('wizard.model.failed_item_fallback')));
@@ -561,9 +574,9 @@
           {#if onCompletion}
             <DoneStep {services} {mctl} {view} {vmicOp} {vmicInstallerOpened} onNotice={(m) => (notice = m)} onAuthorize={authorize} onProbeLocal={probeLocalNow} onModelsRun={modelsRun} onInstallVmic={installVmic} onRepairVmic={repairVmic} onFallbackInstallVmic={fallbackInstallVmic} onLoopbackVmic={loopbackVmic} onRefreshVmic={recheckVmic} onRefreshPerms={refreshPerms} onRestartApp={restartApp} />
           {:else if step === 1}
-            <WelcomeStep />
+            <WelcomeStep {task} onTask={(v) => void chooseTask(v)} />
           {:else if step === 2}
-            <AuthorizeStep {services} {modelsSupply} {mctl} {perms} {permsLoading} {sysAudioRestart} bind:vmicStatus {vmicInstallerOpened} {vmicOp} modelBlockKind={modelSummary.modelBlockKind} modelFailures={modelSummary.modelFailures} modelPausedBytes={modelSummary.modelPausedBytes} plan={packStatus?.plan ?? 'recommended'} onModelLater={(v) => (modelLater = v)} bind:laterSteps onNotice={(m) => (notice = m)} onRefreshPerms={refreshPerms} onRefreshVmic={recheckVmic} onRefreshPack={refreshPack} onAuthorize={authorize} onInstallVmic={installVmic} onRepairVmic={repairVmic} onFallbackInstallVmic={fallbackInstallVmic} onLoopbackVmic={loopbackVmic} onRestartApp={restartApp} onSaveProgress={() => save(false)} onModelsRun={modelsRun} />
+            <AuthorizeStep {services} {modelsSupply} {mctl} {perms} {permsLoading} {sysAudioRestart} bind:vmicStatus vmicHidden={task === 'listen'} {vmicInstallerOpened} {vmicOp} modelBlockKind={modelSummary.modelBlockKind} modelFailures={modelSummary.modelFailures} modelPausedBytes={modelSummary.modelPausedBytes} plan={packStatus?.plan ?? 'recommended'} onModelLater={(v) => (modelLater = v)} bind:laterSteps onNotice={(m) => (notice = m)} onRefreshPerms={refreshPerms} onRefreshVmic={recheckVmic} onRefreshPack={refreshPack} onAuthorize={authorize} onInstallVmic={installVmic} onRepairVmic={repairVmic} onFallbackInstallVmic={fallbackInstallVmic} onLoopbackVmic={loopbackVmic} onRestartApp={restartApp} onSaveProgress={() => save(false)} onModelsRun={modelsRun} />
           {:else if step === 4}
             <TranslateStep bind:this={translateStepRef} {services} {config} bind:tr bind:rt {realtimeView} onNotice={(m) => (notice = m)} onRefreshConfig={refreshConfig} onProbeLocal={probeLocalNow} onLoadSystemMt={loadSystemMt} onLoadRealtime={loadRealtime} onVerifySaved={verifySaved} />
           {:else}

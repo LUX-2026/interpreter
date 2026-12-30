@@ -111,6 +111,8 @@ export interface WizardServices {
   getPerms(): Promise<PermEntry[]>;
   /** 第 4 步：写语言对（canonical：自动识别=`lang.per_sentence=true`，`lang.peer` 永远是真语言码；只提交改动的一侧）。可选。 */
   setLanguages?(patch: { mine?: string; peer?: string; per_sentence?: boolean }): Promise<void>;
+  /** 第 1 步选的用途（`onboarding.task`）；决定欠哪些权限。 */
+  setTask?(task: WizardTask): Promise<void>;
   /** 「去授权」：触发一次系统授权请求（WA-4），返回请求后的状态；被拒 / 请求后仍无法判定由调用方退化为 `openSystemSettings`。 */
   authorize(kind: PermKind): Promise<PermState>;
   openSystemSettings(kind: PermKind): Promise<void>;
@@ -191,3 +193,5 @@ export interface WizardServices {
   onOpen?(cb: (route: string) => void): () => void;
   closeWindow(): Promise<void>;
 }
+
+export type WizardTask = 'listen' | 'speak' | 'both';
