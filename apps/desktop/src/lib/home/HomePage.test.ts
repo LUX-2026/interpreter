@@ -304,6 +304,13 @@ describe('只发言的会议也能结束', () => {
     s.detach();
   });
 
+  it('记录还在进行、运行与分享都关着：仍给「结束本场」', async () => {
+    const config = { ...structuredClone(BASE_CONFIG), run: { enabled: false } };
+    const s = await setup({ tray: tray({ record_on: true }), config });
+    expect(screen.getByTestId('meeting-end')).toBeInTheDocument();
+    s.detach();
+  });
+
   it('发言关着且什么都没开时不给「结束本场」', async () => {
     const s = await setup({ config: structuredClone(BASE_CONFIG) });
     expect(screen.queryByTestId('meeting-end')).toBeNull();

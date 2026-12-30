@@ -73,8 +73,10 @@
     applyRun({ run: { enabled: true }, listen: { enabled: true }, subtitle: { enabled: true } });
   const stopAll = () => applyRun({ run: { enabled: false } });
 
+  // 记录与分享各自有自己的开关，不随运行总闸停；只有收听链路跟着它。
   const meetingActive = $derived(
-    (runOn && (live?.listen.active === true || tray?.record_on === true)) ||
+    tray?.record_on === true ||
+      (runOn && live?.listen.active === true) ||
       cfgBool(config, 'lan_captions.enabled', false),
   );
 
