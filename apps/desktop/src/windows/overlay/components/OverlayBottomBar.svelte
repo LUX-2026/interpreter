@@ -247,7 +247,7 @@
   </div>
 {/each}
 
-{#if !(tight && speakMode === 'off')}
+{#if !(tight && speakMode === 'off') && !(compactBottom && confirmForced !== null)}
 <div class="bottom-bar" class:compact={compactBottom} data-compact={compactBottom ? 'true' : undefined} data-testid="bottom-bar" role="toolbar">
   <SpeakModeControls
     {speakMode}

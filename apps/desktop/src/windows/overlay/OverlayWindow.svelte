@@ -571,7 +571,7 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
 <div
   data-testid="overlay-shell" role="presentation" bind:this={shellEl}
   class="shell relative flex h-full flex-col gap-2 rounded-xl px-4 py-3"
-  class:collapsed class:bar={barMode} class:compact={compactBottom}
+  class:collapsed class:bar={barMode} class:compact={compactBottom} class:tight={height > 0 && height < 120}
   style="{look.panelStyle} {look.textStyle} {look.safeStyle} --sub-fs: {effFontSize}px; --sub-fs-raw: {effFontSizeRaw}px;"
   onmouseenter={() => { revealTopbar(); refreshSettings(); }}
   onpointermove={revealTopbar} onfocusin={revealTopbar}
@@ -694,6 +694,8 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
 <style>
   .shell { color: var(--hud-ink); overflow: hidden; }
   .shell.compact { padding-top: 6px; padding-bottom: 6px; gap: 4px; }
+  /* 最小高度：待确认条要整个在视口里。 */
+  .shell.tight { padding-top: 2px; padding-bottom: 2px; gap: 2px; }
   .shell.collapsed, .shell.bar { padding-top: 4px; padding-bottom: 4px; }
   .collapsed-speak { display: flex; flex-direction: column; gap: 4px; }
   .collapsed-blocker {

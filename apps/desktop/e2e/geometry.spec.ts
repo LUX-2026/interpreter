@@ -326,4 +326,28 @@ if (enabled) {
       }
     }
   });
+
+  // 字幕窗最小高度：待确认发言与「正在分享」同时在场时，确认按钮和分享标记都得在视口里点得到、看得见。
+  test('@geometry overlay confirm+sharing at 80px and 160px', async ({ page }) => {
+    for (const height of [80, 160]) {
+      await page.setViewportSize({ width: 360, height });
+      await page.goto('/src/windows/overlay/index.html?mock=1&st=listening&lan=on&confirm=1');
+      await page.waitForTimeout(2200);
+      for (const id of ['topbar-sharing', 'confirm-send', 'confirm-discard']) {
+        const box = await page.getByTestId(id).boundingBox();
+        expect(box, `${id} @ ${height}px`).not.toBeNull();
+        expect(box!.y, `${id} top @ ${height}px`).toBeGreaterThanOrEqual(0);
+        expect(box!.y + box!.height, `${id} bottom @ ${height}px`).toBeLessThanOrEqual(height);
+        expect(box!.x + box!.width, `${id} right @ ${height}px`).toBeLessThanOrEqual(360);
+      }
+      // 160px 还要留得出字幕正文。
+      if (height === 160) {
+        const row = await page.getByTestId('subtitle-row').last().boundingBox();
+        expect(row, 'caption row').not.toBeNull();
+        expect(row!.y + row!.height).toBeGreaterThan(0);
+        const list = await page.getByTestId('subtitles').boundingBox();
+        expect(list!.height, 'caption viewport height').toBeGreaterThanOrEqual(18);
+      }
+    }
+  });
 }

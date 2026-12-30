@@ -621,6 +621,32 @@ describe('票 07 宽度决定每行字数（验收 P1-4）', () => {
     }
   });
 
+  it('矮窗里有待确认发言时，发言方式条让位给确认与字幕', async () => {
+    let cb: ResizeObserverCallback = () => {};
+    class RO {
+      constructor(c: ResizeObserverCallback) {
+        cb = c;
+      }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', RO);
+    try {
+      const store = mk();
+      const r = render(OverlayWindow, { store });
+      await tick();
+      cb([{ borderBoxSize: [{ inlineSize: 360, blockSize: 160 }] } as unknown as ResizeObserverEntry], {} as ResizeObserver);
+      await tick();
+      expect(screen.getByTestId('bottom-bar')).toBeInTheDocument();
+      store.confirm = { id: '1', forced: true } as unknown as typeof store.confirm;
+      await tick();
+      expect(screen.queryByTestId('bottom-bar')).toBeNull();
+      r.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('窗高 <200px 时底栏切为 compact 图标态，>=200px 恢复文字标签', async () => {
     let cb: ResizeObserverCallback = () => {};
     class RO {

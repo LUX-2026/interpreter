@@ -18,7 +18,7 @@
 <div role="status" aria-live="polite" aria-atomic="true" data-testid={skipPanic && outputPauseView(controller.state.tray)?.kind === 'panic' ? undefined : 'output-pause-live'} class="contents">
   {#if view}
     <div class="row" class:centered class:panic={view.kind === 'panic'} data-testid="output-pause" data-kind={view.kind}>
-      <span class="text">{t(view.textKey)}{hint ? ` ${hint}` : ''}</span>
+      <span class="text" title={t(view.textKey)}>{t(view.textKey)}{hint ? ` ${hint}` : ''}</span>
       <button type="button" class="hud-btn" data-testid="output-pause-action" onclick={() => void controller.run(view.actionId)}>{t(view.actionLabelKey)}</button>
     </div>
   {/if}
@@ -57,5 +57,21 @@
   .text {
     min-width: 0;
     flex: 1 1 auto;
+  }
+  /* 字幕窗最小高度：提示压成一行（全文在读屏与悬停里），按钮留在视口内。 */
+  :global(.shell.tight) .row:not(.centered) {
+    flex-wrap: nowrap;
+    box-sizing: border-box;
+    max-width: 100%;
+    min-width: 0;
+    padding-block: 2px;
+  }
+  :global(.shell.tight) .row:not(.centered) button {
+    flex: none;
+  }
+  :global(.shell.tight) .row:not(.centered) .text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 </style>
