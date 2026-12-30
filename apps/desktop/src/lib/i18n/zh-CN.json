@@ -1532,6 +1532,8 @@
   "quick.toast.listen_paused": "已暂停旁听",
   "quick.toast.listen_resumed": "已继续旁听",
   "quick.toast.record_started": "已开始记录",
+  "quick.toast.record_save_failed": "本场记录还没存好，再点一次停止记录重试",
+  "quick.toast.record_save_failed_disk": "磁盘空间不足，本场记录还没存好；腾出空间后再点一次停止记录",
   "quick.toast.record_empty": "这次没有可保存的句子",
   "quick.toast.stop_resumed": "已从全停恢复",
   "quick.toast.cleanup_listen_paused": "清理期间已暂停字幕收听，现已恢复。",

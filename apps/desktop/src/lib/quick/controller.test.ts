@@ -1,3 +1,4 @@
+import { ToastStore } from './toast.svelte';
 import zh from '$lib/i18n/zh-CN.json';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IpcError } from '$lib/ipc';
@@ -209,5 +210,18 @@ describe('QuickController', () => {
     const c = new QuickController(f.api, f.events);
     await c.run('x');
     expect(c.toasts.current).toBeNull();
+  });
+});
+
+describe('停记录回执直达那一场', () => {
+  it('quick_run 与 quick://toast 带 open_record 时给「查看这一场」，打开该 session', async () => {
+    const open = vi.fn();
+    const store = new ToastStore({ open, undo: async () => ({ ok: true, restored: [], conflicts: [] }), unmute: async () => {}, speakOffReopen: () => {} });
+    const toast = { text: '本场已保存', action: 'open_record', record_id: 42 };
+    for (const item of [store.fromQuickToast(toast), store.fromResult({ ok: true, toast })]) {
+      expect(item?.actions.map((a) => a.label)).toEqual(['查看这一场']);
+      await item!.actions[0]!.run();
+      expect(open).toHaveBeenLastCalledWith('hist?session=42');
+    }
   });
 });

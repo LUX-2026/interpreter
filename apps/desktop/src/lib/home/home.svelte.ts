@@ -559,7 +559,7 @@ export class HomeStore {
         const rc = recordReceipt(r);
         if (rc.saved) {
           this.controller.toasts.push(rc.text, {
-            extra: [{ label: t('home.rec.view'), run: () => this.controller.navigate('hist') }],
+            extra: [{ label: t('home.rec.view'), run: () => this.controller.navigate(r.record_id === null ? 'hist' : `hist?session=${r.record_id}`) }],
           });
         } else {
           this.controller.toasts.push(rc.text);

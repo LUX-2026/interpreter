@@ -147,6 +147,7 @@ fn notify(app: &tauri::AppHandle) {
         text: crate::tray::text("quick.toast.meeting_detected"),
         undo: None,
         action: None,
+        record_id: None,
     };
     let _ = tauri::Emitter::emit(app, crate::quick::QUICK_TOAST_EVENT, toast);
 }

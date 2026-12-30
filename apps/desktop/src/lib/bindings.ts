@@ -2634,6 +2634,8 @@ export type QuickToast = {
 	undo?: QuickReceipt | null,
 	/**  可选的动作按钮（前端据此多出一个按钮）：`speak_unmute` = [恢复]（发言静音挡住按键时，波 4b-E）。 */
 	action?: string | null,
+	/**  `open_record` 时指向刚存好的那一场。 */
+	record_id?: number | null,
 };
 
 /**  `quick_undo` 的返回。 */

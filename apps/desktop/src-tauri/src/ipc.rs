@@ -482,6 +482,17 @@ struct Inner {
     quit_save: Option<(u64, bool)>,
     /// 收尾写库失败、仍待重试结束的会话 id（D8）：`record_set{on:false}` / `quit_save` 重试时对同一场再收尾。
     pending_end: Option<u64>,
+    /// 正在写库收尾的会话 id：收尾结束前不许开新场。
+    finalizing: Option<u64>,
+}
+
+/// 记录没存好时给用户的那一行（磁盘满单独说原因）。
+pub(crate) fn save_failed_key(e: &AppError) -> &'static str {
+    if e.code == ErrorCode::DiskFull {
+        "quick.toast.record_save_failed_disk"
+    } else {
+        "quick.toast.record_save_failed"
+    }
 }
 
 /// 人不在场 / 设备中断的原因（GE-2；休眠与锁屏共用同一处理与同一文案）。
@@ -579,7 +590,7 @@ type SessionEndOutcome = (
 );
 
 /// 收尾写库重试成功后的结果：`(事件, 回执)`。
-type EndRetryOutcome = (Applied, (u32, u32));
+type EndRetryOutcome = (Applied, u64, (u32, u32));
 
 /// 应用状态：seq/gen/快照 + 会话状态机 + 全部服务（配置、会话库、链路句柄…）。
 ///
@@ -788,6 +799,7 @@ impl AppState {
                 subtitle_seen: false,
                 quit_save: None,
                 pending_end: None,
+                finalizing: None,
             })),
             svc: std::sync::Arc::new(svc),
             queue: std::sync::Arc::new(SerialQueue::new()),
@@ -1258,6 +1270,11 @@ impl AppState {
         if self.lock().session.session_id().is_some() {
             return Err(AppError::internal("session_already_active"));
         }
+        // 上一场没存好就先存它；存不下（或还在写）就不开新场，免得两场的回执串到一起。
+        if self.lock().finalizing.is_some() {
+            return Err(AppError::with_detail(ErrorCode::Db, "session_finalizing"));
+        }
+        let settled = self.retry_pending_end()?.map(|(a, _, _)| a);
         // D57：`scene_on_start` 在应用启动（`listen_boot`）时套用；已常开则记录开始不再套用（旧路径未 boot 时保持原行为）。
         let (note, pre) = if self.lock().session.live() {
             (crate::quick_run::OnStart::None, self.dispatch_none())
@@ -1283,7 +1300,8 @@ impl AppState {
         };
         let (id, mut applied, turn) = {
             let mut g = self.lock();
-            if g.session.session_id().is_some() {
+            if g.session.session_id().is_some() || g.finalizing.is_some() || g.pending_end.is_some()
+            {
                 let _ = self
                     .svc
                     .store
@@ -1332,6 +1350,14 @@ impl AppState {
         self.refresh_activity();
         // 新会话行/保留策略清理都可能改变「上一场已保存会话」，托盘缓存立即失效。
         self.invalidate_tray_cache();
+        // 先收尾的旧场事件排最前。
+        let pre = match settled {
+            Some(mut done) => {
+                done.events.extend(pre.events);
+                done
+            }
+            None => pre,
+        };
         // 开会前套用场景产生的事件（配置变化、`scene_changed` 含回执）排在会话事件之前。
         if !pre.events.is_empty() {
             let mut events = pre.events;
@@ -1393,6 +1419,7 @@ impl AppState {
             let events = self.publish(&mut g, &d);
             let extra = ended.map_or(PipelineExtra::None, PipelineExtra::Ended);
             let turn = self.schedule_pipeline(&d, extra);
+            g.finalizing = ended;
             (self.applied(&g, events), turn, ended)
         };
         let end_err = self.finish_pipeline(turn);
@@ -1412,13 +1439,11 @@ impl AppState {
             }
         }
         // D8：收尾写库失败 → 记住这场，供 `record_set{on:false}` / `quit_save` 用同一会话重试。
-        {
+        // 本次没有结束任何场时保留原有的待重试 id。
+        if let Some(id) = ended {
             let mut g = self.lock();
-            match (end_err.is_some(), ended) {
-                (true, Some(id)) => g.pending_end = Some(id),
-                (false, _) => g.pending_end = None,
-                _ => {}
-            }
+            g.pending_end = end_err.is_some().then_some(id);
+            g.finalizing = None;
         }
         // 会话结束：把 `quick_mru` 写盘（防抖写入的收尾，避免丢最近一次使用）。
         self.svc.quick.flush();
@@ -1511,7 +1536,7 @@ impl AppState {
                 }
             }
         }
-        Ok(Some((applied, receipt)))
+        Ok(Some((applied, sid, receipt)))
     }
 
     /// `record_changed` 事件（global 链，gen 恒 0）。
@@ -1589,36 +1614,49 @@ impl AppState {
                 a,
             ))
         } else {
-            // GE-2：用户显式停记录，自动停留下的痕迹与待补回执一并清掉。
-            self.lock().record_stop_trace = None;
-            self.lock().pending_resume = None;
-            // 本场 id 先记下：回执据此直达这一场。
-            let ended_id = self.open_record_id();
-            // D8：上次收尾写库失败 → 先对同一场重试，成功后返回真实回执。
-            if let Some((a, (c, s))) = self.retry_pending_end()? {
-                return Ok((
-                    RecordSetResultDto {
-                        record_id: ended_id,
-                        count: Some(c),
-                        duration_s: Some(s),
-                    },
-                    a,
-                ));
-            }
-            let (a, r, end_err, _) = self.session_end_outcome();
-            // D8：写库收尾失败 → 透传错误，不返回假回执、不把记录标成已结束。
-            if let Some(e) = end_err {
-                return Err(crate::quit::map_store_error(&e));
-            }
-            Ok((
-                RecordSetResultDto {
-                    record_id: ended_id,
-                    count: r.map(|x| x.0),
-                    duration_s: r.map(|x| x.1),
-                },
-                a,
-            ))
+            let (applied, result) = self.finish_record();
+            result.map(|r| (r, applied))
         }
+    }
+
+    /// 停记录的唯一收尾入口。无论成败都返回要广播的事件（会话状态机已经停了）；
+    /// 成功时回执指向刚存好的那一场，失败时给出真实错误并留待对同一场重试。
+    pub(crate) fn finish_record(&self) -> (Applied, Result<RecordSetResultDto, AppError>) {
+        // GE-2：用户显式停记录，自动停留下的痕迹与待补回执一并清掉。
+        self.lock().record_stop_trace = None;
+        self.lock().pending_resume = None;
+        if self.lock().finalizing.is_some() {
+            return (
+                self.dispatch_none(),
+                Err(AppError::with_detail(ErrorCode::Db, "session_finalizing")),
+            );
+        }
+        // D8：上次收尾写库失败 → 先对同一场重试，成功后返回真实回执。
+        match self.retry_pending_end() {
+            Ok(Some((a, id, (count, duration_s)))) => {
+                return (
+                    a,
+                    Ok(RecordSetResultDto {
+                        record_id: Some(id),
+                        count: Some(count),
+                        duration_s: Some(duration_s),
+                    }),
+                );
+            }
+            Ok(None) => {}
+            Err(e) => return (self.dispatch_none(), Err(e)),
+        }
+        let (applied, receipt, end_err, ended) = self.session_end_outcome();
+        // D8：写库收尾失败 → 透传错误，不返回假回执、不把记录标成已结束。
+        let result = match end_err {
+            Some(e) => Err(crate::quit::map_store_error(&e)),
+            None => Ok(RecordSetResultDto {
+                record_id: ended,
+                count: receipt.map(|x| x.0),
+                duration_s: receipt.map(|x| x.1),
+            }),
+        };
+        (applied, result)
     }
 
     /// 15 分钟无识别自动停（WB-14，票 28）：由心跳定时器每 5 秒调用。
@@ -1644,6 +1682,7 @@ impl AppState {
                 text: crate::tray::text("quick.toast.record_no_sound_stopped"),
                 undo: None,
                 action: None,
+                record_id: None,
             }));
         self.lock().last_asr_ms = Some(now);
         self.refresh_activity();
@@ -1701,6 +1740,7 @@ impl AppState {
                         text: crate::tray::text("quick.toast.record_resume_checked"),
                         undo: None,
                         action: None,
+                        record_id: None,
                     }))
             }
             ReceiptLane::SystemNotification => applied.events.push(Outbound::PresenceNotice {
@@ -1731,8 +1771,11 @@ impl AppState {
                 .unwrap_or_else(PoisonError::into_inner)
                 .set_end_reason(i64::try_from(id).unwrap_or(0), ptt_store::EndReason::Sleep);
         }
-        let mut applied = self.session_end_receipt().0;
-        let text = crate::tray::text(reason.receipt_key());
+        let (mut applied, result) = self.finish_record();
+        let text = match &result {
+            Ok(_) => crate::tray::text(reason.receipt_key()),
+            Err(e) => crate::tray::text(save_failed_key(e)),
+        };
         match lane {
             ReceiptLane::Subtitle => {
                 applied
@@ -1741,6 +1784,7 @@ impl AppState {
                         text: text.clone(),
                         undo: None,
                         action: None,
+                        record_id: None,
                     }));
             }
             ReceiptLane::SystemNotification => applied.events.push(Outbound::PresenceNotice {
@@ -1813,7 +1857,7 @@ impl AppState {
             );
         }
         match self.retry_pending_end() {
-            Ok(Some((applied, _))) => {
+            Ok(Some((applied, _, _))) => {
                 self.lock().quit_save = Some((op_id, true));
                 return (
                     QuitSaveResultDto {
@@ -2059,7 +2103,18 @@ impl AppState {
             let had_record = prev.record;
             self.lock().stop_prev = Some(prev);
             if had_record {
-                stop_events = self.session_end_receipt().0;
+                let (applied, result) = self.finish_record();
+                stop_events = applied;
+                if let Err(e) = result {
+                    stop_events
+                        .events
+                        .push(Outbound::QuickToast(crate::quick::QuickToast {
+                            text: crate::tray::text(save_failed_key(&e)),
+                            undo: None,
+                            action: None,
+                            record_id: None,
+                        }));
+                }
             }
         }
         let cfg = self.svc.config.get();
@@ -2683,8 +2738,9 @@ pub fn session_start(app: AppHandle, state: State<'_, AppState>) -> Res<u64> {
 #[tauri::command]
 #[specta::specta]
 pub fn session_end(app: AppHandle, state: State<'_, AppState>) -> Res<()> {
-    let applied = state.session_end();
+    let (applied, result) = state.finish_record();
     emit_applied(&app, &applied);
+    result?;
     Ok(())
 }
 
@@ -2697,9 +2753,15 @@ pub fn record_set(
     state: State<'_, AppState>,
     on: bool,
 ) -> Res<ipc_events::RecordSetResultDto> {
-    let (r, applied) = state.record_set(on)?;
+    if on {
+        let (r, applied) = state.record_set(true)?;
+        emit_applied(&app, &applied);
+        return Ok(r);
+    }
+    // 存失败时状态机也已经停了：事件照样广播，再把错误交给调用方。
+    let (applied, result) = state.finish_record();
     emit_applied(&app, &applied);
-    Ok(r)
+    Ok(result?)
 }
 
 /// 全停恢复（G08）：解除输出锁定并一次还原全停前的发言方式/记录/字幕（`prev{mode,record,listen_visible}`）。
@@ -4462,6 +4524,81 @@ mod tests {
             None,
         );
         (AppState::with_services(svc), fault)
+    }
+
+    /// 上一场还没存好时不能开新场：否则重试会把新场的 id 配上旧场的数字，并把新场留在记录中。
+    #[test]
+    fn a_new_record_cannot_start_while_the_previous_one_is_unsaved() {
+        let (s, fault) = state_with_fault_store();
+        let (a, _) = s.session_start().unwrap();
+        *fault.lock().unwrap() = Some(ptt_store::StoreError::DiskFull);
+        s.record_set(false).expect_err("磁盘满");
+        assert_eq!(
+            s.record_set(true).expect_err("上一场没存好").code,
+            ErrorCode::DiskFull
+        );
+        assert!(!s.record_state().on, "新场没有开起来");
+        assert_eq!(s.open_record_id(), Some(a));
+        *fault.lock().unwrap() = None;
+        let (b, _) = s.record_set(true).expect("故障消除后先存旧场再开新场");
+        let b = b.record_id.unwrap();
+        assert_ne!(a, b);
+        assert!(s.lock().pending_end.is_none());
+        let (r, _) = s.record_set(false).unwrap();
+        assert_eq!(r.record_id, Some(b), "回执指向刚停下的这一场");
+    }
+
+    /// 没有记录在进行时的 `session_end`（退出等路径）不能把待重试的场丢掉。
+    #[test]
+    fn ending_with_nothing_open_keeps_the_unsaved_record_pending() {
+        let (s, fault) = state_with_fault_store();
+        let (a, _) = s.session_start().unwrap();
+        *fault.lock().unwrap() = Some(ptt_store::StoreError::DiskFull);
+        s.record_set(false).expect_err("磁盘满");
+        s.session_end();
+        assert_eq!(s.open_record_id(), Some(a));
+    }
+
+    /// 菜单 / 快捷键 / 字幕窗停记录（`quick_run`）：写库失败要说失败，重试成功后链接指向同一场。
+    #[test]
+    fn quick_record_stop_reports_failure_and_links_the_saved_session() {
+        for action in ["cmd.record.toggle", "cmd.session.end"] {
+            let (s, fault) = state_with_fault_store();
+            let (a, _) = s.session_start().unwrap();
+            *fault.lock().unwrap() = Some(ptt_store::StoreError::DiskFull);
+            let failed = s.quick_run(action, None).result;
+            assert!(!failed.ok, "{action}: 失败不能算成功");
+            let text = failed.toast.unwrap().text;
+            assert!(!text.starts_with("本场已保存"), "{action}: {text}");
+            assert!(text.contains("磁盘"), "{action}: {text}");
+            *fault.lock().unwrap() = None;
+            let done = s.quick_run(action, None).result;
+            assert!(done.ok, "{action}");
+            let toast = done.toast.unwrap();
+            assert_eq!(toast.action.as_deref(), Some("open_record"), "{action}");
+            assert_eq!(toast.record_id, Some(a), "{action}");
+            assert_eq!(s.open_record_id(), None, "{action}: 没有开出新场");
+        }
+    }
+
+    /// 休眠 / 锁屏自动停记录时写库失败，提示说没存好，而不是“记录已停止”。
+    #[test]
+    fn presence_stop_says_when_the_record_was_not_saved() {
+        let (s, fault) = state_with_fault_store();
+        s.session_start().unwrap();
+        *fault.lock().unwrap() = Some(ptt_store::StoreError::DiskFull);
+        let applied = s
+            .presence_sleep(1, ReceiptLane::Subtitle)
+            .expect("有记录在进行");
+        let text = applied
+            .events
+            .iter()
+            .find_map(|o| match o {
+                Outbound::QuickToast(t) => Some(t.text.clone()),
+                _ => None,
+            })
+            .unwrap();
+        assert!(text.contains("磁盘"), "{text}");
     }
 
     /// D8：关记录时 `session_end` 写库失败必须透传错误（不再 `.unwrap_or_default()` 吞掉），
