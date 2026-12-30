@@ -1,6 +1,7 @@
 //! 向导试说的“耳朵”：用第二路麦克风实例录一小段、本机识别成文字，仅此而已。
 //! 不落库、不写配置、不向会议或任何输出送声音。
 
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -21,14 +22,26 @@ pub enum TrialEarError {
     NoSpeech,
     /// 识别模型用不了。
     Asr,
+    /// 上一次试说还没结束。
+    Busy,
+    /// 用户离开了试说（换步、关窗）。
+    Cancelled,
+    /// 麦克风没能关掉。
+    Release,
 }
 
 pub trait TrialEar: Send + Sync {
-    /// 阻塞约一个录音窗口。
-    fn hear(&self, device: Option<DeviceId>) -> Result<String, TrialEarError>;
+    /// 阻塞约一个录音窗口。`ticket` 是发起时刻的毫秒时间戳，供 [`Self::cancel`] 认。
+    fn hear(&self, device: Option<DeviceId>, ticket: u64) -> Result<String, TrialEarError>;
+
+    /// 作废发起时刻不晚于 `up_to` 的试说：没开麦的不再开，开着的马上关。
+    fn cancel(&self, up_to: u64);
 }
 
+/// 试说独占一个麦克风实例，同一时刻只有一次在录。
 pub struct MicTrialEar {
+    cancelled_up_to: AtomicU64,
+    busy: AtomicBool,
     mic: Arc<dyn MicCapture>,
     asr: Arc<Mutex<dyn ptt_asr::AsrEngine + Send>>,
     window: Duration,
@@ -40,12 +53,43 @@ impl MicTrialEar {
         asr: Arc<Mutex<dyn ptt_asr::AsrEngine + Send>>,
         window: Duration,
     ) -> Self {
-        Self { mic, asr, window }
+        Self {
+            cancelled_up_to: AtomicU64::new(0),
+            busy: AtomicBool::new(false),
+            mic,
+            asr,
+            window,
+        }
+    }
+
+    fn check(&self, ticket: u64) -> Result<(), TrialEarError> {
+        if ticket <= self.cancelled_up_to.load(Ordering::SeqCst) {
+            Err(TrialEarError::Cancelled)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+struct Claim<'a>(&'a AtomicBool);
+
+impl Drop for Claim<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
     }
 }
 
 impl TrialEar for MicTrialEar {
-    fn hear(&self, device: Option<DeviceId>) -> Result<String, TrialEarError> {
+    fn cancel(&self, up_to: u64) {
+        self.cancelled_up_to.fetch_max(up_to, Ordering::SeqCst);
+    }
+
+    fn hear(&self, device: Option<DeviceId>, ticket: u64) -> Result<String, TrialEarError> {
+        self.check(ticket)?;
+        if self.busy.swap(true, Ordering::SeqCst) {
+            return Err(TrialEarError::Busy);
+        }
+        let _claim = Claim(&self.busy);
         let mut frames = self.mic.frames();
         let handle = self
             .mic
@@ -54,7 +98,7 @@ impl TrialEar for MicTrialEar {
         let mut samples = Vec::new();
         let mut rate = 16_000;
         let until = Instant::now() + self.window;
-        while Instant::now() < until {
+        while Instant::now() < until && self.check(ticket).is_ok() {
             match frames.try_recv() {
                 Ok(f) => {
                     rate = f.sample_rate;
@@ -67,7 +111,8 @@ impl TrialEar for MicTrialEar {
             }
         }
         // 先关麦再识别：识别期间不继续收音。
-        let _ = self.mic.stop(handle);
+        self.mic.stop(handle).map_err(|_| TrialEarError::Release)?;
+        self.check(ticket)?;
         if samples.iter().all(|s| s.abs() < SILENCE_PEAK) {
             return Err(TrialEarError::NoSpeech);
         }
@@ -77,6 +122,7 @@ impl TrialEar for MicTrialEar {
             .unwrap_or_else(PoisonError::into_inner)
             .transcribe(&samples, rate)
             .map_err(|_| TrialEarError::Asr)?;
+        self.check(ticket)?;
         let text = text.trim().to_string();
         // 静音与杂音常被识别成单个标点：没有任何字母或汉字就是没听到。
         if !text.chars().any(char::is_alphanumeric) {
@@ -121,7 +167,7 @@ mod tests {
                 }
             })
         };
-        let out = ear.hear(None);
+        let out = ear.hear(None, 1);
         feeder.join().unwrap();
         (out, mic.start_count(), mic.stop_count())
     }
@@ -160,7 +206,7 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(5));
             }
         });
-        assert_eq!(ear.hear(None), Err(TrialEarError::NoSpeech));
+        assert_eq!(ear.hear(None, 1), Err(TrialEarError::NoSpeech));
         feeder.join().unwrap();
     }
 
@@ -169,5 +215,69 @@ mod tests {
         let (out, _, stops) = run(0.0);
         assert_eq!(out, Err(TrialEarError::NoSpeech));
         assert_eq!(stops, 1);
+    }
+
+    fn ear(window_ms: u64) -> (Arc<MicTrialEar>, Arc<ptt_platform::mock::MockMic>) {
+        let (_, h) = ptt_platform::mock::build();
+        let mic = Arc::clone(&h.room_mic);
+        let ear = Arc::new(MicTrialEar::new(
+            mic.clone(),
+            Arc::new(Mutex::new(Echo)),
+            Duration::from_millis(window_ms),
+        ));
+        (ear, mic)
+    }
+
+    fn open(mic: &ptt_platform::mock::MockMic) {
+        while !mic.is_active() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// 录音途中取消（关向导、换步）：马上关麦，不识别、不返回文字。
+    #[test]
+    fn cancel_during_the_window_closes_the_mic_at_once() {
+        let (ear, mic) = ear(60_000);
+        let listening = {
+            let ear = Arc::clone(&ear);
+            std::thread::spawn(move || ear.hear(None, 10))
+        };
+        open(&mic);
+        ear.cancel(10);
+        assert_eq!(listening.join().unwrap(), Err(TrialEarError::Cancelled));
+        assert_eq!(mic.stop_count(), 1);
+        assert!(!mic.is_active());
+    }
+
+    /// 取消比录音线程先到：根本不开麦；之后新发起的不受影响。
+    #[test]
+    fn a_cancel_that_arrives_first_keeps_the_mic_closed() {
+        let (ear, mic) = ear(20);
+        ear.cancel(10);
+        assert_eq!(ear.hear(None, 9), Err(TrialEarError::Cancelled));
+        assert_eq!(mic.start_count(), 0);
+        assert_eq!(ear.hear(None, 11), Err(TrialEarError::NoSpeech));
+        assert_eq!(mic.start_count(), 1);
+    }
+
+    #[test]
+    fn a_second_trial_is_refused_while_the_first_still_holds_the_mic() {
+        let (ear, mic) = ear(60_000);
+        let listening = {
+            let ear = Arc::clone(&ear);
+            std::thread::spawn(move || ear.hear(None, 1))
+        };
+        open(&mic);
+        assert_eq!(ear.hear(None, 2), Err(TrialEarError::Busy));
+        ear.cancel(2);
+        assert_eq!(listening.join().unwrap(), Err(TrialEarError::Cancelled));
+        assert_eq!(ear.hear(None, 2), Err(TrialEarError::Cancelled));
+    }
+
+    #[test]
+    fn a_mic_that_cannot_be_closed_is_reported() {
+        let (ear, mic) = ear(20);
+        mic.fail_next_stop();
+        assert_eq!(ear.hear(None, 1), Err(TrialEarError::Release));
     }
 }

@@ -21,6 +21,7 @@ pub struct MockHandles {
     pub mic: Arc<MockMic>,
     /// 房间麦克风（旁听同室收音，票 A2）：与 `mic` 是两个独立实例，可分别断言谁被打开、用的是哪支设备。
     pub room_mic: Arc<MockMic>,
+    pub trial_mic: Arc<MockMic>,
     pub output: Arc<MockOutput>,
     /// 系统默认输入读写（票 16）：记录每次写入，可脚本化失败。
     pub default_input: Arc<MockDefaultInput>,
@@ -93,6 +94,7 @@ pub fn build() -> (PlatformServices, MockHandles) {
         capture: Arc::new(MockCapture::new(perms.clone())),
         mic: Arc::new(MockMic::new(perms.clone())),
         room_mic: Arc::new(MockMic::new(perms.clone())),
+        trial_mic: Arc::new(MockMic::new(perms.clone())),
         output: Arc::new(MockOutput::new()),
         default_input: Arc::new(MockDefaultInput::new()),
         vmic: Arc::new(MockVmic::new()),
@@ -115,6 +117,7 @@ pub fn build() -> (PlatformServices, MockHandles) {
         capture: h.capture.clone(),
         mic: h.mic.clone(),
         room_mic: h.room_mic.clone(),
+        trial_mic: h.trial_mic.clone(),
         output: h.output.clone(),
         default_input: h.default_input.clone(),
         vmic: h.vmic.clone(),

@@ -4,8 +4,10 @@
 
   export interface TrialApi {
     translate(text: string): Promise<TrialTranslation>;
-    /** 用麦克风录一小段并在本机识别；不落库、不送会议。 */
-    hear(): Promise<string>;
+    /** 用麦克风录一小段并在本机识别；不落库、不送会议。`ticket` 是发起时刻毫秒。 */
+    hear(ticket: number): Promise<string>;
+    /** 放弃发起时刻不晚于 `ticket` 的录音：立即关麦。 */
+    cancel(ticket: number): Promise<void>;
     /** 本机试听译文；只放到自己的耳机 / 扬声器。 */
     listen(lang: string, text: string): Promise<void>;
   }
@@ -17,7 +19,10 @@
 
   export const tauriTrialApi: TrialApi = {
     translate: async (text) => unwrap(await commands.trialTranslate(text)),
-    hear: async () => unwrap(await commands.trialHear()),
+    hear: async (ticket) => unwrap(await commands.trialHear(ticket)),
+    cancel: async (ticket) => {
+      unwrap(await commands.trialCancel(ticket));
+    },
     listen: async (lang, text) => {
       unwrap(await commands.voicePreview(lang, PREVIEW_ENGINE[lang] ?? 'system', null, text));
     },
@@ -26,6 +31,7 @@
 
 <script lang="ts">
   // 试一句（隔离）：打字或用麦克风说，只翻译、只在本机试听；不写配置、不记历史、不送进会议。
+  import { onDestroy } from 'svelte';
   import Button from '$lib/components/Button.svelte';
   import { t } from '$lib/i18n';
   import { friendlyMessage } from '$lib/wizard/logic';
@@ -59,20 +65,28 @@
   }
 
   let hearing = $state(false);
+  let ticket = 0;
+  let gone = false;
+  onDestroy(() => {
+    gone = true;
+    // 换步或关掉卡片时还在收音：马上关麦；关麦结果由后端处理，这里已经没有界面可报。
+    if (hearing) void api.cancel(ticket).catch(() => {});
+  });
   async function hear(): Promise<void> {
     if (busy || hearing) return;
     hearing = true;
     error = null;
     done = null;
     let heard = '';
+    ticket = Date.now();
     try {
-      heard = await api.hear();
+      heard = await api.hear(ticket);
     } catch (e) {
       error = reason(e);
     } finally {
       hearing = false;
     }
-    if (heard) {
+    if (heard && !gone) {
       text = heard;
       await run();
     }

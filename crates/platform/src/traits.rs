@@ -278,6 +278,8 @@ pub struct PlatformServices {
     /// 只准以 `MicOpts { device: Some(uid) }` 启动（UID 来自 `link.listen.room_mic`）；`None` = 系统默认输入，
     /// 听源路径**不得**使用（票 80：不回落默认设备）。两路同时存活由 app 层状态机互斥（room/both 下不开 `mic`）。
     pub room_mic: Arc<dyn MicCapture>,
+    /// 向导试说专用的麦克风实例：与发言、房间麦各自独立，三者同时开不抢句柄。
+    pub trial_mic: Arc<dyn MicCapture>,
     pub output: Arc<dyn AudioOutput>,
     /// 系统默认输入读写（票 16）：自动切换设置开启时用；未实现平台返回 `Unsupported`。
     pub default_input: Arc<dyn DefaultInputControl>,

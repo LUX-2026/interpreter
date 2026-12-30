@@ -1149,7 +1149,7 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
     let _ = services
         .trial_ear
         .set(Arc::new(super::trial_ear::MicTrialEar::new(
-            Arc::clone(&platform.room_mic),
+            Arc::clone(&platform.trial_mic),
             Arc::clone(&speak_asr_prepped),
             super::trial_ear::TRIAL_WINDOW,
         )));

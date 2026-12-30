@@ -256,7 +256,9 @@ export const commands = {
 	 */
 	trialTranslate: (text: string) => typedError<TrialTranslation, AppErrorDto>(__TAURI_INVOKE("trial_translate", { text })),
 	/**  试说第一步：用麦克风录一小段并在本机识别成文字。不落库、不写配置、不向任何输出送声音。 */
-	trialHear: () => typedError<string, AppErrorDto>(__TAURI_INVOKE("trial_hear")),
+	trialHear: (ticket: number) => typedError<string, AppErrorDto>(__TAURI_INVOKE("trial_hear", { ticket })),
+	/**  放弃试说（换步、关卡片）：发起时刻不晚于 `ticket` 的录音立即关麦，没开的不再开。 */
+	trialCancel: (ticket: number) => typedError<null, AppErrorDto>(__TAURI_INVOKE("trial_cancel", { ticket })),
 	/**
 	 *  真实基准（全量，约 15 秒）。软件自动、不出声、无人参与；逐步进度走 `bench_step` 事件。
 	 *  **全仓唯一会真跑基准的入口**（自动触发路径不得调用，`bench_svc` 有源码扫描守卫）。

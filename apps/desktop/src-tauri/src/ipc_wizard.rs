@@ -216,10 +216,20 @@ pub struct TrialTranslation {
     pub lang: String,
 }
 
+/// 放弃试说（换步、关卡片）：发起时刻不晚于 `ticket` 的录音立即关麦，没开的不再开。
+#[tauri::command]
+#[specta::specta]
+pub fn trial_cancel(state: State<'_, AppState>, ticket: u64) -> Res<()> {
+    if let Some(ear) = state.services().trial_ear.get() {
+        ear.cancel(ticket);
+    }
+    Ok(())
+}
+
 /// 试说第一步：用麦克风录一小段并在本机识别成文字。不落库、不写配置、不向任何输出送声音。
 #[tauri::command]
 #[specta::specta]
-pub async fn trial_hear(state: State<'_, AppState>) -> Res<String> {
+pub async fn trial_hear(state: State<'_, AppState>, ticket: u64) -> Res<String> {
     use crate::composition::trial_ear::TrialEarError;
     let svc = state.services();
     let ear = svc
@@ -231,7 +241,7 @@ pub async fn trial_hear(state: State<'_, AppState>) -> Res<String> {
     let heard = tauri::async_runtime::spawn_blocking(move || {
         let device = crate::platform::audio_inventory()
             .and_then(|inv| ptt_platform::device_events::resolve_mic(&devices, &inv));
-        ear.hear(device)
+        ear.hear(device, ticket)
     })
     .await
     .map_err(|_| AppError::internal("trial_hear_join"))?;
@@ -243,6 +253,14 @@ pub async fn trial_hear(state: State<'_, AppState>) -> Res<String> {
         TrialEarError::NoSpeech => {
             AppErrorDto::rejected("trial_no_speech", "没听到声音，靠近麦克风再说一次。")
         }
+        TrialEarError::Busy => {
+            AppErrorDto::rejected("trial_busy", "上一次试说还没结束，稍等再点。")
+        }
+        TrialEarError::Cancelled => AppErrorDto::rejected("trial_cancelled", "这次试说已取消。"),
+        TrialEarError::Release => AppErrorDto::rejected(
+            "trial_mic_not_released",
+            "麦克风没能关掉，请退出应用确认麦克风指示灯熄灭。",
+        ),
         TrialEarError::Asr => AppErrorDto::rejected(
             "trial_asr_unavailable",
             "语音模型还用不了，下载完成后再试。",

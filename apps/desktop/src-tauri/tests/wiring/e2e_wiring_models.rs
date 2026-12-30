@@ -653,6 +653,7 @@ async fn e2e_wiring_every_registered_command_answers_plainly_on_a_fresh_install(
         ptt_app::ipc_wizard::trial_translate(app.state(), "你好".into()).await
     );
     skip!("trial_hear", "需要麦克风与识别模型；录一句与识别由 trial_ear 单测覆盖");
+    call!("trial_cancel", ptt_app::ipc_wizard::trial_cancel(app.state(), 1));
     skip!("trial_translate", "需要 State<AppState>；语言方向与隔离由 ipc_wizard 单测覆盖");
     // 云端音到音与 Gemini 目录：出厂配置没有云端凭据，两条命令都在联网前返回结果字段
     // （`ok=false` / `error` 一句白话），属于成功返回而不是命令级错误；真实握手与目录解析的语义

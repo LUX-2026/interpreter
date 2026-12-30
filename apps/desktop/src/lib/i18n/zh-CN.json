@@ -888,6 +888,7 @@
   "settings.diff.link.listen.scheme": "听的翻译方式",
   "settings.diff.link.speak.scheme": "说的翻译方式",
   "settings.diff.perf.asr_share": "省内存模式",
+  "wizard.perms.retry": "权限没读到，重试",
   "wizard.title": "首次设置",
   "wizard.progress": "设置进度",
   "wizard.step.check": "检查这台电脑",

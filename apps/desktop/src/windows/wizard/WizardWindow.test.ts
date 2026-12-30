@@ -768,10 +768,9 @@ describe('权限步（票 36）', () => {
   it('首次加载权限未返回：两行都写「读取中」，不给刷新 / 去授权', async () => {
     let resolvePerms!: (p: PermEntry[]) => void;
     const pending = new Promise<PermEntry[]>((r) => (resolvePerms = r));
-    const { s } = fakeServices({ getPerms: vi.fn(() => pending) });
+    const { s } = fakeServices({ getPerms: vi.fn(() => pending), loadPersisted: vi.fn(async () => persisted({ step: 2 })) });
     mount(s);
     await loaded();
-    await fireEvent.click(screen.getByTestId('wizard-next'));
     await expectStep('2');
     for (const kind of ['system_audio', 'microphone']) {
       expect(screen.getByTestId(`wizard-perm-status-${kind}`)).toHaveTextContent('读取中');
@@ -790,12 +789,13 @@ describe('权限步（票 36）', () => {
 
   it('权限读取失败且仍为空：保持「读取中」，不写成「需处理」也不给动作', async () => {
     const { s } = fakeServices({
+      loadPersisted: vi.fn(async () => persisted({ step: 2 })),
       getPerms: vi.fn(async (): Promise<PermEntry[]> => {
         throw new Error('读不到权限');
       }),
     });
     mount(s);
-    await start();
+    await loaded();
     await waitFor(() => expect(s.getPerms).toHaveBeenCalled());
     for (const kind of ['system_audio', 'microphone']) {
       expect(screen.getByTestId(`wizard-perm-status-${kind}`)).toHaveTextContent('读取中');
@@ -1377,7 +1377,7 @@ describe('完成页四分支与关窗轻提示（票 37）', () => {
     await loaded();
     expect(s.runCheck).not.toHaveBeenCalled();
     expect(screen.queryByTestId('wizard-blocked')).toBeNull();
-    expect(screen.getByTestId('wizard-next')).not.toBeDisabled();
+    await waitFor(() => expect(screen.getByTestId('wizard-next')).not.toBeDisabled());
   });
 });
 
@@ -2155,6 +2155,61 @@ describe('先选任务（听对方 / 我发言 / 都要）', () => {
     await loaded();
     await fireEvent.click(screen.getByTestId('segmented-listen'));
     await waitFor(() => expect(screen.getByTestId('wizard-notice')).toBeInTheDocument());
+    expect(screen.getByTestId('wizard-next')).toBeDisabled();
+  });
+
+  const taskServices = (over: Partial<WizardServices> = {}) => {
+    let task: string | undefined;
+    return fakeServices({
+      loadConfig: vi.fn(async () => ({ lang: { mine: 'zh', peer: 'en', per_sentence: false }, onboarding: task ? { task } : {} })),
+      setTask: vi.fn(async (t: string) => {
+        task = t;
+      }),
+      ...over,
+    });
+  };
+  const granted: PermEntry[] = [{ kind: 'microphone', state: 'granted', required: true, satisfied: true }];
+
+  it('按新任务重读权限失败：旧的“已授权”不算数，重试成功才放行', async () => {
+    let fail = false;
+    const f = taskServices({
+      getPerms: vi.fn(async () => {
+        if (fail) throw new Error('perm read');
+        return granted;
+      }),
+    });
+    mount(f.s);
+    await loaded();
+    fail = true;
+    await fireEvent.click(screen.getByTestId('segmented-listen'));
+    await waitFor(() => expect(screen.getByTestId('wizard-perms-retry')).toBeInTheDocument());
+    expect(screen.getByTestId('wizard-next')).toBeDisabled();
+    fail = false;
+    await fireEvent.click(screen.getByTestId('wizard-perms-retry'));
+    await waitFor(() => expect(screen.getByTestId('wizard-next')).toBeEnabled());
+  });
+
+  it('连着改任务：先发出的读取后回来不能顶掉最新一次', async () => {
+    const waiting: Array<{ ok: () => void; fail: () => void }> = [];
+    let hold = false;
+    const f = taskServices({
+      getPerms: vi.fn(() =>
+        hold
+          ? new Promise<PermEntry[]>((resolve, reject) => waiting.push({ ok: () => resolve(granted), fail: () => reject(new Error('x')) }))
+          : Promise.resolve(granted),
+      ),
+    });
+    mount(f.s);
+    await loaded();
+    hold = true;
+    await fireEvent.click(screen.getByTestId('segmented-listen'));
+    await waitFor(() => expect(waiting).toHaveLength(1));
+    await fireEvent.click(screen.getByTestId('segmented-speak'));
+    await waitFor(() => expect(waiting).toHaveLength(2));
+    waiting[1]!.fail();
+    await waitFor(() => expect(screen.getByTestId('wizard-perms-retry')).toBeInTheDocument());
+    waiting[0]!.ok();
+    await Promise.resolve();
     expect(screen.getByTestId('wizard-next')).toBeDisabled();
   });
 

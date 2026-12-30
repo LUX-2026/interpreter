@@ -67,16 +67,24 @@
     return v === 'listen' || v === 'speak' || v === 'both' ? v : undefined;
   });
   // 「开始」要等任务写下、权限按新任务重读完才放行。
-  let taskBusy = $state(false);
+  // 权限清单属于哪一次任务选择：只有当前这次的最近一次读取成功，才能拿它放行。
+  let taskGen = $state(0);
+  let settledGen = $state(0);
+  const taskBusy = $derived(settledGen !== taskGen);
+  let permsGen = $state<number | null>(null);
+  let permSeq = 0;
   async function chooseTask(next: WizardTask): Promise<void> {
-    taskBusy = true;
+    taskGen += 1;
+    const mine = taskGen;
+    permsGen = null;
     await tryNotice(async () => {
       await services.setTask?.(next);
       await refreshConfig(false);
-      await refreshPerms();
+      if (mine === taskGen) await refreshPerms();
     });
-    taskBusy = false;
+    if (mine === taskGen) settledGen = mine;
   }
+  const permsCurrent = $derived(permsGen === taskGen);
 
   /** 完成页：选了发言但发言还关着时，由用户点一下开启按住说话。 */
   async function enableSpeak(): Promise<void> {
@@ -108,7 +116,7 @@
   const view = $derived(completionBundle.view);
 
   const canNext = $derived(
-    step === 1 ? task !== undefined && !taskBusy
+    step === 1 ? task !== undefined && !taskBusy && permsCurrent
       : step === 2 ? perms.length > 0 && perms.every((p) => !p.required || p.satisfied)
       : step === 4 ? translateReady(tr.choice, tr.keyVerified === true, tr.sysmtState === 'installed', realtimeUsable)
       : true,
@@ -166,7 +174,21 @@
     return tryNotice(() => services.saveProgress(persistedNow(done, flowFinished, atStep, guided)));
   }
   async function refreshPerms() {
-    try { perms = await services.getPerms(); } catch (e) { notice = friendlyMessage(e); } finally { permsLoading = false; }
+    const seq = ++permSeq;
+    const gen = taskGen;
+    try {
+      const next = await services.getPerms();
+      // 更晚发出的读取已经在路上或已经回来：这份作废。
+      if (seq !== permSeq) return;
+      perms = next;
+      permsGen = gen;
+    } catch (e) {
+      if (seq !== permSeq) return;
+      permsGen = null;
+      notice = friendlyMessage(e);
+    } finally {
+      permsLoading = false;
+    }
   }
   async function authorize(kind: PermKind) {
     const before = perms.find((p) => p.kind === kind)?.state ?? 'not_determined';
@@ -618,6 +640,9 @@
       {:else}
         {#if step > 1}<Button variant="ghost" onclick={back} data-testid="wizard-back">{t('common.prev')}</Button>{/if}
         {#if step === 4}<Button variant="ghost" onclick={() => void skipTranslate()} data-testid="wizard-tr-later">{t('wizard.tr.later')}</Button>{/if}
+        {#if step === 1 && task !== undefined && !taskBusy && !permsCurrent && !permsLoading}
+          <Button variant="secondary" onclick={() => void refreshPerms()} data-testid="wizard-perms-retry">{t('wizard.perms.retry')}</Button>
+        {/if}
         <Button class={step === 1 ? '' : 'ml-auto'} full={step === 1} variant="primary" disabled={!canNext} onclick={() => void next()} data-testid="wizard-next">{t(step === 1 ? 'wizard.welcome.start' : 'common.next')}</Button>
       {/if}
     </footer>

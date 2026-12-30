@@ -648,3 +648,29 @@ async fn e2e_wiring_vad_config_change_takes_effect_while_listening() {
     r.root.state.session_end();
     r.shutdown();
 }
+
+// ───────────── 试说与旁听并存 ─────────────
+
+/// 房间麦正在收听时试说一句：用自己的麦克风实例，不报“已在采集”，取消后只关自己那路。
+#[tokio::test]
+async fn e2e_wiring_trial_listens_on_its_own_mic_while_the_room_mic_is_open() {
+    use ptt_platform::MicCapture as _;
+    let r = rig(Opts::default()).await;
+    let room = r
+        .mock
+        .room_mic
+        .start(ptt_platform::MicOpts {
+            device: None,
+            aec: false,
+        })
+        .unwrap();
+    let ear = Arc::clone(r.root.state.services().trial_ear.get().unwrap());
+    let listening = std::thread::spawn(move || ear.hear(None, 1));
+    assert!(wait_until(5, || r.mock.trial_mic.is_active()).await);
+    assert!(r.mock.room_mic.is_active());
+    r.root.state.services().trial_ear.get().unwrap().cancel(1);
+    assert!(listening.join().unwrap().is_err());
+    assert!(!r.mock.trial_mic.is_active());
+    assert!(r.mock.room_mic.is_active(), "旁听那一路不受影响");
+    r.mock.room_mic.stop(room).unwrap();
+}
