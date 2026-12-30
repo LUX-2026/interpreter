@@ -288,6 +288,26 @@ describe('搜索（§3.5）', () => {
   });
 });
 
+describe('搜索失败', () => {
+  it('不冒充「没有结果」；重试成功后给命中', async () => {
+    let attempts = 0;
+    const api = fakeApi([LIVE], {
+      searchHistory: vi.fn(() => {
+        attempts += 1;
+        if (attempts === 1) return Promise.reject(new Error('db locked'));
+        return ok<SearchHitDto[]>([hit(LIVE, 91, { ts: LIVE.started_at + 5000, raw: 'Revenue', translated: '收入' })]);
+      }),
+    });
+    mount({ api });
+    await screen.findAllByTestId('hp-session');
+    await fireEvent.input(screen.getByTestId('hp-query'), { target: { value: 'revenue' } });
+    await waitFor(() => expect(screen.getByTestId('hp-hits-failed')).toBeInTheDocument());
+    expect(screen.queryByTestId('hp-hits-empty')).toBeNull();
+    await fireEvent.click(screen.getByTestId('hp-search-retry'));
+    await waitFor(() => expect(screen.getByTestId('hp-hit-count')).toBeInTheDocument());
+  });
+});
+
 describe('行内重命名与删除（§3.4、§3.10）', () => {
   it('重命名：Enter 保存；Esc 取消；空名不保存且恢复原名', async () => {
     const { api, notify } = mount();

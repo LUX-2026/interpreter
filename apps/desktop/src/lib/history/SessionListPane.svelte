@@ -102,6 +102,8 @@
 
   let searchEl = $state<HTMLInputElement | null>(null);
   let searching = $state(false);
+  let searchFailed = $state(false);
+  let searchAttempt = $state(0);
   let searchSeq = 0;
   let batchBusy = $state(false);
   let batchNotice = $state('');
@@ -111,7 +113,9 @@
 
   $effect(() => {
     const text = query.trim();
+    void searchAttempt;
     const my = ++searchSeq;
+    searchFailed = false;
     if (text === '') {
       hits = null;
       searching = false;
@@ -124,7 +128,7 @@
         const r = await svc.search(text);
         if (my === searchSeq) hits = r;
       } catch {
-        if (my === searchSeq) hits = [];
+        if (my === searchSeq) searchFailed = true;
       } finally {
         if (my === searchSeq) searching = false;
       }
@@ -341,6 +345,11 @@
   <nav aria-label={t('history.list.label')} class="hp-left shrink-0" data-testid="hp-left">
     {#if searchActive && searching && hitsIsNull}
       <p role="status" class="m-0 text-body text-[var(--ink-2)]" data-testid="hp-hits-searching">{t('history.hits.searching')}</p>
+    {:else if searchActive && searchFailed}
+      <div class="flex flex-col items-start gap-2" role="alert" data-testid="hp-hits-failed">
+        <p class="m-0 text-body" style="color: var(--bad)">{t('history.search.failed')}</p>
+        <Button size="sm" data-testid="hp-search-retry" onclick={() => searchAttempt++}>{t('common.retry')}</Button>
+      </div>
     {:else if searchActive && hitsEmpty}
       <div class="flex flex-col items-start gap-2" data-testid="hp-hits-empty">
         <p class="m-0 text-body text-[var(--ink)]">{t('history.search.no_result')}</p>

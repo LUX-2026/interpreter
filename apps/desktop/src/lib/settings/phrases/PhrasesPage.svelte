@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hasLocalPreview, tauriTrialApi, type TrialApi } from '$lib/trial/TrialCard.svelte';
   import { onMount } from 'svelte';
   import Button from '$lib/components/Button.svelte';
   import HelpTip from '$lib/components/HelpTip.svelte';
@@ -10,16 +11,28 @@
   import { MAX_PHRASES, type CacheStatus, type Phrase } from '$lib/quick-phrases/types';
   import { addPhrase, newPhraseId, parseSpeakCfg, phrasesPatch, removePhrase, updatePhrase } from './config';
 
-  // 设置 → 常用语：增删改 `speak.phrases`（经 set_config 整体替换数组），[播放] 走 speak_phrase（仍遵守发送前确认）。
+  // 设置 → 常用语：增删改 `speak.phrases`（经 set_config 整体替换数组），[发言] 走 speak_phrase（仍遵守发送前确认），[试听] 只在本机播放译文。
   // 挂载方式见 PRODUCT.md「常用语设置页」：主窗口设置里新增子页 `phrases` 渲染本组件。
   let {
     api = tauriQuickApi,
     statuses: statusesProp,
+    trial = tauriTrialApi,
   }: {
+    trial?: TrialApi;
     api?: Pick<QuickApi, 'getConfig' | 'setConfig' | 'speakPhrase'> &
       Partial<Pick<QuickApi, 'trayState'>>;
     statuses?: Record<string, CacheStatus>;
   } = $props();
+
+  /** 试听：按对方语言译一遍，只在本机播放，不进会议。 */
+  async function preview(id: string): Promise<void> {
+    const phrase = phrases.find((p) => p.id === id);
+    if (!phrase) return;
+    const r = await trial.translate(phrase.text);
+    if (!r.result.ok || !r.result.sample) throw new Error(r.result.error?.user_message ?? t('trial.failed'));
+    if (!hasLocalPreview(r.lang)) throw new Error(t('trial.no_voice'));
+    await trial.listen(r.lang, r.result.sample);
+  }
 
   let phrases = $state<Phrase[]>([]);
   let loading = $state(true);
@@ -122,6 +135,7 @@
         onSend={async (id) => {
           await api.speakPhrase(id);
         }}
+        onPreview={preview}
       />
     {/if}
   </SettingGroup>

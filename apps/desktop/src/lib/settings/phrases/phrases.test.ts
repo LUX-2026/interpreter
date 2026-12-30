@@ -95,7 +95,7 @@ describe('PhrasesPage', () => {
     const a = api([P('a', '问好', '你好')]);
     render(PhrasesPage, { api: a });
     await screen.findByTestId('phrase-a');
-    expect(screen.getByTestId('phrase-send-a')).toHaveTextContent('播放');
+    expect(screen.getByTestId('phrase-send-a')).toHaveTextContent('发言');
     expect(screen.queryByTestId('replay-last')).toBeNull();
     await fireEvent.click(screen.getByTestId('phrase-send-a'));
     expect(a.speakPhrase).toHaveBeenCalledWith('a');

@@ -138,12 +138,12 @@ describe('overlay OverlayWindow 版式', () => {
     expect(screen.queryByTestId('subtitle-row')).toBeNull();
   });
 
-  it('空态两句都是动作：点「怎么说话」打开设置 · 快捷键', async () => {
+  it('空态两句都是动作：点「怎么说话」打开设置里的发言方式', async () => {
     render(OverlayWindow, { store: mk() });
     expect(screen.getByTestId('subtitle-empty-action-listen').tagName).toBe('BUTTON');
     await fireEvent.click(screen.getByTestId('subtitle-empty-action-keys'));
     await waitFor(() =>
-      expect(invoke).toHaveBeenCalledWith('quick_open_main', { route: 'settings/keys' }),
+      expect(invoke).toHaveBeenCalledWith('quick_open_main', { route: 'settings?focus=set-speak-mode' }),
     );
   });
 

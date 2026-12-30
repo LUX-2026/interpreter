@@ -101,6 +101,7 @@
                     type="checkbox"
                     data-testid={`panel-glossary-table-${table.id}`}
                     checked={table.on}
+                    disabled={unsupported}
                     onchange={(e) => onToggleTable(table.id, (e.currentTarget as HTMLInputElement).checked)}
                   />
                   <span class="table-name">{table.name}</span>

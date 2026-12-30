@@ -11,7 +11,9 @@
   /** 试听用的默认内置声音；其它语言没有本机试听。 */
   const PREVIEW_ENGINE: Record<string, string> = { zh: 'melo', en: 'vctk' };
 
-  const tauriTrialApi: TrialApi = {
+  export const hasLocalPreview = (lang: string): boolean => lang in PREVIEW_ENGINE;
+
+  export const tauriTrialApi: TrialApi = {
     translate: async (text) => unwrap(await commands.trialTranslate(text)),
     listen: async (lang, text) => {
       unwrap(await commands.voicePreview(lang, PREVIEW_ENGINE[lang] ?? 'system', null, text));

@@ -412,7 +412,7 @@
   async function goFix(): Promise<void> {
     const banner = tray?.banner ?? null;
     if (banner?.kind === 'storage') {
-      await openMainRoute('settings/history');
+      await openMainRoute('settings?modal=privacy');
       return;
     }
     if (banner?.action?.cmd) {

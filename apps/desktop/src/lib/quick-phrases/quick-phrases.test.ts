@@ -48,7 +48,7 @@ describe('quick-phrases 常用语面板', () => {
       statuses: { p1: 'ready', p2: 'failed' },
       onSend,
     });
-    expect(screen.getByTestId('phrase-send-p1')).toHaveTextContent('播放');
+    expect(screen.getByTestId('phrase-send-p1')).toHaveTextContent('发言');
     expect(screen.getByTestId('phrase-name-p1')).toHaveTextContent('名1');
     expect(screen.getByTestId('phrase-hotkey-p2')).toHaveTextContent('⌃⌥2');
     expect(screen.getByTestId('phrase-status-p1')).toHaveTextContent(zh['quick.phrases.status.ready']);

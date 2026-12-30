@@ -12,6 +12,7 @@
     phrases = [],
     statuses = {},
     onSend,
+    onPreview = undefined,
     onAdd,
     onUpdate,
     onRemove,
@@ -21,6 +22,8 @@
     /** 预翻译缓存状态（事件 `phrase_cache`）；缺省按“还没准备”显示。 */
     statuses?: Record<string, CacheStatus>;
     onSend?: (id: string) => Promise<void> | void;
+    /** 本机试听（只放给自己听）；未接线时不出按钮。 */
+    onPreview?: (id: string) => Promise<void> | void;
     onAdd?: (label: string, text: string) => Promise<void> | void;
     onUpdate?: (id: string, label: string, text: string) => Promise<void> | void;
     onRemove?: (id: string) => Promise<void> | void;
@@ -131,8 +134,13 @@
           {:else}
             <div class="flex items-center gap-2">
               <Button size="sm" data-testid="phrase-send-{p.id}" disabled={busy} onclick={() => send(p)}>
-                {t('quick.phrases.play')}
+                {t('quick.phrases.speak')}
               </Button>
+              {#if onPreview}
+                <Button size="sm" variant="ghost" data-testid="phrase-preview-{p.id}" disabled={busy} onclick={() => void act(() => onPreview(p.id))}>
+                  {t('quick.phrases.preview')}
+                </Button>
+              {/if}
               <span class="min-w-0 flex-1 truncate" data-testid="phrase-name-{p.id}">{displayName(p)}</span>
               {#if hotkeyLabel(i)}
                 <span class="text-small" style="color: var(--ink-2)" data-testid="phrase-hotkey-{p.id}"

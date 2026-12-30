@@ -1808,7 +1808,7 @@ impl AppState {
             "cmd.window.settings" => self.done(open("settings")),
             "cmd.window.scenes" => self.done(open("settings/scenes")),
             // “本次不保存历史”横幅的出路：设置 → 历史（保留期、一键清除、磁盘占用都在那一页）。
-            "cmd.window.data" => self.done(open("settings/history")),
+            "cmd.window.data" => self.done(open("settings?modal=privacy")),
             // 虚拟麦横幅的出路：向导窗口（落点 `wizard/vmic`；窗口由后端直接打开，步骤落点由向导自己按未完成项给）。
             // 重看引导：从欢迎页开始，关窗不把已完成的 onboarding.done 降级（P2-7；票 07）。
             "cmd.window.wizard" => self.done(wizard_open("wizard/replay")),
