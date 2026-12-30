@@ -25,7 +25,7 @@
   import { listenSourcePatch, readListenSource, roomMicPatch, type ListenSource } from '$lib/listen/source';
   import { peerDisplay, peerLangPatch, swapLangPatch } from '$lib/lang/swap';
   import { parseAction } from '$lib/selftest/logic';
-  import type { CloudStatusDto, DefaultInputSnap, DeviceWarningDto, TrayState, VirtualMicStatusDto } from '$lib/bindings';
+  import type { CloudStatusDto, DefaultInputSnap, DeviceWarningDto, RecordSetResultDto, TrayState, VirtualMicStatusDto } from '$lib/bindings';
   import {
     applyPanelWindowSize,
     availableHeightOverride,
@@ -483,9 +483,13 @@
     }
   }
 
+  /** 停止记录的回执（与「结束本场」同一套措辞）；开新记录时清掉。 */
+  let stopReceipt = $state<RecordSetResultDto | null>(null);
+
   async function toggleRecord(on: boolean): Promise<void> {
     try {
-      unwrap(await commands.recordSet(on));
+      const result = unwrap(await commands.recordSet(on));
+      stopReceipt = on ? null : result;
       await shared.refresh();
     } catch (e) {
       fail(e);
@@ -494,7 +498,8 @@
 
   async function toggleMinutes(on: boolean): Promise<void> {
     if (on && !minutesAiReady) return;
-    if (on && !shared.derived.recording) {
+    const started = on && !shared.derived.recording;
+    if (started) {
       try {
         unwrap(await commands.recordSet(true));
         await shared.refresh();
@@ -503,7 +508,8 @@
         return;
       }
     }
-    await applyConfig({ llm: { tasks: { minutes: { enabled: on } } } });
+    const written = await applyConfig({ llm: { tasks: { minutes: { enabled: on } } } });
+    if (!written && started) showToast(t('record.partial_minutes'));
   }
 
   async function setLang(which: 'mine' | 'peer', value: string): Promise<void> {
@@ -676,6 +682,8 @@
   onSetRoomMic={(uid) => void setRoomMic(uid)}
   onSetSpeakMode={(mode) => void setSpeakMode(mode)}
   onOpenPhrases={openPhrases}
+  {stopReceipt}
+  onDismissReceipt={() => (stopReceipt = null)}
   onToggleRecord={(on) => void toggleRecord(on)}
   onToggleMinutes={(on) => void toggleMinutes(on)}
   minutesAvailable={minutesAiReady}

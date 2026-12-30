@@ -621,21 +621,35 @@ describe('听、说、记', () => {
     expect(onOpenPhrases).toHaveBeenCalledTimes(1);
   });
 
-  it('记组：记录中写「会议记录 / 正在记录」，实时纪要独立开关', async () => {
+  it('记组：记录是三选一；纪要可单独停，停记录回「不记录」', async () => {
     const onToggleRecord = vi.fn();
     const onToggleMinutes = vi.fn();
     render(PanelBody, props({ recording: true, minutesOn: true, onToggleRecord, onToggleMinutes }));
     expect(screen.getByTestId('panel-record-row')).toHaveTextContent('会议记录');
     expect(screen.getByTestId('panel-record-status')).toHaveTextContent('正在记录');
-    expect(screen.getByTestId('panel-minutes-row')).toHaveTextContent('实时纪要');
-    await fireEvent.click(screen.getByRole('switch', { name: '记录开关' }));
-    expect(onToggleRecord).toHaveBeenCalledWith(false);
-    await fireEvent.click(screen.getByRole('switch', { name: '实时纪要开关' }));
+    const group = within(screen.getByTestId('panel-record-mode'));
+    expect(group.getByTestId('segmented-minutes')).toHaveAttribute('data-state', 'on');
+    await fireEvent.click(group.getByTestId('segmented-text'));
     expect(onToggleMinutes).toHaveBeenCalledWith(false);
+    expect(onToggleRecord).not.toHaveBeenCalled();
+    await fireEvent.click(group.getByTestId('segmented-off'));
+    expect(onToggleRecord).toHaveBeenCalledWith(false);
 
     cleanup();
     render(PanelBody, props({ minutesAvailable: false }));
     expect(screen.getByTestId('panel-minutes-hint')).toHaveTextContent('需配置文字模型以生成纪要');
+    expect(within(screen.getByTestId('panel-record-mode')).getByTestId('segmented-minutes')).toBeDisabled();
+  });
+
+  it('停止记录后给回执并直达这一场；0 句没有链接', async () => {
+    const onOpenLast = vi.fn();
+    render(PanelBody, props({ stopReceipt: { record_id: 9, count: 3, duration_s: 120 }, onOpenLast }));
+    expect(screen.getByTestId('panel-record-receipt')).toHaveTextContent('记录已保存 3 句 · 2 分钟');
+    await fireEvent.click(screen.getByTestId('panel-record-open'));
+    expect(onOpenLast).toHaveBeenCalledWith(9);
+    cleanup();
+    render(PanelBody, props({ stopReceipt: { record_id: 9, count: 0, duration_s: 5 } }));
+    expect(screen.queryByTestId('panel-record-open')).toBeNull();
   });
 });
 

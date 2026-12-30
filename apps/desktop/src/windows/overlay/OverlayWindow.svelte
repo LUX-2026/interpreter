@@ -437,7 +437,8 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
       const res = await quick.controller.run('cmd.record.toggle');
       if (!res?.ok) return;
     }
-    await quick.settings.setMinutes(on);
+    const written = await quick.settings.setMinutes(on);
+    if (needRecord && !written) quick.controller.toasts.push(t('record.partial_minutes'), { tone: 'warn' });
   }
   function onWindowPointerDown(e: PointerEvent): void {
     if (!displayOpen) return;

@@ -6,7 +6,7 @@
 **语义**：应用启动即起旁听采集+字幕（`AppState::listen_boot`，lib.rs setup 里调用；**内存态、不建库行、无 `session_id`**）。**记录**才建历史行：记录区间 = 一条历史（旧称“会话”）。任何功能（旁听/字幕/直通/发言/模式 B 自动监听）都不以记录为前提；记录只决定“落不落库”。`scene_on_start` 在 `listen_boot` 时套用一次（D57），不再随记录开始。
 | 命令/事件 | 载荷 → 返回 | 语义 |
 |---|---|---|
-| `record_set` | `{on:bool} -> RecordSetResultDto{record_id?, count?, duration_s?}`（**唯一返回结构**） | `on:true` 建库行并开始落库（返回 `record_id`；已开则幂等返回现有 id）；`on:false` 结束并返回回执 `{count,duration_s}`（本来就没开 → 三项全空）。回执同时写 `state.json` `record.last_receipt{count,duration_s,ended_at}`（G05）。**D8**：`on:false` **透传 `session_end` 的错误**——写库收尾失败时返回 `Result::Err`（`E_DB`/`E_DISK_FULL`），**不返回假回执、不把记录标成已结束**；同时置运行态 `history-stop-failed`（`record_changed` 带 `state:"history-stop-failed"` 或 `TrayState` 同名字段），界面就地给“没保存上 · 重试 / 仍要退出”，与 `quit_save` 共用同一错误语义 |
+| `record_set` | `{on:bool} -> RecordSetResultDto{record_id?, count?, duration_s?}`（**唯一返回结构**） | `on:true` 建库行并开始落库（返回 `record_id`；已开则幂等返回现有 id）；`on:false` 结束并返回这一场的 `record_id` 与回执 `{count,duration_s}`（本来就没开 → 三项全空）。回执同时写 `state.json` `record.last_receipt{count,duration_s,ended_at}`（G05）。**D8**：`on:false` **透传 `session_end` 的错误**——写库收尾失败时返回 `Result::Err`（`E_DB`/`E_DISK_FULL`），**不返回假回执、不把记录标成已结束**；同时置运行态 `history-stop-failed`（`record_changed` 带 `state:"history-stop-failed"` 或 `TrayState` 同名字段），界面就地给“没保存上 · 重试 / 仍要退出”，与 `quit_save` 共用同一错误语义 |
 | `record_state_get` | `() -> RecordStateDto{on, since_ms?, count}` | `count` = 本记录已入库句数 |
 | `recovery_abnormal_get` | `() -> RecoveryAbnormalDto{count, at, session_id?, run_restored}` | 首页崩溃恢复行数据源：读 `state.json` 的 `recovery.last_abnormal`；无记录返回 `null`。`run_restored` = 启动时因「崩溃前在记录」把运行恢复为开。该行点进该场后调 `recovery_abnormal_dismiss` |
 | `recovery_abnormal_dismiss` | `() -> ()` | 清除 `recovery.last_abnormal`（同一场只提示一次） |

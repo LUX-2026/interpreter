@@ -315,7 +315,7 @@ pub struct PanicResumeDto {
     pub prev: Option<StopPrevDto>,
 }
 
-/// `record_set` 的返回（唯一结构）：开 → `record_id`；关 → 回执 `count/duration_s`（原本就没开记录则全空）。
+/// `record_set` 的返回（唯一结构）：开 → `record_id`；关 → 这一场的 `record_id` 与回执 `count/duration_s`（原本就没开记录则全空）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct RecordSetResultDto {
     pub record_id: Option<u64>,

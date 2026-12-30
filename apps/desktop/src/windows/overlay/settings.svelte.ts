@@ -166,9 +166,9 @@ export class OverlaySettings {
   }
 
   /** 顶栏「总结」：写 `llm.tasks.minutes.enabled`；打开时翻译字幕按强制打开显示。 */
-  async setMinutes(on: boolean): Promise<void> {
+  async setMinutes(on: boolean): Promise<boolean> {
     this.minutesEnabledOverride = on;
-    await this.topWrite({ llm: { tasks: { minutes: { enabled: on } } } }, () => (this.minutesEnabledOverride = null));
+    return this.topWrite({ llm: { tasks: { minutes: { enabled: on } } } }, () => (this.minutesEnabledOverride = null));
   }
 
   /** 底栏「自动发送」（仅按住模式）：勾选 = 写 `speak.confirm=false`，与设置页「发送前确认」同一份真值。 */
@@ -198,7 +198,7 @@ export class OverlaySettings {
   }
 
   /** 顶层配置写入：失败时调用 `rollback`（单一真值仍以盘上配置为准）。 */
-  private async topWrite(patch: Record<string, unknown>, rollback?: () => void): Promise<void> {
+  private async topWrite(patch: Record<string, unknown>, rollback?: () => void): Promise<boolean> {
     const after = await this.#store.patch(patch);
     if (after) {
       this.lastKnownConfig = after;
@@ -206,10 +206,11 @@ export class OverlaySettings {
       this.listenVoiceOverride = null;
       this.minutesEnabledOverride = null;
       this.speakConfirmOverride = null;
-      return;
+      return true;
     }
     rollback?.();
     this.onError(new Error(this.#store.error ?? 'setConfig failed'));
+    return false;
   }
 
   /** 展开 ↔ 收成小条（形态 A/B，`subtitle.collapsed`）。 */  setCollapsed(collapsed: boolean): Promise<void> {

@@ -1592,11 +1592,13 @@ impl AppState {
             // GE-2：用户显式停记录，自动停留下的痕迹与待补回执一并清掉。
             self.lock().record_stop_trace = None;
             self.lock().pending_resume = None;
+            // 本场 id 先记下：回执据此直达这一场。
+            let ended_id = self.open_record_id();
             // D8：上次收尾写库失败 → 先对同一场重试，成功后返回真实回执。
             if let Some((a, (c, s))) = self.retry_pending_end()? {
                 return Ok((
                     RecordSetResultDto {
-                        record_id: None,
+                        record_id: ended_id,
                         count: Some(c),
                         duration_s: Some(s),
                     },
@@ -1610,7 +1612,7 @@ impl AppState {
             }
             Ok((
                 RecordSetResultDto {
-                    record_id: None,
+                    record_id: ended_id,
                     count: r.map(|x| x.0),
                     duration_s: r.map(|x| x.1),
                 },
@@ -4464,13 +4466,13 @@ mod tests {
     #[test]
     fn record_set_off_surfaces_end_session_store_failure() {
         let (s, fault) = state_with_fault_store();
-        s.session_start().unwrap();
+        let (id, _) = s.session_start().unwrap();
         *fault.lock().unwrap() = Some(ptt_store::StoreError::DiskFull);
         let err = s.record_set(false).expect_err("磁盘满必须报错");
         assert_eq!(err.code, ErrorCode::DiskFull);
         *fault.lock().unwrap() = None;
         let (r, a) = s.record_set(false).expect("故障消除后对同一场重试成功");
-        assert_eq!(r.record_id, None);
+        assert_eq!(r.record_id, Some(id), "回执指向这一场");
         assert_eq!(r.count, Some(0));
         assert!(
             a.events.iter().any(|o| matches!(

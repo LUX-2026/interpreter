@@ -89,6 +89,8 @@
     onConfigureLink,
     onSetSpeakMode,
     onOpenPhrases,
+    stopReceipt = null,
+    onDismissReceipt = () => {},
     onToggleRecord,
     onToggleMinutes,
     minutesAvailable = true,
@@ -190,6 +192,8 @@
     onSetSpeakMode: (mode: 'off' | 'hold' | 'auto') => void;
     /** 票 76：打开常用语列表（设置二级页）。 */
     onOpenPhrases?: () => void;
+    stopReceipt?: import('$lib/bindings').RecordSetResultDto | null;
+    onDismissReceipt?: () => void;
     onToggleRecord: (on: boolean) => void;
     onToggleMinutes: (on: boolean) => void;
     minutesAvailable?: boolean;
@@ -454,6 +458,9 @@
       inert={groupMuted(derived.runEnabled, 'record')}
     >
       <RecordGroup
+        {stopReceipt}
+        {onDismissReceipt}
+        onOpenRecord={onOpenLast}
         {recording}
         {minutesOn}
         {minutesAvailable}

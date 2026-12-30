@@ -14,13 +14,18 @@ const line = (step: MeetingStep, done: MessageKey, failed: MessageKey): ReceiptL
       ? { text: t(failed), failed: true }
       : null;
 
+/** 记录已停时的一句：句数与分钟；「结束本场」与「停止记录」同一套措辞。 */
+export function savedText(count: number | null, durationS: number | null): string {
+  const n = count ?? 0;
+  if (n <= 0) return t('meeting.record.empty');
+  const min = Math.max(1, Math.round((durationS ?? 0) / 60));
+  return tf('meeting.record.saved', { n: String(n), min: String(min) });
+}
+
 function recordLine(r: MeetingEndReceiptDto): ReceiptLine {
   if (r.record === 'failed') return { text: t('meeting.record.failed'), failed: true };
   if (r.record === 'skipped') return { text: t('meeting.record.none'), failed: false };
-  const n = r.count ?? 0;
-  if (n <= 0) return { text: t('meeting.record.empty'), failed: false };
-  const min = Math.max(1, Math.round((r.duration_s ?? 0) / 60));
-  return { text: tf('meeting.record.saved', { n: String(n), min: String(min) }), failed: false };
+  return { text: savedText(r.count, r.duration_s), failed: false };
 }
 
 export function receiptLines(r: MeetingEndReceiptDto): ReceiptLine[] {
