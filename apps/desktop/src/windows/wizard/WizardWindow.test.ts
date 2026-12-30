@@ -2320,6 +2320,20 @@ describe('先选任务（听对方 / 我发言 / 都要）', () => {
     expect(screen.queryByTestId('wizard-completion')).toBeNull();
   });
 
+  it('只发言、系统声音被拒：走到完成页并能完成，不要求去授权系统声音', async () => {
+    const f = fakeServices({
+      ...withTask('speak'),
+      getPerms: vi.fn(async () => [perm('system_audio', 'denied', false), perm('microphone', 'granted')]),
+    });
+    mount(f.s);
+    await toCompletion();
+    expect(document.querySelector('[data-wizard-gap="system_audio"]')).toBeNull();
+    await fireEvent.click(screen.getByTestId('wizard-finish'));
+    await waitFor(() => expect(f.s.closeWindow).toHaveBeenCalled());
+    const saved = f.s.saveProgress.mock.calls.at(-1)?.[0] as Persisted;
+    expect(saved.done).toBe(true);
+  });
+
   it('只听对方：权限步不出现虚拟麦', async () => {
     const f = fakeServices(withTask('listen'));
     mount(f.s);

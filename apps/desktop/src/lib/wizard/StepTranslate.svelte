@@ -301,7 +301,7 @@
         </div>
         {#if showsEndpoint(provider)}
           <details class="flex flex-col gap-1.5" open={baseUrl.trim() !== '' && baseUrl.trim() !== provider.baseUrl}>
-            <summary class="cursor-pointer select-none text-small text-[var(--ink-2)]">{t('wizard.tr.endpoint_summary')}</summary>
+            <summary class="min-h-6 cursor-pointer select-none text-small leading-6 text-[var(--ink-2)]">{t('wizard.tr.endpoint_summary')}</summary>
           <label class="text-small text-[var(--ink-2)]" for="wiz-base-url">{t('settings.ai.base_url')}</label>
           <Input
             id="wiz-base-url"

@@ -299,6 +299,7 @@
   }
   .more {
     align-self: flex-start;
+    min-height: 24px;
     background: transparent;
     color: var(--hud-ink-2);
     text-decoration: underline;

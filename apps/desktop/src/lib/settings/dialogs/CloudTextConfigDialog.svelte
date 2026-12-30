@@ -687,7 +687,7 @@
   {/if}
 
   <details class="rounded-md border border-[var(--line)] px-3 py-1.5" bind:open={advOpen} data-testid="set-lang-text-advanced">
-    <summary class="cursor-pointer select-none text-small" style="color: var(--ink-2)">{t('settings.v3.text.advanced_section')}</summary>
+    <summary class="min-h-6 cursor-pointer select-none text-small leading-6" style="color: var(--ink-2)">{t('settings.v3.text.advanced_section')}</summary>
     <SettingRow title={t('settings.v3.row.api_kind')} testid="set-lang-provider" path="llm.tasks.translate.primary">
       <SelectField
         id="set-lang-provider-select"

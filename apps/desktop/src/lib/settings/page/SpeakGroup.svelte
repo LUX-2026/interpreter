@@ -232,7 +232,7 @@
       onchange={setGuardMaster}
     />
     {#snippet below()}
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1" class:opacity-60={!speakActive || confirmOn}>
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1" class:opacity-75={!speakActive || confirmOn}>
         {#each RULES as rule, i (rule.key)}
           <span class="flex items-center gap-1.5">
             <span class="text-small" style="color: var(--ink-2)">{t(rule.label)}</span>

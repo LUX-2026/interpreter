@@ -60,6 +60,7 @@
     border: 0;
     background: transparent;
     border-radius: var(--hud-r);
+    flex-shrink: 0;
     width: var(--hit-hud);
     height: var(--hit-hud);
     min-height: 0;

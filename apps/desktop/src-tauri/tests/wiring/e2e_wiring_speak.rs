@@ -297,6 +297,38 @@ async fn e2e_wiring_mic_opens_only_while_held_and_closes_on_release_panic_and_se
     r.shutdown();
 }
 
+/// 只发言、系统声音被拒：不向系统声音要任何东西，说话照常进虚拟麦，结束本场收得干净。
+#[tokio::test]
+async fn e2e_wiring_speak_only_works_with_system_audio_denied() {
+    use ptt_platform::{PermKind, PermState};
+    let r = common::rig(Opts {
+        patch: serde_json::json!({"listen": {"enabled": false}, "onboarding": {"task": "speak"}}),
+        ..Opts::default()
+    })
+    .await;
+    r.mock
+        .perms
+        .set_state(PermKind::SystemAudio, PermState::Denied);
+    assert!(!r.root.state.services().config.get().system_audio_required());
+    let rt = r.root.speak.as_ref().expect("发言运行时应已启动").clone();
+    r.root.state.session_start().unwrap();
+    r.hold_and_speak(600).await;
+    assert!(wait_until(8, || !r.confirm_requests().is_empty()).await);
+    cmds::confirm_send(&rt, None, None);
+    assert!(wait_until(15, || r.writer.samples.load(Ordering::SeqCst) > 0).await);
+    assert!(r.wait(r.speak_phase(PhaseDto::Idle)).await);
+    assert_eq!(r.mock.capture.start_count(), 0, "系统声音一次都不开");
+    // 允许丢弃：第一次回执可能还在停设备，下面等到停完为止。
+    let _ = r.root.state.meeting_end(None);
+    assert!(
+        wait_until(8, || r.root.state.meeting_end(None).receipt.capture
+            == ptt_app::ipc_meeting::MeetingStep::Skipped)
+        .await
+    );
+    assert!(!r.mock.mic.is_active());
+    r.shutdown();
+}
+
 /// 运行开关发给真实发言链后，要等它处理完并把通知送回来才算数。
 #[tokio::test]
 async fn e2e_wiring_meeting_end_waits_for_speak_to_take_the_run_off() {

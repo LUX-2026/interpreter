@@ -56,7 +56,7 @@
      --bad          → danger-ink（错误文字与图标）
      --bad-soft     → accent-danger 的 12% 叠色
      --bad-solid    → accent-danger（危险实心填充）
-     --on-bad       → ink（danger 填充上的字形） */
+     --on-bad       → canvas（danger 填充上的字形；ink 只有 3.4:1） */
   --bg: var(--canvas);
   --surface-2: var(--raised);
   --line: var(--hairline);
@@ -76,7 +76,7 @@
   --bad: var(--danger-ink);
   --bad-soft: rgba(229, 72, 77, 0.12);
   --bad-solid: var(--accent-danger);
-  --on-bad: var(--ink);
+  --on-bad: var(--canvas);
 
   /* 形态：圆角 / 阴影 / 间距（4px 栅格，与 @theme inline 的 rounded-* 阶梯一致） */
   --radius-sm: 4px;
