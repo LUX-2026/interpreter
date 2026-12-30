@@ -4858,6 +4858,7 @@ mod tests {
         s.record_set(false).unwrap();
         let (_, _, started) = s.record_with_minutes();
         let b = started.unwrap().record_id.unwrap();
+        // 允许丢弃：迟到请求的回执与本例无关，下面只看新场有没有被动到。
         let _ = s.finish_claimed(late);
         assert_eq!(s.open_record_id(), Some(b));
         assert!(minutes_on(&s));
@@ -4914,6 +4915,7 @@ mod tests {
             Arc::new(crate::speak::MonotonicClock::new()),
             h.system_mt.clone(),
         );
+        // 允许丢弃：测试服务里这个 OnceLock 必然还没设过。
         let _ = svc
             .minutes
             .set(crate::composition::minutes_svc::MinutesHub::new(
