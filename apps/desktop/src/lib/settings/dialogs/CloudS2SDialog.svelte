@@ -295,6 +295,9 @@
     }
   }
   const LOCATION_PRESETS = ['global', 'us-central1', 'us-east1', 'europe-west1', 'europe-west4', 'asia-northeast1'] as const;
+  const customLocation = $derived(
+    forceCustomLocation || !LOCATION_PRESETS.includes(gemini.location.trim() as (typeof LOCATION_PRESETS)[number]),
+  );
   const activeMode = $derived(desc.authKind === 'api_key_or_pair' ? doubao.mode : gemini.mode);
   const activeVoice = $derived(desc.authKind === 'api_key_or_pair' ? doubao.voice : gemini.voice);
   const providerOptions = $derived(LIVE_PROVIDER_LIST.map((p) => ({ value: p.id, label: t(p.labelKey) })));
@@ -719,26 +722,18 @@
       testid="set-lang-s2s-location"
       path={desc.paths.location}
     >
-      <Input
-        class="w-40 max-w-full"
-        aria-label={t('settings.cloud.location')}
-        placeholder="global"
-        data-testid="set-s2s-location-input"
-        bind:value={gemini.location}
-        oninput={() => markEdited()}
-      />
       <SelectField
-        class="w-36"
+        class="w-56"
         aria-label={t('settings.cloud.location')}
         data-testid="set-s2s-location-preset"
-        value={forceCustomLocation || !LOCATION_PRESETS.includes(gemini.location.trim() as (typeof LOCATION_PRESETS)[number]) ? '__custom__' : gemini.location.trim()}
+        value={customLocation ? '__custom__' : gemini.location.trim()}
         options={[
           { value: 'global', label: t('settings.cloud.location.global') },
-          { value: 'us-central1', label: 'us-central1' },
-          { value: 'us-east1', label: 'us-east1' },
-          { value: 'europe-west1', label: 'europe-west1' },
-          { value: 'europe-west4', label: 'europe-west4' },
-          { value: 'asia-northeast1', label: 'asia-northeast1' },
+          { value: 'us-central1', label: t('settings.cloud.location.us_central') },
+          { value: 'us-east1', label: t('settings.cloud.location.us_east') },
+          { value: 'europe-west1', label: t('settings.cloud.location.europe_belgium') },
+          { value: 'europe-west4', label: t('settings.cloud.location.europe_netherlands') },
+          { value: 'asia-northeast1', label: t('settings.cloud.location.asia_tokyo') },
           { value: '__custom__', label: t('settings.cloud.location.custom') },
         ]}
         onchange={(e) => {
@@ -753,6 +748,19 @@
           markEdited();
         }}
       />
+      {#if customLocation}
+        <Input
+          class="w-40 max-w-full"
+          aria-label={t('settings.cloud.location.custom')}
+          placeholder="global"
+          data-testid="set-s2s-location-input"
+          bind:value={gemini.location}
+          oninput={() => {
+            forceCustomLocation = true;
+            markEdited();
+          }}
+        />
+      {/if}
     </SettingRow>
   {/if}
   {#if desc.caps.supportsKeepalive}
@@ -764,10 +772,10 @@
       path={desc.paths.keepalive}
     >
       <NumberField
-        value={keepaliveMs}
-        min={CLOUD_RANGES.keepalive.minimum}
-        max={CLOUD_RANGES.keepalive.maximum}
-        step={1000}
+        value={keepaliveMs === null ? null : keepaliveMs / 1000}
+        min={CLOUD_RANGES.keepalive.minimum / 1000}
+        max={CLOUD_RANGES.keepalive.maximum / 1000}
+        integer={false}
         nullable
         inputClass="w-28"
         ariaLabel={t('settings.cloud.keepalive')}
@@ -778,7 +786,7 @@
           else localError = null;
         }}
         onSave={(n) => {
-          keepaliveMs = n;
+          keepaliveMs = n === null ? null : Math.round(n * 1000);
           markEdited();
         }}
       />
@@ -805,7 +813,7 @@
     />
   </SettingRow>
 
-  <SettingRow title={t('settings.v3.row.test')} testid="set-s2s-test">
+  <SettingRow title={t('settings.v3.row.test_title')} testid="set-s2s-test">
     {#snippet descriptionSnippet()}
       <span role="status" aria-live="polite" data-testid="set-s2s-test-result">
         {#if testState === 'running'}

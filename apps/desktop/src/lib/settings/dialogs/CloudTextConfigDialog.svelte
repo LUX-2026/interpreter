@@ -597,7 +597,7 @@
     {/if}
   </SettingRow>
 
-  <SettingRow title={t('settings.v3.row.test')} testid="set-lang-test">
+  <SettingRow title={t('settings.v3.row.test_title')} testid="set-lang-test">
     {#snippet descriptionSnippet()}
       {#if dirty && !onautosave}
         <span data-testid="set-lang-test-dirty">{t('settings.v3.dialog.test_saved_only')}</span>

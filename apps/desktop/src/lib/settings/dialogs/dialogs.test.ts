@@ -260,8 +260,8 @@ describe('云端音到音设置弹框', () => {
       props: { open: true, initial: cloudDraft(view), view, status, onsave, onclose: vi.fn() },
     });
     const keepalive = screen.getByTestId('set-s2s-keepalive-input') as HTMLInputElement;
-    expect(keepalive).toHaveValue(15000);
-    await fireEvent.change(keepalive, { target: { value: '20000' } });
+    expect(keepalive).toHaveValue(15);
+    await fireEvent.change(keepalive, { target: { value: '20' } });
     const fb = screen.getByTestId('set-s2s-fallback-switch');
     expect(fb).toHaveAttribute('aria-checked', 'true');
     await fireEvent.click(fb);
@@ -420,10 +420,11 @@ describe('云端音到音设置弹框', () => {
     render(CloudS2SDialog, {
       props: { open: true, initial: cloudDraft(view), view, status, onsave, onclose: vi.fn() },
     });
-    const locInput = screen.getByTestId('set-s2s-location-input') as HTMLInputElement;
-    expect(locInput).toHaveValue('global');
-    await fireEvent.change(screen.getByTestId('set-s2s-location-preset'), { target: { value: 'us-central1' } });
-    expect(locInput).toHaveValue('us-central1');
+    const preset = screen.getByTestId('set-s2s-location-preset') as HTMLSelectElement;
+    expect(preset).toHaveValue('global');
+    expect(screen.queryByTestId('set-s2s-location-input')).toBeNull();
+    await fireEvent.change(preset, { target: { value: 'us-central1' } });
+    expect(preset).toHaveValue('us-central1');
     await fireEvent.click(screen.getByTestId('set-lang-dialog-cloud-save'));
     expect(onsave).toHaveBeenCalledTimes(1);
     expect(onsave.mock.calls[0]![0]).toMatchObject({
@@ -594,5 +595,6 @@ describe('云端模型设置弹框', () => {
     const preset = screen.getByTestId('set-s2s-location-preset') as HTMLSelectElement;
     await fireEvent.change(preset, { target: { value: '__custom__' } });
     expect(preset.value).toBe('__custom__');
+    expect(screen.getByTestId('set-s2s-location-input')).toBeInTheDocument();
   });
 });
