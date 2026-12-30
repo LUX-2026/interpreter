@@ -372,10 +372,11 @@ describe('单顶栏（D2 / 票 05）', () => {
     expect(f.api.setConfig).toHaveBeenCalledWith({ listen: { voice: true } });
     await fireEvent.click(screen.getByRole('switch', { name: zh['overlay.switch.minutes'] }));
     await waitFor(() => expect(f.api.setConfig).toHaveBeenCalledWith({ llm: { tasks: { minutes: { enabled: true } } } }));
-    // 打开总结时若记录未开，自动触发开启记录
-    await waitFor(() => expect(f.api.quickRun).toHaveBeenCalledWith('cmd.record.toggle', undefined));
+    // 打开总结时开记录用幂等的 record_set(true)：面板刚好抢先开了记录也不会被这次点击停掉。
+    await waitFor(() => expect(f.api.recordSet).toHaveBeenCalledWith(true));
+    expect(f.api.quickRun).not.toHaveBeenCalledWith('cmd.record.toggle', undefined);
     await fireEvent.click(screen.getByRole('switch', { name: zh['overlay.switch.record'] }));
-    expect(f.api.quickRun).toHaveBeenCalledTimes(2);
+    expect(f.api.quickRun).toHaveBeenCalledWith('cmd.record.toggle', undefined);
   });
 
   it('未配置 AI Key 时禁用「总结」开关；点击 Aa 弹层外部自动关闭', async () => {

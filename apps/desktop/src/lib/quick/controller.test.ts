@@ -38,6 +38,7 @@ function fakes() {
   const api: QuickApi = {
     quickRun: vi.fn(async (): Promise<QuickResult | null> => ({ ok: true })),
     quickUndo: vi.fn(async () => ({ ok: true, restored: [], conflicts: [] })),
+    recordSet: vi.fn(async () => ({})),
     sceneList: vi.fn(async () => null),
     sceneApply: vi.fn(async () => null),
     sceneSave: vi.fn(async () => null),

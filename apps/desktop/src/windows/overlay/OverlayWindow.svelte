@@ -425,22 +425,19 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
   async function setMinutesWithRecord(on: boolean): Promise<void> {
     if (!quick) return;
     if (on && !aiConfigured) return;
-    let needRecord = on && !pill.rec;
-    if (needRecord) {
+    // 总结基于会议记录：打开总结时先保证记录开着。用幂等的 record_set(true)，不用翻转命令——
+    // 面板可能刚好抢先开了记录，翻转会把它停掉。关总结时记录维持原状。
+    const started = on && !pill.rec;
+    if (on) {
       try {
-        const cur = await commands.recordStateGet();
-        if (cur?.status === 'ok' && cur.data?.on) needRecord = false;
-      } catch {
-        // 查询失败时回退到 pill.rec 判断
+        await quick.controller.api.recordSet(true);
+      } catch (e) {
+        quick.controller.toasts.push(quick.controller.errorText(e), { tone: 'warn' });
+        return;
       }
     }
-    // 总结基于会议记录：打开总结时必须自动打开记录；若开启记录失败则不开启总结，关闭总结时维持记录原状态。
-    if (needRecord) {
-      const res = await quick.controller.run('cmd.record.toggle');
-      if (!res?.ok) return;
-    }
     const written = await quick.settings.setMinutes(on);
-    if (needRecord && !written) quick.controller.toasts.push(t('record.partial_minutes'), { tone: 'warn' });
+    if (started && !written) quick.controller.toasts.push(t('record.partial_minutes'), { tone: 'warn' });
   }
   function onWindowPointerDown(e: PointerEvent): void {
     if (!displayOpen) return;

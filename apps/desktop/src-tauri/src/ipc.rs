@@ -1471,6 +1471,7 @@ impl AppState {
                     }
                     Err(err) => {
                         tracing::warn!(target: "ptt::app", code = ?err.code, "failed to persist minutes.enabled=false on session end");
+                        applied.events.push(Self::minutes_off_failed_toast());
                     }
                 }
             }
@@ -1533,10 +1534,21 @@ impl AppState {
                 }
                 Err(err) => {
                     tracing::warn!(target: "ptt::app", code = ?err.code, "failed to persist minutes.enabled=false on retry_pending_end");
+                    applied.events.push(Self::minutes_off_failed_toast());
                 }
             }
         }
         Ok(Some((applied, sid, receipt)))
+    }
+
+    /// 记录停了但实时纪要开关没写回去：下次开记录它会跟着开，要让用户知道。
+    fn minutes_off_failed_toast() -> Outbound {
+        Outbound::QuickToast(crate::quick::QuickToast {
+            text: crate::tray::text("quick.toast.minutes_off_failed"),
+            undo: None,
+            action: None,
+            record_id: None,
+        })
     }
 
     /// `record_changed` 事件（global 链，gen 恒 0）。
@@ -4685,6 +4697,39 @@ mod tests {
         assert_eq!(end.receipt.record_id, Some(id));
         assert_eq!(end.receipt.share, MeetingStep::Skipped);
         assert_eq!(end.receipt.capture, MeetingStep::Skipped);
+    }
+
+    /// 停记录时实时纪要开关关不掉（配置写不进去）：要说出来，不能只记日志。
+    #[cfg(unix)]
+    #[test]
+    fn a_minutes_switch_that_cannot_be_turned_off_is_reported() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let config = crate::composition::config_svc::ConfigService::open(dir.path()).unwrap();
+        config
+            .set_patch(&serde_json::json!({"llm": {"tasks": {"minutes": {"enabled": true}}}}))
+            .unwrap();
+        let s = AppState::with_services(Services::new(
+            config,
+            Box::new(ptt_store::MemoryStore::new()),
+            None,
+            None,
+        ));
+        s.session_start().unwrap();
+        let lock = |mode| {
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        lock(0o500);
+        let (applied, result) = s.finish_record();
+        lock(0o700);
+        assert!(result.is_ok(), "记录本身存好了");
+        assert!(
+            applied.events.iter().any(|o| matches!(
+                o,
+                Outbound::QuickToast(t) if t.text.contains("纪要")
+            )),
+            "要提示纪要开关没关掉"
+        );
     }
 
     /// 采集停止是异步的：没停完不写「已停止」，再调一次仍如实。

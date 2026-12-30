@@ -39,6 +39,7 @@ export function fakeQuick(over: { tray?: TrayState; config?: Record<string, unkn
     // 带签名，测试可按 id 分支（如 MIC-5 的 dismiss 命令）；默认一律 ok。
     quickRun: vi.fn<QuickApi['quickRun']>(async () => ({ ok: true })),
     quickUndo: vi.fn(async () => ({ ok: true, restored: [], conflicts: [] as string[] })),
+    recordSet: vi.fn(async (_on: boolean) => ({})),
     sceneList: vi.fn(async () => over.scenes ?? null),
     sceneApply: vi.fn(async (): Promise<SceneApplied | null> => ({
       config: {},

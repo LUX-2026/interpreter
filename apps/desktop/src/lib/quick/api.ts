@@ -28,6 +28,8 @@ export type PermKindArg = 'microphone' | 'system_audio' | 'input_monitoring' | '
 
 export interface QuickApi {
   quickRun(id: string, arg?: unknown): Promise<QuickResult | null>;
+  /** 幂等开 / 关记录（`record_set`）；要“保证开着”时用它，不用翻转的 `cmd.record.toggle`。 */
+  recordSet(on: boolean): Promise<unknown>;
   quickUndo(opId: number): Promise<QuickUndoResult | null>;
   sceneList(): Promise<SceneList | null>;
   sceneApply(id: string, dryRun: boolean): Promise<SceneApplied | null>;
@@ -112,6 +114,7 @@ const ok = async <T>(p: Promise<IpcResult<T>>): Promise<T | null> => (unwrap(awa
 
 export const tauriQuickApi: QuickApi = {
   quickRun: (id, arg) => ok(commands.quickRun(id, (arg ?? null) as never)),
+  recordSet: (on) => ok(commands.recordSet(on)),
   quickUndo: (opId) => ok(commands.quickUndo(opId)),
   sceneList: () => ok(commands.sceneList()),
   sceneApply: (id, dryRun) => ok(commands.sceneApply(id, dryRun)),

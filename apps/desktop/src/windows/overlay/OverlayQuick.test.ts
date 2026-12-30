@@ -597,3 +597,23 @@ describe('字幕窗的分享标记跟实际分享服务', () => {
     }
   });
 });
+
+describe('开纪要不能停掉记录', () => {
+  const llm = { backends: { deepseek: { kind: 'deepseek', base_url: 'https://api.deepseek.com/v1/', model: 'deepseek-chat', api_key: '********' } }, tasks: { translate: { mode: 'cloud', primary: 'deepseek' } } };
+
+  it('开记录失败：不写纪要开关，并说明原因', async () => {
+    const { f } = await setup(meeting, { config: { llm } });
+    f.api.recordSet.mockRejectedValueOnce(new Error('disk'));
+    await fireEvent.click(screen.getByRole('switch', { name: zh['overlay.switch.minutes'] }));
+    await waitFor(() => expect(screen.getByTestId('toast')).toBeInTheDocument());
+    expect(f.api.setConfig).not.toHaveBeenCalledWith({ llm: { tasks: { minutes: { enabled: true } } } });
+    expect(f.api.quickRun).not.toHaveBeenCalled();
+  });
+
+  it('记录开了但纪要开关没写上：提示部分失败', async () => {
+    const { f } = await setup(meeting, { config: { llm } });
+    f.api.setConfig.mockRejectedValueOnce(new Error('ro'));
+    await fireEvent.click(screen.getByRole('switch', { name: zh['overlay.switch.minutes'] }));
+    await waitFor(() => expect(screen.getByTestId('toast')).toHaveTextContent(zh['record.partial_minutes']));
+  });
+});
