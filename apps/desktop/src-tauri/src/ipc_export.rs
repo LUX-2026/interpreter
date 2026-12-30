@@ -91,7 +91,6 @@ pub fn export_reveal(app: AppHandle, path: String) -> Res<bool> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
