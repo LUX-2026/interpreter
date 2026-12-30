@@ -181,6 +181,10 @@ fn patched(cur: &Config, patch: &Value) -> Result<Config, AppError> {
     {
         patch["speak"]["confirm_meeting"] = Value::Null;
     }
+    // 停止运行是会议边界：本场覆盖到此为止。
+    if patch.pointer("/run/enabled") == Some(&Value::Bool(false)) {
+        patch["speak"]["confirm_meeting"] = Value::Null;
+    }
     let explicit_preset = patch.get(ptt_core::cfg_keys::PRESET).is_some();
     let mut v = cur.as_value().clone();
     merge(&mut v, &patch);
@@ -526,6 +530,17 @@ mod tests {
         s.set_patch(&serde_json::json!({"speak": {"confirm": true}}))
             .unwrap();
         assert!(s.get().speak_confirm());
+        assert_eq!(s.get().get_bool("speak.confirm_meeting"), None);
+    }
+
+    /// 停止运行也是会议边界：本场的临时偏好到此为止。
+    #[test]
+    fn stopping_the_run_drops_the_meeting_override() {
+        let (_d, s) = svc();
+        s.set_patch(&serde_json::json!({"speak": {"confirm_meeting": false}}))
+            .unwrap();
+        s.set_patch(&serde_json::json!({"run": {"enabled": false}}))
+            .unwrap();
         assert_eq!(s.get().get_bool("speak.confirm_meeting"), None);
     }
 

@@ -4687,6 +4687,19 @@ mod tests {
         assert_eq!(end.receipt.capture, MeetingStep::Skipped);
     }
 
+    /// 采集停止是异步的：没停完不写「已停止」，再调一次仍如实。
+    #[test]
+    fn meeting_end_says_pending_until_capture_has_really_stopped() {
+        use std::sync::atomic::Ordering;
+        let rec = Arc::new(RecordingPipeline::default());
+        rec.capture_busy.store(true, Ordering::SeqCst);
+        let s = state_with(rec.clone());
+        assert_eq!(s.meeting_end().receipt.capture, MeetingStep::Pending);
+        assert_eq!(s.meeting_end().receipt.capture, MeetingStep::Pending);
+        rec.capture_busy.store(false, Ordering::SeqCst);
+        assert_eq!(s.meeting_end().receipt.capture, MeetingStep::Skipped);
+    }
+
     /// 没开记录、没在分享：只停采集，不编造回执。
     #[test]
     fn meeting_end_without_a_record_skips_it() {

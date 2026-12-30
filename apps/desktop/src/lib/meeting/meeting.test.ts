@@ -102,3 +102,30 @@ describe('MeetingEnd', () => {
     expect(screen.queryByTestId('meeting-end')).toBeNull();
   });
 });
+
+describe('结束本场：停止中与重试', () => {
+  it('采集还没停完时写「正在停止」，可以再确认一次', () => {
+    const lines = receiptLines(receipt({ capture: 'pending' }));
+    expect(lines.map((l) => l.text)).toContain('正在停止收听和翻译，还没停完');
+    expect(lines.find((l) => l.text.includes('还没停完'))?.failed).toBe(true);
+    expect(lines.map((l) => l.text).join()).not.toContain('已停止收听和翻译');
+  });
+
+  it('重试只改没完成的步骤，已保存的记录行与「查看这一场」还在', async () => {
+    const results = [
+      receipt({ share: 'failed' }),
+      receipt({ share: 'done', record: 'skipped', record_id: null, count: null, duration_s: null, capture: 'skipped' }),
+    ];
+    const onOpenRecord = vi.fn();
+    render(MeetingEnd, { active: true, onOpenRecord, api: { end: async () => results.shift()! } });
+    await fireEvent.click(screen.getByTestId('meeting-end'));
+    await fireEvent.click(screen.getByTestId('meeting-end-confirm'));
+    await fireEvent.click(await screen.findByTestId('meeting-retry'));
+    await waitFor(() => expect(screen.getByTestId('meeting-receipt')).toHaveTextContent('字幕分享已停止'));
+    const shown = screen.getByTestId('meeting-receipt');
+    expect(shown).toHaveTextContent('记录已保存 12 句 · 5 分钟');
+    expect(shown).toHaveTextContent('已停止收听和翻译');
+    await fireEvent.click(screen.getByTestId('meeting-open-record'));
+    expect(onOpenRecord).toHaveBeenCalledWith(7);
+  });
+});

@@ -1575,6 +1575,14 @@ impl Actor {
                 },
                 _ = tick.tick() => self.on_tick(),
             }
+            let room_live = self
+                .room
+                .as_ref()
+                .is_some_and(|r| !matches!(r.cap, CapState::Idle));
+            self.shared.capture_active.store(
+                room_live || !matches!(self.cap, CapState::Idle),
+                Ordering::SeqCst,
+            );
         }
     }
 

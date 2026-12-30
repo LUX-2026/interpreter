@@ -294,3 +294,19 @@ describe('首页运行条：如实说在做什么，可直接开始听译与总�
     s.detach();
   });
 });
+
+describe('只发言的会议也能结束', () => {
+  it('发言开着、没在听也没记录时给「结束本场」', async () => {
+    const config = { ...structuredClone(BASE_CONFIG), speak: { mode: 'hold' } };
+    const s = await setup({ tray: tray({ speak_mode: 'hold' }), config });
+    expect(screen.getByTestId('meeting-end')).toBeInTheDocument();
+    expect(screen.getByTestId('home-run-stop')).toHaveTextContent('停止听译和发言');
+    s.detach();
+  });
+
+  it('发言关着且什么都没开时不给「结束本场」', async () => {
+    const s = await setup({ config: structuredClone(BASE_CONFIG) });
+    expect(screen.queryByTestId('meeting-end')).toBeNull();
+    s.detach();
+  });
+});

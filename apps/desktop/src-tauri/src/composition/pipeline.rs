@@ -135,6 +135,9 @@ impl PipelineHandle for FanOutPipeline {
     fn live_started(&self) {
         self.handles.iter().for_each(|h| h.live_started());
     }
+    fn capture_active(&self) -> bool {
+        self.handles.iter().any(|h| h.capture_active())
+    }
     fn activity_changed(&self, active: bool) {
         self.handles.iter().for_each(|h| h.activity_changed(active));
     }
@@ -169,6 +172,8 @@ pub mod testing {
     #[derive(Debug, Default)]
     pub struct RecordingPipeline {
         pub calls: Mutex<Vec<Call>>,
+        /// 模拟“采集还没停完”。
+        pub capture_busy: std::sync::atomic::AtomicBool,
     }
 
     impl RecordingPipeline {
@@ -183,6 +188,9 @@ pub mod testing {
     }
 
     impl PipelineHandle for RecordingPipeline {
+        fn capture_active(&self) -> bool {
+            self.capture_busy.load(std::sync::atomic::Ordering::SeqCst)
+        }
         fn run_actions(&self, chain: Chain, actions: &[Action]) {
             self.push(Call::Actions(chain, actions.to_vec()));
         }

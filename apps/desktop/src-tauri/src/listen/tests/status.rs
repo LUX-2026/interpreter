@@ -505,3 +505,19 @@ async fn both_permission_lost_publishes_unknown_before_the_reread_lands() {
     );
     rig.state.session_end();
 }
+
+/// 「结束本场」靠这个标记判断采集是否停干净：采集中为真，停下并归还句柄后回到假。
+#[tokio::test]
+async fn capture_active_follows_the_capture_handle() {
+    use ptt_runtime::pipeline::PipelineHandle as _;
+    let rig = rig_with(None);
+    rig.start_session().await;
+    assert!(wait_until(5, || rig.pipeline.capture_active()).await);
+    rig.state
+        .services()
+        .config
+        .set_patch(&serde_json::json!({ "run": { "enabled": false } }))
+        .unwrap();
+    rig.state.config_changed(vec!["run.enabled".into()]);
+    assert!(wait_until(5, || !rig.pipeline.capture_active()).await);
+}

@@ -14,4 +14,8 @@ pub trait PipelineHandle: Send + Sync {
     fn run_ui(&self, _events: &[(Chain, UiEvent)]) {}
     fn configure(&self, _cfg: &Config) {}
     fn system_audio_perm_changed(&self, _granted: bool) {}
+    /// 采集设备还没停干净（停止是异步的）；“结束本场”据此区分已停与停止中。
+    fn capture_active(&self) -> bool {
+        false
+    }
 }

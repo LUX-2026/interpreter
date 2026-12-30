@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { LanCaptionsFlow, tauriLanCaptionsApi, type LanCaptionsApi } from '$lib/lan-captions/flow.svelte';
   import { onDestroy, onMount, tick as svelteTick, untrack } from 'svelte';
   import LiveRegion from '$lib/a11y/LiveRegion.svelte';
   import { MediaFlag } from '$lib/a11y/mediaFlag.svelte';
@@ -45,10 +46,10 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
   let {
     store = overlayStore, cfg: cfgProp = DEFAULT_OVERLAY_CFG, feed = noopFeed, tickMs = 250,
     quick = undefined, fit = undefined, collapse = undefined, frame = undefined,
-    minutes = realOverlayMinutes, link = DEFAULT_LINK_CONFIG,
+    minutes = realOverlayMinutes, link = DEFAULT_LINK_CONFIG, lanApi = tauriLanCaptionsApi,
   }: {
     store?: OverlayStore; cfg?: OverlayCfg; feed?: SubtitleFeed; tickMs?: number;
-    quick?: OverlayQuick; fit?: OverlayFit; collapse?: OverlayCollapse; frame?: OverlayFrame;
+    quick?: OverlayQuick; lanApi?: LanCaptionsApi; fit?: OverlayFit; collapse?: OverlayCollapse; frame?: OverlayFrame;
     minutes?: OverlayMinutesApi; link?: LinkConfigView;
   } = $props();
 
@@ -499,6 +500,13 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
   function refreshSettings() { const now = Date.now(); if (quick && now - lastRefresh >= 3000) { lastRefresh = now; void quick.settings.load(); } }
   $effect(() => { if (quick) { void qs?.sceneId; void qs?.sceneDirty; untrack(() => void quick.settings.load()); } });
 
+  // 分享标记只认后端实际服务状态（端口打不开时配置开着也不算在分享）。
+  const lan = untrack(() => new LanCaptionsFlow(lanApi));
+  onMount(() => {
+    void lan.init();
+    return () => lan.dispose();
+  });
+
   onMount(() => {
     store.onNamesStale = namesSoon; void refreshNames(); store.announce = (ev) => void live?.push(ev); void connect();
     let detachQuick: (() => void) | null = null; let detachConfig: (() => void) | null = null;
@@ -572,12 +580,12 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
   onpointermove={revealTopbar} onfocusin={revealTopbar}
 >
   {#if barMode}
-    <TopBar text={latestText} tone={pill.state.tone} statusText={pill.state.text} copied={barCopied} fontSize={cfg.barFont} {hotkeys} oncopy={() => void copyBar()} onsettings={() => void quick?.controller.navigate('settings/overlay')} onhide={() => void hideOverlay()} />
+    <TopBar text={latestText} tone={pill.state.tone} statusText={pill.state.text} copied={barCopied} fontSize={cfg.barFont} {hotkeys} oncopy={() => void copyBar()} onsettings={() => void quick?.controller.navigate('settings/overlay')} sharing={lan.on} onhide={() => void hideOverlay()} />
   {:else}
     <OverlayTopBar
       bind:chrome pillState={pill.state} announce={pill.announce} {collapsed} latestText={collapsed ? collapsedTape : latestText} {hotkeys}
       {listenActive} {schemeLabel} phaseLine={store.phaseLine.text} {phaseWord}
-      translateOn={translateEffective} voiceOn={!!quick && quick.settings.listenVoice} {minutesOn} {aiConfigured} recordOn={pill.rec} sharing={quick?.settings.sharing ?? false}
+      translateOn={translateEffective} voiceOn={!!quick && quick.settings.listenVoice} {minutesOn} {aiConfigured} recordOn={pill.rec} sharing={lan.on}
       narrow={width > 0 && width < 620} switchesIdle={topbarIdle} statusTone={topTone}
       sceneName={qs?.sceneName ?? null} sceneFlash={qs?.flashScene ?? false} {displayOpen}
       unreadCount={store.unread.count} {show} fontSize={cfg.fontSize} opacity={cfg.opacity} voiceVolume={quick?.settings.voiceVolume ?? 1} {quick}

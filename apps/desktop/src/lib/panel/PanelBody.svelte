@@ -381,7 +381,7 @@
     <ShareBanner />
     <div class="meeting-slot">
       <MeetingEnd
-        active={sessionActiveNow(derived) || (config as { lan_captions?: { enabled?: boolean } } | null)?.lan_captions?.enabled === true} onOpenRecord={onOpenLast} />
+        active={sessionActiveNow(derived) || (derived.runEnabled && speakMode !== 'off') || (config as { lan_captions?: { enabled?: boolean } } | null)?.lan_captions?.enabled === true} onOpenRecord={onOpenLast} />
     </div>
   </div>
 

@@ -1858,7 +1858,9 @@ export type MeetingStep =
 /**  本来就没在进行，无事可做。 */
 "skipped" | 
 /**  做了但失败；再调一次 `meeting_end` 只重试没完成的步骤。 */
-"failed";
+"failed" | 
+/**  已经下令、还没做完（只有停采集会这样）；再调一次确认。 */
+"pending";
 
 /**
  *  `mic_ready`：发言麦克风是否已出第一个采样块（N-038/S1；`chain:"speak"`）。

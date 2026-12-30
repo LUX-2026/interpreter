@@ -16,7 +16,7 @@
   // 回执留在原处，直到下一次结束本场或用户收起。
   import Button from '$lib/components/Button.svelte';
   import { t } from '$lib/i18n';
-  import { receiptLines } from './receipt';
+  import { mergeReceipt, receiptLines } from './receipt';
 
   let {
     active,
@@ -40,15 +40,17 @@
     receipt?.record === 'done' && (receipt.count ?? 0) > 0 ? receipt.record_id : null,
   );
 
-  async function end(): Promise<void> {
+  async function end(retry = false): Promise<void> {
     if (busy) return;
+    const previous = retry ? receipt : null;
     busy = true;
     confirming = false;
     failed = false;
     try {
-      receipt = await api.end();
+      const next = await api.end();
+      receipt = previous ? mergeReceipt(previous, next) : next;
     } catch {
-      receipt = null;
+      receipt = previous;
       failed = true;
     } finally {
       busy = false;
@@ -93,7 +95,7 @@
           </Button>
         {/if}
         {#if retryable}
-          <Button size="sm" variant="ghost" disabled={busy} data-testid="meeting-retry" onclick={() => void end()}>
+          <Button size="sm" variant="ghost" disabled={busy} data-testid="meeting-retry" onclick={() => void end(true)}>
             {t('common.retry')}
           </Button>
         {/if}

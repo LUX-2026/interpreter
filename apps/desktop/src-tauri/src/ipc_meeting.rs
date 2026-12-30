@@ -17,6 +17,8 @@ pub enum MeetingStep {
     Skipped,
     /// 做了但失败；再调一次 `meeting_end` 只重试没完成的步骤。
     Failed,
+    /// 已经下令、还没做完（只有停采集会这样）；再调一次确认。
+    Pending,
 }
 
 /// `meeting_end` 回执。
@@ -109,6 +111,13 @@ impl AppState {
             }
         };
 
+        // 停采集是异步的：没停完不说停了。
+        let capture = if capture != MeetingStep::Failed && self.capture_active() {
+            MeetingStep::Pending
+        } else {
+            capture
+        };
+
         MeetingEnd {
             receipt: MeetingEndReceiptDto {
                 share,
@@ -125,6 +134,11 @@ impl AppState {
             applied,
             keys,
         }
+    }
+
+    /// 采集设备是否还没停干净。
+    pub(crate) fn capture_active(&self) -> bool {
+        self.services().pipeline.capture_active()
     }
 
     /// 清掉只对本场有效的覆盖；没有覆盖 → `None`。
@@ -173,9 +187,23 @@ fn merge(into: &mut Applied, more: Applied) {
 /// 结束本场：停分享、保存记录、停采集，返回逐项回执。
 #[tauri::command]
 #[specta::specta]
-pub fn meeting_end(app: AppHandle, state: State<'_, AppState>) -> Res<MeetingEndReceiptDto> {
+pub async fn meeting_end(app: AppHandle, state: State<'_, AppState>) -> Res<MeetingEndReceiptDto> {
     let end = state.meeting_end();
     crate::ipc_settings::emit_config_changed(&app, &end.keys);
     emit_applied(&app, &end.applied);
-    Ok(end.receipt)
+    let mut receipt = end.receipt;
+    // 给采集一小段时间停干净，通常回执里直接是「已停止」。
+    for _ in 0..CAPTURE_WAIT_STEPS {
+        if receipt.capture != MeetingStep::Pending || !state.capture_active() {
+            break;
+        }
+        tokio::time::sleep(CAPTURE_WAIT_STEP).await;
+    }
+    if receipt.capture == MeetingStep::Pending && !state.capture_active() {
+        receipt.capture = MeetingStep::Done;
+    }
+    Ok(receipt)
 }
+
+const CAPTURE_WAIT_STEP: std::time::Duration = std::time::Duration::from_millis(50);
+const CAPTURE_WAIT_STEPS: u32 = 40;

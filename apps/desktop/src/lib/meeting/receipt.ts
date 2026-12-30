@@ -22,6 +22,12 @@ export function savedText(count: number | null, durationS: number | null): strin
   return tf('meeting.record.saved', { n: String(n), min: String(min) });
 }
 
+function captureLine(step: MeetingStep): ReceiptLine | null {
+  // 停采集是异步的：没停完就说没停完，重试时再确认一次。
+  if (step === 'pending') return { text: t('meeting.capture.pending'), failed: true };
+  return line(step, 'meeting.capture.done', 'meeting.capture.failed');
+}
+
 function recordLine(r: MeetingEndReceiptDto): ReceiptLine {
   if (r.record === 'failed') return { text: t('meeting.record.failed'), failed: true };
   if (r.record === 'skipped') return { text: t('meeting.record.none'), failed: false };
@@ -32,8 +38,22 @@ export function receiptLines(r: MeetingEndReceiptDto): ReceiptLine[] {
   const lines = [
     line(r.share, 'meeting.share.done', 'meeting.share.failed'),
     recordLine(r),
-    line(r.capture, 'meeting.capture.done', 'meeting.capture.failed'),
+    captureLine(r.capture),
     r.original_voice ? { text: t('meeting.original_voice'), failed: false } : null,
   ];
   return lines.filter((l): l is ReceiptLine => l !== null);
+}
+
+/** 重试回执只更新没完成的步骤：上一次已经做成的一行（含记录 id）保留。 */
+export function mergeReceipt(prev: MeetingEndReceiptDto, next: MeetingEndReceiptDto): MeetingEndReceiptDto {
+  const keep = (a: MeetingStep, b: MeetingStep): MeetingStep => (a === 'done' && b === 'skipped' ? 'done' : b);
+  const saved = prev.record === 'done' && next.record === 'skipped';
+  return {
+    ...next,
+    share: keep(prev.share, next.share),
+    capture: keep(prev.capture, next.capture),
+    ...(saved
+      ? { record: prev.record, record_id: prev.record_id, count: prev.count, duration_s: prev.duration_s }
+      : {}),
+  };
 }

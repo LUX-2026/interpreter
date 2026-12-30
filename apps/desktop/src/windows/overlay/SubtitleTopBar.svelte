@@ -1,6 +1,6 @@
 <script lang="ts">
   import Circle from '@lucide/svelte/icons/circle';
-  import Share2 from '@lucide/svelte/icons/share-2';
+  import ShareMark from './ShareMark.svelte';
   import { onMount } from 'svelte';
   import CaseSensitive from '@lucide/svelte/icons/case-sensitive';
   import NotebookText from '@lucide/svelte/icons/notebook-text';
@@ -308,9 +308,7 @@
   {#if recordOn && effectiveNarrow}
     <span class="mark" data-testid="topbar-recording"><Circle size={10} fill="currentColor" aria-hidden="true" />{t('overlay.status.recording')}</span>
   {/if}
-  {#if sharing}
-    <span class="mark" data-testid="topbar-sharing"><Share2 size={12} aria-hidden="true" />{t('overlay.status.sharing')}</span>
-  {/if}
+  {#if sharing}<ShareMark />{/if}
   {#if phaseLine}
     <span class="phase" data-testid="subtitle-phase-line" role="status">{phaseLine}</span>
   {/if}

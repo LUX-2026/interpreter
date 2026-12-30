@@ -121,6 +121,7 @@
     {announce}
     {collapsed}
     {latestText}
+    {sharing}
     {hotkeys}
     onhide={onHide}
     onexpand={onExpand}

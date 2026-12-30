@@ -119,6 +119,8 @@ pub struct ListenDeps {
 
 /// 与 actor 任务共享、需要在调用线程上立即生效的状态（一键全停不等队列）。
 pub struct Shared {
+    /// 采集句柄还没归还（含停止中）；actor 每处理完一件事就刷新。
+    pub capture_active: std::sync::atomic::AtomicBool,
     /// 当前朗读的取消令牌；`panic_stop` 在调用线程上同步 `cancel`。
     pub tts_cancel: Mutex<CancellationToken>,
     /// 最近进入朗读流程的译文（`(utt_id, 译文)`，仅内存、会话结束清空）：`tts_replay` 补读/重播旁听句用，
@@ -266,6 +268,7 @@ impl ListenPipeline {
     pub fn spawn(deps: ListenDeps, rt: &tokio::runtime::Handle) -> Arc<Self> {
         let (tx, rx) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared {
+            capture_active: std::sync::atomic::AtomicBool::new(false),
             tts_cancel: Mutex::new(CancellationToken::new()),
             replay: Mutex::new(VecDeque::new()),
             store_ids: Mutex::new(VecDeque::new()),
@@ -629,6 +632,12 @@ impl PipelineHandle for ListenPipeline {
 
     fn live_started(&self) {
         self.send(Msg::LiveStarted);
+    }
+
+    fn capture_active(&self) -> bool {
+        self.shared
+            .capture_active
+            .load(std::sync::atomic::Ordering::SeqCst)
     }
 
     fn run_ui(&self, events: &[(Chain, UiEvent)]) {

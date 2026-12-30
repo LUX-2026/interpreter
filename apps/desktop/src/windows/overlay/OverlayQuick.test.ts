@@ -566,3 +566,34 @@ describe('票 133：系统默认输入被虚拟麦占用（MIC-2 / MIC-5 / MIC-6
     expect(screen.queryByTestId('default-input-notice')).toBeNull();
   });
 });
+
+describe('字幕窗的分享标记跟实际分享服务', () => {
+  const lan = (state: string) => ({
+    status: async () => ({ state, address: null, error: state === 'failed' ? { reason: 'port_in_use' } : null }),
+    set: vi.fn(),
+    subscribe: async () => () => {},
+    copy: async () => {},
+  });
+  async function open(state: string, config: Record<string, unknown>) {
+    const f = fakeQuick({ tray: meeting, config });
+    const quick = createOverlayQuick(f.api, f.events);
+    const r = render(OverlayWindow, { store: new OverlayStore({ clock: () => 0 }), quick, lanApi: lan(state) as never });
+    await waitFor(() => expect(f.api.trayState).toHaveBeenCalled());
+    await tick();
+    return r;
+  }
+
+  it('端口被占打不开时，配置开着也不写「正在分享」', async () => {
+    await open('failed', { lan_captions: { enabled: true } });
+    await tick();
+    expect(screen.queryByTestId('topbar-sharing')).toBeNull();
+  });
+
+  it('实际在分享就写，单行条与收起条里也写', async () => {
+    for (const config of [{}, { subtitle: { collapsed: true } }]) {
+      await open('on', config);
+      await waitFor(() => expect(screen.getByTestId('topbar-sharing')).toBeInTheDocument());
+      cleanup();
+    }
+  });
+});

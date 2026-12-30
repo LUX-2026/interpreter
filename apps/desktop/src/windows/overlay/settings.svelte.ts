@@ -59,12 +59,6 @@ export class OverlaySettings {
       : true;
   });
   /** 2026-11-25：顶栏四开关的真值（与面板/设置页同源，config://changed 后由 ConfigStore 刷新）。 */
-  /** 正在分享字幕（`lan_captions.enabled`）。 */
-  sharing = $derived.by(() => {
-    const c = this.activeConfig;
-    const lan = c && typeof c === 'object' ? (c as { lan_captions?: unknown }).lan_captions : null;
-    return !!(lan && typeof lan === 'object' && (lan as { enabled?: unknown }).enabled === true);
-  });
   listenEnabled = $derived.by(() => {
     if (this.listenEnabledOverride !== null) return this.listenEnabledOverride;
     const c = this.activeConfig;

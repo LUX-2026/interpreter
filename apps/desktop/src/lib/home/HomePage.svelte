@@ -235,7 +235,7 @@
         {/if}
       </div>
     </div>
-    <MeetingEnd active={meetingActive} onOpenRecord={(id) => navigate(`hist?session=${id}`)} />
+    <MeetingEnd active={meetingActive || (runOn && speakMode !== 'off')} onOpenRecord={(id) => navigate(`hist?session=${id}`)} />
     {#if !meetingActive}
       <NextMeeting {controller} {config} {navigate} />
     {/if}

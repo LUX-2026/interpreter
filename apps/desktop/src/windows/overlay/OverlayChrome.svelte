@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ShareMark from './ShareMark.svelte';
   import { tick, type Snippet } from 'svelte';
   import Maximize2 from '@lucide/svelte/icons/maximize-2';
   import X from '@lucide/svelte/icons/x';
@@ -24,6 +25,7 @@
     announce,
     collapsed,
     latestText,
+    sharing = false,
     hotkeys,
     onhide,
     onexpand,
@@ -36,6 +38,7 @@
     collapsed: boolean;
     /** 小条里显示的最新一句译文（只读，单行省略）。 */
     latestText: string;
+    sharing?: boolean;
     hotkeys: Record<string, string>;
     onhide: () => void;
     onexpand: () => void;
@@ -241,6 +244,7 @@
         data-testid="collapsed-text"
         data-tauri-drag-region=""
       ><span class="mini-text-inner" data-mini-text data-tauri-drag-region="">{latestText}</span></span>
+      {#if sharing}<ShareMark />{/if}
       <IconButton icon={Maximize2} label={t('hud.expand')} data-handle-item data-testid="collapsed-expand" onclick={onexpand} />
       <IconButton icon={X} label={withKey('hud.hide', hotkeys.toggle_overlay)} data-handle-item data-testid="overlay-hide" onclick={onhide} />
     </div>
