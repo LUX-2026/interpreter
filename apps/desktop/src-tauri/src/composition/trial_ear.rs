@@ -77,7 +77,8 @@ impl TrialEar for MicTrialEar {
             .transcribe(&samples, rate)
             .map_err(|_| TrialEarError::Asr)?;
         let text = text.trim().to_string();
-        if text.is_empty() {
+        // 静音与杂音常被识别成单个标点：没有任何字母或汉字就是没听到。
+        if !text.chars().any(char::is_alphanumeric) {
             return Err(TrialEarError::NoSpeech);
         }
         Ok(text)
@@ -129,6 +130,37 @@ mod tests {
         let (out, starts, stops) = run(0.5);
         assert_eq!(out, Ok("160 @ 16000".into()));
         assert_eq!((starts, stops), (1, 1));
+    }
+
+    #[test]
+    fn punctuation_only_recognition_counts_as_nothing_heard() {
+        struct Dot;
+        impl ptt_asr::AsrEngine for Dot {
+            fn transcribe(&mut self, _: &[f32], _: u32) -> Result<String, ptt_asr::AsrError> {
+                Ok(" 。".into())
+            }
+        }
+        let (_, h) = ptt_platform::mock::build();
+        let mic = Arc::clone(&h.room_mic);
+        let ear = MicTrialEar::new(
+            mic.clone(),
+            Arc::new(Mutex::new(Dot)),
+            Duration::from_millis(150),
+        );
+        let feeder = std::thread::spawn(move || {
+            let frame = AudioFrame {
+                samples: vec![0.5; 320].into(),
+                sample_rate: 16_000,
+                channels: 1,
+                ts_mono_ns: 0,
+                source: FrameSource::Mic,
+            };
+            while !mic.push_frame(frame.clone()) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        assert_eq!(ear.hear(None), Err(TrialEarError::NoSpeech));
+        feeder.join().unwrap();
     }
 
     #[test]
