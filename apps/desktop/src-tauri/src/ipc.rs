@@ -3537,6 +3537,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             s::cloud_test,
             s::cloud_gemini_catalog,
             crate::ipc_wizard::translate_test,
+            crate::ipc_wizard::trial_translate,
             crate::ipc_wizard::bench_run,
             crate::ipc_wizard::bench_cancel,
             crate::ipc_auto::capability_report,

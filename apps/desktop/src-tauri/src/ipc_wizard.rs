@@ -92,11 +92,33 @@ pub async fn run_translate_test_measured(
     text: &str,
     source: &'static str,
 ) -> (TranslateTestResult, Option<u32>) {
+    let probe = (Chain::Listen, Lang::new("en"), Lang::new("zh"));
+    run_translate_sample(translator, cfg, text, source, probe).await
+}
+
+/// 试说用的语言方向：我的语言 → 对方语言；对方设为自动识别时按英语试。
+pub(crate) fn trial_langs(cfg: &Config) -> (String, String) {
+    let pick = |key: &str, fallback: &str| {
+        cfg.get_str(key)
+            .filter(|v| !v.is_empty() && *v != "auto")
+            .unwrap_or(fallback)
+            .to_string()
+    };
+    (pick("lang.mine", "zh"), pick("lang.peer", "en"))
+}
+
+async fn run_translate_sample(
+    translator: &dyn Translator,
+    cfg: &Config,
+    text: &str,
+    source: &'static str,
+    (chain, src_lang, dst_lang): (Chain, Lang, Lang),
+) -> (TranslateTestResult, Option<u32>) {
     let req = TranslateRequest {
         id: UtteranceId(0),
-        chain: Chain::Listen,
-        src_lang: Lang::new("en"),
-        dst_lang: Lang::new("zh"),
+        chain,
+        src_lang,
+        dst_lang,
         text: text.to_string(),
         speaker: None,
         context: Vec::new(),
@@ -184,6 +206,35 @@ pub async fn translate_test(
         run_translate_test_measured(&*probe, &svc.config.get(), text, "wizard").await;
     record_translate_probe(&svc.translate_probe, &result, first_token_ms);
     Ok(result)
+}
+
+/// 试说一句的结果。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct TrialTranslation {
+    pub result: TranslateTestResult,
+    /// 译文语言（本机试听按它挑声音）。
+    pub lang: String,
+}
+
+/// 试说隔离：把一句话按「我的语言 → 对方语言」翻一次。不写配置、不落历史、
+/// 不向会议送任何声音，也不改发言方式。
+#[tauri::command]
+#[specta::specta]
+pub async fn trial_translate(state: State<'_, AppState>, text: String) -> Res<TrialTranslation> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(AppErrorDto::rejected("sample_empty", "先写一句要试的话。"));
+    }
+    if text.chars().count() > MAX_SAMPLE_CHARS {
+        return Err(AppErrorDto::rejected("sample_too_long", "试听句子太长了。"));
+    }
+    let svc = state.services();
+    let cfg = svc.config.get();
+    let (mine, peer) = trial_langs(&cfg);
+    let probe = svc.translator.probe();
+    let langs = (Chain::Speak, Lang::new(&mine), Lang::new(&peer));
+    let (result, _) = run_translate_sample(&*probe, &cfg, text, "trial", langs).await;
+    Ok(TrialTranslation { result, lang: peer })
 }
 
 /// 测试连接结果 → 能力报告数据（N-1119）：成功记首 token，失败清空（不沿用旧值）。
@@ -978,6 +1029,17 @@ mod tests {
             .build()
             .unwrap()
             .block_on(f)
+    }
+
+    #[test]
+    fn trial_langs_go_from_mine_to_peer_and_never_stay_auto() {
+        let cfg = Config::default();
+        assert_eq!(trial_langs(&cfg), ("zh".to_string(), "en".to_string()));
+        let mut v = cfg.as_value().clone();
+        v["lang"]["mine"] = serde_json::json!("en");
+        v["lang"]["peer"] = serde_json::json!("auto");
+        let cfg = Config::from_value(v).unwrap();
+        assert_eq!(trial_langs(&cfg), ("en".to_string(), "en".to_string()));
     }
 
     // ── translate_test ──

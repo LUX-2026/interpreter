@@ -9,12 +9,9 @@ import {
   INPUT_DEVICE_ROUTE,
   LISTEN_SOURCE_FOCUS,
   LISTEN_SOURCE_ROUTE,
-  SPEAK_FOCUS,
-  SPEAK_ROUTE,
   asListenSource,
   focusInputDeviceRow,
   focusListenSourceRow,
-  focusSpeakRow,
   listenSourcePatch,
   onlySystemLeg,
   readListenSource,
@@ -219,60 +216,5 @@ describe('听源控件（首页 / 面板共用同一份渲染）', () => {
     expect(screen.getByTestId('listen-source-select')).toBeDisabled();
     expect(screen.getByTestId('listen-room-mic-select')).toBeDisabled();
     expect((screen.getByTestId('listen-source-select') as HTMLSelectElement).value).toBe('both');
-  });
-});
-
-// 票 29 P2-5：引导完成页「打开主窗口试一试」落到首页说组，滚到发言方式行并聚焦试说卡按钮（没有试说卡时回落到方式单选）。
-describe('引导试一试落点（home?focus=speak）', () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => {
-    vi.useRealTimers();
-    document.body.innerHTML = '';
-  });
-
-  it('路由常量', () => {
-    expect(SPEAK_FOCUS).toBe('speak');
-    expect(SPEAK_ROUTE).toBe('home?focus=speak');
-  });
-
-  it('滚到说组发言方式行；有试说卡时聚焦按住说话按钮，并短暂高亮', () => {
-    const group = document.createElement('section');
-    group.dataset.testid = 'group-speak';
-    const row = document.createElement('div');
-    row.dataset.testid = 'speak-mode-row';
-    const seg = document.createElement('div');
-    seg.dataset.testid = 'home-speak-mode';
-    const radio = document.createElement('button');
-    radio.setAttribute('role', 'radio');
-    seg.append(radio);
-    row.append(seg);
-    const card = document.createElement('div');
-    card.dataset.testid = 'home-try';
-    const hold = document.createElement('button');
-    hold.dataset.testid = 'home-try-hold';
-    card.append(hold);
-    group.append(row, card);
-    document.body.append(group);
-
-    expect(focusSpeakRow('speak', document)).toBe(true);
-    expect(row.dataset.flash).toBe('1');
-    expect(document.activeElement).toBe(hold);
-    vi.advanceTimersByTime(2001);
-    expect(row.dataset.flash).toBeUndefined();
-  });
-
-  it('没有试说卡（如自动发言方式）时聚焦方式单选，不报错', () => {
-    const row = document.createElement('div');
-    row.dataset.testid = 'speak-mode-row';
-    const seg = document.createElement('div');
-    seg.dataset.testid = 'home-speak-mode';
-    const radio = document.createElement('button');
-    radio.setAttribute('role', 'radio');
-    seg.append(radio);
-    row.append(seg);
-    document.body.append(row);
-    expect(focusSpeakRow('speak', document)).toBe(true);
-    expect(document.activeElement).toBe(radio);
-    expect(focusSpeakRow('listen_source', document)).toBe(false);
   });
 });

@@ -13,8 +13,6 @@ const err = (user_message: string) =>
 function fakeApi(over: Partial<WizardApi> = {}): WizardApi {
   return {
     getPlatformCaps: () => ok({ platform: 'macos' } as never),
-    speakModeGet: () => ok({ mode: 'hold', auto_confirm_s: 0 }),
-    speakModeSet: () => ok(null),
     permsCheck: (k) =>
       ok({ kind: k, state: 'granted', required: true, satisfied: true }),
     permsRequest: () => ok('granted'),
@@ -104,14 +102,6 @@ function fakeAi(over: Partial<AiServices> = {}): AiServices {
 }
 
 describe('向导真实服务：演练与声音出路', () => {
-  it('getSpeakMode 走 speak_mode_get；未知值按 off（让「试一试」仍会切到 hold）', async () => {
-    const speakModeGet = vi.fn<WizardApi['speakModeGet']>(() => ok({ mode: 'hold', auto_confirm_s: 0 }));
-    const s = createWizardServices(fakeApi({ speakModeGet }), fakeAi());
-    expect(await s.getSpeakMode()).toBe('hold');
-    expect(speakModeGet).toHaveBeenCalledTimes(1);
-    const weird = createWizardServices(fakeApi({ speakModeGet: () => ok({ mode: '???', auto_confirm_s: null }) }), fakeAi());
-    expect(await weird.getSpeakMode()).toBe('off');
-  });
 
   it('rehearsalSet 把开关交给 rehearsal_set；失败抛错（界面给白话）', async () => {
     const rehearsalSet = vi.fn<WizardApi['rehearsalSet']>(() => ok(null));

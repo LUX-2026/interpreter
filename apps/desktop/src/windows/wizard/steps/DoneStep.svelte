@@ -2,7 +2,6 @@
   import { t } from '$lib/i18n';
   import StepFinish from '$lib/wizard/StepFinish.svelte';
   import { friendlyMessage } from '$lib/wizard/logic';
-  import { SPEAK_ROUTE } from '$lib/listen/source';
   import type { CompletionView } from '$lib/wizard/flow';
   import type { VmicOpState } from '$lib/wizard/vmicInstall';
   import type { ModelsController } from '$lib/settings/models/controller.svelte';
@@ -62,23 +61,10 @@
     }
   }
 
+  // 只打开主窗口：发言方式是用户的长期偏好，这里不替他改。
   async function openMainWindow() {
-    let mode: 'off' | 'hold' | 'auto' | null = null;
     try {
-      mode = await services.getSpeakMode();
-    } catch {
-      // 读不到当前发言方式：不猜、不改配置，仍让用户去主窗口自己看。
-    }
-    if (mode !== null && mode !== 'hold') {
-      try {
-        await services.setSpeakMode('hold');
-        await onRefreshPerms();
-      } catch {
-        onNotice(t('wizard.done.try.mode_failed'));
-      }
-    }
-    try {
-      await services.openStatusPage?.(SPEAK_ROUTE);
+      await services.openStatusPage?.('home');
     } catch (e) {
       onNotice(friendlyMessage(e));
     }

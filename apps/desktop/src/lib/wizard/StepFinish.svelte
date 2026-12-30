@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TrialCard from '$lib/trial/TrialCard.svelte';
   // 引导完成页（终点页，不占步骤编号；票 37，见 `docs/design/DESIGN.md`）。
   // 主结论按四项地基实况给：可以开会了 / 还差一步；缺失项每行自带直达动作（去授权 / 去设置 / 下载·重试·换镜像）。
   // 全通分支不出现装机建议；仅「虚拟麦未装」分支给会前建议 + 就地安装入口（WA-9 / WA-12）。
@@ -102,7 +103,7 @@
     guideOpen = !guideOpen;
   }
 
-  // 「试一试」（票 22）：三态按实况给出口；可用时只打开主窗口，不在此录音、不伪造译文。
+  // 「试一试」：可用时就地试译一句（隔离：不录音、不写配置、不进会议），缺地基时给出口。
   const TRIAL_HINT: Record<TrialState, MessageKey> = {
     ready: 'wizard.done.try.ready',
     need_microphone: 'wizard.done.try.need_mic',
@@ -271,13 +272,16 @@
     </div>
   </Card>
 
-  <!-- 「试一试」（票 22）：不占步骤、不阻塞完成；可用时只去主窗口验证，引导内不录音、不伪造译文。 -->
+  <!-- 「试一试」：不占步骤、不阻塞完成。 -->
   {#if showTry}
     <Card padded={false} data-testid="wizard-try">
       <div class="try">
         <div class="try-copy">
           <p class="try-heading">{t('wizard.done.try.title')}</p>
           <p class="try-text" data-testid="wizard-try-hint">{t(trialHint)}</p>
+          {#if view.trial === 'ready'}
+            <TrialCard />
+          {/if}
         </div>
         <Button size="sm" variant="secondary" data-variant="secondary" class="shrink-0" onclick={onTrial} data-testid="wizard-try-action">
           {t(trialAction)}

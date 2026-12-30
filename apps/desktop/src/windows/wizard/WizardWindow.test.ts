@@ -116,8 +116,6 @@ function fakeServices(over: Partial<WizardServices> = {}) {
       },
     })),
     translateSample: vi.fn(async () => ''),
-    setSpeakMode: vi.fn(async () => {}),
-    getSpeakMode: vi.fn(async () => 'hold' as const),
     setLanguages: vi.fn(async () => {}),
     diskCheck: vi.fn(async () => ({ kind: 'nothing' as const })),
     saveProgress: vi.fn(async () => {}),
@@ -333,11 +331,8 @@ describe('首启四步骨架（票 35）', () => {
     await expectStep('2');
   });
 
-  it('PERM-9：getSpeakMode 读失败不回落成只听——快照要求麦克风时该行仍渲染、不报错', async () => {
+  it('PERM-9：不按发言方式猜——快照要求麦克风时该行仍渲染、不报错', async () => {
     const { s } = fakeServices({
-      getSpeakMode: vi.fn(async () => {
-        throw new Error('读取失败');
-      }),
       getPerms: vi.fn(async (): Promise<PermEntry[]> => [
         perm('system_audio', 'granted'),
         perm('microphone', 'not_determined'),
@@ -731,7 +726,6 @@ describe('权限步（票 36）', () => {
 
   it('PERM-1：只听（有效发言方式 off）的快照把麦克风标为非必需，本步只出系统声音一行', async () => {
     const { s } = fakeServices({
-      getSpeakMode: vi.fn(async () => 'off' as const),
       getPerms: vi.fn(async (): Promise<PermEntry[]> => [
         perm('system_audio', 'granted'),
         // 后端 `required_perms(usage)` 在只听下不带麦克风，快照如实标 false。
@@ -747,7 +741,7 @@ describe('权限步（票 36）', () => {
   });
 
   it('PERM-6：旧值 speak.trigger=live（后端读作 auto）按含发言处理，出麦克风行', async () => {
-    const { s, setPerms } = fakeServices({ getSpeakMode: vi.fn(async () => 'auto' as const) });
+    const { s, setPerms } = fakeServices();
     setPerms([
       perm('system_audio', 'granted'),
       perm('microphone', 'not_determined'),
@@ -1417,7 +1411,6 @@ describe('完成页 D5 分支语义（07 票）', () => {
 
   it('PERM-1：只听完成页不欠麦克风——没有麦克风缺口行，结论是「可以开会了」', async () => {
     const { s } = fakeServices({
-      getSpeakMode: vi.fn(async () => 'off' as const),
       getPerms: vi.fn(async (): Promise<PermEntry[]> => [
         perm('system_audio', 'granted'),
         // 只听用途下后端不把麦克风算必需；被拒也不该变成完成页缺口。
@@ -1829,77 +1822,17 @@ describe('引导交互（14 票）', () => {
 });
 
 describe('完成页试一试与完成互不阻塞（票 22）', () => {
-  it('可用：给「打开主窗口试一试」；点它走主窗口，页脚「完成」仍在并可关窗', async () => {
+  it('可用：就地试译；打开主窗口不改发言方式，页脚「完成」仍在并可关窗', async () => {
     const { s } = fakeServices();
     mount(s);
     await toCompletion();
-    expect(screen.getByTestId('wizard-try-hint')).toHaveTextContent('点按钮会切到「按住说话」并打开主窗口');
+    expect(screen.getByTestId('wizard-try-hint')).toHaveTextContent('不会送进会议');
+    expect(screen.getByTestId('trial-card')).toBeInTheDocument();
     await fireEvent.click(screen.getByTestId('wizard-try-action'));
-    expect(s.openStatusPage).toHaveBeenCalledTimes(1);
-    expect(s.openStatusPage).toHaveBeenCalledWith('home?focus=speak');
-    // 点「试一试」读一次有效发言模式；完成页的麦克风地基只看权限快照的 required，不再另读。
-    expect(s.getSpeakMode).toHaveBeenCalledTimes(1);
-    // 已经是按住说话：不重复写配置。
-    expect(s.setSpeakMode).not.toHaveBeenCalled();
+    await waitFor(() => expect(s.openStatusPage).toHaveBeenCalledWith('home'));
     expect(screen.getByTestId('wizard-finish')).toHaveTextContent('完成');
     await fireEvent.click(screen.getByTestId('wizard-finish'));
     await waitFor(() => expect(s.closeWindow).toHaveBeenCalled());
-  });
-
-  it.each(['off', 'auto'] as const)('发言方式为 %s：先切到按住说话，成功后再打开主窗口', async (mode) => {
-    const { s } = fakeServices({ getSpeakMode: vi.fn(async () => mode) });
-    mount(s);
-    await toCompletion();
-    await fireEvent.click(screen.getByTestId('wizard-try-action'));
-    await waitFor(() => expect(s.openStatusPage).toHaveBeenCalledTimes(1));
-    expect(s.setSpeakMode).toHaveBeenCalledWith('hold');
-    expect(s.setSpeakMode.mock.invocationCallOrder[0]!).toBeLessThan(s.openStatusPage.mock.invocationCallOrder[0]!);
-  });
-
-  it('完成页的麦克风地基跟当前 required 走：off 时被拒不算缺口，切 hold 后立刻算', async () => {
-    const { s, setPerms } = fakeServices({ getSpeakMode: vi.fn(async () => 'off' as const) });
-    // 只听用途：麦克风不是必需项，即使被拒也不该挡住完成。
-    setPerms([perm('system_audio', 'granted'), perm('microphone', 'denied', false)]);
-    // 切到按住说话后，后端 required_perms 会把麦克风标回必需：同一份被拒状态立刻成为缺口。
-    s.setSpeakMode.mockImplementation(async () => {
-      setPerms([perm('system_audio', 'granted'), perm('microphone', 'denied', true)]);
-    });
-    mount(s);
-    await toCompletion();
-    expect(screen.getByTestId('wizard-verdict-ready')).toBeInTheDocument();
-    expect(screen.queryByTestId('wizard-missing-microphone')).toBeNull();
-
-    await fireEvent.click(screen.getByTestId('wizard-try-action'));
-    await waitFor(() => expect(s.setSpeakMode).toHaveBeenCalledWith('hold'));
-    expect(await screen.findByTestId('wizard-verdict-todo')).toBeInTheDocument();
-    expect(screen.getByTestId('wizard-missing-microphone')).toBeInTheDocument();
-  });
-
-  it('切换发言方式失败：仍打开主窗口，并给一句轻提示', async () => {
-    const { s } = fakeServices({
-      getSpeakMode: vi.fn(async () => 'off' as const),
-      setSpeakMode: vi.fn(async () => {
-        throw new Error('写配置失败');
-      }),
-    });
-    mount(s);
-    await toCompletion();
-    await fireEvent.click(screen.getByTestId('wizard-try-action'));
-    await waitFor(() => expect(s.openStatusPage).toHaveBeenCalledTimes(1));
-    expect(await screen.findByTestId('wizard-notice')).toHaveTextContent('没能切换发言方式');
-  });
-
-  it('读不到发言方式：不改配置，仍打开主窗口', async () => {
-    const { s } = fakeServices({
-      getSpeakMode: vi.fn(async () => {
-        throw new Error('读取失败');
-      }),
-    });
-    mount(s);
-    await toCompletion();
-    await fireEvent.click(screen.getByTestId('wizard-try-action'));
-    await waitFor(() => expect(s.openStatusPage).toHaveBeenCalledTimes(1));
-    expect(s.setSpeakMode).not.toHaveBeenCalled();
   });
 
   it('麦克风缺：试卡收起，缺口行给「去授权」；页脚「去修 / 稍后再说」照常', async () => {
@@ -1925,7 +1858,6 @@ describe('完成页试一试与完成互不阻塞（票 22）', () => {
   it('PERM-2：含发言且未授权，完成页缺口行仍可点「去授权」；请求入口在权限步', async () => {
     const { s, setPerms } = fakeServices({
       // 旧值 live 在后端读作 auto；这里以后端已归一的 auto 表示「含发言」。
-      getSpeakMode: vi.fn(async () => 'auto' as const),
       loadPersisted: vi.fn(async () => persisted({ step: 4, ai_choice: 'later' })),
     });
     setPerms([
@@ -1944,7 +1876,6 @@ describe('完成页试一试与完成互不阻塞（票 22）', () => {
 
   it('PERM-3：完成页拒绝麦克风后缺口行仍在，旁听侧不欠权限，仍可「稍后再说」离开引导', async () => {
     const { s, setPerms } = fakeServices({
-      getSpeakMode: vi.fn(async () => 'hold' as const),
       loadPersisted: vi.fn(async () => persisted({ step: 4, ai_choice: 'later' })),
     });
     setPerms([
@@ -1997,7 +1928,7 @@ describe('完成页试一试与完成互不阻塞（票 22）', () => {
     await screen.findByTestId('wizard-completion');
     await waitFor(() => expect(screen.getByTestId('wizard-try')).toBeInTheDocument());
     expect(screen.getByTestId('wizard-missing-system_audio')).toHaveTextContent('字幕还要授权才能用');
-    expect(screen.getByTestId('wizard-try-action')).toHaveTextContent('打开主窗口试一试');
+    expect(screen.getByTestId('wizard-try-action')).toHaveTextContent('打开主窗口');
   });
 
   it('点「打开官网」调用系统浏览器打开服务商 URL；打开失败时就地显示兜底提示而不弹顶栏通知（B3-2）', async () => {

@@ -645,6 +645,11 @@ async fn e2e_wiring_every_registered_command_answers_plainly_on_a_fresh_install(
     call!("llm_test", ptt_app::ipc_settings::llm_test(app.state(), "deepseek".into()).await);
     call!("llm_audio_test", ptt_app::ipc_settings::llm_audio_test(app.state(), "deepseek".into()).await);
     call!("translate_test", ptt_app::ipc_wizard::translate_test(app.state(), None).await);
+    call!(
+        "trial_translate",
+        ptt_app::ipc_wizard::trial_translate(app.state(), "你好".into()).await
+    );
+    skip!("trial_translate", "需要 State<AppState>；语言方向与隔离由 ipc_wizard 单测覆盖");
     // 云端音到音与 Gemini 目录：出厂配置没有云端凭据，两条命令都在联网前返回结果字段
     // （`ok=false` / `error` 一句白话），属于成功返回而不是命令级错误；真实握手与目录解析的语义
     // 由 ptt-link 的 ws/catalog 单测与真机项覆盖。

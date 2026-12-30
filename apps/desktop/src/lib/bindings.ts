@@ -242,6 +242,11 @@ export const commands = {
 	/**  向导试听/AI 测试：`text` 省略 = 固定样例句。失败不是命令级错误，返回 `ok=false` + 标准错误。 */
 	translateTest: (text: string | null) => typedError<TranslateTestResult, AppErrorDto>(__TAURI_INVOKE("translate_test", { text })),
 	/**
+	 *  试说隔离：把一句话按「我的语言 → 对方语言」翻一次。不写配置、不落历史、
+	 *  不向会议送任何声音，也不改发言方式。
+	 */
+	trialTranslate: (text: string) => typedError<TrialTranslation, AppErrorDto>(__TAURI_INVOKE("trial_translate", { text })),
+	/**
 	 *  真实基准（全量，约 15 秒）。软件自动、不出声、无人参与；逐步进度走 `bench_step` 事件。
 	 *  **全仓唯一会真跑基准的入口**（自动触发路径不得调用，`bench_svc` 有源码扫描守卫）。
 	 */
@@ -3862,6 +3867,13 @@ export type TrayStateEvent = {
 	ts: number,
 	type: string,
 	data: TrayState,
+};
+
+/**  试说一句的结果。 */
+export type TrialTranslation = {
+	result: TranslateTestResult,
+	/**  译文语言（本机试听按它挑声音）。 */
+	lang: string,
 };
 
 /**
