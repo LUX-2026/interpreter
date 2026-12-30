@@ -37,6 +37,9 @@ pub struct LoadNotes {
 
 pub struct ConfigService {
     inner: Mutex<Backing>,
+    /// 场次代号。锁序：它在前、`inner` 在后。开场的写入在锁里换代，按场次的条件写入在锁里先比对再写，
+    /// 两者因此不会交错。
+    meeting: Mutex<u64>,
     notes: LoadNotes,
     version: AtomicU64,
 }
@@ -260,6 +263,7 @@ impl ConfigService {
         };
         Ok(Self {
             inner: Mutex::new(Backing::File(Box::new(h))),
+            meeting: Mutex::new(0),
             notes,
             version: AtomicU64::new(1),
         })
@@ -269,6 +273,7 @@ impl ConfigService {
     pub fn memory() -> Self {
         Self {
             inner: Mutex::new(Backing::Memory(Config::default())),
+            meeting: Mutex::new(0),
             notes: LoadNotes::default(),
             version: AtomicU64::new(1),
         }
@@ -301,6 +306,38 @@ impl ConfigService {
         &self,
         f: impl FnOnce(&Config) -> Result<(Option<Config>, R), AppError>,
     ) -> Result<R, AppError> {
+        let mut meeting = lock(&self.meeting);
+        self.modify_held(&mut meeting, f)
+    }
+
+    /// 场次代号的锁。持有期间没有别的开场写入能插进来；不得在持有时调用本服务的写方法。
+    pub fn meeting_clock(&self) -> MutexGuard<'_, u64> {
+        lock(&self.meeting)
+    }
+
+    /// 只在场次代号仍是 `meeting` 时写入（比对与写入同一把锁）；过期返回 `None`。
+    pub fn set_patch_if_meeting(
+        &self,
+        meeting: u64,
+        patch: &Value,
+        check: impl FnOnce(&Config, &Config) -> Result<(), AppError>,
+    ) -> Result<Option<Config>, AppError> {
+        let mut now = lock(&self.meeting);
+        if *now != meeting {
+            return Ok(None);
+        }
+        self.modify_held(&mut now, |cur| {
+            let cfg = patched(cur, patch)?;
+            check(cur, &cfg)?;
+            Ok((Some(cfg.clone()), Some(cfg)))
+        })
+    }
+
+    fn modify_held<R>(
+        &self,
+        meeting: &mut u64,
+        f: impl FnOnce(&Config) -> Result<(Option<Config>, R), AppError>,
+    ) -> Result<R, AppError> {
         let mut g = lock(&self.inner);
         let cur = match &*g {
             Backing::File(h) => h.config.clone(),
@@ -308,11 +345,21 @@ impl ConfigService {
         };
         let (next, out) = f(&cur)?;
         if let Some(next) = next {
+            // 收听翻译或分享由关变开 = 新的一场。
+            let started = [
+                ptt_core::cfg_keys::RUN_ENABLED,
+                ptt_core::cfg_keys::LAN_CAPTIONS_ENABLED,
+            ]
+            .iter()
+            .any(|k| next.get_bool(k) == Some(true) && cur.get_bool(k) != Some(true));
             match &mut *g {
                 Backing::File(h) => h.save(next).map_err(|e| io_err(&e))?,
                 Backing::Memory(c) => *c = next,
             }
             self.version.fetch_add(1, Ordering::Release);
+            if started {
+                *meeting += 1;
+            }
         }
         Ok(out)
     }
@@ -1152,6 +1199,49 @@ mod tests {
             again.get().get_i64("llm.tasks.translate.ctx_max_chars"),
             Some(derive_context_chars(10) as i64),
             "重启后仍是跟随后的值"
+        );
+    }
+
+    /// 按场次的写入做到一半时，开场写入只能排在它后面；过期代号什么都写不进。
+    #[test]
+    fn a_new_meeting_cannot_start_inside_a_meeting_scoped_write() {
+        let svc = std::sync::Arc::new(ConfigService::memory());
+        svc.set_patch(&json!({"run": {"enabled": false}})).unwrap();
+        let first = *svc.meeting_clock();
+        svc.set_patch(&json!({"run": {"enabled": true}})).unwrap();
+        assert_eq!(*svc.meeting_clock(), first + 1, "重新打开收听 = 新的一场");
+        let now = first + 1;
+        let other = std::sync::Arc::clone(&svc);
+        let (done_tx, done) = std::sync::mpsc::channel();
+        let mut starting = None;
+        let written = svc
+            .set_patch_if_meeting(now, &json!({"run": {"enabled": false}}), |_, _| {
+                starting = Some(std::thread::spawn(move || {
+                    other
+                        .set_patch(&json!({"lan_captions": {"enabled": true}}))
+                        .unwrap();
+                    done_tx.send(()).unwrap();
+                }));
+                assert!(done
+                    .recv_timeout(std::time::Duration::from_millis(100))
+                    .is_err());
+                Ok(())
+            })
+            .unwrap();
+        assert!(written.is_some());
+        starting.unwrap().join().unwrap();
+        assert_eq!(*svc.meeting_clock(), now + 1);
+        assert!(svc
+            .set_patch_if_meeting(
+                now,
+                &json!({"lan_captions": {"enabled": false}}),
+                |_, _| Ok(())
+            )
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            svc.get().get_bool(ptt_core::cfg_keys::LAN_CAPTIONS_ENABLED),
+            Some(true)
         );
     }
 }

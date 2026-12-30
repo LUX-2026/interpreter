@@ -493,12 +493,28 @@ pub(crate) struct RecordClaim {
     epoch: u64,
 }
 
+impl RecordClaim {
+    /// 认领时确有一场记录可停。
+    pub(crate) fn has_target(&self) -> bool {
+        self.target.is_some()
+    }
+}
+
+/// 纪要没起来且开关没能退回（配置写不进去）。
+pub(crate) const MINUTES_SWITCH_STUCK: &str = "minutes_switch_stuck";
+
+#[cfg(test)]
+struct Gap {
+    at: &'static str,
+    run: Box<dyn FnOnce(&AppState) + Send>,
+}
+
 /// 见 [`AppState::start_intent`]。
-struct StartIntent<'a>(&'a AtomicU64);
+struct StartIntent<'a>(&'a crate::composition::config_svc::ConfigService);
 
 impl Drop for StartIntent<'_> {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
+        *self.0.meeting_clock() -= 1;
     }
 }
 
@@ -657,8 +673,9 @@ pub struct AppState {
     /// 记录生命周期的唯一归属：开记录、停记录、重试、纪要开关清理与回执发布都持它进行。
     record_gate: std::sync::Arc<Mutex<Option<Finalized>>>,
     record_epoch: std::sync::Arc<AtomicU64>,
-    /// 场次代号：每开始一次记录、分享或收听翻译就加一；过期的“结束本场”据此作废。
-    meeting_epoch: std::sync::Arc<AtomicU64>,
+    /// 测试用停顿点：走到指定位置时执行一次注入的动作，复现“此刻别处开了下一场”。
+    #[cfg(test)]
+    gap: std::sync::Arc<Mutex<Option<Gap>>>,
 }
 
 /// 托盘「上一场会话」缓存的存活时间。短到用户无感，长到连续 dispatch 不再全表扫描。
@@ -855,7 +872,8 @@ impl AppState {
             dismissed_banners: std::sync::Arc::new(Mutex::new(std::collections::BTreeSet::new())),
             record_gate: std::sync::Arc::default(),
             record_epoch: std::sync::Arc::default(),
-            meeting_epoch: std::sync::Arc::default(),
+            #[cfg(test)]
+            gap: std::sync::Arc::default(),
             system_state: std::sync::Arc::new(Mutex::new(
                 ptt_core::system_state::SystemState::new(),
             )),
@@ -1366,6 +1384,8 @@ impl AppState {
             .map_err(|e| AppError::with_detail(ErrorCode::Db, format!("{e}")))?
         };
         let (id, mut applied, turn) = {
+            // 换代与会话出现在同一临界区：认场次的一方要么两样都看到，要么都看不到。
+            let mut meeting = self.svc.config.meeting_clock();
             let mut g = self.lock();
             if g.session.session_id().is_some() || g.pending_end.is_some() {
                 let _ = self
@@ -1393,6 +1413,7 @@ impl AppState {
             self.svc.session_marker.store(id, Ordering::Relaxed);
             // N-1181：开新场 = 重新计「本次运行」，旧场字幕不再算未保存。
             g.subtitle_seen = false;
+            *meeting += 1;
             let mut events = self.publish(&mut g, &d);
             let since = now_ms();
             g.record_since = Some(since);
@@ -1412,7 +1433,6 @@ impl AppState {
             let turn = self.schedule_pipeline(&d, PipelineExtra::Started(id));
             (id, self.applied(&g, events), turn)
         };
-        self.meeting_epoch.fetch_add(1, Ordering::SeqCst);
         self.forget_stopped_record();
         self.finish_pipeline(turn);
         self.refresh_activity();
@@ -1756,13 +1776,17 @@ impl AppState {
                 Ok(())
             }
         });
-        if result.is_err()
-            && self
+        let result = result.map_err(|e| {
+            if self
                 .set_minutes_locked(false, &mut applied, &mut reverted)
-                .is_err()
-        {
+                .is_ok()
+            {
+                return e;
+            }
+            // 开关没退回去：原因换成“它还开着”，界面按配置实值显示。
             applied.events.push(Self::minutes_off_failed_toast());
-        }
+            AppError::internal(MINUTES_SWITCH_STUCK)
+        });
         (applied, reverted, result)
     }
 
@@ -1815,17 +1839,17 @@ impl AppState {
         if self.minutes_worker_ok(dto.record_id) {
             return (applied, keys, Ok(dto));
         }
-        if self
+        self.pause_point("minutes.revert");
+        let reason = if self
             .set_minutes_locked(false, &mut applied, &mut keys)
-            .is_err()
+            .is_ok()
         {
+            "minutes_unavailable"
+        } else {
             applied.events.push(Self::minutes_off_failed_toast());
-        }
-        (
-            applied,
-            keys,
-            Err(AppError::internal("minutes_unavailable")),
-        )
+            MINUTES_SWITCH_STUCK
+        };
+        (applied, keys, Err(AppError::internal(reason)))
     }
 
     fn set_minutes_locked(
@@ -1845,8 +1869,27 @@ impl AppState {
         Ok(())
     }
 
+    /// 见 `gap` 字段；发布构建里什么都不做。
+    pub(crate) fn pause_point(&self, at: &str) {
+        #[cfg(test)]
+        {
+            let hit = {
+                let mut g = self.gap.lock().unwrap_or_else(PoisonError::into_inner);
+                match g.as_ref() {
+                    Some(gap) if gap.at == at => g.take(),
+                    _ => None,
+                }
+            };
+            if let Some(gap) = hit {
+                (gap.run)(self);
+            }
+        }
+        #[cfg(not(test))]
+        let _ = at;
+    }
+
     pub(crate) fn meeting_epoch(&self) -> u64 {
-        self.meeting_epoch.load(Ordering::SeqCst)
+        *self.svc.config.meeting_clock()
     }
 
     /// 认下这一场之后又有新的开场（已开始或正在排队开始）。
@@ -1857,8 +1900,14 @@ impl AppState {
     /// 开记录的请求从发起起就算新的一场（它可能正排队等上一场写完库）。
     /// 返回值丢弃时撤回；真开出了新场，由 `session_start_locked` 另记一次。
     fn start_intent(&self) -> StartIntent<'_> {
-        self.meeting_epoch.fetch_add(1, Ordering::SeqCst);
-        StartIntent(&self.meeting_epoch)
+        *self.svc.config.meeting_clock() += 1;
+        StartIntent(&self.svc.config)
+    }
+
+    /// 认下“现在这一场”：要停的记录和场次代号一次取定。
+    pub(crate) fn meeting_identity(&self) -> (RecordClaim, u64) {
+        let meeting = self.svc.config.meeting_clock();
+        (self.record_claim(), *meeting)
     }
 
     /// 用户结束了本场或另开了记录：全停快照里的“记录原本开着”作废，恢复时不再重开。
@@ -1903,12 +1952,6 @@ impl AppState {
 
     fn finalize_claimed(&self, claim: RecordClaim) -> Claimed {
         let mut gate = self.lock_records();
-        {
-            // GE-2：用户显式停记录，自动停留下的痕迹与待补回执一并清掉。
-            let mut g = self.lock();
-            g.record_stop_trace = None;
-            g.pending_resume = None;
-        }
         if let Some(done) = gate.as_ref() {
             if done.epoch > claim.epoch && claim.target == Some(done.id) {
                 return Claimed::Shared(done.result.clone());
@@ -1916,8 +1959,15 @@ impl AppState {
         }
         match claim.target {
             Some(target) if self.open_record_id() == Some(target) => {}
-            _ => return Claimed::Nothing,
+            _ => {
+                if claim.target.is_none() && self.open_record_id().is_none() {
+                    // 没有记录可停的显式停止同样清掉自动停痕迹。
+                    self.forget_away_trace();
+                }
+                return Claimed::Nothing;
+            }
         }
+        self.forget_away_trace();
         // D8：上次收尾写库失败 → 先对同一场重试，成功后返回真实回执。
         match self.retry_pending_end() {
             Ok(Some((applied, id, (count, secs)))) => {
@@ -1941,6 +1991,13 @@ impl AppState {
             |done| done.result.clone(),
         );
         Claimed::Mine(applied, result)
+    }
+
+    /// GE-2：用户显式停记录，自动停留下的痕迹与待补回执一并清掉。
+    fn forget_away_trace(&self) {
+        let mut g = self.lock();
+        g.record_stop_trace = None;
+        g.pending_resume = None;
     }
 
     /// 15 分钟无识别自动停（WB-14，票 28）：由心跳定时器每 5 秒调用。
@@ -2397,9 +2454,10 @@ impl AppState {
                 listen_visible: self.svc.quick.host().is_none_or(|h| h.overlay_visible()),
             };
             let had_record = prev.record;
+            let claim = self.record_claim();
             self.lock().stop_prev = Some(prev);
             if had_record {
-                let (applied, result) = self.finish_record();
+                let (applied, result) = self.finish_claimed(claim);
                 stop_events = applied;
                 if let Err(e) = result {
                     stop_events
@@ -2640,32 +2698,26 @@ impl AppState {
 
     /// 配置键变化：喂给两条链路的状态机（`devices.*` 在采集/输出中会产生 `RebuildDevices`）。
     pub fn config_changed(&self, keys: Vec<String>) -> Applied {
-        let cfg = self.svc.config.get();
-        // 运行总闸（票 10）：翻转时立即通知发言 actor（关 = 停采集/丢弃在途句并提示）；与旁听侧同一次配置变更。
-        if keys.iter().any(|k| k == "run.enabled") {
-            if let Some(rt) = self.svc.speak.get() {
-                self.svc.speak_run.sent();
-                rt.handle.send(crate::speak::Input::RunChanged {
-                    enabled: cfg
-                        .get_bool(ptt_core::cfg_keys::RUN_ENABLED)
-                        .unwrap_or(true),
-                });
-            }
-        }
-        // 收听翻译或分享重新打开 = 新的一场，过期的“结束本场”不得碰它。
-        let started = |key: &str| keys.iter().any(|k| k == key) && cfg.get_bool(key) == Some(true);
-        if started(ptt_core::cfg_keys::RUN_ENABLED)
-            || started(ptt_core::cfg_keys::LAN_CAPTIONS_ENABLED)
-        {
-            self.meeting_epoch.fetch_add(1, Ordering::SeqCst);
-        }
-        // 关运行丢弃旁听在途句：按 WB-1 给一次可见告知（发言链路在途句由发言 actor 自己提示）。
-        let run_off = keys.iter().any(|k| k == "run.enabled")
-            && !cfg
-                .get_bool(ptt_core::cfg_keys::RUN_ENABLED)
-                .unwrap_or(true);
         let (applied, turn) = {
             let mut g = self.lock();
+            // 配置在锁内读：先后两次调用按取锁顺序生效，迟到的那次读到的也是最新值。
+            let cfg = self.svc.config.get();
+            // 运行总闸（票 10）：翻转时立即通知发言 actor（关 = 停采集/丢弃在途句并提示）；与旁听侧同一次配置变更。
+            if keys.iter().any(|k| k == "run.enabled") {
+                if let Some(rt) = self.svc.speak.get() {
+                    self.svc.speak_run.sent();
+                    rt.handle.send(crate::speak::Input::RunChanged {
+                        enabled: cfg
+                            .get_bool(ptt_core::cfg_keys::RUN_ENABLED)
+                            .unwrap_or(true),
+                    });
+                }
+            }
+            // 关运行丢弃旁听在途句：按 WB-1 给一次可见告知（发言链路在途句由发言 actor 自己提示）。
+            let run_off = keys.iter().any(|k| k == "run.enabled")
+                && !cfg
+                    .get_bool(ptt_core::cfg_keys::RUN_ENABLED)
+                    .unwrap_or(true);
             let listen_was_busy = g.session.listen_busy();
             let d = g.session.config_changed(&cfg, keys);
             let events = self.publish(&mut g, &d);
@@ -3080,7 +3132,12 @@ pub fn record_with_minutes(
     crate::ipc_settings::emit_config_changed(&app, &keys);
     emit_applied(&app, &applied);
     result.map_err(|e| {
-        if e.detail.as_deref() == Some("minutes_unavailable") {
+        if e.detail.as_deref() == Some(MINUTES_SWITCH_STUCK) {
+            AppErrorDto::rejected(
+                "minutes_switch_stuck",
+                "记录已开，但实时纪要没能启动，开关也没能关掉。",
+            )
+        } else if e.detail.as_deref() == Some("minutes_unavailable") {
             AppErrorDto::rejected("minutes_unavailable", "记录已开，但实时纪要没能启动。")
         } else {
             e.into()
@@ -5231,6 +5288,134 @@ mod tests {
         let _ = s.panic_resume();
         assert!(!s.record_state().on);
         assert_eq!(session_count(&s), 1);
+    }
+
+    /// A 已经被别处停掉，接着开了带分享、收听和本场偏好的 B。
+    fn start_next_meeting(s: &AppState) {
+        s.record_set(false).unwrap();
+        apply(
+            s,
+            &serde_json::json!({"run": {"enabled": true}, "lan_captions": {"enabled": true}}),
+        );
+        s.session_start().unwrap();
+        apply(s, &serde_json::json!({"speak": {"confirm_meeting": false}}));
+    }
+
+    fn at_gap(s: &AppState, at: &'static str) {
+        *s.gap.lock().unwrap() = Some(Gap {
+            at,
+            run: Box::new(start_next_meeting),
+        });
+    }
+
+    fn next_meeting_is_untouched(s: &AppState, a: u64, at: &str) {
+        let cfg = s.services().config.get();
+        assert!(s.open_record_id().is_some_and(|b| b != a), "{at}: B 的记录");
+        assert_eq!(
+            cfg.get_bool(ptt_core::cfg_keys::LAN_CAPTIONS_ENABLED),
+            Some(true),
+            "{at}: B 的分享"
+        );
+        assert!(run_on(s), "{at}: B 的收听翻译");
+        assert_eq!(
+            cfg.get_bool(ptt_core::cfg_keys::SPEAK_CONFIRM_MEETING),
+            Some(false),
+            "{at}: B 的本场偏好"
+        );
+    }
+
+    /// 结束 A 的途中任何一个间隙开了 B：B 的记录、分享、运行和本场偏好都还在。
+    #[test]
+    fn ending_a_never_touches_a_meeting_started_part_way() {
+        for at in [
+            "meeting.identified",
+            "meeting.share",
+            "meeting.override",
+            "meeting.run",
+        ] {
+            let s = AppState::new();
+            let (a, _) = s.session_start().unwrap();
+            apply(
+                &s,
+                &serde_json::json!({"lan_captions": {"enabled": true}, "speak": {"confirm_meeting": true}}),
+            );
+            at_gap(&s, at);
+            let end = s.meeting_end(None).receipt;
+            assert!(s.gap.lock().unwrap().is_none(), "{at}: 停顿点没走到");
+            assert!(end.record_id.is_none_or(|id| id == a), "{at}");
+            next_meeting_is_untouched(&s, a, at);
+        }
+    }
+
+    /// 快捷键 / 菜单决定停 A 之后、真正停之前开了 B：停的仍是 A。
+    #[test]
+    fn a_quick_stop_only_stops_the_record_it_decided_on() {
+        for cmd in ["cmd.record.toggle", "cmd.session.end"] {
+            let s = AppState::new();
+            let (a, _) = s.session_start().unwrap();
+            at_gap(&s, "quick.stop");
+            // 允许丢弃：回执文案另有用例覆盖，这里只看新场。
+            let _ = s.quick_run(cmd, None);
+            assert!(s.gap.lock().unwrap().is_none(), "{cmd}: 停顿点没走到");
+            assert!(s.open_record_id().is_some_and(|b| b != a), "{cmd}");
+        }
+    }
+
+    /// 纪要没起来、开关又退不回去：不能说“已退回”，要说它还开着（设置页与面板两条路）。
+    #[cfg(unix)]
+    #[test]
+    fn a_minutes_rollback_that_fails_says_the_switch_is_still_on() {
+        use std::os::unix::fs::PermissionsExt as _;
+        for from_settings in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let config = crate::composition::config_svc::ConfigService::open(dir.path()).unwrap();
+            let s = AppState::with_services(Services::new(
+                config,
+                Box::new(ptt_store::MemoryStore::new()),
+                None,
+                None,
+            ));
+            attach_minutes_hub(&s);
+            // 允许丢弃：起旁听只是为了进入“运行中”。
+            let _ = s.listen_boot();
+            s.services().minutes.get().unwrap().fail_init_for_test();
+            let lock = |mode| {
+                std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode))
+                    .unwrap();
+            };
+            let err = if from_settings {
+                let old = s.services().config.get();
+                let new = s
+                    .services()
+                    .config
+                    .set_patch(
+                        &serde_json::json!({"llm": {"tasks": {"minutes": {"enabled": true}}}}),
+                    )
+                    .unwrap();
+                let keys =
+                    crate::composition::config_svc::changed_keys(old.as_value(), new.as_value());
+                lock(0o500);
+                s.minutes_switched_on(keys).2
+            } else {
+                // 面板那条路自己写开关：写成功之后、退回之前配置变成写不进。
+                let path = dir.path().to_path_buf();
+                *s.gap.lock().unwrap() = Some(Gap {
+                    at: "minutes.revert",
+                    run: Box::new(move |_| {
+                        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o500))
+                            .unwrap();
+                    }),
+                });
+                s.record_with_minutes().2.map(|_| ())
+            };
+            lock(0o700);
+            assert_eq!(
+                err.expect_err("纪要没起来").detail.as_deref(),
+                Some("minutes_switch_stuck"),
+                "from_settings={from_settings}"
+            );
+            assert!(minutes_on(&s), "开关实际还开着");
+        }
     }
 
     /// 保存失败后两路重试交错：只写一次、结果共用；成功后迟到的那路不动新场。

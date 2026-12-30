@@ -224,6 +224,8 @@ pub struct Services {
     pub translate_probe: translate_probe_svc::TranslateProbe,
     /// 同网络看字幕（局域网字幕页，ADR-0022；票 07）：本地 HTTP 骨架与生命周期。
     pub lan_captions: lan_captions_svc::LanCaptionsService,
+    /// 串行化“按配置起停分享服务”。
+    pub lan_apply: std::sync::Mutex<()>,
 }
 
 impl Services {
@@ -323,6 +325,7 @@ impl Services {
             bench,
             translate_probe: translate_probe_svc::TranslateProbe::default(),
             lan_captions: lan_captions_svc::LanCaptionsService::new(),
+            lan_apply: std::sync::Mutex::new(()),
         }
     }
 

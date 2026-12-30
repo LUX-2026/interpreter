@@ -53,9 +53,9 @@ impl AppState {
     /// 结束本场。可重复调用：已完成的步骤记为 `skipped`。
     /// `retry` 带上次回执的 `meeting`：那之后开过新的一场就什么都不动。
     pub fn meeting_end(&self, retry: Option<u64>) -> MeetingEnd {
-        // 先认领记录、再认场次：认领之前开始的新场一定能被场次代号看出来。
-        let claim = self.record_claim();
-        let meeting = retry.unwrap_or_else(|| self.meeting_epoch());
+        let (claim, now) = self.meeting_identity();
+        self.pause_point("meeting.identified");
+        let meeting = retry.unwrap_or(now);
         self.meeting_end_claimed(claim, meeting)
     }
 
@@ -85,8 +85,14 @@ impl AppState {
             };
         }
 
-        self.forget_stopped_record();
+        {
+            let now = self.services().config.meeting_clock();
+            if *now == meeting {
+                self.forget_stopped_record();
+            }
+        }
 
+        self.pause_point("meeting.share");
         let share = if self
             .services()
             .config
@@ -94,12 +100,17 @@ impl AppState {
             .get_bool(ptt_core::cfg_keys::LAN_CAPTIONS_ENABLED)
             .unwrap_or(false)
         {
-            match crate::ipc_lan_captions::lan_captions_switch(self, false) {
-                Ok((_, a, k)) => {
+            match self.write_for_meeting(
+                meeting,
+                &serde_json::json!({"lan_captions": {"enabled": false}}),
+            ) {
+                Ok(Some((a, k))) => {
                     merge(&mut applied, a);
                     keys.extend(k);
+                    merge(&mut applied, self.lan_captions_apply());
                     MeetingStep::Done
                 }
+                Ok(None) => MeetingStep::Skipped,
                 Err(e) => {
                     tracing::warn!(target: "ptt::app", code = ?e.code, "meeting_end: cannot stop sharing");
                     MeetingStep::Failed
@@ -133,35 +144,39 @@ impl AppState {
             }
         };
 
-        // 写库要时间：这期间开了新场，采集和本场偏好就归新场了。
-        let capture = if self.superseded(meeting) {
-            MeetingStep::Skipped
-        } else {
-            // 本场的临时偏好到此为止，下一场回到长期默认值。
-            match self.clear_meeting_overrides() {
-                Ok(Some((a, k))) => {
-                    merge(&mut applied, a);
-                    keys.extend(k);
-                }
-                Ok(None) => {}
-                Err(e) => {
-                    tracing::warn!(target: "ptt::app", code = ?e.code, "meeting_end: cannot reset meeting overrides");
-                }
+        // 以下每一步都在场次锁里比对代号再写：期间开了新场就写不进去。
+        self.pause_point("meeting.override");
+        // 本场的临时偏好到此为止，下一场回到长期默认值。
+        match self.clear_meeting_overrides_of(meeting) {
+            Ok(Some((a, k))) => {
+                merge(&mut applied, a);
+                keys.extend(k);
             }
-            let step = match self.stop_run() {
-                Ok(None) => MeetingStep::Skipped,
-                Ok(Some((a, k))) => {
-                    merge(&mut applied, a);
-                    keys.extend(k);
-                    MeetingStep::Done
-                }
-                Err(e) => {
-                    tracing::warn!(target: "ptt::app", code = ?e.code, "meeting_end: cannot stop capture");
-                    MeetingStep::Failed
-                }
-            };
-            // 停采集是异步的：没停完不说停了。
+            Ok(None) => {}
+            Err(e) => {
+                tracing::warn!(target: "ptt::app", code = ?e.code, "meeting_end: cannot reset meeting overrides");
+            }
+        }
+        self.pause_point("meeting.run");
+        let step = match self.stop_run_of(meeting) {
+            Ok(None) => MeetingStep::Skipped,
+            Ok(Some((a, k))) => {
+                merge(&mut applied, a);
+                keys.extend(k);
+                MeetingStep::Done
+            }
+            Err(e) => {
+                tracing::warn!(target: "ptt::app", code = ?e.code, "meeting_end: cannot stop capture");
+                MeetingStep::Failed
+            }
+        };
+        // 停采集是异步的：没停完不说停了。开了新场之后设备状态归新场，不再拿来评判本场。
+        let capture = if !self.superseded(meeting) {
             settled(step, self.capture_status())
+        } else if step == MeetingStep::Failed {
+            step
+        } else {
+            MeetingStep::Skipped
         };
 
         MeetingEnd {
@@ -195,40 +210,63 @@ impl AppState {
         }
     }
 
-    /// 清掉只对本场有效的覆盖；没有覆盖 → `None`。
+    /// 启动时清掉上次留下的本场覆盖（此时没有别的开场可言）。
     pub(crate) fn clear_meeting_overrides(
         &self,
     ) -> Result<Option<(Applied, Vec<String>)>, ptt_core::AppError> {
+        self.clear_meeting_overrides_of(self.meeting_epoch())
+    }
+
+    /// 场次仍是 `meeting` 时写入并广播给链路；过期返回 `None`，什么都不改。
+    fn write_for_meeting(
+        &self,
+        meeting: u64,
+        patch: &serde_json::Value,
+    ) -> Result<Option<(Applied, Vec<String>)>, ptt_core::AppError> {
         let old = self.services().config.get();
-        if old
+        let Some(new) = crate::ipc_settings::set_patch_if_meeting(self.services(), meeting, patch)?
+        else {
+            return Ok(None);
+        };
+        let keys = crate::composition::config_svc::changed_keys(old.as_value(), new.as_value());
+        Ok(Some((self.config_changed(keys.clone()), keys)))
+    }
+
+    /// 清掉只对本场有效的覆盖；没有覆盖 → `None`。
+    fn clear_meeting_overrides_of(
+        &self,
+        meeting: u64,
+    ) -> Result<Option<(Applied, Vec<String>)>, ptt_core::AppError> {
+        if self
+            .services()
+            .config
+            .get()
             .get_bool(ptt_core::cfg_keys::SPEAK_CONFIRM_MEETING)
             .is_none()
         {
             return Ok(None);
         }
-        let new = crate::ipc_settings::set_patch_with_hotkey_preflight(
-            self.services(),
+        self.write_for_meeting(
+            meeting,
             &serde_json::json!({"speak": {"confirm_meeting": null}}),
-        )?;
-        let keys = crate::composition::config_svc::changed_keys(old.as_value(), new.as_value());
-        Ok(Some((self.config_changed(keys.clone()), keys)))
+        )
     }
 
     /// 写 `run.enabled=false`；本来就关着 → `None`。
-    fn stop_run(&self) -> Result<Option<(Applied, Vec<String>)>, ptt_core::AppError> {
-        let old = self.services().config.get();
-        if !old
+    fn stop_run_of(
+        &self,
+        meeting: u64,
+    ) -> Result<Option<(Applied, Vec<String>)>, ptt_core::AppError> {
+        if !self
+            .services()
+            .config
+            .get()
             .get_bool(ptt_core::cfg_keys::RUN_ENABLED)
             .unwrap_or(true)
         {
             return Ok(None);
         }
-        let new = crate::ipc_settings::set_patch_with_hotkey_preflight(
-            self.services(),
-            &serde_json::json!({"run": {"enabled": false}}),
-        )?;
-        let keys = crate::composition::config_svc::changed_keys(old.as_value(), new.as_value());
-        Ok(Some((self.config_changed(keys.clone()), keys)))
+        self.write_for_meeting(meeting, &serde_json::json!({"run": {"enabled": false}}))
     }
 }
 

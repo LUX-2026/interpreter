@@ -59,6 +59,12 @@ impl AppState {
     /// 按当前配置应用服务（起/停/改端口重绑）。状态实质变化时产出全局 `lan_captions_state`。
     /// 通用 `set_config` 与专用开关命令都走这一条路径。
     pub fn lan_captions_apply(&self) -> Applied {
+        // 读开关与起停服务是一个整体：否则拿着旧开关值的一方会把新场刚起的服务停掉。
+        let _serial = self
+            .services()
+            .lan_apply
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let cfg = self.services().config.get();
         let enabled = cfg
             .get_bool(ptt_core::cfg_keys::LAN_CAPTIONS_ENABLED)

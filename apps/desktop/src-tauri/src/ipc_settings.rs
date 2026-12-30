@@ -38,7 +38,11 @@ fn now_ms() -> i64 {
 pub(crate) fn after_change(app: &AppHandle, state: &AppState, old: &Config, new: &Config) {
     // 没有调用方可回错的路径：开记录失败时补一条可见提示（纪要自身的失败它自己会提示）。
     if let Err(e) = after_change_checked(app, state, old, new) {
-        if e.detail.as_deref() != Some("minutes_unavailable") {
+        let worker = [
+            Some("minutes_unavailable"),
+            Some(crate::ipc::MINUTES_SWITCH_STUCK),
+        ];
+        if !worker.contains(&e.detail.as_deref()) {
             crate::ipc::emit_outbound(
                 app,
                 &crate::ipc::Outbound::QuickToast(crate::quick::QuickToast {
@@ -493,7 +497,12 @@ pub fn ui_state_get(state: State<'_, AppState>) -> Res<crate::dto::UiState> {
 
 /// 打开实时纪要失败 → 给界面的话。
 fn minutes_rejection(e: ptt_core::AppError) -> crate::ipc::AppErrorDto {
-    if e.detail.as_deref() == Some("minutes_unavailable") {
+    if e.detail.as_deref() == Some(crate::ipc::MINUTES_SWITCH_STUCK) {
+        crate::ipc::AppErrorDto::rejected(
+            "minutes_switch_stuck",
+            "实时纪要没能启动，开关也没能退回：它仍显示开着，但没有纪要在生成。",
+        )
+    } else if e.detail.as_deref() == Some("minutes_unavailable") {
         crate::ipc::AppErrorDto::rejected("minutes_unavailable", "实时纪要没能启动，开关已退回。")
     } else {
         e.into()
@@ -591,28 +600,51 @@ pub(crate) fn set_patch_with_hotkey_preflight(
     patch: &Value,
 ) -> Result<Config, AppError> {
     let expanded = expand_vad_user_presets(patch);
-    services.config.set_patch_checked(&expanded, |old, new| {
-        crate::meeting_ux::preflight_hotkeys(services.hotkey.get().map(|s| s.as_ref()), old, new)?;
-        // 自听（N-1166）：只在「关 → 开」时校验实际输出是不是耳机类；外放拒绝开启（会把自己的译音再收回来）。
-        // 泵未装配（单测/降级）时跳过，实际出声仍受 `GatedOutput` 的设备守卫约束。
-        let turning_on = !old
+    services
+        .config
+        .set_patch_checked(&expanded, |old, new| preflight_patch(services, old, new))
+}
+
+/// 同上，但只在场次代号仍是 `meeting` 时写（过期返回 `None`）。
+pub(crate) fn set_patch_if_meeting(
+    services: &crate::composition::Services,
+    meeting: u64,
+    patch: &Value,
+) -> Result<Option<Config>, AppError> {
+    let expanded = expand_vad_user_presets(patch);
+    services
+        .config
+        .set_patch_if_meeting(meeting, &expanded, |old, new| {
+            preflight_patch(services, old, new)
+        })
+}
+
+/// 落盘前的预检（热键能否注册、自听能否打开）。
+fn preflight_patch(
+    services: &crate::composition::Services,
+    old: &Config,
+    new: &Config,
+) -> Result<(), AppError> {
+    crate::meeting_ux::preflight_hotkeys(services.hotkey.get().map(|s| s.as_ref()), old, new)?;
+    // 自听（N-1166）：只在「关 → 开」时校验实际输出是不是耳机类；外放拒绝开启（会把自己的译音再收回来）。
+    // 泵未装配（单测/降级）时跳过，实际出声仍受 `GatedOutput` 的设备守卫约束。
+    let turning_on = !old
+        .get_bool(ptt_core::cfg_keys::SPEAK_SELF_MONITOR)
+        .unwrap_or(true)
+        && new
             .get_bool(ptt_core::cfg_keys::SPEAK_SELF_MONITOR)
-            .unwrap_or(true)
-            && new
-                .get_bool(ptt_core::cfg_keys::SPEAK_SELF_MONITOR)
-                .unwrap_or(true);
-        if turning_on {
-            if let Some(pump) = services.pump.get() {
-                if let Err(block) = pump.self_monitor_guard() {
-                    return Err(AppError::with_detail(
-                        ErrorCode::DeviceSame,
-                        format!("self_monitor:{}", block.code()),
-                    ));
-                }
+            .unwrap_or(true);
+    if turning_on {
+        if let Some(pump) = services.pump.get() {
+            if let Err(block) = pump.self_monitor_guard() {
+                return Err(AppError::with_detail(
+                    ErrorCode::DeviceSame,
+                    format!("self_monitor:{}", block.code()),
+                ));
             }
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 #[tauri::command]
