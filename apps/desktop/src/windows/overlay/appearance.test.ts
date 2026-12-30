@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   HIGH_CONTRAST_OPACITY,
   OLD_ROW_ALPHA,
+  TR_RGB,
   RAW_RGB,
   SAFE_OPACITY,
   TRANS_RGB,
@@ -40,14 +42,16 @@ describe('overlay 对比度（最坏情形：字幕叠在纯白画面上）', ()
     expect(worstCaseContrast(RAW_RGB, 0.82, OLD_ROW_ALPHA)).toBeGreaterThanOrEqual(4.5);
   });
   it('旧句渐淡的实际透明度随底色不透明度调整：全区间原文仍 ≥4.5:1', () => {
-    expect(oldRowAlpha(0.82)).toBe(OLD_ROW_ALPHA);
+    // 默认档：原文在 0.75 就够，译文要到 0.85。
+    expect(oldRowAlpha(0.82)).toBe(0.85);
+    expect(oldRowAlpha(0.82)).toBeGreaterThan(OLD_ROW_ALPHA);
     expect(oldRowAlpha(0.7)).toBeGreaterThan(OLD_ROW_ALPHA); // 0.7 时 0.75 不够，需抬高
     for (let o = 0.7; o <= 1.0001; o += 0.02) {
       const a = oldRowAlpha(o);
       expect(a).toBeLessThanOrEqual(1);
       expect(worstCaseContrast(RAW_RGB, Math.min(1, o), a)).toBeGreaterThanOrEqual(4.5);
     }
-    expect(oldRowAlpha(Number.NaN)).toBe(OLD_ROW_ALPHA);
+    expect(oldRowAlpha(Number.NaN)).toBe(oldRowAlpha(0.82));
   });
 });
 
@@ -157,3 +161,18 @@ describe('淡出（D16/D33）：faded = max(0.70, opacity − 0.15)，永不低�
     expect(appearance({ ...DEFAULT_OVERLAY_CFG, bgMode: 'solid' }, false, false, true).opacity).toBe(1);
   });
 });
+
+describe('旧句渐淡后的译文', () => {
+  // 译文是青绿（`--hud-tr`），比原文暗：只按原文定透明度时，白底上的旧译文只有 3.90:1。
+  const css = readFileSync('src/styles/hud.css', 'utf8');
+  const tr = /--hud-tr:\s*#([0-9a-f]{6})/i.exec(css)![1]!;
+  const TR: [number, number, number] = [0, 2, 4].map((i) => parseInt(tr.slice(i, i + 2), 16)) as [number, number, number];
+
+  it('译文色与 --hud-tr 同值', () => {
+    expect([...TR_RGB]).toEqual(TR);
+  });
+  it('默认不透明度下黑、白两种底都 ≥4.5:1', () => {
+    expect(worstCaseContrast(TR, 0.82, oldRowAlpha(0.82))).toBeGreaterThanOrEqual(4.5);
+  });
+});
+

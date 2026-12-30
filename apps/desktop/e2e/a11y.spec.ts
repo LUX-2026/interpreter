@@ -6,6 +6,8 @@ import { revealShot } from './shot-actions';
 // 逐页的文字对比度、控件尺寸与键盘焦点可见性（spec/engineering.md §10「视觉令牌」「键盘朗读」）。
 // 只由 PTT_A11Y=1 触发；PTT_A11Y_REPORT=<文件> 另存逐场景清单。
 const enabled = process.env.PTT_A11Y === '1';
+// 字幕窗默认底板不透明度（`--hud-bg`、`subtitle.opacity` 默认值）。
+const DEFAULT_OVERLAY_ALPHA = 0.82;
 
 if (enabled) {
   const windows = parseNames(process.env.PTT_A11Y_WINDOWS || 'main,panel,wizard,overlay');
@@ -50,8 +52,6 @@ if (enabled) {
       const contrast: string[] = [];
       let texts = 0;
       let lowest = 99;
-      // 字幕窗底下是别人的画面、不透明度由用户调：白底的结果只记录，不判失败。
-      let lowestOnWhite = 99;
       for (const el of Array.from(document.querySelectorAll<HTMLElement>('body *'))) {
         const own = Array.from(el.childNodes).some((n) => n.nodeType === 3 && (n.textContent || '').trim());
         if (!own || !visible(el) || el.closest(':disabled, [aria-disabled="true"], option, .sr-only')) continue;
@@ -67,16 +67,19 @@ if (enabled) {
         const bases: Rgba[] = overAnything ? [[0, 0, 0, 1], [255, 255, 255, 1]] : [[12, 18, 20, 1]];
         const cs = getComputedStyle(el);
         const fg = rgba(cs.color);
-        const [worst, onWhite] = bases.map((base) => {
+        const ratios = bases.map((base) => {
           const bg = layers.reduceRight((under, top) => over(top, under), base);
           return ratio(over([fg[0], fg[1], fg[2], fg[3] * opacity], bg), bg);
-        }) as [number, number?];
-        if (onWhite !== undefined) lowestOnWhite = Math.min(lowestOnWhite, onWhite);
+        });
+        const worst = Math.min(...ratios);
         const px = parseFloat(cs.fontSize);
         const need = px >= 24 || (px >= 18.66 && Number(cs.fontWeight) >= 700) ? 3 : 4.5;
         texts += 1;
         lowest = Math.min(lowest, worst);
-        if (worst < need) contrast.push(`${name(el)} ${worst.toFixed(2)}<${need} ${cs.color}`);
+        if (worst < need) {
+          const on = bases.length > 1 ? ` on ${ratios[0]! < ratios[1]! ? 'black' : 'white'}` : '';
+          contrast.push(`${name(el)} ${worst.toFixed(2)}<${need}${on} ${cs.fontSize} w${cs.fontWeight} alpha=${opacity.toFixed(2)} ${cs.color}`);
+        }
       }
 
       const controls = Array.from(
@@ -101,7 +104,7 @@ if (enabled) {
         });
         if (!hit) small.push(`${name(el)} ${Math.round(r.width)}x${Math.round(r.height)}`);
       }
-      return { texts, lowest: texts ? Number(lowest.toFixed(2)) : null, lowestOnWhite: lowestOnWhite === 99 ? null : Number(lowestOnWhite.toFixed(2)), contrast, controls: controls.length, small };
+      return { texts, lowest: texts ? Number(lowest.toFixed(2)) : null, contrast, controls: controls.length, small };
     }, translucent);
   }
 
@@ -144,6 +147,14 @@ if (enabled) {
         await page.goto(`/src/windows/${name}/index.html?mock=1${shot.query}`);
         await page.waitForTimeout(1600);
         await revealShot(page, shot);
+        if (name === 'overlay') {
+          const alphas = await page.evaluate(() =>
+            Array.from(document.querySelectorAll('.shell'))
+              .map((el) => /rgba?\([^)]*?([\d.]+)\)$/.exec(getComputedStyle(el).backgroundColor)?.[1])
+              .map(Number),
+          );
+          for (const a of alphas) if (a > DEFAULT_OVERLAY_ALPHA + 0.001) failures.push(`${shot.name}: shell alpha ${a} above default`);
+        }
         const m = await measure(page, name === 'overlay');
         const k = await tabWalk(page);
         report.push({ window: name, shot: shot.name, ...m, ...k });

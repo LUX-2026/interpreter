@@ -64,6 +64,6 @@ PTT_E2E=1 PTT_E2E_PERM_OVERRIDE=granted .cache/e2e-app/同传箱E2E.app/Contents
 
 ## 批量截图：快环与慢环
 
-**快环（秒级，不编 Rust）**：`bash scripts/ui-shots-fast.sh` 先用 `e2e/geometry.spec.ts` 断言默认视口下无横向溢出、文字截断、控件出界与文字重叠（失败即红），再用 mock 逐场景出图；清单见 `e2e/shots-data.ts`。截完自动拼带 `窗口 | 场景 | 视口` 标签的 `grids/grid-<窗口>.png`；加 `--baseline <旧目录>` 只对变化场景出 `diffs/` 三栏图（改前 | 改后 | 红框），未变跳过。`--windows`/`--only`/`--all-sizes` 过滤，`--no-grid`/`--no-geometry` 跳过对应步骤。产物在 `.cache/ui-shots/<时间戳>/`。**对比度、命中区与焦点**：`PTT_A11Y=1 pnpm exec playwright test e2e/a11y.spec.ts` 逐场景检查文字对比度、24×24 命中区与 Tab 焦点样式；`PTT_A11Y_REPORT=<前缀>` 另存每个场景的数字。字幕窗按深色底判定，白底结果只记录（`lowestOnWhite`）。
+**快环（秒级，不编 Rust）**：`bash scripts/ui-shots-fast.sh` 先用 `e2e/geometry.spec.ts` 断言默认视口下无横向溢出、文字截断、控件出界与文字重叠（失败即红），再用 mock 逐场景出图；清单见 `e2e/shots-data.ts`。截完自动拼带 `窗口 | 场景 | 视口` 标签的 `grids/grid-<窗口>.png`；加 `--baseline <旧目录>` 只对变化场景出 `diffs/` 三栏图（改前 | 改后 | 红框），未变跳过。`--windows`/`--only`/`--all-sizes` 过滤，`--no-grid`/`--no-geometry` 跳过对应步骤。产物在 `.cache/ui-shots/<时间戳>/`。**对比度、命中区与焦点**：`PTT_A11Y=1 pnpm exec playwright test e2e/a11y.spec.ts` 逐场景检查文字对比度、24×24 命中区与 Tab 焦点样式；`PTT_A11Y_REPORT=<前缀>` 另存每个场景的数字。字幕窗在默认不透明度下对黑、白两种底都判定。
 
 **慢环（真实窗口）**：`bash scripts/ui-shots-slow.sh` 默认只截 1 张真实窗口接线图；`--all` 截全部，`--window <名字片段>` 指定窗口。先跑 `e2e-setup.sh --debug`（源码没变会跳过），`--skip-build` 复用现有包，`--keep-open` 截完不关，`--env PTT_E2E_PERM_OVERRIDE=denied` 透传覆盖开关（脚本自动带 `PTT_E2E=1`）。产物在 `.cache/ui-shots/slow-<时间戳>/`。快环用于迭代，慢环只交真实接线图。
