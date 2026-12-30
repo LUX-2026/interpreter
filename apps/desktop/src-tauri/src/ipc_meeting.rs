@@ -23,6 +23,10 @@ pub enum MeetingStep {
     Failed,
     /// 已经下令、还没做完（只有停采集会这样）；再调一次确认。
     Pending,
+    /// 要补存的那一场记录已经被删掉了。
+    Gone,
+    /// 停止已经下达，但采集设备没能关掉；重复停止无效。
+    DeviceStuck,
 }
 
 /// `meeting_end` 回执。
@@ -138,7 +142,10 @@ impl AppState {
             Some(id) => {
                 let (a, result) = self.retry_record(id);
                 merge(&mut applied, a);
-                record_step(Some(id), result)
+                match result {
+                    Some(result) => record_step(Some(id), result),
+                    None => (MeetingStep::Gone, None, None, None),
+                }
             }
         };
         let now = self.services().config.get();

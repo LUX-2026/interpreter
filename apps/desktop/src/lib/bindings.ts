@@ -1876,7 +1876,11 @@ export type MeetingStep =
 /**  做了但失败；再调一次 `meeting_end` 只重试没完成的步骤。 */
 "failed" | 
 /**  已经下令、还没做完（只有停采集会这样）；再调一次确认。 */
-"pending";
+"pending" | 
+/**  要补存的那一场记录已经被删掉了。 */
+"gone" | 
+/**  停止已经下达，但采集设备没能关掉；重复停止无效。 */
+"device_stuck";
 
 /**
  *  `mic_ready`：发言麦克风是否已出第一个采样块（N-038/S1；`chain:"speak"`）。

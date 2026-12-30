@@ -341,6 +341,9 @@ pub struct SqliteStore {
     /// 只读打开的原因（版本更高 / 迁移失败）；可写时 `None`。
     read_only_reason: Option<ReadOnlyReason>,
     doc_epoch: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// 本实例见过的最大会话 id。删掉最后一场后 SQLite 会把同一个行 id 发给下一场，
+    /// 手里还拿着旧 id 的回执、提示就会指到别的记录上；所以只增不复用。
+    last_session_id: i64,
 }
 
 impl std::fmt::Debug for SqliteStore {
@@ -356,10 +359,11 @@ impl std::fmt::Debug for SqliteStore {
 impl SqliteStore {
     /// 建会话行（`source` 由调用方的 Store 方法决定）。
     fn insert_session(&mut self, s: NewSession, source: SessionSource) -> StoreResult<i64> {
+        let id = self.last_session_id.max(self.max_session_id()?) + 1;
         self.conn
             .execute(
-                "INSERT INTO sessions(started_at,preset,tier,peer_lang,my_lang,title,heartbeat_at,status,no_save,source)
-                 VALUES(?1,?2,?3,?4,?5,?6,?1,'running',?7,?8)",
+                "INSERT INTO sessions(id,started_at,preset,tier,peer_lang,my_lang,title,heartbeat_at,status,no_save,source)
+                 VALUES(?9,?1,?2,?3,?4,?5,?6,?1,'running',?7,?8)",
                 params![
                     s.started_at,
                     s.preset,
@@ -368,11 +372,27 @@ impl SqliteStore {
                     s.my_lang,
                     s.title,
                     s.no_save as i64,
-                    source.as_str()
+                    source.as_str(),
+                    id
                 ],
             )
             .map_err(map_err)?;
-        Ok(self.conn.last_insert_rowid())
+        self.last_session_id = id;
+        Ok(id)
+    }
+
+    fn max_session_id(&self) -> StoreResult<i64> {
+        self.conn
+            .query_row("SELECT COALESCE(MAX(id), 0) FROM sessions", [], |r| {
+                r.get(0)
+            })
+            .map_err(map_err)
+    }
+
+    /// 打开后记下库里已有的最大会话 id（之后删掉它也不再发出去）。
+    fn remember_sessions(mut self) -> Self {
+        self.last_session_id = self.max_session_id().unwrap_or(0);
+        self
     }
 
     /// 打开（必要时创建并迁移）文件库。库版本高于程序时以只读方式打开（`is_read_only()` 为真，写入返回错误）。
@@ -406,6 +426,7 @@ impl SqliteStore {
                 read_only: true,
                 read_only_reason: Some(ReadOnlyReason::NewerVersion { found: ver }),
                 doc_epoch: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+                last_session_id: 0,
             });
         }
         Self::apply_pragmas(&conn)?;
@@ -426,6 +447,7 @@ impl SqliteStore {
                 read_only: true,
                 read_only_reason: Some(ReadOnlyReason::MigrationFailed { found }),
                 doc_epoch: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+                last_session_id: 0,
             });
         }
         Ok(Self {
@@ -434,7 +456,9 @@ impl SqliteStore {
             read_only: false,
             read_only_reason: None,
             doc_epoch: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
-        })
+            last_session_id: 0,
+        }
+        .remember_sessions())
     }
 
     /// 只读打开（版本更高 / 迁移失败）：可用 `is_read_only()` 观察，写入返回 `StoreError::ReadOnly`。
@@ -466,6 +490,7 @@ impl SqliteStore {
             read_only: false,
             read_only_reason: None,
             doc_epoch: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            last_session_id: 0,
         })
     }
 
@@ -3088,5 +3113,34 @@ mod tests {
             .unwrap_err();
         assert_eq!(e, StoreError::Constraint("sqlite constraint"));
         assert!(!format!("{e}").contains("SECRET"));
+    }
+
+    /// 删掉最后一场、清空、重开库之后，新会话都拿不到用过的 id。
+    #[test]
+    fn a_deleted_session_id_is_never_handed_out_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.db");
+        let mk = || NewSession {
+            started_at: 1,
+            preset: "careful".into(),
+            tier: Tier::B,
+            peer_lang: "en".into(),
+            my_lang: "zh".into(),
+            title: None,
+            no_save: false,
+        };
+        let mut s = SqliteStore::open(&path).unwrap();
+        let a = s.create_session(mk()).unwrap();
+        s.delete_session(a).unwrap();
+        let b = s.create_session(mk()).unwrap();
+        assert!(b > a);
+        s.clear_all().unwrap();
+        let c = s.create_session(mk()).unwrap();
+        assert!(c > b);
+        drop(s);
+        // 重开后删掉库里已有的最后一场，同样不复用。
+        let mut s = SqliteStore::open(&path).unwrap();
+        s.delete_session(c).unwrap();
+        assert!(s.create_session(mk()).unwrap() > c);
     }
 }

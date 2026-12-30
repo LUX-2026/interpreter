@@ -1969,44 +1969,53 @@ impl AppState {
     }
 
     /// 只对指定的那一场补做收尾：它还没存好就存，已经存好就报它的实情。
-    /// 别的场次（包括正在记的那一场）一律不动。
-    pub(crate) fn retry_record(&self, id: u64) -> (Applied, Result<RecordSetResultDto, AppError>) {
+    /// 别的场次（包括正在记的那一场）一律不动；`None` = 那一场已经被删掉了。
+    /// 会话 id 在本次运行里不复用（见 `ptt_store`），所以按 id 认场次是可靠的。
+    pub(crate) fn retry_record(
+        &self,
+        id: u64,
+    ) -> (Applied, Option<Result<RecordSetResultDto, AppError>>) {
         let mut gate = self.lock_records();
         if self.lock().pending_end == Some(id) {
             match self.retry_pending_end() {
                 Ok(Some((applied, id, (count, secs)))) => {
                     let result = Ok(finished(id, count, secs));
                     self.remember(&mut gate, id, result.clone());
-                    return (applied, result);
+                    return (applied, Some(result));
                 }
                 Ok(None) => {}
                 Err(e) => {
                     self.remember(&mut gate, id, Err(e.clone()));
-                    return (self.dispatch_none(), Err(e));
+                    return (self.dispatch_none(), Some(Err(e)));
                 }
             }
         }
-        let saved = i64::try_from(id).ok().and_then(|row| {
-            let store = self
-                .svc
-                .store
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            let session = store.get_session(row).ok()?;
-            let secs = (session.ended_at? - session.started_at).max(0) / 1000;
-            let count = store.list_utterances(row).len();
-            Some(finished(
-                id,
-                u32::try_from(count).unwrap_or(u32::MAX),
-                u32::try_from(secs).unwrap_or(u32::MAX),
-            ))
-        });
-        let result = saved.unwrap_or(RecordSetResultDto {
-            record_id: None,
-            count: None,
-            duration_s: None,
-        });
-        (self.dispatch_none(), Ok(result))
+        let Ok(row) = i64::try_from(id) else {
+            return (self.dispatch_none(), None);
+        };
+        let store = self
+            .svc
+            .store
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let result = match store.get_session(row) {
+            Err(ptt_store::StoreError::NotFound(_)) => None,
+            Err(e) => Some(Err(crate::quit::map_store_error(&e))),
+            Ok(session) => Some(Ok(match session.ended_at {
+                Some(ended) => finished(
+                    id,
+                    u32::try_from(store.list_utterances(row).len()).unwrap_or(u32::MAX),
+                    u32::try_from((ended - session.started_at).max(0) / 1000).unwrap_or(u32::MAX),
+                ),
+                None => RecordSetResultDto {
+                    record_id: None,
+                    count: None,
+                    duration_s: None,
+                },
+            })),
+        };
+        drop(store);
+        (self.dispatch_none(), result)
     }
 
     /// 15 分钟无识别自动停（WB-14，票 28）：由心跳定时器每 5 秒调用。
@@ -2290,7 +2299,8 @@ impl AppState {
         let v = self.svc.ui_state.read_recovery_abnormal()?;
         let count = v.get("count").and_then(Value::as_u64).unwrap_or(0);
         let at = v.get("at").and_then(Value::as_i64).unwrap_or(0);
-        let session_id = v.get("session_id").and_then(Value::as_i64).filter(|id| {
+        let stored = v.get("session_id").and_then(Value::as_i64);
+        let session_id = stored.filter(|id| {
             self.svc
                 .store
                 .lock()
@@ -2298,6 +2308,10 @@ impl AppState {
                 .get_session(*id)
                 .is_ok()
         });
+        if stored.is_some() && session_id.is_none() {
+            // 场次已删：把记着的 id 一起清掉，重开应用后它可能属于别的记录。
+            self.svc.ui_state.forget_recovery_session();
+        }
         Some(RecoveryAbnormalDto {
             count: u32::try_from(count).unwrap_or(u32::MAX),
             at,
@@ -5624,6 +5638,70 @@ mod tests {
             let _ = s.meeting_end_retry(first.record_id);
             assert_eq!(activity(&s), before, "{name}");
         }
+    }
+
+    /// 真实 SQLite 库；`writable(false)` 让“会话收尾”写失败。
+    fn state_with_sqlite() -> (AppState, impl Fn(bool), tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.db");
+        let store = ptt_store::SqliteStore::open(&path).unwrap();
+        let s = AppState::with_services(Services::new(
+            crate::composition::config_svc::ConfigService::memory(),
+            Box::new(store),
+            None,
+            None,
+        ));
+        let db = rusqlite::Connection::open(&path).unwrap();
+        let writable = move |yes: bool| {
+            let sql = if yes {
+                "DROP TRIGGER stuck"
+            } else {
+                "CREATE TRIGGER stuck BEFORE UPDATE OF ended_at ON sessions \
+                 BEGIN SELECT RAISE(ABORT, 'stuck'); END"
+            };
+            db.execute_batch(sql).unwrap();
+        };
+        (s, writable, dir)
+    }
+
+    fn ended(s: &AppState, id: u64) -> bool {
+        let store = s.services().store.lock().unwrap();
+        let row = store.get_session(i64::try_from(id).unwrap()).unwrap();
+        row.ended_at.is_some()
+    }
+
+    /// 评审时序：A 没存上 → 别处存好 → 历史里删掉 → 空库里开 B 且也没存上；A 的旧回执不能碰 B。
+    #[test]
+    fn a_retry_for_a_deleted_record_never_reaches_the_next_one() {
+        let (s, writable, _dir) = state_with_sqlite();
+        s.session_start().unwrap();
+        writable(false);
+        let first = s.meeting_end().receipt;
+        assert_eq!(first.record, MeetingStep::Failed);
+        let a = first.record_id.unwrap();
+        writable(true);
+        s.record_set(false).unwrap();
+        s.services()
+            .store
+            .lock()
+            .unwrap()
+            .delete_session(i64::try_from(a).unwrap())
+            .unwrap();
+        let b = s.record_set(true).unwrap().0.record_id.unwrap();
+        writable(false);
+        s.record_set(false).expect_err("B 也没存上");
+        writable(true);
+
+        let again = s.meeting_end_retry(first.record_id).receipt;
+        assert_ne!(again.record_id, Some(b), "不能链到 B");
+        assert!(!ended(&s, b), "B 仍待保存");
+        assert_eq!(s.open_record_id(), Some(b));
+
+        s.record_set(false).unwrap();
+        let later = s.meeting_end_retry(first.record_id).receipt;
+        assert_ne!(later.record_id, Some(b), "B 存好之后也链不到");
+        assert_ne!(a, b, "记录身份不复用");
+        assert_eq!(later.record, MeetingStep::Gone);
     }
 
     /// 保存失败后两路重试交错：只写一次、结果共用；成功后迟到的那路不动新场。
