@@ -349,6 +349,13 @@ impl Config {
         path.split('.').try_fold(&self.value, |v, k| v.get(k))
     }
 
+    /// 「发送前确认」的有效值：本场覆盖优先，其次长期偏好，缺省要确认。
+    pub fn speak_confirm(&self) -> bool {
+        self.get_bool(crate::cfg_keys::SPEAK_CONFIRM_MEETING)
+            .or_else(|| self.get_bool(crate::cfg_keys::SPEAK_CONFIRM))
+            .unwrap_or(true)
+    }
+
     pub fn get_bool(&self, path: &str) -> Option<bool> {
         self.get(path)?.as_bool()
     }
@@ -387,7 +394,7 @@ impl Config {
                 .get_str("link.listen.room_mic")
                 .filter(|s| !s.trim().is_empty())
                 .map(str::to_owned),
-            confirm: self.get_bool("speak.confirm").unwrap_or(d.confirm),
+            confirm: self.speak_confirm(),
             speak_output: parse_output(self.get_str("speak.output"), d.speak_output),
             // 「说话并入字幕」（2026-11-25）：听译文独立成 `listen.voice`。状态机只用 `has_voice()`
             // （输出锁/自环），这里按两个布尔还原成旧枚举：仅字幕 / 仅朗读 / 字幕+朗读。
@@ -456,6 +463,16 @@ fn parse_output(s: Option<&str>, dv: OutputMode) -> OutputMode {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn meeting_override_wins_over_the_saved_confirm_preference() {
+        let mut v = Config::default().as_value().clone();
+        assert!(Config::default().speak_confirm());
+        v["speak"]["confirm_meeting"] = serde_json::json!(false);
+        let c = Config::from_value(v).unwrap();
+        assert!(!c.speak_confirm());
+        assert_eq!(c.get_bool("speak.confirm"), Some(true), "长期偏好不动");
+    }
+
     use super::*;
 
     #[test]

@@ -2726,7 +2726,7 @@ export type RecordChangedEvent = {
 	data: RecordChangedData,
 };
 
-/**  `record_set` 的返回（唯一结构）：开 → `record_id`；关 → 回执 `count/duration_s`（原本就没开记录则全空）。 */
+/**  `record_set` 的返回（唯一结构）：开 → `record_id`；关 → 这一场的 `record_id` 与回执 `count/duration_s`（原本就没开记录则全空）。 */
 export type RecordSetResultDto = {
 	record_id: number | null,
 	count: number | null,

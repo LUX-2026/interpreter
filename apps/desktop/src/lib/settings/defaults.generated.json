@@ -244,6 +244,7 @@
     "chunked_send": true,
     "cloud_asr": true,
     "confirm": true,
+    "confirm_meeting": null,
     "confirm_timeout_s": null,
     "context_turns": 8,
     "correction_prefix": true,

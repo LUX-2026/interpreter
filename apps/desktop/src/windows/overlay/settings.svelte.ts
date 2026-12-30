@@ -92,13 +92,14 @@ export class OverlaySettings {
     const c = this.activeConfig;
     return c && typeof c === 'object' ? readLinkConfig(c) : DEFAULT_LINK_CONFIG;
   });
-  /** 底栏「自动发送」的反面：`speak.confirm`（发送前确认，缺省 true）与设置页同一份真值。 */
+  /** 底栏「自动发送」的反面：发送前确认的有效值（本场覆盖 `speak.confirm_meeting` 优先，缺省 true）。 */
   speakConfirm = $derived.by(() => {
     if (this.speakConfirmOverride !== null) return this.speakConfirmOverride;
     const c = this.activeConfig;
     const speak = c && typeof c === 'object' ? (c as { speak?: unknown }).speak : null;
-    const confirm = speak && typeof speak === 'object' ? (speak as { confirm?: unknown }).confirm : undefined;
-    return typeof confirm === 'boolean' ? confirm : true;
+    const s = speak && typeof speak === 'object' ? (speak as { confirm?: unknown; confirm_meeting?: unknown }) : {};
+    if (typeof s.confirm_meeting === 'boolean') return s.confirm_meeting;
+    return typeof s.confirm === 'boolean' ? s.confirm : true;
   });
   /** `link.cloud.fallback_local`（缺省 true）：云端降级时是否回本地——降级提示据此选「已回本地 / 已停」措辞。 */
   fallbackLocal = $derived.by(() => {
@@ -171,10 +172,10 @@ export class OverlaySettings {
     return this.topWrite({ llm: { tasks: { minutes: { enabled: on } } } }, () => (this.minutesEnabledOverride = null));
   }
 
-  /** 底栏「自动发送」（仅按住模式）：勾选 = 写 `speak.confirm=false`，与设置页「发送前确认」同一份真值。 */
+  /** 底栏「自动发送」（仅按住模式）：只对本场生效，长期默认值归设置页。 */
   async setAutoSend(on: boolean): Promise<void> {
     this.speakConfirmOverride = !on;
-    await this.topWrite({ speak: { confirm: !on } }, () => (this.speakConfirmOverride = null));
+    await this.topWrite({ speak: { confirm_meeting: !on } }, () => (this.speakConfirmOverride = null));
   }
 
   /** 显式回本地（降级提示的「回本地」出口，spec/errors.md §E_LINK_OFFLINE/DROP）：写本方向 scheme=local。 */

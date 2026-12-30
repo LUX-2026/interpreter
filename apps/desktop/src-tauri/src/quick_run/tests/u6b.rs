@@ -30,8 +30,8 @@ fn quick_run_speak_mode_ids_write_config_and_tray_state_follows() {
     // 切到不翻译：写 `speak.mode=off`，托盘快照与 toast 跟随；已是该模式再点不出错
     let run = r.run_full("cmd.speak_mode.off");
     assert!(run.result.ok);
-    // D4（票 06/11）：三态逐字为「不说话 / 按住说话 / 一直说」，不再叫「关闭」。
-    assert!(run.result.toast.unwrap().text.contains("不说话"));
+    // D4（票 06/11）：三态逐字为「不翻译 / 按住说话 / 一直说」，不再叫「关闭」。
+    assert!(run.result.toast.unwrap().text.contains("不翻译"));
     assert_eq!(r.cfg().get_str("speak.mode"), Some("off"));
     assert_eq!(r.state.tray_state().speak_mode, "off");
     assert!(r.run("cmd.speak_mode.off").ok);

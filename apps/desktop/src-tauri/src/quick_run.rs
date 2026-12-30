@@ -1178,9 +1178,7 @@ impl AppState {
                 listen_voice: cfg
                     .get_bool(ptt_core::cfg_keys::LISTEN_VOICE)
                     .unwrap_or(false),
-                speak_confirm: cfg
-                    .get_bool(ptt_core::cfg_keys::SPEAK_CONFIRM)
-                    .unwrap_or(true),
+                speak_confirm: cfg.speak_confirm(),
                 rehearsal: svc.rehearsal.load(std::sync::atomic::Ordering::SeqCst),
             },
             lang: LangPair {
@@ -1875,9 +1873,7 @@ impl AppState {
                 self.toggle_leaf("listen.voice", json!(target), &text)
             }
             "toggle.speak_confirm" => {
-                let now = cfg
-                    .get_bool(ptt_core::cfg_keys::SPEAK_CONFIRM)
-                    .unwrap_or(true);
+                let now = cfg.speak_confirm();
                 let live_unsafe = now
                     && cfg.get_str(ptt_core::cfg_keys::SPEAK_TRIGGER) == Some("live")
                     && !cfg

@@ -72,6 +72,7 @@ pub const LAN_CAPTIONS_PORT: &str = "lan_captions.port";
 // ─── speak ───
 pub const SPEAK_TRIGGER: &str = "speak.trigger";
 pub const SPEAK_CONFIRM: &str = "speak.confirm";
+pub const SPEAK_CONFIRM_MEETING: &str = "speak.confirm_meeting";
 pub const SPEAK_CONFIRM_TIMEOUT_S: &str = "speak.confirm_timeout_s";
 pub const SPEAK_OUTPUT: &str = "speak.output";
 pub const SPEAK_MAX_RECORD_S: &str = "speak.max_record_s";

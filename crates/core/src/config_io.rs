@@ -222,6 +222,10 @@ pub fn config_import(current: &Config, text: &str) -> ImportOutcome {
             // 补齐出的空 Key 不能覆盖当前 Key（spec/ipc.md：导入既不带入也不清除密钥）。
             let config = carry_over_keys(current, config);
             let (config, held_back) = never_escalate(current, config);
+            // 本场临时覆盖不随文件搬运。
+            let mut v = config.as_value().clone();
+            crate::preset::set_path(&mut v, crate::cfg_keys::SPEAK_CONFIRM_MEETING, Value::Null);
+            let config = Config::from_value(v).unwrap_or(config);
             let needs_key = backends_missing_key(&config);
             ImportOutcome::Applied(ImportApplied {
                 config,

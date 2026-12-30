@@ -313,13 +313,13 @@ describe('底栏「自动发送」勾选（票 04）', () => {
     await waitFor(() => expect(autoSendBox().checked).toBe(true));
   });
 
-  it('勾上写 speak.confirm=false、取消写回 true，显示随真值回落', async () => {
+  it('勾上只写本场覆盖 speak.confirm_meeting，长期设置不动', async () => {
     const { f } = await setup(hold, { config: configWith(true) });
     await fireEvent.click(autoSendBox());
-    await waitFor(() => expect(f.api.setConfig).toHaveBeenCalledWith({ speak: { confirm: false } }));
+    await waitFor(() => expect(f.api.setConfig).toHaveBeenCalledWith({ speak: { confirm_meeting: false } }));
     await waitFor(() => expect(autoSendBox().checked).toBe(true));
     await fireEvent.click(autoSendBox());
-    await waitFor(() => expect(f.api.setConfig).toHaveBeenLastCalledWith({ speak: { confirm: true } }));
+    await waitFor(() => expect(f.api.setConfig).toHaveBeenLastCalledWith({ speak: { confirm_meeting: true } }));
     await waitFor(() => expect(autoSendBox().checked).toBe(false));
   });
 

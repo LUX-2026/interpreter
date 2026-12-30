@@ -1837,6 +1837,10 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
     if let Some((code, tag)) = tts_hub.startup_notice() {
         (emit.out)(&state.error_out(code, Some(tag)));
     }
+    // 上一次运行留下的本场覆盖作废。
+    if let Err(e) = state.clear_meeting_overrides() {
+        tracing::warn!(target: "ptt::app", code = ?e.code, "cannot reset meeting overrides at boot");
+    }
     // 同网络看字幕（ADR-0022）：分享按场次开启，启动时复位开关、不绑端口。
     for ev in &state.lan_captions_boot().events {
         (emit.out)(ev);

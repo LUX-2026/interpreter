@@ -2633,9 +2633,7 @@ impl CloudWiring {
         clock: Arc<dyn Clock>,
         rt: &tokio::runtime::Handle,
     ) -> Arc<Self> {
-        let confirm = cfg
-            .get_bool(ptt_core::cfg_keys::SPEAK_CONFIRM)
-            .unwrap_or(true)
+        let confirm = cfg.speak_confirm()
             && cfg.speak_mode() != ptt_core::SpeakMode::Auto
             && cfg
                 .get_str(ptt_core::cfg_keys::SPEAK_TRIGGER)
@@ -3504,8 +3502,7 @@ impl super::pipeline::PipelineHandle for CloudLifecycle {
                     .get_str(ptt_core::cfg_keys::SPEAK_TRIGGER)
                     .unwrap_or("hold");
                 g.set_confirm(
-                    cfg.get_bool(ptt_core::cfg_keys::SPEAK_CONFIRM)
-                        .unwrap_or(true)
+                    cfg.speak_confirm()
                         && cfg.speak_mode() != ptt_core::SpeakMode::Auto
                         && trigger != "live",
                 );

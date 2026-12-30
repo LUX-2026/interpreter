@@ -84,6 +84,18 @@ impl AppState {
             },
         };
 
+        // 本场的临时偏好到此为止，下一场回到长期默认值。
+        match self.clear_meeting_overrides() {
+            Ok(Some((a, k))) => {
+                merge(&mut applied, a);
+                keys.extend(k);
+            }
+            Ok(None) => {}
+            Err(e) => {
+                tracing::warn!(target: "ptt::app", code = ?e.code, "meeting_end: cannot reset meeting overrides");
+            }
+        }
+
         let capture = match self.stop_run() {
             Ok(None) => MeetingStep::Skipped,
             Ok(Some((a, k))) => {
@@ -113,6 +125,25 @@ impl AppState {
             applied,
             keys,
         }
+    }
+
+    /// 清掉只对本场有效的覆盖；没有覆盖 → `None`。
+    pub(crate) fn clear_meeting_overrides(
+        &self,
+    ) -> Result<Option<(Applied, Vec<String>)>, ptt_core::AppError> {
+        let old = self.services().config.get();
+        if old
+            .get_bool(ptt_core::cfg_keys::SPEAK_CONFIRM_MEETING)
+            .is_none()
+        {
+            return Ok(None);
+        }
+        let new = crate::ipc_settings::set_patch_with_hotkey_preflight(
+            self.services(),
+            &serde_json::json!({"speak": {"confirm_meeting": null}}),
+        )?;
+        let keys = crate::composition::config_svc::changed_keys(old.as_value(), new.as_value());
+        Ok(Some((self.config_changed(keys.clone()), keys)))
     }
 
     /// 写 `run.enabled=false`；本来就关着 → `None`。

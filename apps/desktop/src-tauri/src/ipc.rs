@@ -4510,6 +4510,19 @@ mod tests {
         assert!(end.keys.iter().any(|k| k == "lan_captions.enabled"));
     }
 
+    /// 「自动发送」只对本场有效：结束本场回到长期默认值。
+    #[test]
+    fn meeting_end_drops_the_meeting_confirm_override() {
+        let s = AppState::new();
+        s.services()
+            .config
+            .set_patch(&serde_json::json!({ "speak": { "confirm_meeting": false } }))
+            .unwrap();
+        let end = s.meeting_end();
+        assert!(s.services().config.get().speak_confirm());
+        assert!(end.keys.iter().any(|k| k == "speak.confirm_meeting"));
+    }
+
     /// 写库失败：回执如实报「记录没保存上」，其余步骤照做；重试对同一场收尾。
     #[test]
     fn meeting_end_reports_partial_failure_and_retries_the_same_session() {

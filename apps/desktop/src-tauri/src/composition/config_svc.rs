@@ -175,6 +175,11 @@ fn patched(cur: &Config, patch: &Value) -> Result<Config, AppError> {
     }
     let mut patch = patch.clone();
     strip_mask(&mut patch);
+    // 写长期偏好（设置、方案套用）就让本场覆盖失效，免得改了没反应。
+    if patch.pointer("/speak/confirm").is_some() && patch.pointer("/speak/confirm_meeting").is_none()
+    {
+        patch["speak"]["confirm_meeting"] = Value::Null;
+    }
     let explicit_preset = patch.get(ptt_core::cfg_keys::PRESET).is_some();
     let mut v = cur.as_value().clone();
     merge(&mut v, &patch);
@@ -509,6 +514,18 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let s = ConfigService::open(d.path()).unwrap();
         (d, s)
+    }
+
+    #[test]
+    fn writing_the_saved_confirm_preference_drops_the_meeting_override() {
+        let (_d, s) = svc();
+        s.set_patch(&serde_json::json!({"speak": {"confirm_meeting": false}}))
+            .unwrap();
+        assert!(!s.get().speak_confirm());
+        s.set_patch(&serde_json::json!({"speak": {"confirm": true}}))
+            .unwrap();
+        assert!(s.get().speak_confirm());
+        assert_eq!(s.get().get_bool("speak.confirm_meeting"), None);
     }
 
     /// 评审 P2 #7：并发的读-改-写不得丢更新（以前各自基于旧配置合并，后写覆盖先写）。
