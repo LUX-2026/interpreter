@@ -800,6 +800,9 @@ impl MinutesHub {
             .spawn(move || hub.run_loop(session_id, &my_lang, &s2, &r2, &sh2, &m2));
         let Ok(handle) = spawned else {
             tracing::warn!(target: "ptt::app", "minutes thread spawn failed");
+            if self.enabled() {
+                self.notice("minutes_start_failed");
+            }
             return;
         };
         // 同一时刻只留一条：新会议开始前先让旧线程收尾（stop 没来、或 id 对不上时它也不会永远留着）。

@@ -46,6 +46,10 @@ pub struct MeetingEnd {
 impl AppState {
     /// 结束本场。可重复调用：已完成的步骤记为 `skipped`。
     pub fn meeting_end(&self) -> MeetingEnd {
+        self.meeting_end_claimed(self.record_claim())
+    }
+
+    pub(crate) fn meeting_end_claimed(&self, claim: crate::ipc::RecordClaim) -> MeetingEnd {
         let mut applied = self.dispatch_none();
         let mut keys = Vec::new();
 
@@ -71,19 +75,28 @@ impl AppState {
             MeetingStep::Skipped
         };
 
-        let open = self.open_record_id();
-        let (record, count, duration_s) = match open {
-            None => (MeetingStep::Skipped, None, None),
-            Some(_) => match self.record_set(false) {
-                Ok((r, a)) => {
-                    merge(&mut applied, a);
-                    (MeetingStep::Done, r.count, r.duration_s)
+        // 回执只说认下的那一场：期间别处停了它又开了新场，新场不动。
+        let (mut record_id, mut count, mut duration_s) = (claim.target, None, None);
+        let record = match claim.target {
+            None => MeetingStep::Skipped,
+            Some(_) => {
+                let (a, result) = self.finish_claimed(claim);
+                merge(&mut applied, a);
+                match result {
+                    Ok(r) if r.record_id.is_some() => {
+                        (record_id, count, duration_s) = (r.record_id, r.count, r.duration_s);
+                        MeetingStep::Done
+                    }
+                    Ok(_) => {
+                        record_id = None;
+                        MeetingStep::Skipped
+                    }
+                    Err(e) => {
+                        tracing::warn!(target: "ptt::app", code = ?e.code, "meeting_end: cannot save record");
+                        MeetingStep::Failed
+                    }
                 }
-                Err(e) => {
-                    tracing::warn!(target: "ptt::app", code = ?e.code, "meeting_end: cannot save record");
-                    (MeetingStep::Failed, None, None)
-                }
-            },
+            }
         };
 
         // 本场的临时偏好到此为止，下一场回到长期默认值。
@@ -122,7 +135,7 @@ impl AppState {
             receipt: MeetingEndReceiptDto {
                 share,
                 record,
-                record_id: open,
+                record_id,
                 count,
                 duration_s,
                 capture,

@@ -112,6 +112,11 @@ export const commands = {
 	 *  旁听/字幕/发言不以记录为前提（应用启动即常开）。`session_start/session_end` 是它的包装。
 	 */
 	recordSet: (on: boolean) => typedError<RecordSetResultDto, AppErrorDto>(__TAURI_INVOKE("record_set", { on })),
+	/**
+	 *  “记录 + 实时纪要”：一次调用完成开记录与打开纪要（见 [`AppState::record_with_minutes`]）。
+	 *  纪要没跑起来时记录保留、开关还原，返回 `rejected:minutes_unavailable`。
+	 */
+	recordWithMinutes: () => typedError<RecordSetResultDto, AppErrorDto>(__TAURI_INVOKE("record_with_minutes")),
 	/**  记录状态（只读）：`{on, since_ms?, count}`；变化跟 `record_changed` 事件。 */
 	recordStateGet: () => typedError<RecordStateDto, AppErrorDto>(__TAURI_INVOKE("record_state_get")),
 	/**  结束本场：停分享、保存记录、停采集，返回逐项回执。 */
