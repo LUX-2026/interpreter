@@ -350,3 +350,16 @@ describe('完成页试一试（票 22 / 票 31 P2-4）', () => {
     expect(onOpenMain).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('选了发言但发言还关着', () => {
+  it('写明现在是关的，点一下开启按住说话；开着时不出现', async () => {
+    const onEnableSpeak = vi.fn();
+    const { rerender } = render(StepFinish, { view: { ...base, speakOff: true }, ...actions, onEnableSpeak });
+    const row = screen.getByTestId('wizard-speak-off');
+    expect(row).toHaveTextContent('发言现在是关的');
+    await fireEvent.click(screen.getByTestId('wizard-speak-enable'));
+    expect(onEnableSpeak).toHaveBeenCalledTimes(1);
+    await rerender({ view: { ...base, speakOff: false }, ...actions, onEnableSpeak });
+    expect(screen.queryByTestId('wizard-speak-off')).toBeNull();
+  });
+});

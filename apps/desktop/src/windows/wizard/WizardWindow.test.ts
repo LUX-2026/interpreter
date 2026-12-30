@@ -85,7 +85,7 @@ function fakeServices(over: Partial<WizardServices> = {}) {
     restartApp: vi.fn(async () => {}),
     testAi: vi.fn(async (): Promise<AiTestOutcome> => ok()),
     commitTranslation: vi.fn(async () => {}),
-    loadConfig: vi.fn(async () => ({ lang: { mine: 'zh', peer: 'en', per_sentence: false } })),
+    loadConfig: vi.fn(async () => ({ lang: { mine: 'zh', peer: 'en', per_sentence: false }, onboarding: { task: 'both' } })),
     probeLocal: vi.fn(async () => ({ reachable: true, state: 'ready', models: [{ name: 'qwen3:4b' }], hint: '' })),
     realtimeState: vi.fn(async () => ({
       provider: 'gemini' as const,
@@ -131,6 +131,12 @@ function fakeServices(over: Partial<WizardServices> = {}) {
     closeWindow: vi.fn(async () => {}),
     ...over,
   } satisfies WizardServices & Record<string, unknown>;
+  // 第 1 步要先选任务才能开始：用例没写 `onboarding` 时按已选「都要」给。
+  const load = s.loadConfig;
+  s.loadConfig = vi.fn(async () => {
+    const r = (await load()) as Record<string, unknown>;
+    return (r && !('onboarding' in r) ? { ...r, onboarding: { task: 'both' } } : r) as never;
+  });
   return {
     s: s as unknown as Record<keyof typeof s, Mock>,
     setPerms: (p: PermEntry[]) => (perms = p),
@@ -2110,7 +2116,7 @@ describe('先选任务（听对方 / 我发言 / 都要）', () => {
   });
 
   it('首屏三个任务默认都不选；选中即记下并重读权限快照', async () => {
-    const f = fakeServices({ setTask: vi.fn(async () => {}) });
+    const f = fakeServices({ ...withTask(), setTask: vi.fn(async () => {}) });
     mount(f.s);
     await loaded();
     const step1 = screen.getByTestId('wizard-step-1');
@@ -2121,6 +2127,35 @@ describe('先选任务（听对方 / 我发言 / 都要）', () => {
     await fireEvent.click(within(step1).getByTestId('segmented-speak'));
     await waitFor(() => expect(f.s.setTask).toHaveBeenCalledWith('speak'));
     await waitFor(() => expect(f.s.getPerms.mock.calls.length).toBeGreaterThan(before));
+  });
+
+  it('没选任务不能开始；选了、写下、权限重读完才放行', async () => {
+    let task: string | undefined;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const f = fakeServices({
+      loadConfig: vi.fn(async () => ({ lang: { mine: 'zh', peer: 'en', per_sentence: false }, onboarding: task ? { task } : {} })),
+      setTask: vi.fn(async (t: string) => {
+        await gate;
+        task = t;
+      }),
+    });
+    mount(f.s);
+    await loaded();
+    expect(screen.getByTestId('wizard-next')).toBeDisabled();
+    await fireEvent.click(screen.getByTestId('segmented-listen'));
+    expect(screen.getByTestId('wizard-next')).toBeDisabled();
+    release();
+    await waitFor(() => expect(screen.getByTestId('wizard-next')).toBeEnabled());
+  });
+
+  it('写任务失败：仍不能开始', async () => {
+    const f = fakeServices({ ...withTask(), setTask: vi.fn(async () => Promise.reject(new Error('ro'))) });
+    mount(f.s);
+    await loaded();
+    await fireEvent.click(screen.getByTestId('segmented-listen'));
+    await waitFor(() => expect(screen.getByTestId('wizard-notice')).toBeInTheDocument());
+    expect(screen.getByTestId('wizard-next')).toBeDisabled();
   });
 
   it('只听对方：权限步不出现虚拟麦', async () => {
@@ -2134,9 +2169,9 @@ describe('先选任务（听对方 / 我发言 / 都要）', () => {
 });
 
 describe('首屏焦点', () => {
-  it('落在「开始」上，不落在任务选项上（焦点环看起来像已经选中）', async () => {
+  it('落在标题上，不落在任务选项上（焦点环看起来像已经选中）', async () => {
     mount(fakeServices().s);
     await loaded();
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('wizard-next')));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('wizard-title')));
   });
 });

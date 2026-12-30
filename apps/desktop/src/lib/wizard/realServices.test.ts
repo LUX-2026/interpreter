@@ -39,6 +39,7 @@ function fakeApi(over: Partial<WizardApi> = {}): WizardApi {
     modelsDiskCheck: () => ok({ verdict: 'ok', need_bytes: 3, free_bytes: 10, short_by: null }),
     packStatus: () =>
       ok({ pack: 'minimal', plan: 'recommended', core_ready: false, disk_free_bytes: null }),
+    speakModeSet: () => ok(null),
     rehearsalSet: () => ok(null),
     quickOpenMain: () => ok(null),
     wizardOpenPending: () => ok(null),

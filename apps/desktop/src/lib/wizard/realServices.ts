@@ -46,6 +46,7 @@ import type {
 export interface WizardApi {
   getPlatformCaps(): Promise<IpcResult<PlatformCapsDto>>;
   permsCheck(kind: string): Promise<IpcResult<PermCheckDto>>;
+  speakModeSet(mode: string): Promise<IpcResult<unknown>>;
   permsRequest(kind: string): Promise<IpcResult<string>>;
   permsOpenSettings(kind: string): Promise<IpcResult<null>>;
   virtualMicStatus(): Promise<IpcResult<VirtualMicStatusDto>>;
@@ -83,6 +84,7 @@ export interface WizardApi {
 const realApi: WizardApi = {
   getPlatformCaps: () => commands.getPlatformCaps(),
   permsCheck: (k) => commands.permsCheck(k),
+  speakModeSet: (mode) => commands.speakModeSet(mode),
   permsRequest: (k) => commands.permsRequest(k),
   permsOpenSettings: (k) => commands.permsOpenSettings(k),
   virtualMicStatus: () => commands.virtualMicStatus(),
@@ -312,6 +314,9 @@ export function createWizardServices(api: WizardApi = realApi, ai: AiServices = 
     // 语言对与设置页「语言与翻译」同一语义：自动识别=per_sentence=true，peer 永远是真语言码；只写改动的一侧。
     setLanguages: async (patch) => {
       await ai.patchConfig({ lang: patch });
+    },
+    enableHoldSpeak: async () => {
+      unwrap(await api.speakModeSet('hold'));
     },
     setTask: async (task) => {
       await ai.patchConfig({ onboarding: { task } });

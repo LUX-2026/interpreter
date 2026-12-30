@@ -115,6 +115,8 @@ export interface CompletionView {
   trial: TrialState;
   /** 同传箱麦克风未装：能力提示行（不改主结论）；驱动在盘 / 读取失败不出这句。 */
   vmicHint: boolean;
+  /** 第 1 步选了发言，但发言方式此刻还是关的。 */
+  speakOff?: boolean;
   /** 仅虚拟麦未装分支：会前建议 + 就地安装入口。 */
   vmicSuggestion: boolean;
   /** 驱动已在盘、系统未加载：完成页给重启后再检查，不给安装。 */
@@ -727,7 +729,9 @@ export function deriveWizardCompletion(input: {
     localKind: input.trChoice === 'local' ? localKind : null,
     localModel: input.trChoice === 'local' ? (input.localProbe?.model ?? null) : null,
   });
-  return { completion, view };
+  const speakOff =
+    (task === 'speak' || task === 'both') && input.config !== null && getPath(input.config, 'speak.mode') === 'off';
+  return { completion, view: { ...view, speakOff } };
 }
 
 export async function fetchSystemMtView(

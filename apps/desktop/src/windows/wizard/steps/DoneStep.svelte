@@ -22,6 +22,7 @@
     onLoopbackVmic,
     onRefreshVmic,
     onRestartApp,
+    onEnableSpeak,
   }: {
     services: WizardServices;
     mctl: ModelsController;
@@ -38,6 +39,7 @@
     onLoopbackVmic: () => Promise<void>;
     onRefreshVmic: () => Promise<void>;
     onRestartApp: () => Promise<void>;
+    onEnableSpeak: () => Promise<void>;
   } = $props();
 
   const failedIds = $derived(mctl.required.failed.map((r) => r.id));
@@ -88,4 +90,5 @@
   onVmicRetry={() => void onRefreshVmic()}
   onOpenMain={() => void openMainWindow()}
   onRestartApp={() => void onRestartApp()}
+  onEnableSpeak={() => void onEnableSpeak()}
 />

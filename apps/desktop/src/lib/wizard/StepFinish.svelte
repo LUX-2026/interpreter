@@ -34,6 +34,7 @@
     onVmicRetry,
     onOpenMain,
     onRestartApp,
+    onEnableSpeak = undefined,
   }: {
     view: CompletionView;
     /** 模型仍在后台下载：显示「还在下载」，不挡「开始使用」。 */
@@ -44,6 +45,7 @@
     vmicInstallerOpened?: boolean;
     /** 系统声音刚授权、还没重启：缺口行给「重启同传箱」（P2-1）。 */
     onRestartApp: () => void;
+    onEnableSpeak?: () => void;
     /** 权限缺失行「去授权」：先触发一次系统授权请求，被拒才退化到系统设置（WA-4）。 */
     onAuthorize: (kind: 'system_audio' | 'microphone') => void;
     /** 翻译服务缺失行「去设置」：打开主窗口语言与翻译设置。 */
@@ -264,6 +266,17 @@
       <span class="vmic-dot" aria-hidden="true"></span>
       <span>{t('wizard.done.vmic_hint')}</span>
     </p>
+  {/if}
+
+  {#if view.speakOff}
+    <Card padded={false} data-testid="wizard-speak-off">
+      <div class="facts">
+        <p class="fact">{t('wizard.done.speak_off')}</p>
+        <Button size="sm" variant="secondary" data-testid="wizard-speak-enable" onclick={() => onEnableSpeak?.()}>
+          {t('wizard.done.speak_enable')}
+        </Button>
+      </div>
+    </Card>
   {/if}
 
   <Card padded={false} data-testid="wizard-done-facts">

@@ -66,9 +66,22 @@
     const v = config ? getPath(config, 'onboarding.task') : undefined;
     return v === 'listen' || v === 'speak' || v === 'both' ? v : undefined;
   });
+  // 「开始」要等任务写下、权限按新任务重读完才放行。
+  let taskBusy = $state(false);
   async function chooseTask(next: WizardTask): Promise<void> {
+    taskBusy = true;
     await tryNotice(async () => {
       await services.setTask?.(next);
+      await refreshConfig(false);
+      await refreshPerms();
+    });
+    taskBusy = false;
+  }
+
+  /** 完成页：选了发言但发言还关着时，由用户点一下开启按住说话。 */
+  async function enableSpeak(): Promise<void> {
+    await tryNotice(async () => {
+      await services.enableHoldSpeak?.();
       await refreshConfig(false);
       await refreshPerms();
     });
@@ -95,7 +108,8 @@
   const view = $derived(completionBundle.view);
 
   const canNext = $derived(
-    step === 2 ? perms.length > 0 && perms.every((p) => !p.required || p.satisfied)
+    step === 1 ? task !== undefined && !taskBusy
+      : step === 2 ? perms.length > 0 && perms.every((p) => !p.required || p.satisfied)
       : step === 4 ? translateReady(tr.choice, tr.keyVerified === true, tr.sysmtState === 'installed', realtimeUsable)
       : true,
   );
@@ -572,7 +586,7 @@
       {#key stepKey}
         <div class="step-panel {!onCompletion && step === 1 ? 'my-auto' : ''}" data-testid="wizard-step-panel">
           {#if onCompletion}
-            <DoneStep {services} {mctl} {view} {vmicOp} {vmicInstallerOpened} onNotice={(m) => (notice = m)} onAuthorize={authorize} onProbeLocal={probeLocalNow} onModelsRun={modelsRun} onInstallVmic={installVmic} onRepairVmic={repairVmic} onFallbackInstallVmic={fallbackInstallVmic} onLoopbackVmic={loopbackVmic} onRefreshVmic={recheckVmic} onRestartApp={restartApp} />
+            <DoneStep {services} {mctl} {view} {vmicOp} {vmicInstallerOpened} onNotice={(m) => (notice = m)} onAuthorize={authorize} onProbeLocal={probeLocalNow} onModelsRun={modelsRun} onInstallVmic={installVmic} onRepairVmic={repairVmic} onFallbackInstallVmic={fallbackInstallVmic} onLoopbackVmic={loopbackVmic} onRefreshVmic={recheckVmic} onRestartApp={restartApp} onEnableSpeak={enableSpeak} />
           {:else if step === 1}
             <WelcomeStep {task} onTask={(v) => void chooseTask(v)} />
           {:else if step === 2}
@@ -604,7 +618,7 @@
       {:else}
         {#if step > 1}<Button variant="ghost" onclick={back} data-testid="wizard-back">{t('common.prev')}</Button>{/if}
         {#if step === 4}<Button variant="ghost" onclick={() => void skipTranslate()} data-testid="wizard-tr-later">{t('wizard.tr.later')}</Button>{/if}
-        <Button class={step === 1 ? '' : 'ml-auto'} full={step === 1} variant="primary" disabled={!canNext} onclick={() => void next()} data-autofocus={step === 1 ? '' : undefined} data-testid="wizard-next">{t(step === 1 ? 'wizard.welcome.start' : 'common.next')}</Button>
+        <Button class={step === 1 ? '' : 'ml-auto'} full={step === 1} variant="primary" disabled={!canNext} onclick={() => void next()} data-testid="wizard-next">{t(step === 1 ? 'wizard.welcome.start' : 'common.next')}</Button>
       {/if}
     </footer>
   </div>
