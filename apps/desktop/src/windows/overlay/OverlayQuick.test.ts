@@ -1,4 +1,5 @@
 // 字幕浮层的内联控制与反馈闭环（T-0050B，对照 快捷操作体系 §8 F3/F5/F6/F7）。
+import { IpcError } from '$lib/ipc';
 import zh from '$lib/i18n/zh-CN.json';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
@@ -601,19 +602,19 @@ describe('字幕窗的分享标记跟实际分享服务', () => {
 describe('开纪要不能停掉记录', () => {
   const llm = { backends: { deepseek: { kind: 'deepseek', base_url: 'https://api.deepseek.com/v1/', model: 'deepseek-chat', api_key: '********' } }, tasks: { translate: { mode: 'cloud', primary: 'deepseek' } } };
 
-  it('开记录失败：不写纪要开关，并说明原因', async () => {
+  it('开纪要只发一次原子命令：不分两步开记录、写开关', async () => {
     const { f } = await setup(meeting, { config: { llm } });
-    f.api.recordSet.mockRejectedValueOnce(new Error('disk'));
     await fireEvent.click(screen.getByRole('switch', { name: zh['overlay.switch.minutes'] }));
-    await waitFor(() => expect(screen.getByTestId('toast')).toBeInTheDocument());
+    await waitFor(() => expect(f.api.recordWithMinutes).toHaveBeenCalledTimes(1));
+    expect(f.api.recordSet).not.toHaveBeenCalled();
     expect(f.api.setConfig).not.toHaveBeenCalledWith({ llm: { tasks: { minutes: { enabled: true } } } });
     expect(f.api.quickRun).not.toHaveBeenCalled();
   });
 
-  it('记录开了但纪要开关没写上：提示部分失败', async () => {
+  it('纪要没启动：照实说明原因', async () => {
     const { f } = await setup(meeting, { config: { llm } });
-    f.api.setConfig.mockRejectedValueOnce(new Error('ro'));
+    f.api.recordWithMinutes.mockRejectedValueOnce(new IpcError({ code: 'E_REJECTED', user_message: '记录已开，但实时纪要没能启动。', detail: 'minutes_unavailable' } as never));
     await fireEvent.click(screen.getByRole('switch', { name: zh['overlay.switch.minutes'] }));
-    await waitFor(() => expect(screen.getByTestId('toast')).toHaveTextContent(zh['record.partial_minutes']));
+    await waitFor(() => expect(screen.getByTestId('toast')).toHaveTextContent('实时纪要没能启动'));
   });
 });

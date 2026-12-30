@@ -96,7 +96,6 @@
   "panel.record.mode_off": "不记录",
   "panel.record.mode_text": "只记文字",
   "panel.record.mode_minutes": "文字加纪要",
-  "record.partial_minutes": "记录已开始，实时纪要没有开启",
   "panel.record.title": "记",
   "panel.record.label": "会议记录",
   "panel.record.status": "正在记录",

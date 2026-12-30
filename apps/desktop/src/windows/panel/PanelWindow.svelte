@@ -502,19 +502,19 @@
   }
 
   async function toggleMinutes(on: boolean): Promise<void> {
-    if (on && !minutesAiReady) return;
-    const started = on && !shared.derived.recording;
-    if (started) {
-      try {
-        unwrap(await commands.recordSet(true));
-        await shared.refresh();
-      } catch (e) {
-        fail(e);
-        return;
-      }
+    if (!on) {
+      await applyConfig({ llm: { tasks: { minutes: { enabled: false } } } });
+      return;
     }
-    const written = await applyConfig({ llm: { tasks: { minutes: { enabled: on } } } });
-    if (!written && started) showToast(t('record.partial_minutes'));
+    if (!minutesAiReady) return;
+    // 一次原子命令，理由同字幕窗：两步之间别处停了记录，第二步会把它重新开起来。
+    try {
+      unwrap(await commands.recordWithMinutes());
+      stopReceipt = null;
+    } catch (e) {
+      fail(e);
+    }
+    await shared.refresh();
   }
 
   async function setLang(which: 'mine' | 'peer', value: string): Promise<void> {

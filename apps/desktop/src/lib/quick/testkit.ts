@@ -40,6 +40,7 @@ export function fakeQuick(over: { tray?: TrayState; config?: Record<string, unkn
     quickRun: vi.fn<QuickApi['quickRun']>(async () => ({ ok: true })),
     quickUndo: vi.fn(async () => ({ ok: true, restored: [], conflicts: [] as string[] })),
     recordSet: vi.fn(async () => ({})),
+    recordWithMinutes: vi.fn(async () => ({})),
     sceneList: vi.fn(async () => over.scenes ?? null),
     sceneApply: vi.fn(async (): Promise<SceneApplied | null> => ({
       config: {},

@@ -326,7 +326,7 @@ describe('前端接线遗漏（N-401 纪要徽章 / N-352 录音上限提示）'
     await fireEvent.click(screen.getByTestId('handle-minutes'));
     await tick();
     expect(screen.queryByTestId('icon-button-badge')).toBeNull();
-    expect(f.api.setConfig).toHaveBeenCalledWith({ llm: { tasks: { minutes: { enabled: true } } } });
+    expect(f.api.recordWithMinutes).toHaveBeenCalled();
     expect(f.api.openMain).not.toHaveBeenCalledWith('minutes');
   });
 
@@ -371,9 +371,8 @@ describe('单顶栏（D2 / 票 05）', () => {
     await fireEvent.click(screen.getByRole('switch', { name: zh['overlay.switch.voice'] }));
     expect(f.api.setConfig).toHaveBeenCalledWith({ listen: { voice: true } });
     await fireEvent.click(screen.getByRole('switch', { name: zh['overlay.switch.minutes'] }));
-    await waitFor(() => expect(f.api.setConfig).toHaveBeenCalledWith({ llm: { tasks: { minutes: { enabled: true } } } }));
-    // 打开总结时开记录用幂等的 record_set(true)：面板刚好抢先开了记录也不会被这次点击停掉。
-    await waitFor(() => expect(f.api.recordSet).toHaveBeenCalledWith(true));
+    // 打开总结 = 一次原子命令（开记录并开纪要），停记录请求插不进两步之间。
+    await waitFor(() => expect(f.api.recordWithMinutes).toHaveBeenCalled());
     expect(f.api.quickRun).not.toHaveBeenCalledWith('cmd.record.toggle', undefined);
     await fireEvent.click(screen.getByRole('switch', { name: zh['overlay.switch.record'] }));
     expect(f.api.quickRun).toHaveBeenCalledWith('cmd.record.toggle', undefined);
