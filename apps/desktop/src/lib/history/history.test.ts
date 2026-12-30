@@ -34,8 +34,12 @@ import {
 import HistoryPage from './HistoryPage.svelte';
 import { setReadOnlyInfo } from '$lib/read-only';
 
-const { saveAsFile } = vi.hoisted(() => ({ saveAsFile: vi.fn(() => true) }));
-vi.mock('$lib/export/download', () => ({ saveAsFile, copyText: vi.fn(async () => true) }));
+// 后端 `export_save` 返回写入的完整路径。
+const { saveAsFile, revealExport } = vi.hoisted(() => ({
+  saveAsFile: vi.fn(() => '/Users/u/Downloads/同传箱_2026-11-06_11月6日 10 02 的会议.md'),
+  revealExport: vi.fn(async () => true),
+}));
+vi.mock('$lib/export/download', () => ({ saveAsFile, revealExport, copyText: vi.fn(async () => true) }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}), emit: vi.fn() }));
 
@@ -430,7 +434,7 @@ describe('清空全部记录（§3.10）', () => {
   });
 
   it('先导出再清空：每场总结并入 Markdown；无总结的场次不出现空总结段（N-1101）', async () => {
-    saveAsFile.mockImplementation(() => true);
+    saveAsFile.mockImplementation(() => '/Users/u/Downloads/x.md');
     const api = fakeApi([TODAY, YEST], {
       getSession: vi.fn((id: number) =>
         ok<SessionDetail>({
@@ -985,7 +989,7 @@ describe('导出（§3.9）', () => {
   });
 
   it('默认项导出 Markdown 含总结；SRT 只含译文和时间；文件名按数据.md', async () => {
-    saveAsFile.mockImplementation(() => '/Users/u/Downloads/同传箱_2026-11-06_11月6日 10 02 的会议.md' as never);
+    saveAsFile.mockImplementation(() => '/Users/u/Downloads/同传箱_2026-11-06_11月6日 10 02 的会议.md');
     mount({ api: fakeApi([{ ...TODAY, has_summary: true }], { getSession: vi.fn((id: number) => withSummary(id)) }) });
     await openMenu();
     await fireEvent.click(screen.getByTestId('export-default'));
@@ -995,6 +999,8 @@ describe('导出（§3.9）', () => {
     expect(content).toContain('本场结论');
     expect(content).not.toContain('收入增长了百分之十二');
     expect(await screen.findByTestId('export-saved')).toHaveTextContent('已保存到下载文件夹');
+    await fireEvent.click(screen.getByTestId('export-reveal'));
+    expect(revealExport).toHaveBeenCalledWith('/Users/u/Downloads/同传箱_2026-11-06_11月6日 10 02 的会议.md');
 
     // SRT 只有译文：没勾逐字稿时不可用。
     await fireEvent.click(screen.getByTestId('export-more'));
@@ -1010,7 +1016,7 @@ describe('导出（§3.9）', () => {
   });
 
   it('没勾逐字稿时，「更多」里的 TXT / JSON / 当天全部写出的文件都不含逐字稿', async () => {
-    saveAsFile.mockImplementation(() => '/Users/u/Downloads/x' as never);
+    saveAsFile.mockImplementation(() => '/Users/u/Downloads/x');
     mount({ api: fakeApi([{ ...TODAY, has_summary: true }], { getSession: vi.fn((id: number) => withSummary(id)) }) });
     await openMenu();
     await waitFor(() => expect(screen.getByTestId('export-part-summary')).toBeChecked());
@@ -1042,7 +1048,7 @@ describe('导出（§3.9）', () => {
     expect(api.getSession).not.toHaveBeenCalledWith(1);
     expect(api.getSession).not.toHaveBeenCalledWith(40);
 
-    saveAsFile.mockImplementation(() => true);
+    saveAsFile.mockImplementation(() => '/Users/u/Downloads/x.md');
     await fireEvent.click(screen.getByTestId('export-retry'));
     await waitFor(() => expect(saveAsFile).toHaveBeenCalledTimes(2));
     expect(screen.queryByTestId('export-failed')).toBeNull();

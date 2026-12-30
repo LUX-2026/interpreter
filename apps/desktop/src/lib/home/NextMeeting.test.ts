@@ -17,15 +17,16 @@ afterEach(cleanup);
 function mount(sessions = [session(1, 1000, '旧会议'), session(2, 9000, '周会'), session(3, null, '进行中')]) {
   const f = fakeQuick({ scenes: list });
   const navigate = vi.fn();
+  const controller = new QuickController(f.api, f.events);
   render(NextMeeting, {
     props: {
-      controller: new QuickController(f.api, f.events),
+      controller,
       config: { lang: { mine: 'zh', peer: 'en', per_sentence: false } },
       navigate,
       listSessions: async () => sessions,
     },
   });
-  return { f, navigate };
+  return { f, navigate, controller };
 }
 
 describe('首页：下次会议', () => {
@@ -56,5 +57,19 @@ describe('首页：下次会议', () => {
     await fireEvent.click(screen.getByTestId(`home-next-setup-${user.id}`));
     expect(f.api.sceneApply).toHaveBeenCalledWith(user.id, true);
     expect(f.api.quickRun).not.toHaveBeenCalled();
+  });
+
+  it('确认套用后给撤销，撤销走后端回执', async () => {
+    const { f, controller } = mount();
+    const user = list.user[0]!;
+    f.api.quickRun.mockResolvedValue({ ok: true, toast: { text: '已切到', undo: { op_id: 9, kind: 'scene_apply', label: '已切到', expires_ms: 10000 } } });
+    await waitFor(() => expect(screen.getByTestId(`home-next-setup-${user.id}`)).toBeInTheDocument());
+    await fireEvent.click(screen.getByTestId(`home-next-setup-${user.id}`));
+    await waitFor(() => expect(screen.getByTestId('setup-preview-apply')).toBeEnabled());
+    await fireEvent.click(screen.getByTestId('setup-preview-apply'));
+    await waitFor(() => expect(controller.toasts.current?.actions[0]?.label).toBe('撤销'));
+    await controller.toasts.current!.actions[0]!.run();
+    expect(f.api.quickUndo).toHaveBeenCalledWith(9);
+    expect(screen.queryByTestId('setup-preview')).toBeNull();
   });
 });
