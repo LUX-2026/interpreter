@@ -13,7 +13,7 @@
     align-items: center;
     gap: 4px;
     white-space: nowrap;
-    color: var(--hud-ink, var(--ink));
-    font-size: var(--fs-small);
+    color: var(--hud-ink);
+    font-size: var(--hud-fs);
   }
 </style>
