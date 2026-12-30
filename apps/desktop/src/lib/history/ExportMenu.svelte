@@ -43,6 +43,12 @@
     transcript: choice.transcript ?? false,
   });
   const nothing = $derived(!parts.summary && !parts.minutes && !parts.transcript);
+  // 当天全部的其它场次可能有本场没有的总结 / 纪要：只按用户勾掉的项排除。
+  const dayParts = $derived<ExportParts>({
+    summary: choice.summary ?? true,
+    minutes: choice.minutes ?? true,
+    transcript: choice.transcript ?? false,
+  });
 
   $effect(() => {
     if (open === wasOpen) return;
@@ -63,7 +69,7 @@
     busy = kind;
     try {
       const day = kind === 'day' ? await loadDay() : [];
-      const f = buildHistoryExport(kind, session, day, parts);
+      const f = buildHistoryExport(kind, session, day, kind === 'day' ? dayParts : parts);
       saved = await saveAsFile(f.filename, f.content);
       failed = saved === null;
     } catch {
@@ -110,18 +116,18 @@
     </button>
     {#if more}
       <div class="ml-2 flex flex-col gap-1 border-l pl-2" style="border-color: var(--line)" data-testid="export-more-list">
-        <button type="button" class="rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-body text-[var(--ink)] hover:bg-[var(--surface-2)]" disabled={busy !== null} data-testid="export-txt" onclick={() => void run('txt')}>
+        <button type="button" class="rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-body text-[var(--ink)] hover:bg-[var(--surface-2)]" disabled={busy !== null || nothing} data-testid="export-txt" onclick={() => void run('txt')}>
           {t('history.export.this_txt')}
         </button>
-        <button type="button" class="rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-body text-[var(--ink)] hover:bg-[var(--surface-2)]" disabled={busy !== null} data-testid="export-srt" onclick={() => void run('srt')}>
+        <button type="button" class="rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-body text-[var(--ink)] hover:bg-[var(--surface-2)]" disabled={busy !== null || !parts.transcript} data-testid="export-srt" onclick={() => void run('srt')}>
           {t('history.export.this_srt')}
           <span class="block text-small text-[var(--ink-2)]" data-testid="export-srt-note">{t('history.export.srt_note')}</span>
         </button>
-        <button type="button" class="rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-body text-[var(--ink)] hover:bg-[var(--surface-2)]" disabled={busy !== null} data-testid="export-json" onclick={() => void run('json')}>
+        <button type="button" class="rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-body text-[var(--ink)] hover:bg-[var(--surface-2)]" disabled={busy !== null || nothing} data-testid="export-json" onclick={() => void run('json')}>
           {t('history.export.this_json')}
           <span class="block text-small text-[var(--ink-2)]" data-testid="export-json-note">{t('history.export.json_note')}</span>
         </button>
-        <button type="button" class="rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-body text-[var(--ink)] hover:bg-[var(--surface-2)]" disabled={busy !== null} data-testid="export-day" onclick={() => void run('day')}>
+        <button type="button" class="rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-1.5 text-left text-body text-[var(--ink)] hover:bg-[var(--surface-2)]" disabled={busy !== null || (!dayParts.summary && !dayParts.minutes && !dayParts.transcript)} data-testid="export-day" onclick={() => void run('day')}>
           {t('history.export.day_all')}
         </button>
       </div>

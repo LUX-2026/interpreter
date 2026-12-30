@@ -3150,7 +3150,7 @@
   "history.export.this_srt": "这场 · 字幕（SRT）",
   "history.export.this_json": "这场 · JSON",
   "history.export.json_note": "含每句方案标注",
-  "history.export.srt_note": "只含译文和时间",
+  "history.export.srt_note": "只含译文和时间；需勾选逐字稿",
   "history.export.day_all": "当天全部 · Markdown",
   "history.export.day_all_name": "当天全部",
   "history.export.busy": "导出中",

@@ -32,6 +32,20 @@ fn safe_name(name: &str) -> Option<(String, String)> {
     (!stem.is_empty() && EXTENSIONS.contains(&ext)).then(|| (stem, ext.to_string()))
 }
 
+/// 写新建的文件；中途失败就删掉半截文件，不把不完整的导出留在下载文件夹里。
+fn fill(
+    path: &Path,
+    mut file: std::fs::File,
+    write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let result = write(&mut file);
+    if result.is_err() {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+    }
+    result
+}
+
 /// 写到 `dir` 下，重名就加「 (2)」「 (3)」……
 fn write_new(dir: &Path, name: &str, content: &str) -> std::io::Result<PathBuf> {
     let (stem, ext) = safe_name(name)
@@ -48,9 +62,11 @@ fn write_new(dir: &Path, name: &str, content: &str) -> std::io::Result<PathBuf> 
             .create_new(true)
             .open(&path)
         {
-            Ok(mut f) => {
-                f.write_all(content.as_bytes())?;
-                f.sync_all()?;
+            Ok(f) => {
+                fill(&path, f, |f| {
+                    f.write_all(content.as_bytes())?;
+                    f.sync_all()
+                })?;
                 return Ok(path);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -103,6 +119,19 @@ mod tests {
         assert_eq!(b.file_name().unwrap(), "会议 (2).md");
         assert_eq!(std::fs::read_to_string(a).unwrap(), "一");
         assert_eq!(std::fs::read_to_string(b).unwrap(), "二");
+    }
+
+    #[test]
+    fn a_failed_write_leaves_no_partial_file() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("半截.md");
+        let file = std::fs::File::create(&path).unwrap();
+        let err = fill(&path, file, |f| {
+            f.write_all("前半".as_bytes())?;
+            Err(std::io::Error::new(std::io::ErrorKind::StorageFull, "full"))
+        });
+        assert!(err.is_err());
+        assert!(!path.exists());
     }
 
     #[test]

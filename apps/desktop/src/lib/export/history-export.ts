@@ -109,29 +109,34 @@ export function sessionMarkdown(s: HistorySessionExport, include: ExportParts = 
   return `${parts.join('\n')}\n`;
 }
 
-/** 这场的纯文本：原文 / 译文 / 总结三段。 */
-export function sessionText(s: HistorySessionExport): string {
+/** 这场的纯文本：原文 / 译文（勾了逐字稿才有）、分段纪要、总结。 */
+export function sessionText(s: HistorySessionExport, include: ExportParts = ALL_PARTS): string {
   const lines = sorted(s.lines);
   const raw = lines.map((l) => `[${formatClock(l.ts - s.startedAt)}] ${l.speaker}：${oneLine(l.raw)}${marks(l)}`);
   const translated = lines.map((l) => `[${formatClock(l.ts - s.startedAt)}] ${l.speaker}：${mainText(l)}${marks(l)}`);
   const facts = sessionFacts(factInput(s));
   const fact = facts[0];
   const status = fact !== undefined ? [`${t('export.history.status')}：${sessionFactLabel(fact)}`, ''] : [];
-  const parts = [
-    oneLine(s.title) || t('export.title.transcript'),
-    '',
-    ...status,
-    `## ${t('export.history.raw')}`,
-    '',
-    raw.length ? raw.join('\n') : t('export.empty'),
-    '',
-    `## ${t('export.history.translated')}`,
-    '',
-    translated.length ? translated.join('\n') : t('export.empty'),
-  ];
+  const parts = [oneLine(s.title) || t('export.title.transcript'), '', ...status];
+  if (include.transcript) {
+    parts.push(
+      `## ${t('export.history.raw')}`,
+      '',
+      raw.length ? raw.join('\n') : t('export.empty'),
+      '',
+      `## ${t('export.history.translated')}`,
+      '',
+      translated.length ? translated.join('\n') : t('export.empty'),
+      '',
+    );
+  }
+  const minutes = s.minutes ?? [];
+  if (include.minutes && minutes.length > 0) {
+    parts.push(`## ${t('export.history.minutes')}`, '', minutes.map((m) => `- ${oneLine(m)}`).join('\n'), '');
+  }
   const summary = (s.summary ?? '').trim();
-  if (summary !== '') parts.push('', `## ${t('export.history.summary')}`, '', summary);
-  return `${parts.join('\n')}\n`;
+  if (include.summary && summary !== '') parts.push(`## ${t('export.history.summary')}`, '', summary, '');
+  return `${parts.join('\n').trimEnd()}\n`;
 }
 
 /** 这场的 SRT：只含译文和时间；翻译失败的句子没有译文，不进字幕。 */
@@ -150,10 +155,10 @@ export function sessionSrt(s: HistorySessionExport): string {
 }
 
 /** 当天全部 · Markdown：当天多场按开始时间顺序合并。 */
-export function dayMarkdown(sessions: HistorySessionExport[]): string {
+export function dayMarkdown(sessions: HistorySessionExport[], include: ExportParts = ALL_PARTS): string {
   const list = [...sessions].sort((a, b) => a.startedAt - b.startedAt);
   if (list.length === 0) return `${t('export.empty')}\n`;
-  return list.map((s) => sessionMarkdown(s)).join('\n\n');
+  return list.map((s) => sessionMarkdown(s, include)).join('\n\n');
 }
 
 /** 文件名：`同传箱_<YYYY-MM-DD>_<场次默认名>.<ext>`（数据.md）。 */
@@ -186,7 +191,7 @@ const MIME = {
  * 旧记录（没有这些字段）照常导出，补 `scheme:"local"`、供应商/模式为 `null`，不报错。
  * 字段形状稳定，供二次处理；不含音频、凭据与设置。
  */
-export function sessionJson(s: HistorySessionExport): string {
+export function sessionJson(s: HistorySessionExport, include: ExportParts = ALL_PARTS): string {
   const doc = {
     app: t('app.name'),
     title: oneLine(s.title) || t('export.title.transcript'),
@@ -197,8 +202,16 @@ export function sessionJson(s: HistorySessionExport): string {
     ended_reason: s.endedReason ?? null,
     last_alive_at: s.lastAliveAt ?? null,
     facts: sessionFacts(factInput(s)).map(sessionFactJson),
-    summary: (s.summary ?? '').trim() || null,
-    lines: sorted(s.lines).map((l) => ({
+    // 没勾的部分整个不写进文件，不留空壳冒充“本场没有”。
+    ...(include.summary ? { summary: (s.summary ?? '').trim() || null } : {}),
+    ...(include.minutes && s.minutes?.length ? { minutes: s.minutes } : {}),
+    ...(include.transcript ? { lines: jsonLines(s) } : {}),
+  };
+  return `${JSON.stringify(doc, null, 2)}\n`;
+}
+
+function jsonLines(s: HistorySessionExport) {
+  return sorted(s.lines).map((l) => ({
       id: l.id,
       ts: l.ts,
       time: formatClock(l.ts - s.startedAt),
@@ -215,9 +228,7 @@ export function sessionJson(s: HistorySessionExport): string {
       edited: l.edited === true,
       cancelled: l.cancelled === true,
       undone: l.undone === true,
-    })),
-  };
-  return `${JSON.stringify(doc, null, 2)}\n`;
+  }));
 }
 
 export function buildHistoryExport(
@@ -230,12 +241,14 @@ export function buildHistoryExport(
     case 'md':
       return { filename: historyFileName(session, 'md'), mime: MIME.md, content: sessionMarkdown(session, include) };
     case 'txt':
-      return { filename: historyFileName(session, 'txt'), mime: MIME.txt, content: sessionText(session) };
+      return { filename: historyFileName(session, 'txt'), mime: MIME.txt, content: sessionText(session, include) };
     case 'srt':
+      // SRT 整个就是逐字稿的译文：没勾就不生成。
+      if (!include.transcript) throw new Error('srt_needs_transcript');
       return { filename: historyFileName(session, 'srt'), mime: MIME.srt, content: sessionSrt(session) };
     case 'day':
-      return { filename: dayFileName(session.startedAt), mime: MIME.md, content: dayMarkdown(daySessions) };
+      return { filename: dayFileName(session.startedAt), mime: MIME.md, content: dayMarkdown(daySessions, include) };
     case 'json':
-      return { filename: historyFileName(session, 'json'), mime: MIME.json, content: sessionJson(session) };
+      return { filename: historyFileName(session, 'json'), mime: MIME.json, content: sessionJson(session, include) };
   }
 }

@@ -542,3 +542,36 @@ describe('导出的中断事实（票 72：与界面同一套 sessionFacts）', 
     expect(doc).toMatchObject({ status: 'ended', ended_reason: null, facts: [] });
   });
 });
+
+describe('勾选范围对每种格式生效（读实际文件内容）', () => {
+  const session: HistorySessionExport = {
+    startedAt: 0,
+    endedAt: 60_000,
+    title: '周会',
+    status: 'ended',
+    summary: '总结正文ZZZ',
+    minutes: ['纪要条目YYY'],
+    lines: [{ id: 1, ts: 1_000, chain: 'listen', speaker: '甲', raw: 'raw-XXX', translated: '译文WWW' }],
+  };
+  const noTranscript = { summary: true, minutes: true, transcript: false };
+  const onlyTranscript = { summary: false, minutes: false, transcript: true };
+  const content = (kind: 'md' | 'txt' | 'json' | 'day' | 'srt', parts: typeof noTranscript) =>
+    buildHistoryExport(kind, session, [session], parts).content;
+
+  it.each(['md', 'txt', 'json', 'day'] as const)('%s：没勾逐字稿就不含原文和译文，勾掉的总结与纪要也不含', (kind) => {
+    const c = content(kind, noTranscript);
+    expect(c).not.toContain('raw-XXX');
+    expect(c).not.toContain('译文WWW');
+    expect(c).toContain('总结正文ZZZ');
+    expect(c).toContain('纪要条目YYY');
+    const t = content(kind, onlyTranscript);
+    expect(t).toContain('译文WWW');
+    expect(t).not.toContain('总结正文ZZZ');
+    expect(t).not.toContain('纪要条目YYY');
+  });
+
+  it('SRT 只有译文：没勾逐字稿不生成', () => {
+    expect(() => content('srt', noTranscript)).toThrow();
+    expect(content('srt', onlyTranscript)).toContain('译文WWW');
+  });
+});

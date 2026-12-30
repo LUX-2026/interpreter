@@ -28,5 +28,5 @@
 - `restore_recommended() -> Config`：以 schema 默认值为底，`perf` 取当前档位（`get_snapshot.tier`；未检测=schema 默认）的 `tier_defaults`，预设取该档推荐（A/B=`careful`，C=`listen_voice`，未检测=`careful`）。**保留不动**：`llm`（后端、Key、路由、预算）、`hotwords`、`speak.phrases`、`voice`（音色包选择）、`lang`（语言与翻译方向）、`subtitle`（字幕显示与窗口偏好）、`ui`（界面与窗口记忆）、`link`（云端同传方案、Provider 凭据、首次告知与听源）、`privacy`（历史保存与保留期）、`hotkeys`、`devices`、`device`、`tier_defaults`、`downloads`、`background`、`onboarding`。不触碰历史库（历史不在配置里）。
 - 前端手写镜像类型：`apps/desktop/src/lib/settings/types.ts`；生成 bindings 后改为引用（不手改 `bindings.ts`）。
 
-- `export_save{name, content} -> string`：把导出内容写进「下载」文件夹并返回完整路径（保存回执）。文件名只取末段，扩展名限 `md/txt/srt/json`，重名加序号、从不覆盖。
+- `export_save{name, content} -> string`：把导出内容写进「下载」文件夹并返回完整路径（保存回执）。文件名只取末段，扩展名限 `md/txt/srt/json`，重名加序号、从不覆盖。写入中途失败时删掉已建的文件。历史页的内容勾选对 Markdown / TXT / JSON / 当天全部都生效；SRT 只由译文组成，勾了逐字稿才可用。
 - `export_reveal{path} -> bool`：在访达中定位导出文件；不在「下载」文件夹内的路径返回 `false`。

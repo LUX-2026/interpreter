@@ -985,7 +985,7 @@ describe('导出（§3.9）', () => {
   });
 
   it('默认项导出 Markdown 含总结；SRT 只含译文和时间；文件名按数据.md', async () => {
-    saveAsFile.mockImplementation(() => true);
+    saveAsFile.mockImplementation(() => '/Users/u/Downloads/同传箱_2026-11-06_11月6日 10 02 的会议.md' as never);
     mount({ api: fakeApi([{ ...TODAY, has_summary: true }], { getSession: vi.fn((id: number) => withSummary(id)) }) });
     await openMenu();
     await fireEvent.click(screen.getByTestId('export-default'));
@@ -996,7 +996,10 @@ describe('导出（§3.9）', () => {
     expect(content).not.toContain('收入增长了百分之十二');
     expect(await screen.findByTestId('export-saved')).toHaveTextContent('已保存到下载文件夹');
 
+    // SRT 只有译文：没勾逐字稿时不可用。
     await fireEvent.click(screen.getByTestId('export-more'));
+    expect(screen.getByTestId('export-srt')).toBeDisabled();
+    await fireEvent.click(screen.getByTestId('export-part-transcript'));
     await fireEvent.click(screen.getByTestId('export-srt'));
     await waitFor(() => expect(saveAsFile).toHaveBeenCalledTimes(2));
     const [srtName, srt] = saveAsFile.mock.calls[1] as unknown as [string, string];
@@ -1004,6 +1007,23 @@ describe('导出（§3.9）', () => {
     expect(srt).toContain('收入增长了百分之十二');
     expect(srt).not.toContain('Revenue is up twelve percent');
     expect(srt).not.toContain('说话人');
+  });
+
+  it('没勾逐字稿时，「更多」里的 TXT / JSON / 当天全部写出的文件都不含逐字稿', async () => {
+    saveAsFile.mockImplementation(() => '/Users/u/Downloads/x' as never);
+    mount({ api: fakeApi([{ ...TODAY, has_summary: true }], { getSession: vi.fn((id: number) => withSummary(id)) }) });
+    await openMenu();
+    await waitFor(() => expect(screen.getByTestId('export-part-summary')).toBeChecked());
+    await fireEvent.click(screen.getByTestId('export-more'));
+    for (const [i, kind] of (['txt', 'json', 'day'] as const).entries()) {
+      await fireEvent.click(screen.getByTestId(`export-${kind}`));
+      await waitFor(() => expect(saveAsFile).toHaveBeenCalledTimes(i + 1));
+      const [, content] = saveAsFile.mock.calls[i] as unknown as [string, string];
+      expect(content, kind).toContain('本场结论');
+      expect(content, kind).not.toContain('收入增长了百分之十二');
+      expect(content, kind).not.toContain('Revenue is up twelve percent');
+      await waitFor(() => expect(screen.queryByTestId('export-busy')).toBeNull());
+    }
   });
 
   it('当天全部 Markdown 合并当天各场；导出中就地显示「导出中」；失败给「没导出来，再试一次」与「重试」', async () => {
