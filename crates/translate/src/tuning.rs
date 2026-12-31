@@ -125,10 +125,7 @@ impl TranslateTuning {
             fast_model: cfg
                 .get_str(ptt_core::cfg_keys::TRANSLATE_BACKLOG_FAST_MODEL)
                 .and_then(parse_fast_model),
-            lag_hint_s: cfg
-                .get_f64(ptt_core::cfg_keys::TRANSLATE_BACKLOG_LAG_HINT_S)
-                .unwrap_or(6.0)
-                .clamp(2.0, 30.0),
+            lag_hint_s: 6.0,
         }
     }
 }
@@ -228,14 +225,11 @@ pub fn budget_config(cfg: &Config) -> BudgetConfig {
     )
 }
 
-/// 整份路由配置：任务路由 + `llm.never_cloud_fallback` + 重试策略（`translate.max_retries`）。
+/// 整份路由配置：任务路由 + 重试策略（`translate.max_retries`）。
 /// 其余字段（切换阈值/驻留/熔断）保持默认，它们来自 spec 常量而非配置。
 pub fn router_config(cfg: &Config) -> RouterConfig {
     RouterConfig {
         tasks: task_routes(cfg),
-        never_cloud_fallback: cfg
-            .get_bool(ptt_core::cfg_keys::LLM_NEVER_CLOUD_FALLBACK)
-            .unwrap_or(false),
         retry: retry_policy(
             cfg.get_i64(ptt_core::cfg_keys::TRANSLATE_MAX_RETRIES)
                 .unwrap_or(2),
@@ -286,7 +280,7 @@ mod tests {
         let c = cfg(json!({"translate": {
             "max_retries": 4,
             "unit_hint": "clause",
-            "backlog": {"merge_short": false, "fast_model": "ollama:qwen3:4b", "lag_hint_s": 10}
+            "backlog": {"merge_short": false, "fast_model": "ollama:qwen3:4b"}
         }, "llm": {"tasks": {"translate": {"timeout_s": 15}}}}));
         let t = TranslateTuning::from_config(&c);
         assert_eq!(t.retry.max_retries, 4);
@@ -300,7 +294,7 @@ mod tests {
                 model: "qwen3:4b".into()
             })
         );
-        assert_eq!(t.lag_hint_s, 10.0);
+        assert_eq!(t.lag_hint_s, 6.0);
         // translate.timeout_s 别名折入 llm（core 行为）后同样被消费。
         let c = cfg(json!({"translate": {"timeout_s": 12}}));
         assert_eq!(translate_timeout(&c), Duration::from_secs(12));
@@ -349,9 +343,8 @@ mod tests {
     }
 
     #[test]
-    fn routes_specs_budget_and_strict_local() {
+    fn routes_specs_budget_and_routes() {
         let c = cfg(json!({"llm": {
-            "never_cloud_fallback": true,
             "backends": {
                 "deepseek": {"kind": "deepseek", "base_url": "https://api.deepseek.com/v1/", "model": "deepseek-chat"},
                 "ollama": {"kind": "ollama", "base_url": "http://127.0.0.1:11434/", "model": "qwen3:4b"}
@@ -369,7 +362,6 @@ mod tests {
         );
         assert!(specs[1].is_local());
         let rc = router_config(&c);
-        assert!(rc.never_cloud_fallback);
         assert_eq!(rc.retry.max_retries, 3);
         let tasks: Vec<Task> = rc.tasks.iter().map(|(t, _)| *t).collect();
         assert_eq!(
@@ -408,7 +400,6 @@ mod tests {
         let c = Config::default();
         let rc = router_config(&c);
         assert_eq!(rc.tasks.first().map(|(t, _)| *t), Some(Task::Translate));
-        assert!(!rc.never_cloud_fallback);
         let specs = backend_specs(&c);
         assert!(specs.iter().any(|s| s.name == "deepseek"));
         // 路由引用的后端都在后端表里。

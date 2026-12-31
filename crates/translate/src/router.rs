@@ -88,8 +88,6 @@ impl BackendSpec {
 #[derive(Debug, Clone)]
 pub struct RouterConfig {
     pub tasks: Vec<(Task, TaskRoute)>,
-    /// `llm.never_cloud_fallback`。
-    pub never_cloud_fallback: bool,
     /// 主后端连续失败多少次切备用（spec core-api §4.5：3）。
     pub failover_threshold: u32,
     /// 最短驻留（60s）。
@@ -106,7 +104,6 @@ impl Default for RouterConfig {
     fn default() -> Self {
         Self {
             tasks: Vec::new(),
-            never_cloud_fallback: false,
             failover_threshold: 3,
             min_dwell_ms: 60_000,
             failback_successes: 3,
@@ -645,11 +642,7 @@ impl LlmRouter {
     }
 
     fn fallback_allowed(&self, primary: &str, fallback: &str) -> bool {
-        let (Some(p), Some(f)) = (self.specs.get(primary), self.specs.get(fallback)) else {
-            return false;
-        };
-        // 严格本地：本地主后端故障不得回落云（system_mt 离线可用，允许作为本地兜底）。
-        !(self.cfg.never_cloud_fallback && p.is_local() && !f.is_system_mt() && !f.is_local())
+        self.specs.contains_key(primary) && self.specs.contains_key(fallback)
     }
 
     fn set_active(&self, task: Task, to: Active, reason: SwitchReason, r: &TaskRoute) {
@@ -753,12 +746,6 @@ impl LlmRouter {
                         sink.reset();
                     }
                     return self.call(task, fb, req, st).await;
-                }
-                // 严格本地：本地主后端持续故障且被禁止回落云 → E_TR_LOCAL_DOWN。
-                if should && !allowed && self.cfg.never_cloud_fallback && !primary_is_cloud {
-                    let mut le = TranslateError::new(TrKind::LocalDown);
-                    le.detail = e.detail.clone();
-                    return Err(le);
                 }
                 Err(e)
             }

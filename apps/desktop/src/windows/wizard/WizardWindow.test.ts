@@ -642,7 +642,7 @@ describe('引导第 4 步本机 AI 探测与完成页判定（2026-11-25）', ()
 });
 
 describe('引导第 4 步云端音到音（票 03）', () => {
-  it('选云端音到音即读真实配置；确认告知后才可下一步，保存写真实方案并完成页显示「Gemini 云端音到音」', async () => {
+  it('选云端音到音即读真实配置；无需告知即可下一步，保存写真实方案并完成页显示「Gemini 云端音到音」', async () => {
     const { s } = fakeServices();
     mount(s);
     await toTranslate();
@@ -650,10 +650,7 @@ describe('引导第 4 步云端音到音（票 03）', () => {
     await waitFor(() => expect(s.realtimeState).toHaveBeenCalled());
     expect(await screen.findByTestId('wizard-tr-realtime-box')).toBeInTheDocument();
     expect(screen.getByTestId('wizard-rt-project')).toHaveValue('proj-1');
-    expect(screen.getByTestId('wizard-rt-consent')).toBeInTheDocument();
-    expect(screen.getByTestId('wizard-next')).toBeDisabled();
-
-    await fireEvent.click(screen.getByTestId('wizard-rt-consent-confirm'));
+    expect(screen.queryByTestId('wizard-rt-consent')).toBeNull();
     await waitFor(() => expect(screen.getByTestId('wizard-next')).not.toBeDisabled());
     await fireEvent.click(screen.getByTestId('wizard-next'));
     await waitFor(() =>

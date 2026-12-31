@@ -539,16 +539,13 @@ pub fn channel_capabilities(
 pub fn derive_cloud_status(
     listen_scheme: &str,
     speak_scheme: &str,
-    cloud_consent: bool,
+    _cloud_consent: bool,
     offline: bool,
     ai_unconfigured: bool,
 ) -> String {
     let any_cloud = listen_scheme == "cloud" || speak_scheme == "cloud";
     if !any_cloud {
         return "ready".to_string();
-    }
-    if !cloud_consent {
-        return "consent_needed".to_string();
     }
     if offline {
         return "offline".to_string();

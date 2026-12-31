@@ -222,10 +222,6 @@
       "maximum": 5,
       "minimum": 0
     },
-    "confirm_timeout_s": {
-      "maximum": 60,
-      "minimum": 3
-    },
     "context_turns": {
       "maximum": 20,
       "minimum": 0
@@ -233,10 +229,6 @@
     "max_rate": {
       "maximum": 1.5,
       "minimum": 1.0
-    },
-    "max_record_s": {
-      "maximum": 120,
-      "minimum": 10
     }
   },
   "subtitle": {
@@ -263,10 +255,6 @@
     "font_size_raw": {
       "maximum": 40,
       "minimum": 10
-    },
-    "lag_hint_s": {
-      "maximum": 30,
-      "minimum": 2
     },
     "max_cpl": {
       "maximum": 60,
@@ -344,12 +332,6 @@
     }
   },
   "translate": {
-    "backlog": {
-      "lag_hint_s": {
-        "maximum": 30,
-        "minimum": 2
-      }
-    },
     "max_retries": {
       "maximum": 5,
       "minimum": 0

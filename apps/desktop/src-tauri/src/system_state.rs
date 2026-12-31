@@ -734,9 +734,7 @@ impl AppState {
         }
         .to_string();
 
-        let cloud_consent = cfg
-            .get_bool(&ptt_core::config::keys::cloud_consent_key(&cloud_provider))
-            .unwrap_or(false);
+        let cloud_consent = true;
         let text_route: String = if !crate::quick_run::ai_configured(&cfg)
             || svc.llm.get().and_then(|h| h.config_problem()).is_some()
         {
@@ -1129,7 +1127,7 @@ mod tests {
         let s = crate::ipc::AppState::new();
         let cfg = ptt_core::Config::from_value(serde_json::json!({
             "onboarding": { "pending": ["models"], "done": false },
-            "link": { "cloud": { "provider": "gemini", "consent": { "gemini": true } } }
+            "link": { "cloud": { "provider": "gemini" } }
         }))
         .unwrap();
         s.services().config.set_patch(cfg.as_value()).unwrap();

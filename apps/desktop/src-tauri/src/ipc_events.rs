@@ -523,14 +523,6 @@ pub struct ConfirmQueueData {
     pub depth: u32,
 }
 
-/// `confirm_backtranslation`：确认窗回译核对的结果（`text=None` = 失败/被顶替，前端静默回退为无回译）。
-/// 文本只经 IPC 到前端，不进日志。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
-pub struct ConfirmBacktranslationData {
-    pub utt_id: u64,
-    pub text: Option<String>,
-}
-
 /// `undo_window`：撤回窗口开始（状态条“将发送 ▮▮▮ [撤回 Esc]”）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct UndoWindowData {
@@ -618,10 +610,6 @@ impl SpeakModeStateData {
         }
     }
 }
-
-/// `disclosure_ask`：克隆声预告语的非模态询问（回答走 `disclosure_answer`）。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
-pub struct DisclosureAskData {}
 
 // ───────────── 平台事件（W7：`composition::platform_events`） ─────────────
 
@@ -743,14 +731,8 @@ event_struct!(
 event_struct!(ConfirmRequestEvent, "confirm_request", ConfirmRequestData);
 event_struct!(SpeakOffPromptEvent, "speak_off_prompt", SpeakOffPromptData);
 event_struct!(ConfirmQueueEvent, "confirm_queue", ConfirmQueueData);
-event_struct!(
-    ConfirmBacktranslationEvent,
-    "confirm_backtranslation",
-    ConfirmBacktranslationData
-);
 event_struct!(UndoWindowEvent, "undo_window", UndoWindowData);
 event_struct!(MicReadyEvent, "mic_ready", MicReadyData);
-event_struct!(DisclosureAskEvent, "disclosure_ask", DisclosureAskData);
 event_struct!(SpeakModeStateEvent, "speak_mode_state", SpeakModeStateData);
 event_struct!(
     PassthroughStateEvent,
@@ -846,10 +828,8 @@ pub enum UiOut {
     ConfirmRequest(ConfirmRequestEvent),
     SpeakOffPrompt(SpeakOffPromptEvent),
     ConfirmQueue(ConfirmQueueEvent),
-    ConfirmBacktranslation(ConfirmBacktranslationEvent),
     UndoWindow(UndoWindowEvent),
     MicReady(MicReadyEvent),
-    DisclosureAsk(DisclosureAskEvent),
     SpeakModeState(SpeakModeStateEvent),
     RecordChanged(RecordChangedEvent),
     MuteState(MuteStateEvent),
@@ -924,14 +904,8 @@ impl UiOut {
                 e.emit(app)
             }
             UiOut::ConfirmQueue(e) => e.emit(app),
-            UiOut::ConfirmBacktranslation(e) => e.emit(app),
             UiOut::UndoWindow(e) => e.emit(app),
             UiOut::MicReady(e) => e.emit(app),
-            UiOut::DisclosureAsk(e) => {
-                // P1-2：字幕默认隐藏，询问必须先让用户看得到（临时显示，不改持久键），再发事件。
-                crate::overlay_auto::on_disclosure_ask(app);
-                e.emit(app)
-            }
             UiOut::SpeakModeState(e) => e.emit(app),
             UiOut::RecordChanged(e) => e.emit(app),
             UiOut::MuteState(e) => e.emit(app),
@@ -1441,13 +1415,6 @@ pub fn confirm_request_event(
     ))
 }
 
-pub fn confirm_backtranslation_event(env: Env, utt_id: u64, text: Option<String>) -> UiOut {
-    UiOut::ConfirmBacktranslation(ConfirmBacktranslationEvent::new(
-        env,
-        ConfirmBacktranslationData { utt_id, text },
-    ))
-}
-
 pub fn perm_changed_event(env: Env, kind: &str, state: &str) -> UiOut {
     UiOut::PermChanged(PermChangedEvent::new(
         env,
@@ -1581,10 +1548,6 @@ pub fn stage_outcome_event(
 
 pub fn speak_mode_state_event(env: Env, d: SpeakModeStateData) -> UiOut {
     UiOut::SpeakModeState(SpeakModeStateEvent::new(env, d))
-}
-
-pub fn disclosure_ask_event(env: Env) -> UiOut {
-    UiOut::DisclosureAsk(DisclosureAskEvent::new(env, DisclosureAskData {}))
 }
 
 // ───────────── UiEvent 映射 ─────────────

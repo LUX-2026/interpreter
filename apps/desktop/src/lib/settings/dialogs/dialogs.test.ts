@@ -202,7 +202,7 @@ describe('配置弹框窄宽布局（评审 P1-6 / P1-7）', () => {
 });
 
 describe('云端音到音设置弹框', () => {
-  it('未确认告知：保存就地拦住；确认后才交草稿，且只交一次', async () => {
+  it('未确认告知也能直接保存（无需 ConsentCard）', async () => {
     const view = cfg();
     const initial = cloudDraft(view);
     initial.consented.gemini = false;
@@ -211,16 +211,9 @@ describe('云端音到音设置弹框', () => {
       props: { open: true, initial, view, status, onsave, onclose: vi.fn() },
     });
     expect(screen.getByTestId('set-lang-dialog-cloud-title')).toHaveTextContent('云端音到音设置');
-    expect(screen.getByTestId('set-s2s-consent')).toBeInTheDocument();
-    await fireEvent.click(screen.getByTestId('set-lang-dialog-cloud-save'));
-    expect(screen.getByTestId('set-lang-dialog-cloud-error')).toHaveTextContent('确认启用后才能保存');
-    expect(onsave).not.toHaveBeenCalled();
-
-    await fireEvent.click(screen.getByTestId('set-s2s-consent-confirm'));
     expect(screen.queryByTestId('set-s2s-consent')).toBeNull();
     await fireEvent.click(screen.getByTestId('set-lang-dialog-cloud-save'));
     expect(onsave).toHaveBeenCalledTimes(1);
-    expect(onsave.mock.calls[0]![0]).toMatchObject({ provider: 'gemini', consented: { gemini: true } });
   });
 
   it('Gemini 预填项目 / 模型（无区域选择）；切豆包显示三项凭据且不提前写配置', async () => {
@@ -235,7 +228,7 @@ describe('云端音到音设置弹框', () => {
     expect(screen.getByTestId('set-s2s-model-input')).toHaveValue('gemini-2.5-flash');
 
     await fireEvent.change(screen.getByTestId('set-s2s-provider-select'), { target: { value: 'doubao' } });
-    expect(screen.getByTestId('set-s2s-consent')).toBeInTheDocument();
+    expect(screen.queryByTestId('set-s2s-consent')).toBeNull();
     expect(screen.getByTestId('set-s2s-doubao-key-input')).toBeInTheDocument();
     expect(screen.getByTestId('set-s2s-appkey-input')).toBeInTheDocument();
     expect(screen.getByTestId('set-s2s-accesskey-input')).toBeInTheDocument();

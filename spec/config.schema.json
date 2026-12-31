@@ -256,29 +256,12 @@
             "provider": {
               "enum": ["gemini", "doubao"],
               "default": "gemini",
-              "description": "云端实时供应商。Gemini 是主线（本机 ADC 可实测）；豆包当前无 Key，仅实现与夹具，真机验收挂起。换 provider 必须重新做首次告知（consent 按 provider 记账）：任方向已选云端时，在设置页/设置搜索切到未同意的 provider 会先弹告知卡，拒绝则不写入（选择回退）；已同意后写入 provider + consent 同一次生效。"
+              "description": "Cloud realtime S2S provider (gemini or doubao)."
             },
             "fallback_local": {
               "type": "boolean",
               "default": true,
               "description": "云端失败时是否自动回本地：true = 句边界回本地并明确提示（默认）；false = 提示并停在句边界，等用户处理。两种情况都不静默换源、不在句中切。"
-            },
-            "consent": {
-              "type": "object",
-              "additionalProperties": false,
-              "description": "首次告知是否已确认，按 provider 分别记账；换 provider 必须重新告知（音频会离开本机）。默认全部 false。",
-              "properties": {
-                "gemini": {
-                  "type": "boolean",
-                  "default": false,
-                  "description": "已向用户一次性告知「会议音频将发送给 Google Gemini」。"
-                },
-                "doubao": {
-                  "type": "boolean",
-                  "default": false,
-                  "description": "已向用户一次性告知「会议音频将发送给豆包」。"
-                }
-              }
             },
             "gemini": {
               "type": "object",
@@ -423,16 +406,6 @@
           "default": null,
           "description": "本场临时覆盖「发送前确认」（字幕窗「自动发送」写它）；null = 用 speak.confirm。结束本场、重启、导入配置或任何写 speak.confirm 的操作都清为 null"
         },
-        "confirm_timeout_s": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "minimum": 3,
-          "maximum": 60,
-          "default": null,
-          "description": "待确认不再倒计时（句子保留到用户发送/放弃或说下一句）。本键仅兼容保留，代码已不读取"
-        },
         "output": {
           "enum": [
             "subtitle",
@@ -441,13 +414,6 @@
           ],
           "default": "voice",
           "description": "发言输出（subtitle/voice/both）；v1 无独立界面入口，兼容保留"
-        },
-        "max_record_s": {
-          "type": "integer",
-          "minimum": 10,
-          "maximum": 120,
-          "default": 90,
-          "description": "历史键位：录音无时长上限，本键不再触发自动结束；保留仅作历史/迁移兼容"
         },
         "voice": {
           "type": "string",
@@ -558,20 +524,6 @@
           "default": true,
           "description": "被打断后下一句自动加更正前缀；v1 无独立界面入口，兼容保留"
         },
-        "disclosure": {
-          "enum": [
-            "ask",
-            "auto",
-            "off"
-          ],
-          "default": "ask",
-          "description": "开场预告语；不构成法律意见，是否披露由用户按公司/会议规定自行决定；v1 无独立界面入口，兼容保留"
-        },
-        "disclosure_text": {
-          "type": "string",
-          "default": "",
-          "description": "空=按目标语言用内置模板；v1 无独立界面入口，兼容保留"
-        },
         "phrases": {
           "type": "array",
           "maxItems": 12,
@@ -616,11 +568,6 @@
           "type": "boolean",
           "default": true,
           "description": "发言选择「云端文字」方案时优先将录音直传云端听音（跳过本机 ASR 转写，识别更准；不支持或异常时自动即时降级本地 ASR）"
-        },
-        "backtranslate": {
-          "type": "boolean",
-          "default": false,
-          "description": "确认面板回译核对（多一次 LLM 调用，文本外发）；v1 无独立界面入口，兼容保留"
         },
         "max_rate": {
           "type": "number",
@@ -862,13 +809,6 @@
               "type": "string",
               "default": "",
               "description": "L4：积压降级用的快速模型（llm.backends 中的后端名:模型名；模型名须与该后端配置的 model 一致）。档位到 L4 时翻译调度改走它，回落后解除、回主模型；切换写结构化日志。空=不降级，沿用主模型"
-            },
-            "lag_hint_s": {
-              "type": "number",
-              "default": 6,
-              "minimum": 2,
-              "maximum": 30,
-              "description": "v1 已停用（需求对焦 Q65：字幕落后不提示）；键保留仅为兼容旧配置，读取后不生效"
             }
           }
         }
@@ -1326,13 +1266,6 @@
           "maximum": 2,
           "description": "原文行默认最多 1 行"
         },
-        "lag_hint_s": {
-          "type": "integer",
-          "default": 6,
-          "minimum": 2,
-          "maximum": 30,
-          "description": "v1 已停用（需求对焦 Q65：字幕落后不提示）；键保留仅为兼容旧配置，读取后不生效"
-        },
         "collapsed": {
         "type": "boolean",
         "default": false,
@@ -1366,25 +1299,6 @@
           "type": "boolean",
           "default": true,
           "description": "检测到屏幕共享时自动隐藏字幕窗；共享检测为尽力而为、不保证；平台 caps.overlay_hidden_from_capture=true 时无需隐藏。macOS 运行期实际行为：开启时把字幕窗设为 NSWindowSharingNone（对系统截屏/部分会议软件的窗口共享有效，对 ScreenCaptureKit/OBS 不保证）；自动检测共享并隐藏仍未做"
-        }
-      }
-    },
-    "meeting_detect": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "会议检测骨架（UI设计 §23）：只读检测“已知会议软件在运行 + 默认麦克风被他人占用”，**默认关闭、只提示**，不读窗口标题/内容/摄像头/静音状态，不自动开始旁听、不自动静音。蓝牙耳机麦克风读不到占用，必漏判",
-      "properties": {
-        "enabled": {
-          "type": "boolean",
-          "default": false,
-          "description": "总开关；关闭时不做任何检测（不调用探针）"
-        },
-        "mode": {
-          "enum": [
-            "notify"
-          ],
-          "default": "notify",
-          "description": "notify=只提示（唯一取值）"
         }
       }
     },
@@ -1944,11 +1858,6 @@
             }
           }
         },
-        "never_cloud_fallback": {
-          "type": "boolean",
-          "default": false,
-          "description": "为真时本地后端故障不得回落云（保证文本不外发）"
-        },
         "fallback": {
           "type": "object",
           "additionalProperties": false,
@@ -1959,7 +1868,7 @@
               "description": "云端文字（llm.tasks.translate）的自动兜底开关：所选翻译后端不可用（未配置/连续失败）且系统翻译语言包已装时，自动改走系统翻译；发生兜底时界面必须标明「系统翻译」。false=不自动兜底（仍会把原文保留并正常报错）。只影响兜底，不改变主后端选择；纯本地方向的同名开关见 llm.local.system_mt_fallback（两份配置互不覆盖）；规则见 spec/translation-system-mt.md"
             }
           },
-          "description": "翻译兜底策略（与 llm.never_cloud_fallback 互不替代：后者管本地→云，本项管任意后端→系统翻译）"
+          "description": "Translation fallback policy (system_mt)."
         }
       },
       "description": "任务级 LLM 路由"

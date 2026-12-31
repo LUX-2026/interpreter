@@ -16,22 +16,9 @@ use ptt_app::listen::ports::{AsrFactory, AsrOut, ListenAsr};
 use ptt_app::speak::commands as cmds;
 use ptt_app::speak::hotkeys::HK_HOLD;
 use ptt_app::speak::{Input, SecretText, UttOverride, UttVoice};
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, ResponseTemplate};
-
-fn backtranslations(r: &Rig) -> Vec<ptt_app::ipc_events::ConfirmBacktranslationData> {
-    r.events()
-        .into_iter()
-        .filter_map(|o| match o {
-            Outbound::Ui(UiOut::ConfirmBacktranslation(e)) => Some(e.data),
-            _ => None,
-        })
-        .collect()
-}
 
 #[tokio::test]
-async fn e2e_wiring_confirm_request_is_filled_and_backtranslation_flows_through_the_same_translator(
-) {
+async fn e2e_wiring_confirm_request_is_filled() {
     let r = rig(Opts::default()).await;
     let rt = r.root.speak.as_ref().expect("发言运行时应已启动").clone();
     r.hold_and_speak(600).await;
@@ -50,38 +37,6 @@ async fn e2e_wiring_confirm_request_is_filled_and_backtranslation_flows_through_
         cr.est_seconds
     );
 
-    // 回译：异步事件，文本经同一翻译后端（假接口收到第 2 个请求）
-    let before = r.srv.received_requests().await.unwrap().len();
-    cmds::backtranslate(&rt, cr.utt_id, "Translated text".into());
-    assert!(
-        wait_until(8, || !backtranslations(&r).is_empty()).await,
-        "应收到 confirm_backtranslation"
-    );
-    let b = backtranslations(&r).remove(0);
-    assert_eq!(b.utt_id, cr.utt_id);
-    assert_eq!(b.text.as_deref(), Some("Translated text"));
-    assert_eq!(
-        r.srv.received_requests().await.unwrap().len(),
-        before + 1,
-        "回译只走既有翻译通道，一次请求"
-    );
-    // 回译不改变确认状态：仍在等用户
-    assert_eq!(r.last_speak_phase(), Some(PhaseDto::AwaitConfirm));
-
-    // 翻译接口坏了：静默 None，窗口照常可发送
-    r.srv.reset().await;
-    Mock::given(method("POST"))
-        .and(path("/v1/chat/completions"))
-        .respond_with(ResponseTemplate::new(500))
-        .mount(&r.srv)
-        .await;
-    cmds::backtranslate(&rt, cr.utt_id, "Translated text".into());
-    assert!(
-        wait_until(20, || backtranslations(&r).len() >= 2).await,
-        "失败也要有一条 text=None 的事件，前端据此静默回退"
-    );
-    assert_eq!(backtranslations(&r)[1].text, None);
-    assert_eq!(r.last_speak_phase(), Some(PhaseDto::AwaitConfirm));
     cmds::confirm_discard(&rt, None);
     r.shutdown();
 }

@@ -161,7 +161,6 @@ async fn e2e_wiring_restore_recommended_keeps_language_and_interface() {
             "cloud": {
                 "provider": "gemini",
                 "fallback_local": false,
-                "consent": {"gemini": true},
                 "gemini": {"api_key": "sk-link-SECRET"},
                 "doubao": {"app_key": "app-id", "access_key": "access-secret"}
             }
@@ -189,7 +188,6 @@ async fn e2e_wiring_restore_recommended_keeps_language_and_interface() {
     assert_eq!(cfg.get_str("link.speak.scheme"), Some("cloud"));
     assert_eq!(cfg.get_str("link.cloud.provider"), Some("gemini"));
     assert_eq!(cfg.get_bool("link.cloud.fallback_local"), Some(false));
-    assert_eq!(cfg.get_bool("link.cloud.consent.gemini"), Some(true));
     assert_eq!(
         cfg.get_str("link.cloud.gemini.api_key"),
         Some("sk-link-SECRET")
@@ -200,7 +198,7 @@ async fn e2e_wiring_restore_recommended_keeps_language_and_interface() {
         Some("access-secret")
     );
     // 非保留项仍按推荐重置：排除“什么都没改”的假绿。
-    assert_eq!(cfg.get_i64("speak.max_record_s"), Some(90));
+    assert_eq!(cfg.get_i64("speak.undo_window_ms"), Some(1200));
     r.shutdown();
 }
 

@@ -352,25 +352,10 @@ pub struct ApplyPlan {
     pub lang_changed: bool,
 }
 
-/// 后端是否本地/离线（本地后端 base_url 只允许回环地址；system_mt 完全离线，均不算云）。
-fn is_local_kind(kind: &str) -> bool {
-    matches!(kind, "ollama" | "lmstudio" | "system_mt")
-}
-
 fn backend_exists(cfg: &Config, name: &str) -> bool {
     cfg.get(crate::cfg_keys::SECTION_LLM_BACKENDS)
         .and_then(Value::as_object)
         .is_some_and(|m| m.contains_key(name))
-}
-
-fn backend_is_cloud(cfg: &Config, name: &str) -> bool {
-    let kind = cfg
-        .get(crate::cfg_keys::SECTION_LLM_BACKENDS)
-        .and_then(|b| b.get(name))
-        .and_then(|b| b.get("kind"))
-        .and_then(Value::as_str)
-        .unwrap_or("deepseek");
-    !is_local_kind(kind)
 }
 
 /// 计算把 `values` 套到 `cfg` 上会发生什么（逐键跳过规则，见 `快捷操作体系.md` §3.3）。
@@ -410,39 +395,6 @@ pub fn plan_apply(cfg: &Config, values: &Value, _env: &ApplyEnv<'_>) -> ApplyPla
             .map(|(_, v)| v.clone())
             .or_else(|| get_path(cfg.as_value(), key).cloned())
     };
-
-    // 隐私：never_cloud_fallback 开启时，场景不得把翻译路由指向云后端（整组 AI 路由键都不套）。
-    if cfg
-        .get_bool(crate::cfg_keys::LLM_NEVER_CLOUD_FALLBACK)
-        .unwrap_or(false)
-        && accepted.iter().any(|(k, _)| k.starts_with("llm."))
-    {
-        let mode = pick(&accepted, "llm.tasks.translate.mode");
-        let primary = pick(&accepted, "llm.tasks.translate.primary");
-        let fallback = pick(&accepted, "llm.tasks.translate.fallback");
-        let cloud = |v: &Option<Value>| {
-            v.as_ref()
-                .and_then(Value::as_str)
-                .is_some_and(|n| backend_is_cloud(cfg, n))
-        };
-        // 比路由器更严（有意保守）：不看 mode 字符串，主后端是云就拒绝（mode=local + 云 primary 也不放行）。
-        let routes_cloud = cloud(&primary)
-            || (mode.as_ref().and_then(Value::as_str) == Some("primary_fallback")
-                && cloud(&fallback));
-        if routes_cloud {
-            accepted.retain(|(k, _)| {
-                if k.starts_with("llm.") {
-                    skipped.push(Skipped {
-                        key: k.clone(),
-                        reason: SkipReason::BlockedByPrivacy,
-                    });
-                    false
-                } else {
-                    true
-                }
-            });
-        }
-    }
 
     // 需确认：live + 不确认直接发 且 未做过二次确认 → 保留确认（跳过 confirm；confirm 不在场景里则跳过 trigger）。
     let confirm = pick(&accepted, "speak.confirm").and_then(|v| v.as_bool());

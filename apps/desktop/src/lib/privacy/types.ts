@@ -16,9 +16,9 @@ export type {
   EraseItem,
   EraseFailure,
   EraseReport,
-  SelfCheckId,
-  SelfCheckItem,
 } from '../bindings';
+
+export type SelfCheckId = 'virtual_mic' | 'listen' | 'mic' | 'hotkeys' | 'ai' | 'models';
 
 /** 与 Rust 端 EraseItem 的声明顺序一致（先小后大，设置最后）。 */
 export const ERASE_ITEMS: readonly EraseItem[] = [

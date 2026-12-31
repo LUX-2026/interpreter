@@ -85,42 +85,34 @@ describe('翻译方式派生（每方向）', () => {
   });
 });
 
-// 票 29 P1-2：承诺「不联网」必须计入主备与 `never_cloud_fallback`——
-// 本机主 + 云端备且允许兜底时，文字失败后会出网；`never_cloud_fallback=true` 才真的不出网。
-// 注意 `system_mt` 虽是离线后端，但不是路由器 `is_local()`，`never_cloud_fallback` 不拦它后面的云端备。
 describe('文字是否会出网（票 29 P1-2）', () => {
   const cloud = { kind: 'openai_compat', base_url: 'https://api.deepseek.com/v1/', model: 'deepseek-chat', api_key: '********' };
   const route = (
     translate: Record<string, unknown>,
     backends: Record<string, unknown> = { ollama, openai: cloud },
-    neverCloud?: boolean,
   ): ConfigView =>
     base({
       llm: {
         tasks: { translate },
         backends,
-        ...(neverCloud === undefined ? {} : { never_cloud_fallback: neverCloud }),
       },
     });
 
-  it('本机主 + 云端备：允许兜底时文字会出网，never_cloud_fallback=true 时不出网', () => {
+  it('本机主 + 云端备：主或备任一为云端时文字会出网', () => {
     const allow = route({ mode: 'primary_fallback', primary: 'ollama', fallback: 'openai' });
     expect(textRouteCanReachCloud(allow)).toBe(true);
-    const deny = route({ mode: 'primary_fallback', primary: 'ollama', fallback: 'openai' }, undefined, true);
-    expect(textRouteCanReachCloud(deny)).toBe(false);
   });
 
-  it('系统翻译单独不出网；系统翻译主 + 云端备在 never_cloud_fallback=true 时也不出网', () => {
+  it('系统翻译单独不出网；系统翻译主 + 云端备会出网', () => {
     expect(textRouteCanReachCloud(route({ mode: 'cloud', primary: 'system_mt' }, { system_mt: sysmt }))).toBe(false);
     expect(
       textRouteCanReachCloud(
         route(
           { mode: 'primary_fallback', primary: 'system_mt', fallback: 'openai' },
           { system_mt: sysmt, openai: cloud },
-          true,
         ),
       ),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it('云端主任何时候都可能出网；本机备 / 纯本机 mode=local 不出网', () => {
@@ -130,7 +122,6 @@ describe('文字是否会出网（票 29 P1-2）', () => {
         route(
           { mode: 'primary_fallback', primary: 'openai', fallback: 'ollama' },
           { ollama, openai: cloud },
-          true,
         ),
       ),
     ).toBe(true);

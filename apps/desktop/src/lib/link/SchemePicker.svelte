@@ -1,17 +1,14 @@
 <script lang="ts">
-  import { tick } from 'svelte';
   import { t, tf } from '$lib/i18n';
   import type { CloudStatusDto } from '$lib/bindings';
   import Segmented from '$lib/components/Segmented.svelte';
   import SelectField from '$lib/components/SelectField.svelte';
   import { cloudStatusKnown } from './readiness';
-  import ConsentCard from './ConsentCard.svelte';
   import {
     MODE_OPTIONS,
     asProvider,
     asScheme,
     canConfigure,
-    doubaoVoiceClones,
     isCloudTextConfigured,
     modeLabel,
     modeNote,
@@ -33,14 +30,12 @@
     scheme,
     provider,
     mode,
-    consented,
     anyCloudActive,
     status,
     config = null,
     onScheme,
     onProvider,
     onMode,
-    onConfirm,
     onConfigure,
     onRetryStatus = undefined,
     compact = false,
@@ -52,9 +47,8 @@
     scheme: MethodScheme;
     provider: Provider;
     mode: string;
-    /** 按服务商记账的首次告知（`link.cloud.consent.<provider>`）。 */
-    consented: Record<Provider, boolean>;
-    /** 任一方向当前是云端：换服务商前必须重新告知。 */
+    consented?: Record<Provider, boolean>;
+    /** 任一方向当前是云端。 */
     anyCloudActive: boolean;
     status: CloudStatusDto | null;
     /** 票 76：只读 `link.cloud.*` 的模型名，给服务商选项内联「现在用：{模型}」。 */
@@ -63,8 +57,7 @@
     onScheme: (next: MethodScheme) => void;
     onProvider: (next: Provider) => void;
     onMode: (next: string) => void;
-    /** 告知卡确认：provider = 要记账的服务商；scheme=cloud 时同时把本方向切到云端。 */
-    onConfirm: (provider: Provider, scheme: Scheme | null) => void;
+    onConfirm?: (provider: Provider, scheme: Scheme | null) => void;
     onConfigure: (method?: MethodScheme) => void;
     /** 票 13：`cloud_status` 还没读到 / 读失败 / 超时——统一 unknown，就地重试。 */
     onRetryStatus?: () => void;
@@ -75,14 +68,8 @@
     reserveLockLine?: boolean;
   } = $props();
 
-  let pending = $state<{ provider: Provider; scheme: Scheme | null } | null>(null);
-  // 点过云端口但当前服务商不可用：即便还没选云端，也要就地展开服务商与原因（不给死灰点）。
   let showUnavailable = $state(false);
-  // 点过云端音到音但仅需确认同意书（服务本身可用）：给出明确告知提示与去确认入口。
-  let showConsentNeeded = $state(false);
-  // 点过云端文字但文字翻译后端未配置：提示去设置，不写配置、不阻塞切回 local。
   let showTextUnavailable = $state(false);
-  // 受控显示：确认前不把「云端」乐观选中；父级配置真的变了才跟随。
   let shownScheme = $derived(asScheme(scheme));
   const current = $derived(providerStatus(status, provider));
   // 票 13：status=null = 还没读到 / 读失败 / 超时，是 unknown，不是「可用」也不是「未配置」。
@@ -124,26 +111,15 @@
     MODE_OPTIONS[provider].map((m) => ({ value: m, label: modeLabel(provider, m) })),
   );
   const note = $derived(modeNote(provider, mode));
-  const agree = $derived(consented[provider] === true);
-  const clonesVoice = $derived(provider === 'doubao' && doubaoVoiceClones(config));
-  // 配置已是云端但该服务商没记账（导入 / 旧配置 / 他处写入）：常驻同一张告知卡，不再死锁。
-  const standing = $derived(scheme === 'cloud' && !agree && pending === null);
 
-  // 另一处告知卡先确认后，本处的待确认卡随之关掉（同一 provider 的告知只做一次）。
-  $effect(() => {
-    if (pending && consented[pending.provider]) pending = null;
-  });
   $effect(() => {
     if (showTextUnavailable && isCloudTextConfigured(config)) {
       showTextUnavailable = false;
     }
   });
   $effect(() => {
-    if (showUnavailable && cloudAvailable && agree) {
+    if (showUnavailable && cloudAvailable) {
       showUnavailable = false;
-    }
-    if (showConsentNeeded && agree) {
-      showConsentNeeded = false;
     }
   });
 
@@ -151,17 +127,13 @@
   function chooseScheme(next: MethodScheme): void {
     if (next === 'local') {
       // 纯本地永远不拦截：清掉未配置提示并切回 local。
-      pending = null;
       showUnavailable = false;
-      showConsentNeeded = false;
       showTextUnavailable = false;
       onScheme('local');
       return;
     }
     if (next === 'text') {
-      pending = null;
       showUnavailable = false;
-      showConsentNeeded = false;
       if (!isCloudTextConfigured(config)) {
         showTextUnavailable = true;
         return;
@@ -171,45 +143,18 @@
       return;
     }
     showTextUnavailable = false;
-    showConsentNeeded = false;
     if (!cloudAvailable) {
       // 云端口永不置灰：点它不写配置，只展开原因 +「去配置」。
-      pending = null;
       showUnavailable = true;
-      return;
-    }
-    if (!agree) {
-      if (compact) {
-        // 面板 compact 不展开 ConsentCard，提示去设置确认告知，不误报「未配置」。
-        pending = null;
-        showConsentNeeded = true;
-        return;
-      }
-      pending = { provider, scheme: 'cloud' };
       return;
     }
     showUnavailable = false;
     onScheme('cloud');
   }
 
-  async function chooseProvider(next: Provider, el: HTMLSelectElement): Promise<void> {
+  function chooseProvider(next: Provider): void {
     if (next === provider) return;
-    if (anyCloudActive && !consented[next]) {
-      pending = { provider: next, scheme: null };
-      // 确认前下拉显示回到原值：告知卡就地展开在下方。等本次渲染落定再回写，避免被绑定值覆盖。
-      await tick();
-      el.value = provider;
-      return;
-    }
-    pending = null;
     onProvider(next);
-  }
-
-  function confirm(): void {
-    const p = pending;
-    if (!p) return;
-    pending = null;
-    onConfirm(p.provider, p.scheme);
   }
 </script>
 
@@ -241,14 +186,6 @@
           </button>
         {/if}
       </p>
-    {:else if showConsentNeeded}
-      <p class="note compact-unconfigured" data-testid={`scheme-${direction}-compact-consent`}>
-        <span>{t('settings.v3.dialog.consent_required')}</span>
-        <span aria-hidden="true">·</span>
-        <button type="button" class="link" data-testid={`scheme-${direction}-configure`} onclick={() => onConfigure('cloud')}>
-          {t('scheme.consent.go')}
-        </button>
-      </p>
     {:else if showUnavailable || showTextUnavailable}
       <p class="note compact-unconfigured" data-testid={`scheme-${direction}-compact-unconfigured`}>
         <span>{t('scheme.unconfigured')}</span>
@@ -267,7 +204,7 @@
           aria-label={t('scheme.provider')}
           data-testid={`scheme-${direction}-provider`}
           value={provider}
-          onchange={(e) => void chooseProvider(asProvider((e.currentTarget as HTMLSelectElement).value), e.currentTarget as HTMLSelectElement)}
+          onchange={(e) => chooseProvider(asProvider((e.currentTarget as HTMLSelectElement).value))}
         >
           {#each providerOptions as o (o.value)}
             <option value={o.value} disabled={o.disabled}>{o.label}</option>
@@ -332,29 +269,6 @@
   {/if}
   {#if !compact && scheme === 'cloud'}
     <p class="note cost" data-testid={`scheme-${direction}-cost`}>{t('scheme.cost')}</p>
-  {/if}
-
-  {#if !compact}
-    {#if pending}
-      <ConsentCard
-        provider={pending.provider}
-        testid={`scheme-${direction}-consent`}
-        showClone={pending.provider === 'doubao' &&
-          doubaoVoiceClones(config)}
-        cancelLabel={pending.scheme === 'cloud' ? t('scheme.consent.cancel') : t('scheme.consent.keep')}
-        onConfirm={confirm}
-        onCancel={() => (pending = null)}
-      />
-    {:else if standing}
-      <ConsentCard
-        provider={provider}
-        testid={`scheme-${direction}-consent`}
-        standing
-        showClone={clonesVoice}
-        onConfirm={() => onConfirm(provider, null)}
-        onCancel={() => onScheme('local')}
-      />
-    {/if}
   {/if}
 </div>
 

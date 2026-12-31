@@ -74,12 +74,12 @@ describe('两方向独立写入（破坏性自检锚点）', () => {
     expect(p).toEqual({ link: { speak: { scheme: 'local' } } });
   });
 
-  it('告知确认一次写入记账 + 本方向，不改另一方向', () => {
+  it('consentPatch 写入 provider + 本方向，不改另一方向', () => {
     const p = consentPatch('listen', 'gemini', 'cloud');
     expect(p).toEqual({
       link: {
         listen: { scheme: 'cloud' },
-        cloud: { provider: 'gemini', consent: { gemini: true } },
+        cloud: { provider: 'gemini' },
       },
     });
     expect(JSON.stringify(p)).not.toContain('speak');

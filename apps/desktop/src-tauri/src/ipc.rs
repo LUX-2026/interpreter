@@ -3491,37 +3491,12 @@ fn confirm_override(
     Ok(UttOverride { voice, rate })
 }
 
-/// 确认面板：回译核对（`speak.backtranslate` 打开时）。异步：立即返回，结果经 `confirm_backtranslation` 事件；
-/// 失败/被顶替时事件的 `text=null`，前端静默回退为无回译。
-#[tauri::command]
-#[specta::specta]
-pub fn confirm_backtranslate(state: State<'_, AppState>, utt_id: u32, text: String) -> Res<()> {
-    let n = text.trim().chars().count();
-    if n == 0 || n > 500 {
-        return Err(AppErrorDto::rejected(
-            "backtranslate_text",
-            "没有可核对的译文，或译文太长",
-        ));
-    }
-    speak_cmds::backtranslate(speak_rt(&state)?, u64::from(utt_id), text);
-    Ok(())
-}
-
 /// 确认面板：放弃。
 #[tauri::command]
 #[specta::specta]
 pub fn confirm_discard(state: State<'_, AppState>, utt_id: u32) -> Res<()> {
     let _ = utt_id; // 发言链路同一时刻只有一句待确认
     speak_cmds::confirm_discard(speak_rt(&state)?, Some(u64::from(utt_id)));
-    Ok(())
-}
-
-/// 确认面板：重录（丢弃本句并回到待说话；hold=免按住的锁定录音，toggle=直接开始，live=连续监听本来就在继续）。
-#[tauri::command]
-#[specta::specta]
-pub fn confirm_rerecord(state: State<'_, AppState>, utt_id: u32) -> Res<()> {
-    let _ = utt_id; // 发言链路同一时刻只有一句待确认
-    speak_cmds::confirm_rerecord(speak_rt(&state)?, Some(u64::from(utt_id)));
     Ok(())
 }
 
@@ -3678,16 +3653,6 @@ pub fn listen_voice_resume(state: State<'_, AppState>) -> Res<()> {
     if let Some(l) = state.services().listen_replay.get() {
         l.manual_resume();
     }
-    Ok(())
-}
-
-/// 回答克隆声预告语询问（`play=true` 则下一句合成前先播一句说明）。
-#[tauri::command]
-#[specta::specta]
-pub fn disclosure_answer(state: State<'_, AppState>, play: bool) -> Res<()> {
-    speak_cmds::disclosure_answer(speak_rt(&state)?, play);
-    // P1-2：询问时若字幕窗是为它临时显示的（`subtitle.enabled=false`），答复后收起；不改持久键。
-    crate::overlay_auto::release_temp_show_installed();
     Ok(())
 }
 
@@ -3928,22 +3893,17 @@ pub fn builder() -> Builder<tauri::Wry> {
         .commands(collect_commands![
             crate::ipc_window::window_request_key,
             crate::ipc_window::window_release_key,
-            crate::ipc_window::overlay_set_interactive_regions,
-            crate::ipc_window::overlay_handle_state,
             crate::ipc_window::overlay_persist_size,
-            crate::ipc_preflight::preflight_run,
             crate::ipc_preflight::preflight_loopback,
             crate::ipc_selftest::selftest_start,
             crate::ipc_selftest::selftest_cancel,
             crate::ipc_selftest::selftest_last_get,
             crate::ipc_selftest::selftest_explain,
-            crate::ipc_diag::health_check,
             crate::ipc_diag::pack_plan_get,
             crate::ipc_diag::diag_metrics,
             crate::ipc_diag::diagnostics_reveal,
             crate::ipc_selftest::output_device_get,
             crate::ipc_selftest::selftest_device_revert,
-            crate::ipc_settings::diagnostics_preview,
             passthrough_state_get,
             crate::ipc_lan_captions::lan_captions_set,
             crate::ipc_lan_captions::lan_captions_status,
@@ -3998,7 +3958,6 @@ pub fn builder() -> Builder<tauri::Wry> {
             listen_replay_unread,
             listen_voice_pause,
             listen_voice_resume,
-            disclosure_answer,
             scene_list,
             scene_save,
             scene_update,
@@ -4049,8 +4008,6 @@ pub fn builder() -> Builder<tauri::Wry> {
             crate::ipc_models::models_delete_leftover,
             crate::ipc_models::models_set_plan,
             crate::ipc_models::models_set_preference,
-            crate::ipc_models::uninstall_plan,
-            crate::ipc_models::uninstall_run,
             s::get_config,
             s::set_config,
             s::apply_preset,
@@ -4070,8 +4027,6 @@ pub fn builder() -> Builder<tauri::Wry> {
             s::app_version,
             crate::build_info::build_info,
             s::app_restart,
-            confirm_rerecord,
-            confirm_backtranslate,
             quick_open_main,
             quick_open_pending,
             wizard_open_pending,
@@ -4096,8 +4051,6 @@ pub fn builder() -> Builder<tauri::Wry> {
             s::clear_outbound_log,
             s::get_network_peers,
             s::run_erase,
-            s::run_self_check,
-            s::fix_check,
             crate::ipc_diag::export_diagnostics,
             s::usage_get,
             s::cloud_status,
@@ -4109,15 +4062,6 @@ pub fn builder() -> Builder<tauri::Wry> {
             s::delete_session,
             s::history_disk_usage,
             s::history_scrub,
-            crate::ipc_replay::replay_probe,
-            crate::ipc_replay::replay_pick_wav,
-            crate::ipc_replay::replay_start,
-            crate::ipc_replay::replay_current,
-            crate::ipc_replay::replay_status,
-            crate::ipc_replay::replay_cancel,
-            crate::ipc_replay::replay_resume,
-            crate::ipc_replay::replay_abandon,
-            crate::ipc_replay::replay_discard,
             crate::ipc_history::get_session,
             crate::ipc_history::list_interruptions,
             crate::ipc_history::history_edit_translation,
@@ -4181,10 +4125,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             ipc_events::ConfirmRequestEvent,
             ipc_events::SpeakOffPromptEvent,
             ipc_events::ConfirmQueueEvent,
-            ipc_events::ConfirmBacktranslationEvent,
             ipc_events::UndoWindowEvent,
             ipc_events::MicReadyEvent,
-            ipc_events::DisclosureAskEvent,
             ipc_events::SpeakModeStateEvent,
             ipc_events::RecordChangedEvent,
             ipc_events::MuteStateEvent,

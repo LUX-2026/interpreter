@@ -441,7 +441,6 @@ fn llm_fingerprint(cfg: &Config) -> serde_json::Value {
         min_fallback: Option<String>,
         min_follow: Option<bool>,
         min_timeout: Option<i64>,
-        never_cloud_fallback: Option<bool>,
         fallback: Option<String>,
         max_retries: Option<i64>,
         fast_model: Option<String>,
@@ -471,7 +470,6 @@ fn llm_fingerprint(cfg: &Config) -> serde_json::Value {
             .map(str::to_owned),
         min_follow: cfg.get_bool(ptt_core::cfg_keys::LLM_TASKS_MINUTES_FOLLOW),
         min_timeout: cfg.get_i64(ptt_core::cfg_keys::LLM_TASKS_MINUTES_TIMEOUT_S),
-        never_cloud_fallback: cfg.get_bool(ptt_core::cfg_keys::LLM_NEVER_CLOUD_FALLBACK),
         fallback: val_str(ptt_core::cfg_keys::SECTION_LLM_FALLBACK),
         max_retries: cfg.get_i64(ptt_core::cfg_keys::TRANSLATE_MAX_RETRIES),
         fast_model: cfg
@@ -775,7 +773,6 @@ impl LlmHub {
                     fallback: None,
                 },
             )],
-            never_cloud_fallback: true,
             ..tuning::router_config(cfg)
         };
         match self.make_router(&rc, &local_specs, backends) {

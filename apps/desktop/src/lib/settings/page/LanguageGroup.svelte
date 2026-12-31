@@ -4,7 +4,6 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { t, tf, type MessageKey } from '$lib/i18n';
   import SelectField from '$lib/components/SelectField.svelte';
-  import Switch from '$lib/components/Switch.svelte';
   import Button from '$lib/components/Button.svelte';
   import Settings2 from '@lucide/svelte/icons/settings-2';
   import { LANG_OPTIONS, langEnabled } from '../languages';
@@ -13,7 +12,6 @@
   import type { AiServices } from '../ai/types';
   import type { ConfigView, LangOption, PatchFn } from '../types';
   import type { CloudStatusDto } from '$lib/bindings';
-  import { backends } from './translateRouteMatch';
   import { realTranslateRouteServices, type TranslateRouteServices } from './translateRoute';
   import SettingRow from '../SettingRow.svelte';
   import SettingsGroupSection from './SettingsGroupSection.svelte';
@@ -159,12 +157,6 @@
           ? 'settings.v3.dir.speak.text_cloud_asr'
           : 'settings.v3.dir.speak.text_local_asr'
         : 'settings.v3.dir.speak.local',
-  );
-  const anyLocal = $derived(listenMethod === 'local' || speakMethod === 'local');
-  const textPrimaryId = $derived(getString(view, 'llm.tasks.translate.primary'));
-  const textPrimaryLocal = $derived(backends(view).some((b) => b.id === textPrimaryId && b.local));
-  const showNeverCloudFallback = $derived(
-    anyLocal || textPrimaryLocal || getPath(view, 'llm.never_cloud_fallback') === true,
   );
   const methodActive = (m: TranslateMethod): boolean => listenMethod === m || speakMethod === m;
   const lock = $derived(sessionLock(sessionRunning));
@@ -637,20 +629,6 @@
       </div>
     {/if}
   </div>
-
-  {#if showNeverCloudFallback}
-    <SettingRow title={t('settings.tr.never_cloud.row')} description={t('settings.tr.never_cloud.desc')} help={t('settings.tr.never_cloud.help')} testid="set-adv-local-never-cloud" path="llm.never_cloud_fallback">
-      <Switch
-        label={t('settings.tr.never_cloud.row')}
-        checked={getPath(view, 'llm.never_cloud_fallback') === true}
-        controlled
-        {disabled}
-        data-testid="set-adv-local-never-cloud-switch"
-        onchange={(v) => void patch('llm.never_cloud_fallback', v, 'set-adv-local-never-cloud')}
-      />
-    </SettingRow>
-  {/if}
-
 
   {@render children?.()}
 

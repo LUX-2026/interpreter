@@ -563,12 +563,9 @@ impl SpeakEvents for AppSpeakEvents {
                 }
                 self.speak_out(|env| ev::speak_final_event(env, utt_id.0, raw, tr, engine.clone()));
             }
-            Notice::Backtranslation { utt_id, text } => {
-                let text = text.as_ref().map(|t| t.0.clone());
-                self.speak_out(|env| ev::confirm_backtranslation_event(env, utt_id.0, text));
-            }
+            Notice::Backtranslation { .. } => {}
             Notice::UndoWindow { ms } => self.speak_out(|env| ev::undo_window_event(env, *ms)),
-            Notice::DisclosureAsk => self.speak_out(ev::disclosure_ask_event),
+            Notice::DisclosureAsk => {}
             Notice::LangHint {
                 expected,
                 detected,
@@ -1347,7 +1344,6 @@ mod tests {
             rate: Some(1.0),
         });
         ev.notice(&Notice::UndoWindow { ms: 1500 });
-        ev.notice(&Notice::DisclosureAsk);
         ev.phrase_cache("p1", CacheStatus::Failed);
         ev.tts_skipped(9, "expired");
         ev.hotkey_failed("phrase_3", ErrorCode::HotkeyConflict);
@@ -1371,7 +1367,6 @@ mod tests {
         assert!(got
             .iter()
             .any(|o| matches!(o, O::Ui(U::UndoWindow(e)) if e.data.remaining_ms == 1500)));
-        assert!(got.iter().any(|o| matches!(o, O::Ui(U::DisclosureAsk(_)))));
         assert!(got.iter().any(|o| matches!(o, O::Ui(U::PhraseCache(e))
             if e.data.id == "p1" && e.data.state == "failed" && e.chain == crate::ipc::ChainTag::Global)));
         assert!(got

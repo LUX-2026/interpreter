@@ -377,7 +377,6 @@ mod tests {
         assert_eq!(a.config.get("hotkeys"), cur.get("hotkeys"));
         assert_eq!(a.config.get_str("llm.backends.deepseek.api_key"), Some(KEY));
         assert_eq!(a.config.get_i64("subtitle.font_size"), Some(30));
-        assert_eq!(a.config.get_i64("speak.max_record_s"), Some(77));
     }
 
     #[test]
@@ -515,7 +514,6 @@ mod tests {
         v["link"]["speak"]["scheme"] = json!("cloud");
         v["link"]["cloud"]["provider"] = json!("doubao");
         v["link"]["cloud"]["fallback_local"] = json!(false);
-        v["link"]["cloud"]["consent"]["doubao"] = json!(true);
         v["link"]["cloud"]["gemini"]["api_key"] = json!("sk-link-SECRET");
         v["link"]["cloud"]["doubao"]["app_key"] = json!("app-id");
         v["link"]["cloud"]["doubao"]["access_key"] = json!("access-secret");

@@ -229,28 +229,6 @@ fn scene_next_walks_every_scene_even_when_each_apply_touches_mru() {
 }
 
 #[test]
-fn scene_skip_cloud_primary_even_when_mode_is_local() {
-    // 回归：{mode:"local", primary:"deepseek"} 不得绕过 never_cloud_fallback。
-    let cfg = cfg_with(|v| {
-        v["llm"]["never_cloud_fallback"] = json!(true);
-        v["llm"]["backends"]["local1"] = json!({"kind": "ollama", "base_url": "http://127.0.0.1:11434", "model": "m", "api_key": ""});
-        v["llm"]["tasks"]["translate"]["mode"] = json!("local");
-        v["llm"]["tasks"]["translate"]["primary"] = json!("local1");
-    });
-    let bypass = json!({"llm": {"tasks": {"translate": {"mode": "local", "primary": "deepseek"}}},
-        "subtitle": {"font_size": 26}});
-    let p = plan_apply(&cfg, &bypass, &NO_PACKS);
-    assert!(
-        p.skipped
-            .iter()
-            .any(|s| s.reason == SkipReason::BlockedByPrivacy),
-        "{:?}",
-        p.skipped
-    );
-    assert!(p.edits.iter().all(|e| !e.key.starts_with("llm.")));
-}
-
-#[test]
 fn scene_needs_ack_not_recorded_when_scene_does_not_carry_the_key() {
     // 当前配置已是 live + 不确认（历史状态），场景只改字幕：不应凭空报 speak.trigger 被跳过。
     let cur = cfg_with(|v| {

@@ -8,7 +8,6 @@
   import Switch from '$lib/components/Switch.svelte';
   import SettingRow from '../SettingRow.svelte';
   import NumberField from '../NumberField.svelte';
-  import ConsentCard from '$lib/link/ConsentCard.svelte';
   import ModelPickerButton from '../ai/ModelPickerButton.svelte';
   import { geminiModelChoices } from '../page/cloud.models';
   import { CLOUD_RANGES } from '../page/cloud.ranges';
@@ -182,7 +181,6 @@
 
   const provider = $derived<Provider>(draft.provider);
   const desc = $derived(providerDescriptor(provider));
-  const consentNeeded = $derived(draft.consented[provider] !== true);
   const gemini = $derived(draft.gemini);
   const doubao = $derived(draft.doubao);
   const adc = $derived(adcState(status));
@@ -299,7 +297,6 @@
     forceCustomLocation || !LOCATION_PRESETS.includes(gemini.location.trim() as (typeof LOCATION_PRESETS)[number]),
   );
   const activeMode = $derived(desc.authKind === 'api_key_or_pair' ? doubao.mode : gemini.mode);
-  const activeVoice = $derived(desc.authKind === 'api_key_or_pair' ? doubao.voice : gemini.voice);
   const providerOptions = $derived(LIVE_PROVIDER_LIST.map((p) => ({ value: p.id, label: t(p.labelKey) })));
   const modeNoteText = $derived(`${modeLabel(provider, activeMode)}：${modeNote(provider, activeMode)}`);
   const errorText = $derived(saveError ?? (localError ? t(localError) : null));
@@ -363,21 +360,6 @@
     }
   }
 
-  function confirmConsent() {
-    draft = { ...draft, consented: { ...draft.consented, [provider]: true } };
-    localError = null;
-  }
-
-  function cancelConsent() {
-    if (draft.provider === initial.provider && !draft.consented[initial.provider]) {
-      open = false;
-      onclose();
-      return;
-    }
-    draft = { ...draft, provider: initial.provider };
-    markEdited();
-  }
-
   function save() {
     if (!keepaliveValid) {
       localError = 'settings.cloud.keepalive.invalid';
@@ -413,19 +395,6 @@
       onchange={(e) => chooseProvider(e.currentTarget.value as Provider)}
     />
   </SettingRow>
-
-  {#if consentNeeded}
-    <div class="border-b border-[var(--line)] py-2" data-testid="set-s2s-consent-wrap">
-      <ConsentCard
-        provider={provider}
-        testid="set-s2s-consent"
-        showClone={desc.showsCloneConsent?.(activeMode, activeVoice) === true}
-        cancelLabel={t('common.cancel')}
-        onConfirm={confirmConsent}
-        onCancel={cancelConsent}
-      />
-    </div>
-  {/if}
 
   <SettingRow
     title={t('settings.cloud.auth')}

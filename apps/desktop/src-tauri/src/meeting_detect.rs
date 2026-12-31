@@ -117,12 +117,7 @@ pub fn spawn(app: &tauri::AppHandle) {
             let Some(state) = tauri::Manager::try_state::<crate::ipc::AppState>(&h) else {
                 continue;
             };
-            let enabled = state
-                .services()
-                .config
-                .get()
-                .get_bool(ptt_core::cfg_keys::MEETING_DETECT_ENABLED)
-                .unwrap_or(false);
+            let enabled = false;
             let own = state.snapshot().session_id.is_some();
             let p = Arc::clone(&probe);
             // 探针是系统调用：放阻塞线程；det 在循环里持有，往返传递
@@ -216,12 +211,7 @@ pub fn spawn_selftest_probe(app: &tauri::AppHandle) {
             let Some(auto) = state.services().auto_selftest.get().cloned() else {
                 continue;
             };
-            let enabled = state
-                .services()
-                .config
-                .get()
-                .get_bool(ptt_core::cfg_keys::MEETING_DETECT_ENABLED)
-                .unwrap_or(false);
+            let enabled = false;
             let p = Arc::clone(&probe);
             let mut e = std::mem::take(&mut edges);
             let r = tauri::async_runtime::spawn_blocking(move || {

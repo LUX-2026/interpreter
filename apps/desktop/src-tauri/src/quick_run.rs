@@ -379,20 +379,10 @@ pub(crate) fn cloud_text_configured(cfg: &Config) -> bool {
     match mode {
         "cloud" => cloud_backend_configured(cfg, primary),
         "primary_fallback" => {
-            if cloud_backend_configured(cfg, primary) || local_backend_configured(cfg, primary) {
-                return true;
-            }
-            let never_cloud = cfg
-                .get_bool(ptt_core::cfg_keys::LLM_NEVER_CLOUD_FALLBACK)
-                .unwrap_or(false);
-            let primary_is_local = cfg
-                .get(ptt_core::cfg_keys::SECTION_LLM_BACKENDS)
-                .and_then(|b| b.get(primary))
-                .is_some_and(|be| matches!(backend_str(be, "kind"), "ollama" | "lmstudio"));
-            if never_cloud && primary_is_local && cloud_backend_configured(cfg, fallback) {
-                return false;
-            }
-            cloud_backend_configured(cfg, fallback) || local_backend_configured(cfg, fallback)
+            cloud_backend_configured(cfg, primary)
+                || local_backend_configured(cfg, primary)
+                || cloud_backend_configured(cfg, fallback)
+                || local_backend_configured(cfg, fallback)
         }
         "local" => {
             if primary.is_empty() {

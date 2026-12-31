@@ -329,7 +329,6 @@ function localBackendId(view: ConfigView | null | undefined): string | null {
 }
 
 export function validateCloudDraft(draft: CloudConfigDraft): DraftError {
-  if (!draft.consented[draft.provider]) return 'settings.v3.dialog.consent_required';
   if (draft.provider === 'doubao') {
     const d = draft.doubao;
     const one = d.hasApiKey || sanitizeApiKey(d.apiKey) !== '';
@@ -424,14 +423,11 @@ export function cloudSavePatch(draft: CloudConfigDraft): { path: string; value: 
   if (dApp !== '') doubao.app_key = dApp;
   if (dAccess !== '') doubao.access_key = dAccess;
 
-  const consent: Record<string, boolean> = {};
-  if (draft.consented[draft.provider]) consent[draft.provider] = true;
   return {
     path: 'link',
     value: {
       cloud: {
         provider: draft.provider,
-        consent,
         gemini,
         doubao,
       },

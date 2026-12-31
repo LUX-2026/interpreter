@@ -217,42 +217,6 @@ fn probe_respects_interval_and_only_when_on_fallback() {
 }
 
 #[test]
-fn strict_local_blocks_cloud_fallback() {
-    let h = pf(
-        FakeTranslator::new(vec![]),
-        down(TrKind::LocalDown),
-        "ollama",
-        true,
-    );
-    for _ in 0..5 {
-        let e = block_on(h.r.route(Task::Translate, &req())).unwrap_err();
-        assert_eq!(e.kind, TrKind::LocalDown);
-    }
-    assert_eq!(h.cloud.calls(), 0, "严格本地：不得有任何云请求");
-    assert_eq!(
-        h.r.active_backend(Task::Translate).as_deref(),
-        Some("ollama")
-    );
-    // 没有后端切换事件；本地连续失败 5 次只会让熔断打开（N-027：BreakerChanged）。
-    assert_eq!(
-        h.r.drain_events(),
-        vec![RouterEvent::BreakerChanged { open: true }]
-    );
-    // 对照：关闭严格开关则 3 次后切到云。
-    let h = pf(
-        FakeTranslator::new(vec![]),
-        down(TrKind::LocalDown),
-        "ollama",
-        false,
-    );
-    let mut last = None;
-    for _ in 0..3 {
-        last = Some(block_on(h.r.route(Task::Translate, &req())));
-    }
-    assert_eq!(last.unwrap().unwrap().backend, "deepseek");
-}
-
-#[test]
 fn probe_recovers_after_breaker_cooldown_without_self_lock() {
     let mut script: Vec<Step> = (0..9)
         .map(|_| Step::err(TranslateError::new(TrKind::Server)))
@@ -295,21 +259,6 @@ fn probe_recovers_after_breaker_cooldown_without_self_lock() {
         h.r.active_backend(Task::Translate).as_deref(),
         Some("deepseek")
     );
-}
-
-#[test]
-fn strict_local_allows_local_fallback_for_cloud_primary() {
-    let h = pf(
-        down(TrKind::Server),
-        FakeTranslator::new(vec![]),
-        "deepseek",
-        true,
-    );
-    let mut last = None;
-    for _ in 0..3 {
-        last = Some(block_on(h.r.route(Task::Translate, &req())));
-    }
-    assert_eq!(last.unwrap().unwrap().backend, "ollama");
 }
 
 #[test]

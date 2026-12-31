@@ -518,7 +518,6 @@ async fn e2e_wiring_every_registered_command_answers_plainly_on_a_fresh_install(
     via_state!("quick_run", Ok::<_, ptt_core::AppError>(state.quick_run("cmd.session.start", None).result.ok));
     state.session_end();
     skip!("open_window", "AppHandle<Wry>：需要真实窗口宿主，见 windows.rs 的单测");
-    skip!("overlay_handle_state", "AppHandle<Wry>；逻辑在 overlay_rt 的 OverlayCore/OverlayRuntime 单测（overlay_rt/tests.rs）");
     skip!("close_window", "AppHandle<Wry>");
     skip!("quick_open_main", "AppHandle<Wry>");
     skip!("licenses_open", "AppHandle<Wry>：需要真实资源目录并打开系统查看器；缺失判定见 ipc_settings 单测");
@@ -560,62 +559,12 @@ async fn e2e_wiring_every_registered_command_answers_plainly_on_a_fresh_install(
             }
         )
     );
-    call!("confirm_rerecord", ptt_app::ipc::confirm_rerecord(app.state(), 1));
-    call!(
-        "confirm_backtranslate",
-        ptt_app::ipc::confirm_backtranslate(app.state(), 1, "hello".into())
-    );
     call!("confirm_discard", ptt_app::ipc::confirm_discard(app.state(), 1));
     call!("retranslate", ptt_app::ipc::retranslate(app.state(), 1, "x".into()));
     call!("speak_phrase", ptt_app::ipc::speak_phrase(app.state(), "nope".into()));
     call!("speak_undo", ptt_app::ipc::speak_undo(app.state()));
     call!("replay_last", ptt_app::ipc::replay_last(app.state()));
     call!("tts_replay", ptt_app::ipc::tts_replay(app.state(), 1));
-    // —— 离线回放（票 135）：不存在的路径 / 运行 id → 结构化拒绝，不起线程、不落盘 ——
-    call!(
-        "replay_probe",
-        ptt_app::ipc_replay::replay_probe(
-            app.state(),
-            "/nonexistent/ptt-replay.wav".into(),
-            "recognize_translate".into(),
-            None
-        )
-    );
-    call!(
-        "replay_start",
-        ptt_app::ipc_replay::replay_start(
-            app.state(),
-            "/nonexistent/ptt-replay.wav".into(),
-            "recognize_translate".into(),
-            None
-        )
-    );
-    // 入口三种字只读这一条：没有运行记录时如实回答「没有」，不是错误。
-    call!("replay_current", ptt_app::ipc_replay::replay_current(app.state()));
-    call!(
-        "replay_status",
-        ptt_app::ipc_replay::replay_status(app.state(), "no-such-run".into())
-    );
-    call!(
-        "replay_cancel",
-        ptt_app::ipc_replay::replay_cancel(app.state(), "no-such-run".into())
-    );
-    call!(
-        "replay_resume",
-        ptt_app::ipc_replay::replay_resume(app.state(), "no-such-run".into())
-    );
-    call!(
-        "replay_discard",
-        ptt_app::ipc_replay::replay_discard(app.state(), "no-such-run".into())
-    );
-    call!(
-        "replay_abandon",
-        ptt_app::ipc_replay::replay_abandon(app.state(), "no-such-run".into())
-    );
-    skip!(
-        "replay_pick_wav",
-        "AppHandle<Wry>：打开系统文件框并等用户选择，禁止在测试里调用；只做路径转交，不探活不写文件"
-    );
     call!(
         "subtitle_listen",
         ptt_app::ipc::subtitle_listen(app.state(), 1, "listen".into(), "你好".into())
@@ -631,7 +580,6 @@ async fn e2e_wiring_every_registered_command_answers_plainly_on_a_fresh_install(
         "listen_voice_resume",
         ptt_app::ipc::listen_voice_resume(app.state())
     );
-    call!("disclosure_answer", ptt_app::ipc::disclosure_answer(app.state(), false));
     call!("speak_mute", ptt_app::ipc::speak_mute(app.state(), true));
     call!("speak_mute", ptt_app::ipc::speak_mute(app.state(), false));
     // —— 声音包 / 设置 / 向导 / 模型 / 历史 ——
@@ -718,8 +666,6 @@ async fn e2e_wiring_every_registered_command_answers_plainly_on_a_fresh_install(
     skip!("models_delete_leftover", "会真的删用户旧副本，禁止在测试里调用；由 ipc_models 单测覆盖");
     skip!("models_set_preference", "写用户偏好（models.preferences 与 voice.<lang>_engine）；由 ipc_models 单测覆盖");
     skip!("models_set_plan", "AppHandle<Wry>（成功后后台重算入口）；由 composition::plan_svc 与 ipc_models 单测覆盖");
-    call!("uninstall_plan", ptt_app::ipc_models::uninstall_plan(app.state()).await);
-    skip!("uninstall_run", "AppHandle<Wry>；会议中拦截见 e2e_wiring_erase_and_delete_are_refused_*");
     call!("get_config", ptt_app::ipc_settings::get_config(app.state()));
     skip!("set_config", "AppHandle<Wry>");
     skip!("set_config_with_seq", "AppHandle<Wry>");
@@ -777,10 +723,7 @@ async fn e2e_wiring_every_registered_command_answers_plainly_on_a_fresh_install(
     // 当前外联：没有翻译外发时返回空数组（界面写「现在没有联网」），不是 not_ready。
     call!("get_network_peers", ptt_app::ipc_settings::get_network_peers(app.state()));
     skip!("run_erase", "AppHandle<Wry>；守卫见会议中拦截用例");
-    call!("run_self_check", ptt_app::ipc_settings::run_self_check(app.state()).await);
-    skip!("fix_check", "触发系统设置/权限弹窗等宿主动作");
     skip!("export_diagnostics", "AppHandle<Wry>；装配/隐私红线由 composition::diag_svc 单测覆盖，真导出见 README.md「已知限制」");
-    skip!("health_check", "AppHandle<Wry>；各检查项复用 preflight/selftest/models，映射由 ipc_diag 单测覆盖");
     skip!("diagnostics_reveal", "AppHandle<Wry>；路径白名单由 ipc_diag::is_own_export 单测覆盖");
     call!("diag_metrics", ptt_app::ipc_diag::diag_metrics(app.state()).await);
     skip!("selftest_explain", "需自测服务装配（RealEnv）；由 selftest::tests::explain_* 覆盖");
@@ -847,17 +790,14 @@ async fn e2e_wiring_every_registered_command_answers_plainly_on_a_fresh_install(
         "backfill_recent",
         ptt_app::ipc_history::backfill_recent(app.state(), None, None)
     );
-    call!("preflight_run", ptt_app::ipc_preflight::preflight_run(app.state()).await);
     call!("preflight_loopback", ptt_app::ipc_preflight::preflight_loopback(app.state(), false, Some(false)).await);
     call!("selftest_start", ptt_app::ipc_selftest::selftest_start(app.state(), "manual".into()));
     call!("selftest_cancel", ptt_app::ipc_selftest::selftest_cancel(app.state(), "none".into()));
     call!("selftest_last_get", ptt_app::ipc_selftest::selftest_last_get(app.state()));
     call!("output_device_get", ptt_app::ipc_selftest::output_device_get());
     call!("selftest_device_revert", ptt_app::ipc_selftest::selftest_device_revert(app.state()));
-    call!("diagnostics_preview", ptt_app::ipc_settings::diagnostics_preview());
     skip!("window_request_key", "AppHandle<Wry>；逻辑见 window_key 单测与 e2e_wiring_overlay 的取键装配用例");
     skip!("window_release_key", "AppHandle<Wry>");
-    skip!("overlay_set_interactive_regions", "AppHandle<Wry>；区域逻辑见 overlay 单测与 e2e_wiring_overlay");
     skip!("overlay_persist_size", "AppHandle<Wry>；尺寸折算/夹紧见 overlay::size_for_config 单测，持久化见 ipc_window 空操作用例");
     skip!("system_mt_status", "三态映射由 ipc_sysmt 单测覆盖；此处不触真实系统翻译 helper");
     skip!("system_mt_prepare", "四结果映射与重入拒绝由 ipc_sysmt 单测覆盖；此处不弹系统下载窗");
@@ -1060,95 +1000,5 @@ async fn e2e_voice_preview_rejects_unavailable_model_and_invalid_args() {
             "{lang}/{engine}"
         );
     }
-    r.shutdown();
-}
-
-// ───────────── ⑤ 离线回放：组合根真接线（票 135） ─────────────
-//
-// 能真失败：把 `services.replay` 的装配删掉 → `replay_probe` 返回 `unavailable:replay`、
-// `enabled=false`；配置里的 `ctx_turns` 没进到翻译请求 → 第二条请求里能看到上一条的译文。
-
-fn write_bursts_wav(path: &std::path::Path, parts: &[(f32, u32)]) {
-    let spec = hound::WavSpec {
-        channels: 1,
-        sample_rate: 16_000,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
-    let mut w = hound::WavWriter::create(path, spec).expect("create wav");
-    let mut idx: u64 = 0;
-    for &(amp, ms) in parts {
-        for _ in 0..ms * 16 {
-            let x = amp * (2.0 * std::f32::consts::PI * 300.0 * idx as f32 / 16_000.0).sin();
-            w.write_sample((x * 32767.0).round() as i16).expect("write");
-            idx += 1;
-        }
-    }
-    w.finalize().expect("finalize");
-}
-
-#[tokio::test]
-async fn e2e_wiring_offline_replay_uses_composed_services_and_config() {
-    use tauri::Manager;
-    let dir = tempfile::tempdir().unwrap();
-    let wav = dir.path().join("meeting.wav");
-    write_bursts_wav(&wav, &[(0.3, 800), (0.0, 1200), (0.3, 800), (0.0, 1200)]);
-    // `ctx_turns=0` 是合法配置（schema 下限 0）：第二句的请求里不该再出现第一句的译文。
-    let r = rig(Opts {
-        patch: json!({"llm": {"tasks": {"translate": {"ctx_turns": 0}}}}),
-        ..Opts::default()
-    })
-    .await;
-    let app = tauri::test::mock_app();
-    app.manage(r.root.state.clone());
-    let path = wav.display().to_string();
-
-    // ① 组合根真接上了 `services.replay`（否则这里就是 unavailable:replay）。
-    let probe = ptt_app::ipc_replay::replay_probe(
-        app.state(),
-        path.clone(),
-        "recognize_translate".into(),
-        None,
-    )
-    .expect("probe");
-    assert!(probe.enabled, "组合根里回放要可用: {:?}", probe.reason);
-    assert_eq!(probe.sample_rate, 16_000);
-    assert!(probe.duration_ms >= 3_000, "WAV 头读得出时长");
-
-    // ② 真跑：ASR → 翻译（假 LLM 接口）→ 逐句回到 status。
-    let run = ptt_app::ipc_replay::replay_start(
-        app.state(),
-        path.clone(),
-        "recognize_translate".into(),
-        None,
-    )
-    .expect("start");
-    let deadline = std::time::Instant::now() + Duration::from_secs(30);
-    let st = loop {
-        let st =
-            ptt_app::ipc_replay::replay_status(app.state(), run.run_id.clone()).expect("status");
-        if st.state != "running" || std::time::Instant::now() > deadline {
-            break st;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    };
-    assert_eq!(st.state, "complete", "回放要跑完");
-    assert!(st.done >= 2, "两段语音至少两句，实际 {}", st.done);
-    let last = st.lines.last().expect("有逐句结果");
-    assert_eq!(
-        last.translated, "Translated text",
-        "真实翻译路由的译文要回到逐句结果"
-    );
-
-    // ③ 输入侧：配置（ctx_turns=0）真的到达了翻译请求。
-    let reqs = r.srv.received_requests().await.unwrap_or_default();
-    assert!(reqs.len() >= 2, "两句各发一次翻译请求");
-    let second = String::from_utf8_lossy(&reqs[1].body);
-    assert!(
-        !second.contains("Translated text"),
-        "ctx_turns=0 时第二句不带上一句译文: {second}"
-    );
-
-    ptt_app::ipc_replay::replay_discard(app.state(), run.run_id).expect("discard");
     r.shutdown();
 }

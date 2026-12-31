@@ -138,14 +138,12 @@ fn scene_roundtrip_captures_and_applies_link_scheme_and_provider() {
         v["link"]["listen"]["scheme"] = json!("cloud");
         v["link"]["speak"]["scheme"] = json!("local");
         v["link"]["cloud"]["provider"] = json!("doubao");
-        v["link"]["cloud"]["consent"]["doubao"] = json!(true);
         v["link"]["cloud"]["doubao"]["api_key"] = json!("db-secret");
     });
     let (saved_cfg, s) = save(&cfg, &SaveReq::default(), 42).unwrap();
     assert_eq!(s.values["link"]["listen"]["scheme"], json!("cloud"));
     assert_eq!(s.values["link"]["speak"]["scheme"], json!("local"));
     assert_eq!(s.values["link"]["cloud"]["provider"], json!("doubao"));
-    assert!(s.values["link"]["cloud"].get("consent").is_none());
     assert!(s.values["link"]["cloud"].get("doubao").is_none());
 
     // 导出再导入后场景中的 link 键值保留且可套用到默认配置

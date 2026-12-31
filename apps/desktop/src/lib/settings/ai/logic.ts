@@ -331,11 +331,9 @@ export function nowUsingLine(config: ConfigView | null | undefined, primaryOverr
   const fbRaw = getPath(config, 'llm.tasks.translate.fallback');
   const fb = typeof fbRaw === 'string' && fbRaw !== '' ? providerForDisplay(config, fbRaw) : null;
   const primary = scopedProvider(p);
-  let line = fb
+  return fb
     ? tf('translate.now.with_fallback', { primary, fallback: scopedProvider(fb) })
     : tf('translate.now', { provider: primary });
-  if (getPath(config, 'llm.never_cloud_fallback') === true) line += t('translate.now.no_cloud');
-  return line;
 }
 
 /** 标准句「现在用：{服务商}」（全角冒号）；未配置统一写「现在用：还没设置」（票 76：与设置/设备同一句话）。 */

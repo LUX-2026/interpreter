@@ -5,7 +5,6 @@
   import HudToastHost from '$lib/quick/HudToastHost.svelte';
   import OutputPauseNotice from '$lib/quick/OutputPauseNotice.svelte';
   import LangMismatchNotice from '$lib/minutes-panel/LangMismatchNotice.svelte';
-  import DisclosureAsk from '../DisclosureAsk.svelte';
   import LiveStoppedNotice from '../LiveStoppedNotice.svelte';
   import OverlayNotices from '../OverlayNotices.svelte';
   import type { OverlayQuick } from '../quick';
@@ -85,7 +84,6 @@
     {/if}
     <OutputPauseNotice controller={quick.controller} skipPanic={rowsEmpty} />
     <LiveStoppedNotice controller={quick.controller} />
-    <DisclosureAsk />
   {/if}
   {#if degraded}
     <div role="status" data-testid="overlay-degraded" class="row warn">

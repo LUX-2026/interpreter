@@ -8,7 +8,6 @@
   import HelpTip from '$lib/components/HelpTip.svelte';
   import SelectField from '$lib/components/SelectField.svelte';
   import { Input } from '$lib/components/ui/input';
-  import ConsentCard from '$lib/link/ConsentCard.svelte';
   import { ADC_LOGIN_COMMAND } from '$lib/settings/page/cloud.logic';
   import {
     KEY_FAIL_KEY,
@@ -94,8 +93,6 @@
       clones: false,
     },
     onRealtimeChange = undefined,
-    onRealtimeConfirm = undefined,
-    onRealtimeDecline = undefined,
     onRealtimeRetry = undefined,
   }: {
     choice: TrChoice | null;
@@ -667,15 +664,6 @@
         {/if}
 
         <span class="text-small text-[var(--ink-2)]">{t('wizard.tr.realtime_key_note')}</span>
-        {#if !realtime.consent}
-          <ConsentCard
-            provider={realtime.provider}
-            testid="wizard-rt-consent"
-            showClone={realtime.provider === 'doubao' && realtime.clones}
-            onConfirm={() => onRealtimeConfirm?.()}
-            onCancel={() => onRealtimeDecline?.()}
-          />
-        {/if}
         {#if rtHintKey}
           <span class="text-small" style:color="var(--ink-2)" data-testid="wizard-rt-hint">{t(rtHintKey)}</span>
         {/if}
