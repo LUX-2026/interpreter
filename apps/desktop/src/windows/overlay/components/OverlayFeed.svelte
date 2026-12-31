@@ -50,6 +50,8 @@
     onRun,
     onRetryMine,
     onRetryTranslation,
+    onListenRow,
+    feedHeight = 0,
   }: {
     listEl?: HTMLElement | undefined;
     quick?: OverlayQuick;
@@ -87,7 +89,25 @@
     onRun: (cmd: string) => void;
     onRetryMine: (id: string) => void;
     onRetryTranslation: (id: string) => void;
+    onListenRow?: (id: string, chain: string, text: string) => void;
+    feedHeight?: number;
   } = $props();
+
+  let hasScrollOverflow = $state(false);
+  function updateOverflow(): void {
+    if (!listEl) {
+      hasScrollOverflow = false;
+      return;
+    }
+    hasScrollOverflow = listEl.scrollHeight > listEl.clientHeight + 8;
+  }
+  $effect(() => {
+    void rows.length;
+    void feedHeight;
+    void listEl;
+    updateOverflow();
+  });
+  const showTopMask = $derived(feedHeight >= 180 && hasScrollOverflow);
 
   interface TurnGroup {
     key: string;
@@ -140,8 +160,12 @@
     class="subs flex-1 text-lg"
     class:review={reviewing}
     class:empty={rows.length === 0}
+    class:top-mask={showTopMask}
     onwheel={onWheel}
-    onscroll={() => onScroll?.()}
+    onscroll={() => {
+      updateOverflow();
+      onScroll?.();
+    }}
     onkeydown={(e) => onKeyDown?.(e)}
   >
     {#if cloudNoDiar}
@@ -239,6 +263,7 @@
           failed={row.chain === 'speak' && failedRow(row.id)}
           onretry={onRetryMine}
           onretrytranslation={onRetryTranslation}
+          onlisten={onListenRow}
         />
       {/each}
     {/if}
@@ -298,6 +323,10 @@
     justify-content: flex-start;
   }
   .subs:not(.empty):not(.review) {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .subs.top-mask:not(.empty):not(.review) {
     -webkit-mask-image: linear-gradient(
       to bottom,
       transparent 0,

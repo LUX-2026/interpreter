@@ -112,6 +112,29 @@ fn overlay_persist_size_in<R: Runtime>(app: &AppHandle<R>) -> Res<()> {
     Ok(())
 }
 
+/// 字幕窗收起态把当前宽度写回 `subtitle.collapsed_width`（360..=960）：
+/// 只写收起态宽度，绝不覆盖 `subtitle.size` / `subtitle.screen_sizes`。
+#[tauri::command]
+#[specta::specta]
+pub fn overlay_persist_collapsed_width(app: AppHandle) -> Res<()> {
+    overlay_persist_collapsed_width_in(&app)
+}
+
+fn overlay_persist_collapsed_width_in<R: Runtime>(app: &AppHandle<R>) -> Res<()> {
+    let Some(w) = app.get_webview_window(crate::windows::WindowKind::Overlay.spec().label) else {
+        return Ok(());
+    };
+    let (Ok(sf), Ok(s)) = (w.scale_factor(), w.inner_size()) else {
+        return Ok(());
+    };
+    let sf = sf.max(0.1);
+    let width = (f64::from(s.width) / sf).round() as i64;
+    if let Some(state) = app.try_state::<crate::ipc::AppState>() {
+        crate::overlay_rt::persist_collapsed_width(&state, width);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,5 +145,6 @@ mod tests {
         let app = tauri::test::mock_app();
         let h = app.handle().clone();
         assert!(overlay_persist_size_in(&h).is_ok());
+        assert!(overlay_persist_collapsed_width_in(&h).is_ok());
     }
 }

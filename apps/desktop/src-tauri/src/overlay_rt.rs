@@ -329,6 +329,25 @@ pub fn persist_size(state: &crate::ipc::AppState, size: (i64, i64), monitor_id: 
     }
 }
 
+/// 收起态单行胶囊右侧拖拽后只写回 `subtitle.collapsed_width`（360..=960），
+/// 绝不写 `subtitle.size` 与 `subtitle.screen_sizes`。值未变时不写。
+pub fn persist_collapsed_width(state: &crate::ipc::AppState, width: i64) {
+    let clamped = width.clamp(360, 960);
+    let same = state
+        .services()
+        .config
+        .get()
+        .get_i64(ptt_core::cfg_keys::SUBTITLE_COLLAPSED_WIDTH)
+        == Some(clamped);
+    if same {
+        return;
+    }
+    let patch = serde_json::json!({ "subtitle": { "collapsed_width": clamped } });
+    if let Err(e) = state.services().config.set_patch(&patch) {
+        tracing::warn!(target: "ptt::app", err = %e, "persist overlay collapsed width failed");
+    }
+}
+
 #[cfg(test)]
 mod tests;
 

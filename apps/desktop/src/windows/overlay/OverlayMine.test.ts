@@ -296,7 +296,7 @@ describe('失败句被新句顶替：降入滚动区，顶栏保留计数', () =
 
     expect(screen.getByTestId('mine-fixed')).toHaveTextContent('第二句');
     const count = screen.getByTestId('mine-failed-count');
-    expect(count).toHaveTextContent('1 条未送出');
+    expect(count).toHaveTextContent('失败 1 句');
     const retry = screen.getByTestId('row-retry');
     expect(retry).toHaveTextContent(zh['overlay.mine.retry_row']);
 
@@ -344,7 +344,7 @@ describe('一直说失败句（票 07）：红点可重发、顶替后仍在滚�
     chains.speak = 'translating';
     await tick();
     expect(screen.getByTestId('mine-fixed')).toHaveTextContent('第二句');
-    expect(screen.getByTestId('mine-failed-count')).toHaveTextContent('1 条未送出');
+    expect(screen.getByTestId('mine-failed-count')).toHaveTextContent('失败 1 句');
     await fireEvent.click(screen.getByTestId('row-retry'));
     expect(f.api.speakRetry).toHaveBeenCalledWith(42, '第一句', null);
   });

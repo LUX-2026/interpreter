@@ -40,7 +40,7 @@ async function setup(config: Record<string, unknown> = baseConfig) {
   return { f, quick, store, ...r };
 }
 
-const checked = (name: string) => screen.getByRole('switch', { name }).getAttribute('aria-checked');
+const pressed = (testid: string) => screen.getByTestId(testid).getAttribute('aria-pressed');
 
 beforeEach(() => chains.reset());
 afterEach(cleanup);
@@ -57,7 +57,7 @@ describe('总结带：不整窗替换，字幕照常可见', () => {
     expect(band.compareDocumentPosition(subs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // 不再有整窗总结模式
     expect(screen.queryByTestId('minutes-mode')).toBeNull();
-    expect(screen.getByTestId('subtitle-title')).toHaveTextContent(zh['overlay.region']);
+    expect(screen.getByTestId('subtitle-top-status')).toBeTruthy();
     expect(screen.getByTestId('handle-display')).not.toBeDisabled();
   });
 
@@ -71,19 +71,18 @@ describe('总结带：不整窗替换，字幕照常可见', () => {
 });
 
 describe('总结与翻译对方的强制 / 回落', () => {
-  it('总结打开 ⇒ 翻译对方按开显示、状态行写「翻译对方：开」；关总结 ⇒ 回落手动意愿（关）', async () => {
+  it('总结打开 ⇒ 翻译对方按开显示、状态行写「听译中」；关总结 ⇒ 回落手动意愿（关）', async () => {
     const { f } = await setup();
-    await waitFor(() => expect(checked(zh['overlay.switch.translate'])).toBe('true'));
-    expect(checked(zh['overlay.switch.minutes'])).toBe('true');
-    expect(screen.getByTestId('subtitle-top-status')).toHaveTextContent(zh['overlay.status.subtitle_on']);
+    await waitFor(() => expect(pressed('translate-switch')).toBe('true'));
+    expect(screen.getByTestId('subtitle-top-status')).toHaveTextContent(zh['overlay.pill.listening']);
     expect(screen.getByTestId('subtitle-top-status')).not.toHaveTextContent(zh['overlay.switch.minutes']);
 
-    await fireEvent.click(screen.getByRole('switch', { name: zh['overlay.switch.minutes'] }));
+    await fireEvent.click(screen.getByTestId('topbar-record-menu-btn'));
+    await fireEvent.click(screen.getByTestId('record-opt-text'));
     await waitFor(() => expect(screen.queryByTestId('summary-band')).toBeNull());
-    expect(checked(zh['overlay.switch.minutes'])).toBe('false');
     // 不误留为开：没有写回 listen.enabled，翻译对方回到用户的手动意愿（关）
-    expect(checked(zh['overlay.switch.translate'])).toBe('false');
-    expect(screen.getByTestId('subtitle-top-status')).toHaveTextContent(zh['overlay.status.subtitle_off']);
+    expect(pressed('translate-switch')).toBe('false');
+    expect(screen.getByTestId('subtitle-top-status')).toHaveTextContent(zh['overlay.pill.off']);
     const patches = vi.mocked(f.api.setConfig).mock.calls.map(([p]) => p);
     expect(patches.every((p) => (p as { listen?: unknown }).listen === undefined)).toBe(true);
   });

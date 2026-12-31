@@ -206,6 +206,7 @@ pub const SUBTITLE_REVIEW_EXIT_S: &str = "subtitle.review_exit_s";
 pub const SUBTITLE_AUTO_JUMP_S: &str = "subtitle.auto_jump_s";
 pub const SUBTITLE_SHOW_RAW_LINES: &str = "subtitle.show_raw_lines";
 pub const SUBTITLE_COLLAPSED: &str = "subtitle.collapsed";
+pub const SUBTITLE_COLLAPSED_WIDTH: &str = "subtitle.collapsed_width";
 pub const SUBTITLE_SIZE_W: &str = "subtitle.size.w";
 pub const SUBTITLE_SIZE_H: &str = "subtitle.size.h";
 pub const SUBTITLE_SCREEN_SIZES: &str = "subtitle.screen_sizes";

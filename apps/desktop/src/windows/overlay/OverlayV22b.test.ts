@@ -216,19 +216,18 @@ describe('Aa 显示设置弹层', () => {
   });
 });
 
-describe('窄宽折叠（480/360）', () => {
-  it('窗宽 480：窄窗，四开关收进「⋯」；顶栏不换行', async () => {
+describe('窄宽布局（480/360）', () => {
+  it('窗宽 480：瘦身顶栏不换行，紧凑图标簇仍在', async () => {
     await setup({ width: 500 });
-    expect(screen.getByTestId('subtitle-topbar').getAttribute('data-narrow')).toBe('narrow');
     expect(getComputedStyle(screen.getByTestId('subtitle-topbar')).flexWrap).not.toBe('wrap');
-    expect(screen.getByTestId('topbar-overflow')).toBeTruthy();
-    expect(screen.queryByTestId('translate-switch')).toBeNull();
+    for (const id of ['subtitle-top-status', 'translate-switch', 'voice-switch', 'topbar-record-menu-btn', 'handle-display', 'collapse-button']) {
+      expect(screen.getByTestId(id)).toBeTruthy();
+    }
   });
 
-  it('窗宽 360：⋯/状态位/Aa/收起仍在；没有锁定按钮（点击穿透已移除）', async () => {
+  it('窗宽 360：瘦身顶栏与状态位/Aa/收起仍在；没有锁定按钮（点击穿透已移除）', async () => {
     await setup({ width: 360 });
-    expect(screen.getByTestId('subtitle-topbar').getAttribute('data-narrow')).toBe('narrow');
-    for (const id of ['subtitle-top-status', 'topbar-overflow', 'handle-display', 'collapse-button']) expect(screen.getByTestId(id)).toBeTruthy();
+    for (const id of ['subtitle-top-status', 'handle-display', 'collapse-button']) expect(screen.getByTestId(id)).toBeTruthy();
     expect(screen.queryByTestId('lock-toggle')).toBeNull();
     await openAa();
     expect(screen.queryByTestId('display-lock')).toBeNull();
@@ -275,7 +274,7 @@ describe('降级链 ①字幕窗 → ②顶部条（overlay_mode_changed）', ()
     expect(keys).not.toContain('mode');
   });
 
-  it('顶部条：点文字复制整句并就地“已复制”；[设置]=设置→字幕；✕ 走真实命令；不再有暂停旁听入口（Q72）', async () => {
+  it('顶部条（统一单行条）：[复制] 就地✓；[设置]=设置→字幕；不再有 × 隐藏键', async () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     const store = new OverlayStore({ clock: () => 0 });
@@ -290,22 +289,18 @@ describe('降级链 ①字幕窗 → ②顶部条（overlay_mode_changed）', ()
     store.final({ id: 'u1', chain: 'listen', speaker: '对方 A', raw: 'hello', translated: '你好' });
     o.mode({ mode: 'bar', reason: 'fullscreen' });
     await screen.findByTestId('top-bar');
-    await fireEvent.click(screen.getByTestId('top-bar-text'));
-    await waitFor(() => expect(writeText).toHaveBeenCalled());
-    await screen.findByTestId('top-bar-copied');
+    await fireEvent.click(screen.getByTestId('collapsed-copy'));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('你好'));
+    await screen.findByTestId('collapsed-copied');
     await fireEvent.click(screen.getByTestId('top-bar-settings'));
     await waitFor(() => expect(f.api.openMain).toHaveBeenCalledWith('settings/overlay'));
-    expect(screen.queryByTestId('top-bar-pause')).toBeNull();
-    expect(f.api.quickRun).not.toHaveBeenCalledWith('cmd.listen.pause_toggle', undefined);
-    await fireEvent.click(screen.getByTestId('overlay-hide'));
-    await waitFor(() => expect(f.api.quickRun).toHaveBeenCalledWith('cmd.overlay.hide', undefined));
+    expect(screen.queryByTestId('overlay-hide')).toBeNull();
   });
 
-  it('顶部条字号取 subtitle.bar.font（N-274/N-275）；打字入口已退役（票 17），没有 ⌨ 与输入坞', async () => {
+  it('顶部条（统一单行条）：没有输入坞，不渲染展开态流区', async () => {
     const { o } = await setup({ config: { subtitle: { bar: { font: 22 } } } });
     o.mode({ mode: 'bar', reason: 'fullscreen' });
-    const bar = await screen.findByTestId('top-bar');
-    expect(bar.getAttribute('style')).toContain('--bar-fs: 22px');
+    await screen.findByTestId('top-bar');
     expect(screen.queryByTestId('top-bar-typed')).toBeNull();
     expect(screen.queryByTestId('overlay-dock')).toBeNull();
   });

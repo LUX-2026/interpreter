@@ -240,6 +240,10 @@
       "maximum": 120,
       "minimum": 5
     },
+    "collapsed_width": {
+      "maximum": 960,
+      "minimum": 360
+    },
     "fade_after_s": {
       "maximum": 60,
       "minimum": 2

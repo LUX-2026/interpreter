@@ -799,6 +799,7 @@ async fn e2e_wiring_every_registered_command_answers_plainly_on_a_fresh_install(
     skip!("window_request_key", "AppHandle<Wry>；逻辑见 window_key 单测与 e2e_wiring_overlay 的取键装配用例");
     skip!("window_release_key", "AppHandle<Wry>");
     skip!("overlay_persist_size", "AppHandle<Wry>；尺寸折算/夹紧见 overlay::size_for_config 单测，持久化见 ipc_window 空操作用例");
+    skip!("overlay_persist_collapsed_width", "AppHandle<Wry>；宽度夹紧见 overlay_rt::persist_collapsed_width，空操作见 ipc_window 单测");
     skip!("system_mt_status", "三态映射由 ipc_sysmt 单测覆盖；此处不触真实系统翻译 helper");
     skip!("system_mt_prepare", "四结果映射与重入拒绝由 ipc_sysmt 单测覆盖；此处不弹系统下载窗");
     // 出厂无会话 → rejected:not_in_session + 白话文案，不是 not_ready（票 19 系统翻译横幅的「重试」入口）。

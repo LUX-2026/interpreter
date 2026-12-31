@@ -12,14 +12,24 @@
   const PERSIST_DELAY_MS = 400;
 
   let {
+    mode = 'expanded',
     onresize,
-    persist = () => commands.overlayPersistSize(),
+    persist,
   }: {
+    /** expanded = 右下角双轴缩放（写 subtitle.size）；collapsed = 右缘水平缩放（只写 subtitle.collapsed_width）。 */
+    mode?: 'expanded' | 'collapsed';
     /** 测试/替身：覆盖默认的系统缩放。 */
     onresize?: () => void | Promise<void>;
-    /** 测试/替身：写回尺寸（默认命令 `overlay_persist_size`）。 */
+    /** 测试/替身：写回尺寸（默认按 mode 分别调 overlayPersistSize / overlayPersistCollapsedWidth）。 */
     persist?: () => unknown | Promise<unknown>;
   } = $props();
+
+  const persistTarget = () =>
+    persist
+      ? persist()
+      : mode === 'collapsed'
+        ? commands.overlayPersistCollapsedWidth()
+        : commands.overlayPersistSize();
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let unlisten: (() => void) | undefined;
@@ -29,7 +39,7 @@
     timer = setTimeout(() => {
       timer = undefined;
       void Promise.resolve()
-        .then(persist)
+        .then(persistTarget)
         .catch(() => {
           // 窗口/命令不可用（测试、窗口已销毁）：静默
         });
@@ -49,7 +59,7 @@
         // 先订阅再开始拖：系统缩放过程中的 `Resized` 可能在 `startResizeDragging` 返回前就发出。
         unlisten?.();
         unlisten = await w.onResized(schedule);
-        await w.startResizeDragging('SouthEast');
+        await w.startResizeDragging(mode === 'collapsed' ? 'East' : 'SouthEast');
       }
     } catch {
       // 窗口 API 不可用（测试/浏览器）：静默
@@ -62,8 +72,20 @@
   });
 </script>
 
-<span class="grip" data-testid="resize-grip" aria-hidden="true" use:region onpointerdown={start}>
-  <svg viewBox="0 0 16 16" width="16" height="16" focusable="false"><path d="M14 4 4 14M14 9 9 14M14 13.5 13.5 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
+<span
+  class="grip"
+  class:collapsed={mode === 'collapsed'}
+  data-testid="resize-grip"
+  data-mode={mode}
+  aria-hidden="true"
+  use:region
+  onpointerdown={start}
+>
+  {#if mode === 'collapsed'}
+    <span class="grip-bar"></span>
+  {:else}
+    <svg viewBox="0 0 16 16" width="16" height="16" focusable="false"><path d="M14 4 4 14M14 9 9 14M14 13.5 13.5 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
+  {/if}
 </span>
 
 <style>
@@ -80,8 +102,26 @@
     transition: opacity var(--dur-fast, 100ms);
     touch-action: none;
   }
-  /* 悬停窗口时可见（闲置时不挡字，但仍可点——命中区始终在） */
-  :global(.shell:hover) .grip,
+  .grip.collapsed {
+    top: 4px;
+    bottom: 4px;
+    right: 0;
+    width: 8px;
+    height: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: ew-resize;
+    opacity: 0;
+  }
+  .grip-bar {
+    width: 2px;
+    height: 12px;
+    border-radius: var(--hud-r-pill);
+    background: currentColor;
+  }
+  /* 悬停窗口时仅展开态手柄可见；收起态右缘抓手只在直接悬停右缘时出现，平时无灰竖条 */
+  :global(.shell:hover) .grip:not(.collapsed),
   .grip:hover {
     opacity: var(--hud-idle-opacity);
   }

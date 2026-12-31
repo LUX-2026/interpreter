@@ -127,11 +127,11 @@
     font-weight: 600;
   }
   .speak-controls.mini :global(.hud-seg-item) {
-    min-height: 24px;
+    min-height: var(--hit-hud);
     padding: 0 8px;
   }
   .speak-controls.mini .auto-send {
-    min-height: 24px;
+    min-height: var(--hit-hud);
     padding: 0 6px;
   }
   .auto-send {

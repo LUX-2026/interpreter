@@ -41,11 +41,52 @@
     onretry: (id: string) => void;
     /** 放弃：这句话从界面消失（不发送、不进记录）。 */
     onabandon: (id: string) => void;
-    /** 待确认：发送。 */
-    onsend: (id: string) => void;
+    /** 待确认：发送（可选附带用户原地微调后的译文）。 */
+    onsend: (id: string, editedText?: string) => void;
     /** 待确认：放弃。 */
     ondiscard: (id: string) => void;
   } = $props();
+
+  let editing = $state(false);
+  let draftText = $state('');
+  let editEl = $state<HTMLTextAreaElement | null>(null);
+
+  $effect(() => {
+    if (confirm === null) {
+      editing = false;
+      draftText = '';
+    }
+  });
+
+  function startEdit(): void {
+    if (confirm === null || view.translated === '') return;
+    draftText = view.translated;
+    editing = true;
+    queueMicrotask(() => {
+      editEl?.focus();
+      editEl?.select();
+    });
+  }
+
+  function submitConfirm(target: string | null): void {
+    if (target === null) return;
+    const trimmed = editing ? draftText.trim() : '';
+    const edited = editing && trimmed !== '' ? trimmed : undefined;
+    editing = false;
+    onsend(target, edited);
+  }
+
+  function onEditKeydown(e: KeyboardEvent, target: string | null): void {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      submitConfirm(target);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      editing = false;
+    }
+  }
 
   const capturing = $derived(phase === 'capturing' || phase === 'locked');
   const showText = $derived(!view.unrecognized && (view.raw !== '' || view.translated !== ''));
@@ -106,7 +147,7 @@
             class="send"
             data-testid="confirm-send"
             aria-label={sendKey ? tf('overlay.mine.send_aria', { key: sendKey }) : undefined}
-            onclick={() => confirmTarget !== null && onsend(confirmTarget)}
+            onclick={() => submitConfirm(confirmTarget)}
             >{t('overlay.mine.send')}{#if sendKey}<kbd class="key" aria-hidden="true">{sendKey}</kbd>{/if}</button
           >
         </span>
@@ -142,7 +183,27 @@
         <p class="raw" data-testid="mine-raw">{view.raw}</p>
       {/if}
       {#if view.translated !== ''}
-        <p class="trans" data-testid="mine-trans">{view.translated}</p>
+        {#if confirm !== null && editing}
+          <textarea
+            bind:this={editEl}
+            bind:value={draftText}
+            class="trans-edit"
+            data-testid="mine-trans-edit"
+            rows="2"
+            aria-label={t('overlay.mine.edit_hint')}
+            onkeydown={(e) => onEditKeydown(e, confirm.id ?? view.utt)}
+          ></textarea>
+        {:else if confirm !== null}
+          <button
+            type="button"
+            class="trans trans-editable"
+            data-testid="mine-trans"
+            title={t('overlay.mine.edit_hint')}
+            onclick={startEdit}
+          >{view.translated}</button>
+        {:else}
+          <p class="trans" data-testid="mine-trans">{view.translated}</p>
+        {/if}
       {:else if transPending}
         <p class="trans pending" data-testid="mine-trans-pending">
           {t('overlay.speak.translating')}<span class="caret" aria-hidden="true"></span>
@@ -298,6 +359,41 @@
     color: var(--hud-speak);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+  .trans-editable {
+    display: block;
+    width: 100%;
+    padding: 0 2px;
+    margin: -1px -3px;
+    border: 1px solid transparent;
+    border-radius: var(--hud-r-sm);
+    background: transparent;
+    text-align: left;
+    cursor: text;
+  }
+  .trans-editable:hover {
+    border-color: var(--hud-line);
+    background: var(--hud-fill-faint);
+  }
+  .trans-editable:focus-visible {
+    outline: 2px solid var(--hud-tr);
+    outline-offset: 1px;
+  }
+  .trans-edit {
+    width: 100%;
+    padding: 4px 6px;
+    border: 1px solid var(--hud-speak);
+    border-radius: var(--hud-r-sm);
+    background: var(--hud-scrim);
+    color: var(--hud-ink);
+    font-family: inherit;
+    font-size: var(--hud-fs-title-sm);
+    line-height: 1.4;
+    resize: none;
+  }
+  .trans-edit:focus-visible {
+    outline: 2px solid var(--hud-tr);
+    outline-offset: 1px;
   }
   /* 矮窗待确认：长句在原地滚动看全，不截掉。 */
   .mine.one-line {

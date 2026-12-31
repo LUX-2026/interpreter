@@ -3894,6 +3894,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             crate::ipc_window::window_request_key,
             crate::ipc_window::window_release_key,
             crate::ipc_window::overlay_persist_size,
+            crate::ipc_window::overlay_persist_collapsed_width,
             crate::ipc_preflight::preflight_loopback,
             crate::ipc_selftest::selftest_start,
             crate::ipc_selftest::selftest_cancel,

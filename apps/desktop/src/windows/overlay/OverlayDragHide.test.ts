@@ -1,5 +1,4 @@
 // 字幕窗能拖动、能隐藏、能锁定（N-180/181 最小可用）：真实 OverlayWindow + fakeQuick。
-import zh from '$lib/i18n/zh-CN.json';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
@@ -62,13 +61,13 @@ describe('字幕窗拖动/隐藏/锁定', () => {
     const bar = screen.getByTestId('subtitle-topbar');
     const press = (el: Element) => fireEvent.mouseDown(el, { button: 0, detail: 1 });
     const spacer = bar.querySelector('.spacer') as Element;
-    const title = screen.getByTestId('subtitle-title');
-    for (const el of [bar, spacer, title]) {
+    const status = screen.getByTestId('subtitle-top-status');
+    for (const el of [bar, spacer, status]) {
       invoke.mockClear();
       await press(el);
       expect(invoke).toHaveBeenCalledWith('plugin:window|start_dragging');
     }
-    for (const el of [screen.getByRole('switch', { name: zh['overlay.switch.translate'] }), screen.getByTestId('collapse-button')]) {
+    for (const el of [screen.getByTestId('translate-switch'), screen.getByTestId('collapse-button')]) {
       invoke.mockClear();
       await press(el);
       expect(invoke).not.toHaveBeenCalled();

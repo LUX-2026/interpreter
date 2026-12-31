@@ -34,7 +34,7 @@ describe('regions / labels', () => {
     expect(Math.max(...out.map((r) => r.x + r.w))).toBe(800);
   });
   it('withKey：有键位填入，没有键位去掉括注', () => {
-    expect(withKey('hud.hide', '⌃⌥P')).toBe('隐藏字幕（⌃⌥P 唤回）');
-    expect(withKey('hud.hide', undefined)).toBe('隐藏字幕');
+    expect(withKey('overlay.mine.send_aria', '⌃⌥Y')).toBe('发送（⌃⌥Y）');
+    expect(withKey('overlay.mine.send_aria', undefined)).toBe('发送');
   });
 });

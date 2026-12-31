@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
   import { t, tf } from '$lib/i18n';
   import type { PillLive } from '$lib/pill/live.svelte';
   import DisplayPopover from '../DisplayPopover.svelte';
@@ -14,7 +13,9 @@
     pillState,
     announce,
     collapsed,
+    barMode = false,
     latestText,
+    latestIsDraft = false,
     hotkeys,
     listenActive,
     schemeLabel,
@@ -41,8 +42,10 @@
     slots,
     failedCount,
     sharing = false,
-    onHide,
+    speakMode = 'off',
     onExpand,
+    onToggleListen,
+    onCopyCollapsed,
     onPopoverChange,
     onTranslate,
     onVoice,
@@ -59,13 +62,14 @@
     onResetPos,
     onResetSize,
     onOpenMore,
-    collapsedControls,
   }: {
     chrome?: OverlayChrome | undefined;
     pillState: PillLive['state'];
     announce: string;
     collapsed: boolean;
+    barMode?: boolean;
     latestText: string;
+    latestIsDraft?: boolean;
     hotkeys: Record<string, string>;
     listenActive: boolean;
     schemeLabel: string;
@@ -77,6 +81,7 @@
     aiConfigured?: boolean;
     recordOn: boolean;
     sharing?: boolean;
+    speakMode?: 'off' | 'hold' | 'auto';
     narrow: boolean;
     switchesIdle: boolean;
     statusTone: TopStatusTone;
@@ -92,8 +97,9 @@
     minutesBadge: number | null;
     slots: TopSlot[];
     failedCount: number;
-    onHide: () => void;
     onExpand: () => void;
+    onToggleListen?: () => void;
+    onCopyCollapsed?: () => void;
     onPopoverChange: (open: boolean) => void;
     onTranslate: (on: boolean) => void;
     onVoice: (on: boolean) => void;
@@ -110,7 +116,6 @@
     onResetPos: () => void;
     onResetSize: () => void;
     onOpenMore: () => void;
-    collapsedControls?: Snippet;
   } = $props();
 </script>
 
@@ -120,13 +125,20 @@
     state={pillState}
     {announce}
     {collapsed}
+    {barMode}
     {latestText}
+    {latestIsDraft}
+    {listenActive}
+    {recordOn}
     {sharing}
-    {hotkeys}
-    onhide={onHide}
+    {speakMode}
+    speakHotkey={hotkeys.hold ?? ''}
+    showResizeGrip={!!quick}
     onexpand={onExpand}
+    ontogglelisten={onToggleListen}
+    oncopy={onCopyCollapsed}
+    onopensettings={onOpenMore}
     onpopoverchange={onPopoverChange}
-    {collapsedControls}
   >
     <SubtitleTopBar
       title={t('overlay.region')}
@@ -160,9 +172,10 @@
       {onDisplay}
       {onIconMinutes}
       {onFocusIn}
+      onPopoverChange={onPopoverChange}
     />
   </OverlayChrome>
-  {#if displayOpen && !collapsed}
+  {#if displayOpen && !collapsed && !barMode}
     <div
       class="hud-pop display-popover-anchor"
       data-testid="display-popover-anchor"

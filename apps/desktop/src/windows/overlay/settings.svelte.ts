@@ -1,6 +1,8 @@
 // 字幕浮层的持久化设置：读 `subtitle.*`，写 `subtitle.show` 与 `subtitle.font_size`（经 set_config 的 JSON merge patch）。
 // 乐观更新：点了立刻生效，写盘失败回滚并报告（由调用方显示一行白话）。关闭 backlog“显示内容切换不持久”的 P2。
 import { parseOverlayCfg, type OverlayCfg, type SubtitleShow } from './config';
+import { parseSpeakCfg } from '$lib/settings/phrases/config';
+import type { Phrase } from '$lib/quick-phrases/types';
 import { DEFAULT_LINK_CONFIG, isMinutesAiConfigured, readLinkConfig, type LinkConfigView } from '$lib/link/scheme';
 import { ConfigStore } from '$lib/stores/config.svelte';
 
@@ -87,6 +89,8 @@ export class OverlaySettings {
     return !!(minutes && typeof minutes === 'object' && (minutes as { enabled?: unknown }).enabled === true);
   });
   minutesAiConfigured = $derived(isMinutesAiConfigured(this.activeConfig));
+  /** 常用语列表（`speak.phrases[]`，最多 12 条）。 */
+  phrases = $derived<Phrase[]>(parseSpeakCfg(this.activeConfig).phrases);
   /** 双同传方案（票 05）：字幕窗顶栏唯一一处常驻方案标识读它；运行中方向由 `link_state` 覆盖。 */
   link = $derived.by<LinkConfigView>(() => {
     const c = this.activeConfig;

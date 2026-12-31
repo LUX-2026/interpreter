@@ -241,7 +241,8 @@ describe('一行反馈（toast）', () => {
   it('失败且带出路：[去看看] 打开主窗口落点（不死胡同）', async () => {
     const { f } = await setup();
     f.api.quickRun.mockResolvedValue(blockedOpen as unknown as QuickResult);
-    await fireEvent.click(screen.getByRole('switch', { name: zh['overlay.switch.record'] }));
+    await fireEvent.click(screen.getByTestId('topbar-record-menu-btn'));
+    await fireEvent.click(screen.getByTestId('record-opt-text'));
     await fireEvent.click(await screen.findByTestId('toast-action'));
     expect(f.api.openMain).toHaveBeenCalledWith(blockedOpen.open.route);
   });
@@ -277,17 +278,16 @@ describe('底栏：发言三态（§4、验收 36/40）', () => {
     }
   });
 
-  it('三态单选：选中态随 tray.speak_mode 刷新，再点已选项不改，点「不翻译」关闭', async () => {
+  it('三态单选：speak_mode=off 时显示紧凑开启胶囊，开启后切出三态分段与 [⚡] 常用语', async () => {
     const { f } = await setup({ ...meeting, speak_mode: 'off' });
-    expect(screen.getByTestId('segmented-hold')).toHaveAttribute('data-state', 'off');
-    expect(screen.getByTestId('segmented-auto')).toHaveAttribute('data-state', 'off');
-    expect(screen.queryByTestId('mic-button')).toBeNull();
-    await fireEvent.click(screen.getByTestId('segmented-hold'));
+    expect(screen.queryByTestId('quick-phrases-btn')).toBeNull();
+    await fireEvent.click(screen.getByTestId('speak-off-pill'));
     expect(f.api.quickRun).toHaveBeenLastCalledWith('cmd.speak_mode.hold', undefined);
     f.emit.tray({ ...meeting, speak_mode: 'auto' });
     await tick();
     expect(screen.getByTestId('segmented-auto')).toHaveAttribute('data-state', 'on');
     expect(screen.getByTestId('segmented-hold')).toHaveAttribute('data-state', 'off');
+    expect(screen.getByTestId('quick-phrases-btn')).toBeInTheDocument();
     await fireEvent.click(screen.getByTestId('segmented-auto'));
     expect(f.api.quickRun).toHaveBeenLastCalledWith('cmd.speak_mode.hold', undefined);
     await fireEvent.click(screen.getByTestId('segmented-off'));
@@ -604,7 +604,11 @@ describe('开纪要不能停掉记录', () => {
 
   it('开纪要只发一次原子命令：不分两步开记录、写开关', async () => {
     const { f } = await setup(meeting, { config: { llm } });
-    await fireEvent.click(screen.getByRole('switch', { name: zh['overlay.switch.minutes'] }));
+    await waitFor(() => expect(f.api.getConfig).toHaveBeenCalled());
+    await tick();
+    await fireEvent.click(screen.getByTestId('topbar-record-menu-btn'));
+    await waitFor(() => expect(screen.getByTestId('record-opt-minutes')).not.toBeDisabled());
+    await fireEvent.click(screen.getByTestId('record-opt-minutes'));
     await waitFor(() => expect(f.api.recordWithMinutes).toHaveBeenCalledTimes(1));
     expect(f.api.recordSet).not.toHaveBeenCalled();
     expect(f.api.setConfig).not.toHaveBeenCalledWith({ llm: { tasks: { minutes: { enabled: true } } } });
@@ -613,8 +617,12 @@ describe('开纪要不能停掉记录', () => {
 
   it('纪要没启动：照实说明原因', async () => {
     const { f } = await setup(meeting, { config: { llm } });
+    await waitFor(() => expect(f.api.getConfig).toHaveBeenCalled());
+    await tick();
     f.api.recordWithMinutes.mockRejectedValueOnce(new IpcError({ code: 'E_REJECTED', user_message: '记录已开，但实时纪要没能启动。', detail: 'minutes_unavailable' } as never));
-    await fireEvent.click(screen.getByRole('switch', { name: zh['overlay.switch.minutes'] }));
+    await fireEvent.click(screen.getByTestId('topbar-record-menu-btn'));
+    await waitFor(() => expect(screen.getByTestId('record-opt-minutes')).not.toBeDisabled());
+    await fireEvent.click(screen.getByTestId('record-opt-minutes'));
     await waitFor(() => expect(screen.getByTestId('toast')).toHaveTextContent('实时纪要没能启动'));
   });
 });
