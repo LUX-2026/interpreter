@@ -196,10 +196,11 @@ describe('设备文案与声音下拉 + 高级折叠区', () => {
     expect(screen.getByTestId('set-more-mic')).toHaveTextContent('把你的译音送进腾讯会议、Zoom 等会议软件里');
   });
 
-  it('收音处理折叠块只含声道与回声两键；性能两键在高级设置', () => {
+  it('收音处理折叠块只含声道与回声两键；性能两键在高级设置', async () => {
     const { patch } = mount({ ...cfg(), link: { listen: { aec: false, trim_output_mic_channels: false } } });
     const adv = screen.getByTestId('set-more-devices-advanced');
-    expect(adv.tagName).toBe('DETAILS');
+    expect(adv.tagName).not.toBe('DETAILS');
+    await fireEvent.click(screen.getByTestId('set-more-devices-advanced-summary'));
     expect(adv).toHaveTextContent('收音处理');
     expect(within(adv).getByTestId('set-subtitle-trim-mic')).toHaveTextContent('从会议声音里去掉我的麦克风');
     const aecRow = within(adv).getByTestId('set-subtitle-aec');
@@ -208,7 +209,7 @@ describe('设备文案与声音下拉 + 高级折叠区', () => {
     expect(within(screen.getByTestId('set-adv-perf-group')).getByTestId('set-more-perf')).toBeInTheDocument();
 
     const aecSwitch = within(aecRow).getByRole('switch');
-    fireEvent.click(aecSwitch);
+    await fireEvent.click(aecSwitch);
     expect(patch).toHaveBeenCalledWith('link.listen.aec', true, 'set-subtitle-aec');
   });
 });

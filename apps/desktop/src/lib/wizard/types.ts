@@ -106,7 +106,7 @@ export interface WizardServices {
   packStatus?(): Promise<PackStatus>;
   /** 试听页能否真翻译（后端 `translate_test` 接线后为 true）；显式 false 时试听一律走“演示”，不冒充真实翻译。缺省视为可用。 */
   supportsLivePreview?: boolean;
-  runCheck(): Promise<{ outcome: CheckOutcome; tier: Tier | null }>;
+  runCheck?: () => Promise<{ outcome: CheckOutcome; tier: Tier | null }>;
   /** 两项权限的状态（向导权限步固定两行：系统声音、麦克风；输入监控不需要）。 */
   getPerms(): Promise<PermEntry[]>;
   /** 第 4 步：写语言对（canonical：自动识别=`lang.per_sentence=true`，`lang.peer` 永远是真语言码；只提交改动的一侧）。可选。 */

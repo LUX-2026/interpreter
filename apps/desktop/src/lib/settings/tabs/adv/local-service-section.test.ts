@@ -4,7 +4,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import '@testing-library/jest-dom/vitest';
 import LocalServiceSection from './LocalServiceSection.svelte';
 import type { AiServices } from '$lib/settings/ai/types';
-import type { AutoDevices, AutoServices } from '$lib/settings/perf/types';
 import type { ConfigView, PatchFn } from '$lib/settings/types';
 
 afterEach(cleanup);
@@ -52,23 +51,11 @@ function ai(over: Partial<AiServices> = {}): AiServices {
   };
 }
 
-function perf(over: Partial<AutoServices> = {}): AutoServices {
-  return {
-    getConfig: async () => cfg(),
-    patchConfig: async () => cfg(),
-    autoTier: async () => ({ tier: 'B', reason: '16GB，自检通过', source: 'auto', measured: false }),
-    devices: async (): Promise<AutoDevices> => ({ outputs: [], inputs: [], autoSelected: null, rejected: [] }),
-    onRouteSwitch: () => () => {},
-    ...over,
-  };
-}
-
 const renderLocal = (props: {
   view?: ConfigView | null;
   ready?: boolean;
   patch?: PatchFn;
   ai?: AiServices;
-  perf?: AutoServices;
 } = {}) =>
   render(LocalServiceSection, {
     props: {
@@ -76,7 +63,6 @@ const renderLocal = (props: {
       ready: true,
       patch: patchSpy().patch,
       ai: ai(),
-      perf: perf(),
       ...props,
     },
   });
@@ -188,68 +174,3 @@ describe('三色内存条与强制本机（perf.forced local_llm）', () => {
   });
 });
 
-describe('能力等级（perf.tier_override）与 rowId', () => {
-  it('自动档位与原因可见；选 A 写 perf.tier_override', async () => {
-    const { patch, calls } = patchSpy();
-    renderLocal({ patch });
-    await waitFor(() => expect(screen.getByTestId('auto-tier-note')).toHaveTextContent('够用'));
-    expect(screen.getByTestId('auto-tier-note')).toHaveTextContent('16GB');
-    await fireEvent.change(screen.getByTestId('auto-tier-select'), { target: { value: '0' } });
-    await waitFor(() => expect(calls[0]).toEqual(['perf', { tier_override: 'A' }, 'set-adv-cap-tier']));
-  });
-
-  it('档位已覆盖：显示徽标，恢复自动只清覆盖', async () => {
-    const { patch, calls } = patchSpy();
-    renderLocal({ view: cfg({ perf: { tier_override: 'C', diarization: 'low', denoise: false, draft_asr: false } }), patch });
-    await waitFor(() => expect(screen.getByTestId('auto-tier-badge')).toBeInTheDocument());
-    await fireEvent.click(screen.getByTestId('auto-tier-restore'));
-    await waitFor(() => expect(calls[0]).toEqual(['perf', { tier_override: 'auto' }, 'set-adv-cap-tier']));
-  });
-
-  it('启动时才读的项统一给“下次启动生效”说明', async () => {
-    renderLocal();
-    expect(screen.getByTestId('applies-set-adv-cap-tier')).toHaveTextContent('下次启动生效');
-  });
-
-  it('档位是手动指定的（source=override）：自动值未知，不把覆盖当自动', async () => {
-    renderLocal({
-      view: cfg({ perf: { tier_override: 'C', diarization: 'low', denoise: false, draft_asr: false } }),
-      perf: perf({ autoTier: async () => ({ tier: 'C', reason: '你手动指定了 C 档。', source: 'override', measured: false }) }),
-    });
-    await waitFor(() => expect(screen.getByTestId('auto-tier-badge')).toBeInTheDocument());
-    expect(screen.getByTestId('auto-tier-note')).not.toHaveTextContent('手动指定');
-  });
-
-  it('保存失败：显示白话错误，不吞掉', async () => {
-    const patch: PatchFn = async () => {
-      throw new Error('boom');
-    };
-    renderLocal({ patch });
-    await fireEvent.change(await screen.findByTestId('auto-tier-select'), { target: { value: '0' } });
-    await waitFor(() => expect(screen.getByTestId('auto-error')).toBeInTheDocument());
-  });
-
-  it('每个会保存的项都有 SettingRow：行内保存状态有处渲染', () => {
-    renderLocal();
-    for (const id of ['set-adv-cap-tier', 'set-adv-local-memory']) {
-      expect(screen.getByTestId(`save-state-${id}`), `${id} 缺行内保存状态区`).toBeInTheDocument();
-    }
-  });
-
-  it('显示启动时实际探测到的档位；手动覆盖时探测值与覆盖值同时可见', async () => {
-    renderLocal({
-      view: cfg({
-        device: { detected_tier: 'A' },
-        perf: { tier_override: 'C', diarization: 'low', denoise: false, draft_asr: false },
-      }),
-      perf: perf({ autoTier: async () => ({ tier: 'C', reason: '你手动指定了 C 档。', source: 'override', measured: false }) }),
-    });
-    await waitFor(() => expect(screen.getByTestId('auto-detected-tier')).toHaveTextContent('充裕'));
-    expect(screen.getByTestId('auto-detected-tier')).toHaveTextContent('吃力');
-  });
-
-  it('未就绪：档位选择灰显', () => {
-    renderLocal({ view: null, ready: false });
-    expect(screen.getByTestId('auto-tier-select')).toBeDisabled();
-  });
-});

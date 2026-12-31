@@ -6,7 +6,6 @@ import type { WizardServices } from './types';
 const nr = (command: string) => (): Promise<never> => Promise.reject(new NotReadyError(command));
 
 export const notReadyServices: WizardServices = {
-  runCheck: nr('bench_run'),
   getPerms: nr('perms_check'),
   authorize: nr('perms_request'),
   openSystemSettings: nr('perms_open_settings'),

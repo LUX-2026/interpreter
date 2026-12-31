@@ -4,6 +4,7 @@
   import { commands, type CloudStatusDto, type CloudTestDraftDto } from '$lib/bindings';
   import { Input } from '$lib/components/ui/input';
   import Button from '$lib/components/Button.svelte';
+  import CollapsibleSection from '$lib/components/CollapsibleSection.svelte';
   import SelectField from '$lib/components/SelectField.svelte';
   import Switch from '$lib/components/Switch.svelte';
   import SettingRow from '../SettingRow.svelte';
@@ -465,8 +466,11 @@
         {/if}
       {/if}
     </SettingRow>
-    <details class="rounded-md border border-[var(--line)] px-3 py-1.5" open={doubaoCredMode === 'pair'}>
-      <summary class="min-h-6 cursor-pointer select-none text-small leading-6" style="color: var(--ink-2)">{t('settings.cloud.doubao_cred_pair')}</summary>
+    <div class="rounded-md border border-[var(--line)] px-3 py-1.5">
+      <CollapsibleSection
+        open={doubaoCredMode === 'pair'}
+        title={t('settings.cloud.doubao_cred_pair')}
+      >
     <SettingRow title={t('settings.cloud.doubao_appkey')} testid="set-lang-s2s-doubao-appkey" path="link.cloud.doubao.app_key">
       {#if doubao.hasAppKey && !editing.appKey}
         <span class="select-none font-mono tracking-[0.15em]" aria-label={t('settings.v3.key.mask_aria')} data-testid="set-s2s-appkey-mask">••••••••</span>
@@ -517,7 +521,8 @@
         {/if}
       {/if}
     </SettingRow>
-    </details>
+      </CollapsibleSection>
+    </div>
     <SettingRow
       title={t('settings.cloud.voice')}
       description={doubao.mode === 's2t' ? t('settings.cloud.voice.s2t_disabled') : t('settings.cloud.voice.desc')}
@@ -662,11 +667,11 @@
   {/if}
 
   {#if desc.caps.supportsProject || desc.caps.supportsLocation || desc.caps.supportsKeepalive}
-  <details
-    class="rounded-md border border-[var(--line)] px-3 py-1.5"
-    bind:open={advOpen}
-  >
-    <summary class="min-h-6 cursor-pointer select-none text-small leading-6" style="color: var(--ink-2)">{t('settings.cloud.advanced_section')}</summary>
+  <div class="rounded-md border border-[var(--line)] px-3 py-1.5">
+    <CollapsibleSection
+      bind:open={advOpen}
+      title={t('settings.cloud.advanced_section')}
+    >
   {#if desc.caps.supportsProject}
     <SettingRow
       title={t('settings.cloud.project')}
@@ -761,7 +766,8 @@
       />
     </SettingRow>
   {/if}
-  </details>
+    </CollapsibleSection>
+  </div>
   {/if}
 
   <SettingRow

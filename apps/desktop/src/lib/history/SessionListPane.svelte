@@ -4,10 +4,7 @@
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Search from '@lucide/svelte/icons/search';
-  import SearchX from '@lucide/svelte/icons/search-x';
   import Button from '$lib/components/Button.svelte';
-  import EmptyState from '$lib/components/EmptyState.svelte';
-  import SelectField from '$lib/components/SelectField.svelte';
   import type { SearchHitDto } from '$lib/bindings';
   import { saveAsFile } from '$lib/export/download';
   import { partsAcross, sessionMarkdown } from '$lib/export/history-export';
@@ -32,7 +29,6 @@
   let {
     query = $bindable(''),
     hits = $bindable<SearchHitDto[] | null>(null),
-    schemeFilter = $bindable<'all' | 'local' | 'cloud' | 'mixed'>('all'),
     batchOpen = $bindable(false),
     svc,
     sessions,
@@ -41,7 +37,6 @@
     usageNote,
     reclaimFailed,
     clearDisabled,
-    schemeEmpty,
     picked,
     searchActive,
     groups,
@@ -66,7 +61,6 @@
   }: {
     query: string;
     hits: SearchHitDto[] | null;
-    schemeFilter: 'all' | 'local' | 'cloud' | 'mixed';
     batchOpen: boolean;
     svc: ReturnType<typeof createHistoryServices>;
     sessions: SessionSummary[];
@@ -75,7 +69,6 @@
     usageNote: string;
     reclaimFailed: boolean;
     clearDisabled: boolean;
-    schemeEmpty: boolean;
     picked: SvelteSet<number>;
     searchActive: boolean;
     groups: { today: SessionSummary[]; yesterday: SessionSummary[]; months: MonthGroup[] };
@@ -294,17 +287,7 @@
 </div>
 {#if reclaimFailed}<p role="status" class="m-0 mb-3 text-small text-[var(--ink-2)]" data-testid="hp-usage-notice">{t('history.usage.reclaim_failed')}</p>{/if}
 
-<div class="mb-3 flex flex-wrap items-center gap-2" data-testid="hp-scheme-filter">
-  <label class="text-small text-[var(--ink-2)]" for="hp-scheme-select">{t('history.scheme.filter')}</label>
-  <SelectField id="hp-scheme-select" aria-label={t('history.scheme.filter')} bind:value={schemeFilter} data-testid="hp-scheme-select">
-    <option value="all">{t('history.scheme.filter.all')}</option>
-    <option value="local">{t('history.scheme.filter.local')}</option>
-    <option value="cloud">{t('history.scheme.filter.cloud')}</option>
-    <option value="mixed">{t('history.scheme.filter.mixed')}</option>
-  </SelectField>
-  {#if schemeFilter !== 'all' && schemeEmpty}
-    <span class="text-small text-[var(--ink-2)]" data-testid="hp-scheme-empty">{t('history.scheme.filter.empty')}</span>
-  {/if}
+<div class="mb-3 flex flex-wrap items-center gap-2" data-testid="hp-usage-bar">
   <div class="ml-auto flex items-center gap-2">
     <span class="whitespace-nowrap text-small text-[var(--ink-2)]" data-testid="hp-usage">{usageNote}</span>
     <Button variant="ghost" data-testid="hp-clear-all" disabled={clearDisabled} onclick={() => (clearOpen = !clearOpen)}>{t('history.clear.button')}</Button>
@@ -360,10 +343,6 @@
         <p class="m-0 text-body text-[var(--ink)]">{t('history.search.no_result')}</p>
         <button type="button" class="border-0 bg-transparent p-0 text-small underline" style="color: var(--ink-2)" data-testid="hp-search-clear" onclick={clearSearch}>{t('history.search.clear')}</button>
       </div>
-    {:else if schemeFilter !== 'all' && schemeEmpty}
-      <EmptyState compact icon={SearchX} title={t('history.scheme.filter.empty')} data-testid="hp-scheme-empty-card">
-        <Button size="sm" data-testid="hp-scheme-reset" onclick={() => (schemeFilter = 'all')}>{t('history.scheme.filter.all')}</Button>
-      </EmptyState>
     {:else}
       <div class="hist-list-card" data-testid="hp-list-card">
         {#if groups.today.length > 0}

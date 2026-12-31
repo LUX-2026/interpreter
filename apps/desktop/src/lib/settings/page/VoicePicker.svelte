@@ -21,7 +21,7 @@
   import Square from '@lucide/svelte/icons/square';
   import Search from '@lucide/svelte/icons/search';
   import X from '@lucide/svelte/icons/x';
-  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import CollapsibleSection from '$lib/components/CollapsibleSection.svelte';
 
   let {
     open,
@@ -291,44 +291,46 @@
     {/if}
 
     {#if hasModelStatus}
-      <details class="adv-fold border-t border-[var(--line)] pt-1" data-testid="voice-picker-models-status">
-        <summary class="adv-summary flex min-h-8 cursor-pointer list-none items-center justify-between gap-2 py-1 text-small font-medium text-[var(--ink-2)]">
-          <span>{t('voice.picker.models_status')}</span>
-          <span class="adv-chev inline-flex text-[var(--ink-2)]" aria-hidden="true"><ChevronRight size={14} /></span>
-        </summary>
-        <div class="flex flex-col gap-1.5 pb-1 pt-1">
-          {#each enableable as r (r.id)}
-            <div class="flex items-center justify-between gap-2 text-small text-[var(--ink-2)]" data-testid="voice-picker-enableable-{r.id}">
-              <span>{r.name ?? r.id}{r.size_bytes ? ` (${formatBytes(r.size_bytes)})` : ''}</span>
-              <Badge tone="neutral">{t('voice.picker.enableable_hint')}</Badge>
-            </div>
-          {/each}
-          {#each blocked as r (r.id)}
-            <div class="flex flex-col gap-0.5 text-small text-[var(--ink-2)]" data-testid="voice-picker-blocked-{r.id}">
-              <div class="flex items-center justify-between gap-2">
-                <span>{r.name ?? r.id}</span>
-                <Badge tone="warn">{t('voice.picker.blocked_hint')}</Badge>
+      <div class="border-t border-[var(--line)] pt-1" data-testid="voice-picker-models-status">
+        <CollapsibleSection
+          title={t('voice.picker.models_status')}
+          triggerTestId="voice-picker-models-status-summary"
+          contentTestId="voice-picker-models-status-body"
+        >
+          <div class="flex flex-col gap-1.5 pb-1 pt-1">
+            {#each enableable as r (r.id)}
+              <div class="flex items-center justify-between gap-2 text-small text-[var(--ink-2)]" data-testid="voice-picker-enableable-{r.id}">
+                <span>{r.name ?? r.id}{r.size_bytes ? ` (${formatBytes(r.size_bytes)})` : ''}</span>
+                <Badge tone="neutral">{t('voice.picker.enableable_hint')}</Badge>
               </div>
-              <span class="text-small text-[var(--ink-2)]">{t('settings.models.not_runnable')}</span>
-            </div>
-          {/each}
-          {#if onOpenModels}
-            <div class="pt-1">
-              <Button
-                size="sm"
-                variant="secondary"
-                data-testid="voice-picker-open-models"
-                onclick={() => {
-                  onClose();
-                  onOpenModels?.('settings?modal=models&focus=models-speak');
-                }}
-              >
-                {t('voice.picker.open_models')}
-              </Button>
-            </div>
-          {/if}
-        </div>
-      </details>
+            {/each}
+            {#each blocked as r (r.id)}
+              <div class="flex flex-col gap-0.5 text-small text-[var(--ink-2)]" data-testid="voice-picker-blocked-{r.id}">
+                <div class="flex items-center justify-between gap-2">
+                  <span>{r.name ?? r.id}</span>
+                  <Badge tone="warn">{t('voice.picker.blocked_hint')}</Badge>
+                </div>
+                <span class="text-small text-[var(--ink-2)]">{t('settings.models.not_runnable')}</span>
+              </div>
+            {/each}
+            {#if onOpenModels}
+              <div class="pt-1">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  data-testid="voice-picker-open-models"
+                  onclick={() => {
+                    onClose();
+                    onOpenModels?.('settings?modal=models&focus=models-speak');
+                  }}
+                >
+                  {t('voice.picker.open_models')}
+                </Button>
+              </div>
+            {/if}
+          </div>
+        </CollapsibleSection>
+      </div>
     {/if}
   </Dialog.Content>
 </Dialog.Root>

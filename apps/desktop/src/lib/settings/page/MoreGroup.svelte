@@ -13,6 +13,7 @@
   import Slider from '$lib/components/Slider.svelte';
   import { VOICE_RANGES } from '../ranges';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import CollapsibleSection from '$lib/components/CollapsibleSection.svelte';
   import { getPath, getString } from '../logic';
   import { commands, events, type AudioDevicesDto, type TapCapsDto } from '$lib/bindings';
   import { unwrap } from '$lib/ipc';
@@ -87,6 +88,7 @@
     shortcuts: { id: 'shortcuts', title: 'settings.v3.more.shortcuts', route: 'settings?modal=keys' },
     advanced: { id: 'advanced', title: 'settings.v3.more.advanced', route: 'settings?modal=adv' },
     privacy: { id: 'privacy', title: 'settings.v3.more.privacy', route: 'settings?modal=privacy' },
+    diagnostics: { id: 'diagnostics', title: 'settings.v3.more.diagnostics', route: 'settings?modal=diagnostics' },
     about: { id: 'about', title: 'settings.v3.more.about', route: 'settings?modal=about' },
   } as const;
 
@@ -485,65 +487,68 @@
       {@render vmicRow()}
     </div>
   {:else}
-    <details class="adv-fold border-t border-[var(--line)]" data-testid="set-more-mic-fold">
-      <summary class="adv-summary flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 py-2 text-small font-semibold text-[var(--ink)]">
-        <span>{t('settings.v3.devices.vmic_optional_fold')}</span>
-        <span class="adv-chev inline-flex text-[var(--ink-2)]" aria-hidden="true"><ChevronRight size={15} /></span>
-      </summary>
-      <div class="pb-1">
-        {@render vmicRow()}
-      </div>
-    </details>
+    <div class="border-t border-[var(--line)] pt-1" data-testid="set-more-mic-fold">
+      <CollapsibleSection
+        title={t('settings.v3.devices.vmic_optional_fold')}
+        triggerTestId="set-more-mic-fold-summary"
+        contentTestId="set-more-mic-fold-body"
+      >
+        <div class="pb-1">
+          {@render vmicRow()}
+        </div>
+      </CollapsibleSection>
+    </div>
   {/if}
 
-  <details class="adv-fold border-t border-[var(--line)]" data-testid="set-more-devices-advanced">
-    <summary class="adv-summary flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 py-2 text-title-sm font-medium text-[var(--ink)]">
-      <span>{t('settings.v3.devices.advanced')}</span>
-      <span class="adv-chev inline-flex text-[var(--ink-2)]" aria-hidden="true"><ChevronRight size={15} /></span>
-    </summary>
-    <div class="pb-1">
-      <SettingRow
-        title={t('settings.sub.trim_mic.row')}
-        help={t('settings.sub.trim_mic.help')}
-        testid="set-subtitle-trim-mic"
-        path="link.listen.trim_output_mic_channels"
-      >
-        {#if tapCaps === null || tapCaps.state === 'unprobed'}
-          <span class="text-small" style="color: var(--ink-2)" data-testid="set-subtitle-trim-mic-checking">
-            {t('settings.sub.trim_mic.checking')}
-          </span>
-        {:else if tapCaps.state === 'probe_failed'}
-          <span class="text-small" style="color: var(--ink-2)" data-testid="set-subtitle-trim-mic-unsupported-note">
-            {t('settings.sub.trim_mic.unsupported')}
-          </span>
-        {:else if trimAvailable}
+  <div class="border-t border-[var(--line)] pt-1" data-testid="set-more-devices-advanced">
+    <CollapsibleSection
+      title={t('settings.v3.devices.advanced')}
+      triggerTestId="set-more-devices-advanced-summary"
+      contentTestId="set-more-devices-advanced-body"
+    >
+      <div class="pb-1">
+        <SettingRow
+          title={t('settings.sub.trim_mic.row')}
+          help={t('settings.sub.trim_mic.help')}
+          testid="set-subtitle-trim-mic"
+          path="link.listen.trim_output_mic_channels"
+        >
+          {#if tapCaps === null || tapCaps.state === 'unprobed'}
+            <span class="text-small" style="color: var(--ink-2)" data-testid="set-subtitle-trim-mic-checking">
+              {t('settings.sub.trim_mic.checking')}
+            </span>
+          {:else if tapCaps.state === 'probe_failed'}
+            <span class="text-small" style="color: var(--ink-2)" data-testid="set-subtitle-trim-mic-unsupported-note">
+              {t('settings.sub.trim_mic.unsupported')}
+            </span>
+          {:else if trimAvailable}
+            <Switch
+              label={t('settings.sub.trim_mic.row')}
+              checked={flag('link.listen.trim_output_mic_channels')}
+              controlled
+              {disabled}
+              onchange={(v) => patch('link.listen.trim_output_mic_channels', v, 'set-subtitle-trim-mic')}
+            />
+          {/if}
+        </SettingRow>
+
+        <SettingRow
+          title={t('settings.sub.aec.row')}
+          help={t('settings.sub.aec.help')}
+          testid="set-subtitle-aec"
+          path="link.listen.aec"
+        >
           <Switch
-            label={t('settings.sub.trim_mic.row')}
-            checked={flag('link.listen.trim_output_mic_channels')}
+            label={t('settings.sub.aec.row')}
+            checked={flag('link.listen.aec')}
             controlled
             {disabled}
-            onchange={(v) => patch('link.listen.trim_output_mic_channels', v, 'set-subtitle-trim-mic')}
+            onchange={(v) => patch('link.listen.aec', v, 'set-subtitle-aec')}
           />
-        {/if}
-      </SettingRow>
-
-      <SettingRow
-        title={t('settings.sub.aec.row')}
-        help={t('settings.sub.aec.help')}
-        testid="set-subtitle-aec"
-        path="link.listen.aec"
-      >
-        <Switch
-          label={t('settings.sub.aec.row')}
-          checked={flag('link.listen.aec')}
-          controlled
-          {disabled}
-          onchange={(v) => patch('link.listen.aec', v, 'set-subtitle-aec')}
-        />
-      </SettingRow>
-
-    </div>
-  </details>
+        </SettingRow>
+      </div>
+    </CollapsibleSection>
+  </div>
 
 </SettingsGroupSection>
 
@@ -752,28 +757,3 @@
     {@render entryRow(ENTRIES[id])}
   {/each}
 {/if}
-
-<style>
-  .adv-summary::-webkit-details-marker {
-    display: none;
-  }
-  .adv-summary:hover {
-    color: var(--ink);
-  }
-  .adv-summary:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
-    border-radius: var(--radius-sm);
-  }
-  .adv-chev {
-    transition: transform var(--dur-fast, 140ms) var(--ease, ease);
-  }
-  details[open] > .adv-summary .adv-chev {
-    transform: rotate(90deg);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .adv-chev {
-      transition: none;
-    }
-  }
-</style>

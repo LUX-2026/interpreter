@@ -393,4 +393,5 @@
   onRealtimeConfirm={confirmRealtime}
   onRealtimeDecline={declineRealtime}
   onRealtimeRetry={() => void onLoadRealtime(false)}
+  onTrialSample={services.translateSample ? (txt) => services.translateSample!(txt) : undefined}
 />

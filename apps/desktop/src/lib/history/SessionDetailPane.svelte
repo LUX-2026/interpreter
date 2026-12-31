@@ -63,6 +63,7 @@
     onStopRecord,
     onRename,
     onSummaryCreated,
+    speakersPanel,
   }: {
     svc: ReturnType<typeof createHistoryServices>;
     sessions: SessionSummary[];
@@ -91,6 +92,7 @@
     onStopRecord: () => void;
     onRename: (id: number, title: string | null) => Promise<void>;
     onSummaryCreated: (id: number) => void;
+    speakersPanel?: import('svelte').Snippet;
   } = $props();
 
   let lines = $state<TranscriptLine[]>([]);
@@ -529,6 +531,11 @@
           <ExportMenu session={exportSession} loadDay={loadDayExport} bind:open={exportOpen} {initialMore} />
         </div>
       </div>
+      {#if speakersPanel}
+        <div class="mb-2" data-testid="hp-detail-speakers">
+          {@render speakersPanel()}
+        </div>
+      {/if}
       {#each sessionFacts(selected) as fact (fact.kind)}
         <p class="m-0 mb-2 text-small text-[var(--ink-2)]" data-testid="hp-session-notice" data-fact={fact.kind}>{sessionFactDetail(fact, selected.utt_count)}</p>
       {/each}

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { onMount } from 'svelte';
-  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import CollapsibleSection from '$lib/components/CollapsibleSection.svelte';
   import { t, tf } from '$lib/i18n';
   import type { AudioDevicesDto } from '$lib/bindings';
   import { commands } from '$lib/bindings';
@@ -29,6 +29,7 @@
     devicesService = realAutoServices,
     sharedDevices = undefined,
     sharedDevicesPhase = undefined,
+    bare = false,
     children = undefined,
   }: {
     /** 同一任务组里的其余行。 */
@@ -42,6 +43,7 @@
     devicesService?: Pick<typeof realAutoServices, 'devices'>;
     sharedDevices?: AudioDevicesDto | null;
     sharedDevicesPhase?: 'loading' | 'ready' | 'failed';
+    bare?: boolean;
   } = $props();
 
   const disabled = $derived(!ready);
@@ -152,17 +154,9 @@
       void patch('speak', { auto_send_guard: v }, 'set-speak-guard');
     }
   }
-
-  function setGuardRule(i: number, v: boolean) {
-    const r = RULES[i];
-    if (!r) return;
-    // 任一条开 → 总开关开（spec §4.4），与规则值在同一次写入里落盘。
-    const next = v ? { auto_send_guard: true, guard: { [r.key]: true } } : { guard: { [r.key]: false } };
-    void patch('speak', next, 'set-speak-guard');
-  }
 </script>
 
-<SettingsGroupSection title={t('settings.v3.group.speak')} testid="settings-group-speak" id="sec-speak">
+{#snippet speakBody()}
   <SettingRow
     title={t('settings.v3.row.speak_mode')}
     description={mode === 'hold' ? tf('settings.v3.hold.key', { key: holdKey }) : mode === 'auto' ? t('home.speak.auto_reason') : ''}
@@ -231,23 +225,6 @@
       data-testid="set-speak-guard-switch"
       onchange={setGuardMaster}
     />
-    {#snippet below()}
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1" class:opacity-75={!speakActive || confirmOn}>
-        {#each RULES as rule, i (rule.key)}
-          <span class="flex items-center gap-1.5">
-            <span class="text-small" style="color: var(--ink-2)">{t(rule.label)}</span>
-            <Switch
-              label={t(rule.label)}
-              controlled
-              checked={guardOn && rulesOn[i]}
-              {disabled}
-              data-testid={rule.id}
-              onchange={(v) => setGuardRule(i, v)}
-            />
-          </span>
-        {/each}
-      </div>
-    {/snippet}
   </SettingRow>
 
   <!-- 票 23：自我监听（speak.self_monitor）进「说话方式」；外放/无耳机输出时置灰并写原因。 -->
@@ -270,61 +247,48 @@
   </SettingRow>
 
   {#if speakActive}
-    <details class="adv-fold border-t border-[var(--line)]" data-testid="set-speak-advanced">
-      <summary class="adv-summary flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 py-2 text-title-sm font-medium text-[var(--ink)]">
-        <span>{t('settings.cloud.advanced')}</span>
-        <span class="adv-chev inline-flex text-[var(--ink-2)]" aria-hidden="true"><ChevronRight size={15} /></span>
-      </summary>
-      <div class="pb-1">
-        <SettingRow
-          title={t('settings.adv.incr.row')}
-          description={t('settings.adv.incr.short')}
-          help={t('settings.adv.incr.desc')}
-          scopeBadge={speakMicBadge}
-          testid="set-adv-subtitle-incremental"
-          path="speak.incremental_asr"
-        >
-          <SelectField
-            class="w-24"
-            aria-labelledby="lbl-set-adv-subtitle-incremental"
-            {disabled}
-            value={(getPath(view, 'speak.incremental_asr') as string) ?? 'auto'}
-            options={[
-              { value: 'auto', label: t('settings.adv.incr.auto') },
-              { value: 'on', label: t('settings.adv.incr.on') },
-              { value: 'off', label: t('settings.adv.incr.off') },
-            ]}
-            onchange={(e) => void patch('speak.incremental_asr', e.currentTarget.value, 'set-adv-subtitle-incremental')}
-            data-testid="set-adv-subtitle-incremental-select"
-          />
-        </SettingRow>
-      </div>
-    </details>
+    <div class="border-t border-[var(--line)] pt-1" data-testid="set-speak-advanced">
+      <CollapsibleSection
+        title={t('settings.cloud.advanced')}
+        triggerTestId="set-speak-advanced-summary"
+        contentTestId="set-speak-advanced-body"
+      >
+        <div class="pb-1">
+          <SettingRow
+            title={t('settings.adv.incr.row')}
+            description={t('settings.adv.incr.short')}
+            help={t('settings.adv.incr.desc')}
+            scopeBadge={speakMicBadge}
+            testid="set-adv-subtitle-incremental"
+            path="speak.incremental_asr"
+          >
+            <SelectField
+              class="w-24"
+              aria-labelledby="lbl-set-adv-subtitle-incremental"
+              {disabled}
+              value={(getPath(view, 'speak.incremental_asr') as string) ?? 'auto'}
+              options={[
+                { value: 'auto', label: t('settings.adv.incr.auto') },
+                { value: 'on', label: t('settings.adv.incr.on') },
+                { value: 'off', label: t('settings.adv.incr.off') },
+              ]}
+              onchange={(e) => void patch('speak.incremental_asr', e.currentTarget.value, 'set-adv-subtitle-incremental')}
+              data-testid="set-adv-subtitle-incremental-select"
+            />
+          </SettingRow>
+        </div>
+      </CollapsibleSection>
+    </div>
   {/if}
   {@render children?.()}
-</SettingsGroupSection>
+{/snippet}
 
-<style>
-  .adv-summary::-webkit-details-marker {
-    display: none;
-  }
-  .adv-summary:hover {
-    color: var(--ink);
-  }
-  .adv-summary:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
-    border-radius: var(--radius-sm);
-  }
-  .adv-chev {
-    transition: transform var(--dur-fast, 140ms) var(--ease, ease);
-  }
-  details[open] > .adv-summary .adv-chev {
-    transform: rotate(90deg);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .adv-chev {
-      transition: none;
-    }
-  }
-</style>
+{#if bare}
+  <div data-testid="settings-group-speak">
+    {@render speakBody()}
+  </div>
+{:else}
+  <SettingsGroupSection title={t('settings.v3.group.speak')} testid="settings-group-speak" id="sec-speak">
+    {@render speakBody()}
+  </SettingsGroupSection>
+{/if}

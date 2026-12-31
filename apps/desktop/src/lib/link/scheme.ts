@@ -343,7 +343,13 @@ export function isCloudTextConfigured(config: Record<string, unknown> | null | u
 
 /** 纪要/即时总结（`llm.tasks.minutes`）是否已配置可用 LLM（云端 Key 或已配模型的本机 Ollama/LMStudio；system_mt 不可用于总结）。 */
 export function isMinutesAiConfigured(config: Record<string, unknown> | null | undefined): boolean {
-  return minutesRouteConfigured(config);
+  if (minutesRouteConfigured(config)) return true;
+  if (!config) return false;
+  return (
+    str(config, 'link.cloud.gemini.api_key') !== '' ||
+    str(config, 'link.cloud.doubao.api_key') !== '' ||
+    str(config, 'link.cloud.doubao.access_key') !== ''
+  );
 }
 
 // ───────── 首次告知（批 D） ─────────

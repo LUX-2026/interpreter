@@ -37,10 +37,10 @@ describe('默认设置页（任务分组）', () => {
     expect(screen.getByTestId('settings-page')).toBeInTheDocument();
     expect(screen.getByTestId('settings-group-devices')).toBeInTheDocument();
     expect(screen.getByTestId('settings-group-language')).toBeInTheDocument();
+    expect(screen.getByTestId('settings-group-voice')).toBeInTheDocument();
     expect(screen.getByTestId('settings-group-subtitle')).toBeInTheDocument();
-    expect(screen.getByTestId('settings-group-speak')).toBeInTheDocument();
-    expect(screen.getByTestId('settings-group-data')).toBeInTheDocument();
-    expect(screen.getByTestId('settings-group-help')).toBeInTheDocument();
+    expect(screen.getByTestId('settings-group-content')).toBeInTheDocument();
+    expect(screen.getByTestId('settings-group-general')).toBeInTheDocument();
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.queryByRole('tab')).toBeNull();
     expect(screen.getByTestId('settings-search')).toBeInTheDocument();
@@ -81,9 +81,9 @@ describe('高级设置单页两分区（local / general）', () => {
 
   it('本机服务与通用默认展开', () => {
     render(SettingsShell, { props: { config: cfg(), languages: langs, tab: 'adv', onPatch: vi.fn(async () => undefined) } });
-    expect(document.querySelector('[data-section="local"] details')).toHaveAttribute('open');
+    expect(screen.getByTestId('set-adv-local-summary')).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByTestId('local-service-section')).toBeInTheDocument();
-    expect(document.querySelector('[data-section="general"] details')).toHaveAttribute('open');
+    expect(screen.getByTestId('set-adv-general-summary')).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByTestId('general-section')).toBeInTheDocument();
   });
 
@@ -101,20 +101,20 @@ describe('高级设置单页两分区（local / general）', () => {
   it('点击折叠标题可折叠并重新展开本机服务分区', async () => {
     const props = { config: cfg(), languages: langs, tab: 'adv' as const, onPatch: vi.fn(async () => undefined) };
     render(SettingsShell, { props });
-    const sec = document.querySelector('[data-section="local"]')!;
-    expect(sec.querySelector('details')).toHaveAttribute('open');
-    await fireEvent.click(sec.querySelector('summary')!);
-    await waitFor(() => expect(sec.querySelector('details')).not.toHaveAttribute('open'));
+    const trigger = screen.getByTestId('set-adv-local-summary');
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await fireEvent.click(trigger);
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
     await waitFor(() => expect(screen.queryByTestId('local-service-section')).toBeNull());
-    await fireEvent.click(sec.querySelector('summary')!);
-    await waitFor(() => expect(sec.querySelector('details')).toHaveAttribute('open'));
+    await fireEvent.click(trigger);
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'true'));
     await waitFor(() => expect(screen.getByTestId('local-service-section')).toBeInTheDocument());
   });
 
   it('深链 section=local / general 落到对应分区锚点；section=keys 打开快捷键弹窗', async () => {
     render(SettingsShell, { props: { config: cfg(), languages: langs, tab: 'adv', section: 'local' } });
     expect(document.getElementById('sec-local')).not.toBeNull();
-    await waitFor(() => expect(document.querySelector('[data-section="local"] details')).toHaveAttribute('open'));
+    await waitFor(() => expect(screen.getByTestId('set-adv-local-summary')).toHaveAttribute('aria-expanded', 'true'));
     expect(await screen.findByTestId('local-service-section')).toBeInTheDocument();
     cleanup();
     render(SettingsShell, { props: { config: cfg(), languages: langs, tab: 'adv', section: 'general' } });

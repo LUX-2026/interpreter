@@ -53,8 +53,8 @@ describe('侧栏与路由', () => {
     expect(page()).toBe('home');
     expect(screen.getByTestId('home-page')).toBeTruthy();
     const names = Array.from(document.querySelectorAll('nav button')).map((b) => b.textContent?.trim());
-    expect(names).toEqual(['设备状态', '历史记录', '设置']);
-    expect(nav('设备状态')).toHaveAttribute('aria-current', 'page');
+    expect(names).toEqual(['会议', '历史记录', '设置']);
+    expect(nav('会议')).toHaveAttribute('aria-current', 'page');
     expect(nav('历史记录')).toHaveAttribute('tabindex', '-1'); // roving tabindex：只有选中者可 Tab
   });
 
@@ -75,8 +75,8 @@ describe('侧栏与路由', () => {
 
   it('侧栏 ↑↓/Home/End 移动选中并聚焦（roving tabindex）', async () => {
     await mount();
-    nav('设备状态').focus();
-    await fireEvent.keyDown(nav('设备状态'), { key: 'ArrowDown' });
+    nav('会议').focus();
+    await fireEvent.keyDown(nav('会议'), { key: 'ArrowDown' });
     expect(page()).toBe('hist');
     expect(nav('历史记录')).toHaveFocus();
     await fireEvent.keyDown(nav('历史记录'), { key: 'End' });
@@ -142,7 +142,7 @@ describe('左栏骨架（D1）', () => {
     expect(sidebar.querySelector('h1')).toBeNull();
     const h1 = screen.getByRole('heading', { level: 1 });
     expect(content.contains(h1)).toBe(true);
-    expect(h1).toHaveTextContent('设备状态');
+    expect(h1).toHaveTextContent('会议');
   });
 
   it('打开设置弹窗时左栏仍恒定三项，关闭弹窗回到设置页', async () => {
@@ -168,9 +168,10 @@ describe('旧页回退（F-09：不被占位顶掉）', () => {
     await waitFor(() => expect(screen.getByTestId('settings-page')).toBeTruthy());
     expect(screen.getByTestId('settings-group-devices')).toBeTruthy();
     expect(screen.getByTestId('settings-group-language')).toBeTruthy();
-    expect(screen.getByTestId('settings-group-speak')).toBeTruthy();
-    expect(screen.getByTestId('settings-group-data')).toBeTruthy();
-    expect(screen.getByTestId('settings-group-help')).toBeTruthy();
+    expect(screen.getByTestId('settings-group-voice')).toBeTruthy();
+    expect(screen.getByTestId('settings-group-subtitle')).toBeTruthy();
+    expect(screen.getByTestId('settings-group-content')).toBeTruthy();
+    expect(screen.getByTestId('settings-group-general')).toBeTruthy();
     expect(screen.queryByTestId('simple-settings')).toBeNull();
     expect(screen.queryByTestId('simple-adv-btn')).toBeNull();
     expect(location.hash).toBe('#/settings');
@@ -191,13 +192,13 @@ describe('旧页回退（F-09：不被占位顶掉）', () => {
     expect(screen.getByTestId('home-page')).toBeTruthy();
   });
 
-  it('旧深链 #/settings/advanced/memory 打开「纪要与记录」分组', async () => {
+  it('旧深链 #/settings/advanced/memory 打开设置页（含纪要行）', async () => {
     await mount();
     location.hash = '#/settings/advanced/memory';
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     await waitFor(() => expect(page()).toBe('settings?section=minutes'));
-    const group = (await screen.findByTestId('settings-group-minutes')) as HTMLDetailsElement;
-    await waitFor(() => expect(group.open).toBe(true));
+    const group = await screen.findByTestId('settings-group-content');
+    expect(group).toBeTruthy();
     expect(screen.getByTestId('set-adv-memory-minutes-interval')).toBeTruthy();
   });
 
@@ -261,7 +262,7 @@ describe('旧页回退（F-09：不被占位顶掉）', () => {
 describe('无吸底页脚（§1.7）与读屏', () => {
   it('三页都没有吸底页脚 / 底部工具栏；内容是单列滚动区', async () => {
     await mount();
-    for (const name of ['设备状态', '历史记录', '设置']) {
+    for (const name of ['会议', '历史记录', '设置']) {
       await fireEvent.click(nav(name));
       expect(screen.queryByTestId('sticky-footer')).toBeNull();
       expect(screen.queryByTestId('footer-panic')).toBeNull();
@@ -280,7 +281,7 @@ describe('无吸底页脚（§1.7）与读屏', () => {
     await mount();
     expect(screen.queryByTestId('status-page')).toBeNull();
     expect(document.querySelector('[data-testid="meeting-hotword"]')).toBeNull();
-    const btn = screen.getByTestId('checks-detail-trigger') as HTMLButtonElement;
+    const btn = screen.getByTestId('home-run-start') as HTMLButtonElement;
     btn.focus();
     expect(btn).toHaveFocus();
   });
@@ -288,14 +289,9 @@ describe('无吸底页脚（§1.7）与读屏', () => {
 
 describe('首页就绪卡与设置页结论条（Home 不重复渲染 StatusBar）', () => {
   it('首页由就绪摘要卡/待办清单承担结论与重测，不渲染重复的 global-status-bar', async () => {
-    const { st } = await mount();
+    await mount();
     expect(screen.queryByTestId('global-status-bar')).toBeNull();
-    const action = screen.getByTestId('checks-detail-trigger');
-    await fireEvent.click(action);
-    await tick();
-    const retest = screen.queryByTestId('home-ready-retest') ?? screen.getByTestId('diag-recheck-all');
-    await fireEvent.click(retest);
-    await waitFor(() => expect(st.api.start).toHaveBeenCalledWith('manual'));
+    expect(screen.getByTestId('device-checks')).toBeInTheDocument();
   });
 
   it('切到历史记录后不渲染结论条', async () => {

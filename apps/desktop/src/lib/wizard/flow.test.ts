@@ -38,13 +38,13 @@ const perm = (kind: PermKind, state: PermState, required = true): PermEntry => (
   satisfied: state === 'granted' || state === 'not_applicable',
 });
 
-describe('四步骨架（票 35）', () => {
-  it('只有 4 步：欢迎 → 权限 → 语言对 → 翻译服务', () => {
-    expect(WIZARD_TOTAL_STEPS).toBe(4);
-    expect(WIZARD_STEP_IDS).toEqual(['welcome', 'permissions', 'language_pair', 'translate']);
+describe('三步骨架', () => {
+  it('只有 3 步：用途与语言对 → 权限 → 翻译服务', () => {
+    expect(WIZARD_TOTAL_STEPS).toBe(3);
+    expect(WIZARD_STEP_IDS).toEqual(['welcome', 'permissions', 'translate']);
   });
 
-  it('落盘值缺省/非法 = 第 1 步；合法 1..4 原样', () => {
+  it('落盘值缺省/非法 = 第 1 步；合法 1..3 原样，4 兼容归一到 3', () => {
     expect(clampStepNo(undefined)).toBe(1);
     expect(clampStepNo(0)).toBe(1);
     expect(clampStepNo(5)).toBe(1);
@@ -52,11 +52,11 @@ describe('四步骨架（票 35）', () => {
     expect(clampStepNo(1)).toBe(1);
     expect(clampStepNo(2)).toBe(2);
     expect(clampStepNo(3)).toBe(3);
-    expect(clampStepNo(4)).toBe(4);
+    expect(clampStepNo(4)).toBe(3);
   });
 
-  it('旧 V1 步骤号映射表仍可读（与 Rust 同表）', () => {
-    expect([1, 2, 3, 4].map(mapLegacyOnboardingStep)).toEqual([4, 1, 2, 3]);
+  it('旧 V1 步骤号映射表仍可读', () => {
+    expect([1, 2, 3, 4].map(mapLegacyOnboardingStep)).toEqual([3, 1, 2, 3]);
     expect(mapLegacyOnboardingStep(5)).toBeNull();
   });
 });
@@ -65,7 +65,7 @@ describe('四项地基与 done / done-degraded（WA-1 / WA-3 / G13）', () => {
   const all = { systemAudio: true, microphone: true, translate: true, models: true };
 
   it('四项全通即 done；虚拟麦未装不参与判定', () => {
-    expect(foundationCompletion(all, false)).toEqual({ done: true, missing: [], resume: 4 });
+    expect(foundationCompletion(all, false)).toEqual({ done: true, missing: [], resume: 3 });
     expect(foundationCompletion(all, true)).toEqual(foundationCompletion(all, false));
   });
 
@@ -77,11 +77,11 @@ describe('四项地基与 done / done-degraded（WA-1 / WA-3 / G13）', () => {
     }
   });
 
-  it('续走：第一个未满足的地基所在步（翻译→4，其余→2）；全通→4', () => {
+  it('续走：第一个未满足的地基所在步（翻译→3，其余→2）；全通→3', () => {
     expect(foundationCompletion({ ...all, systemAudio: false }, false).resume).toBe(2);
     expect(foundationCompletion({ ...all, microphone: false }, false).resume).toBe(2);
     expect(foundationCompletion({ ...all, models: false }, false).resume).toBe(2);
-    expect(foundationCompletion({ ...all, translate: false }, false).resume).toBe(4);
+    expect(foundationCompletion({ ...all, translate: false }, false).resume).toBe(3);
   });
 
   it('权限地基：granted / not_applicable 算通', () => {
@@ -94,12 +94,12 @@ describe('四项地基与 done / done-degraded（WA-1 / WA-3 / G13）', () => {
     expect(permFoundation([], 'microphone')).toBe(false);
   });
 
-  it('「第 N 步，共 4 步」按实际到达步数，越界收敛到 1..4', () => {
+  it('「第 N 步，共 3 步」按实际到达步数，越界收敛到 1..3', () => {
     expect(reachedStep(1)).toBe(1);
     expect(reachedStep(3)).toBe(3);
-    expect(reachedStep(4)).toBe(4);
+    expect(reachedStep(4)).toBe(3);
     expect(reachedStep(0)).toBe(1);
-    expect(reachedStep(9)).toBe(4);
+    expect(reachedStep(9)).toBe(3);
     expect(reachedStep(Number.NaN)).toBe(1);
   });
 });

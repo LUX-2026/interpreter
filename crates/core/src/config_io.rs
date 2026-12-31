@@ -39,7 +39,7 @@ pub struct ImportApplied {
     pub secrets_ignored: bool,
     /// 导入后仍缺 Key 的云后端名（需用户重新填写）。
     pub needs_key: Vec<String>,
-    /// 文件想打开、导入没有照做的开关（点分路径）：分享、云端告知同意、「绝不用云兜底」的放宽。
+    /// 文件想打开、导入没有照做的开关（点分路径）：局域网分享、「绝不用云兜底」的放宽。
     pub held_back: Vec<String>,
 }
 
@@ -249,7 +249,7 @@ pub fn config_import(current: &Config, text: &str) -> ImportOutcome {
 /// 当前配置不是该取值时，文件里的该取值被还原为当前值。
 const ESCALATIONS: &[(&str, bool)] = &[("lan_captions.enabled", true)];
 
-/// 返回 `(收紧后的配置, 被还原的路径)`。分享与告知同意是这台机器上用户的当场决定，
+/// 返回 `(收紧后的配置, 被还原的路径)`。局域网分享是这台机器上用户的当场决定，
 /// 不能由一个文件替用户做出；缩短历史保留期会删记录，也一样。
 fn never_escalate(current: &Config, imported: Config) -> (Config, Vec<String>) {
     let mut value = imported.as_value().clone();

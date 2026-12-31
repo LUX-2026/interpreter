@@ -150,10 +150,10 @@ describe('settings 热键规则（镜像 hotkey_logic.rs）', () => {
     const z = checkHotkeyConfig({ panic: 'Cmd+Shift+A' });
     expect(z.some((i) => i.key === 'panic' && i.kind === 'reserved' && i.detail.includes('Zoom'))).toBe(true);
     expect(checkHotkeyConfig({ panic: 'X' })).toContainEqual({ key: 'panic', kind: 'invalid', detail: 'no_modifier' });
-    // 撞固定的常用语键位 ⌃⌥1；撞新增的 scene_next / cancel 默认键
-    expect(checkHotkeyConfig({ panic: 'Ctrl+Alt+1' })).toContainEqual({ key: 'panic', kind: 'app', detail: 'phrase_1' });
-    expect(checkHotkeyConfig({ panic: 'Ctrl+Alt+G' })).toContainEqual({ key: 'panic', kind: 'app', detail: 'scene_next' });
-    expect(checkHotkeyConfig({ panic: 'Ctrl+Alt+C' })).toContainEqual({ key: 'panic', kind: 'app', detail: 'cancel' });
+    // Explicit conflict against configured phrase_1 / scene_next / cancel
+    expect(checkHotkeyConfig({ panic: 'Ctrl+Alt+1', phrase_1: 'Ctrl+Alt+1' })).toContainEqual({ key: 'panic', kind: 'app', detail: 'phrase_1' });
+    expect(checkHotkeyConfig({ panic: 'Ctrl+Alt+G', scene_next: 'Ctrl+Alt+G' })).toContainEqual({ key: 'panic', kind: 'app', detail: 'scene_next' });
+    expect(checkHotkeyConfig({ panic: 'Ctrl+Alt+C', cancel: 'Ctrl+Alt+C' })).toContainEqual({ key: 'panic', kind: 'app', detail: 'cancel' });
   });
 
   it('常用方案热键 scene_<id> 参与冲突检测（空串=未绑定，不计）', () => {
@@ -190,8 +190,8 @@ describe('settings 热键规则（镜像 hotkey_logic.rs）', () => {
       expect(props[name]?.default, name).toBe(HOTKEY_DEFAULTS[name]);
       expect(GLOBAL_HOTKEYS.some(([n, d]) => n === name && d === HOTKEY_DEFAULTS[name]), name).toBe(true);
     }
-    expect(HOTKEY_DEFAULTS.scene_next).toBe('Ctrl+Alt+G');
-    expect(HOTKEY_DEFAULTS.cancel).toBe('Ctrl+Alt+C');
+    expect(HOTKEY_DEFAULTS.scene_next).toBe('');
+    expect(HOTKEY_DEFAULTS.cancel).toBe('');
     // 分组覆盖所有可编辑键，且不重不漏
     const grouped = [...HOTKEY_GROUPS.essential, ...HOTKEY_GROUPS.scenes, ...HOTKEY_GROUPS.confirm, ...HOTKEY_GROUPS.advanced];
     expect([...grouped].sort()).toEqual([...EDITABLE_HOTKEYS].sort());
@@ -207,10 +207,10 @@ describe('settings 热键规则（镜像 hotkey_logic.rs）', () => {
     expect(HOTKEY_DEFAULTS.mute).toBe('');
     expect(checkHotkeyConfig({})).toEqual([]);
     expect(checkHotkeyConfig({ mute: '' })).toEqual([]);
-    expect(checkHotkeyConfig({ mute: 'Ctrl+Alt+T' })).toContainEqual({
+    expect(checkHotkeyConfig({ mute: 'Ctrl+Alt+X' })).toContainEqual({
       key: 'mute',
       kind: 'app',
-      detail: 'toggle',
+      detail: 'panic',
     });
   });
 });
@@ -342,7 +342,7 @@ describe('settings 热键页面', () => {
   const keysOf = (name: string) => screen.getByTestId(`hk-field-${name}`).textContent?.replace(/\s+/g, '') ?? '';
 
   it('默认状态：三组 + 默认键位；常用方案热键行跟随用户常用方案', () => {
-    render(HotkeysPage, { values: {}, scenes: [{ id: 'a', name: '访谈', hotkey: 'Ctrl+Alt+K' }] });
+    render(HotkeysPage, { values: { scene_next: 'Ctrl+Alt+G', cancel: 'Ctrl+Alt+C' }, scenes: [{ id: 'a', name: '访谈', hotkey: 'Ctrl+Alt+K' }] });
     expect(screen.getByText(zh['settings.hotkeys.group.essential'])).toBeInTheDocument();
     expect(screen.getByText(zh['settings.hotkeys.group.scenes'])).toBeInTheDocument();
     expect(screen.getByText(zh['settings.hotkeys.group.advanced'])).toBeInTheDocument();
@@ -356,7 +356,7 @@ describe('settings 热键页面', () => {
   });
 
   it('读屏：按钮名称含动作名与全称（Control Option G）', () => {
-    render(HotkeysPage, { values: {} });
+    render(HotkeysPage, { values: { scene_next: 'Ctrl+Alt+G' } });
     expect(screen.getByTestId('hk-field-scene_next')).toHaveAttribute('aria-label', expect.stringContaining('Control Option G'));
     expect(screen.getByTestId('hk-field-scene_next')).toHaveAttribute('aria-label', expect.stringContaining('切到下一个常用方案'));
   });
@@ -408,7 +408,7 @@ describe('settings 热键页面', () => {
   });
 
   it('撞 scene_next / cancel 新键位同样被拦', async () => {
-    render(HotkeysPage, { values: {}, onChange: vi.fn() });
+    render(HotkeysPage, { values: { scene_next: 'Ctrl+Alt+G', cancel: 'Ctrl+Alt+C' }, onChange: vi.fn() });
     await record('panic', 'KeyG', CA);
     expect(screen.getByTestId('hk-issue-panic')).toHaveTextContent('切到下一个常用方案');
   });

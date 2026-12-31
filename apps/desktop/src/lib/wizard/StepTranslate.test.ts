@@ -297,7 +297,7 @@ describe('引导第 3 步键盘（票 10）', () => {
     expect(document.activeElement).toBe(screen.getByTestId('wizard-tr-realtime'));
 
     await fireEvent.keyDown(screen.getByTestId('wizard-tr-realtime'), { key: 'ArrowDown' });
-    expect(onChoose).toHaveBeenLastCalledWith('cloud'); // 首尾循环
+    expect(onChoose).toHaveBeenLastCalledWith('cloud');
     expect(document.activeElement).toBe(cloud);
 
     await fireEvent.keyDown(cloud, { key: 'Home' });

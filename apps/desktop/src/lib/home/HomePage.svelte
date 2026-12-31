@@ -11,6 +11,7 @@
   import { cfgBool, cfgStr, asSpeakMode } from './logic';
   import MeetingEnd from '$lib/meeting/MeetingEnd.svelte';
   import NextMeeting from './NextMeeting.svelte';
+  import LanCaptionsSettingsRow from '$lib/lan-captions/LanCaptionsSettingsRow.svelte';
   import { displayHotkey } from '$lib/settings/hotkeys/rules';
   import { deriveSharedState, fromBackend } from '$lib/stores/shared-derived';
 
@@ -77,6 +78,7 @@
   const meetingActive = $derived(
     tray?.record_on === true ||
       (runOn && live?.listen.active === true) ||
+      (runOn && speakMode !== 'off') ||
       cfgBool(config, 'lan_captions.enabled', false),
   );
 
@@ -97,21 +99,8 @@
     }
   }
 
-  let micRoutesLoading = $state(true);
-  let micRoutesLoadFailed = $state(false);
-  const micRoutesFailed = $derived(home.micRoutesError || micRoutesLoadFailed);
-
   async function loadMicRoutes(): Promise<void> {
-    micRoutesLoading = true;
-    micRoutesLoadFailed = false;
-    try {
-      const ok = await home.refreshMicRoutes();
-      if (!ok) micRoutesLoadFailed = true;
-    } catch {
-      micRoutesLoadFailed = true;
-    } finally {
-      micRoutesLoading = false;
-    }
+    await home.refreshMicRoutes().catch(() => {});
   }
 
   onMount(() => {
@@ -229,18 +218,20 @@
           <Button variant="primary" disabled={runBusy} data-testid="home-run-start" onclick={() => void startListening()}>
             {t('home.run.start')}
           </Button>
-        {/if}
-        {#if runOn}
+        {:else}
           <Button variant="secondary" disabled={runBusy} data-testid="home-run-stop" onclick={() => void stopAll()}>
-            {t('home.run.stop')}
+            {t('home.run.pause')}
           </Button>
         {/if}
       </div>
     </div>
-    <MeetingEnd active={meetingActive || (runOn && speakMode !== 'off')} onOpenRecord={(id) => navigate(`hist?session=${id}`)} />
+    <MeetingEnd active={meetingActive} onOpenRecord={(id) => navigate(`hist?session=${id}`)} />
     {#if !meetingActive}
       <NextMeeting {controller} {config} {navigate} />
     {/if}
+    <div class="rounded-[var(--radius-lg)] border border-[var(--line)] bg-[var(--surface)] px-4 py-2" data-testid="home-lan-captions">
+      <LanCaptionsSettingsRow />
+    </div>
   {/if}
   {#if selftest && selfTestActions}
     <DeviceChecks
@@ -249,9 +240,6 @@
       {home}
       {navigate}
       {runOn}
-      {micRoutesLoading}
-      {micRoutesFailed}
-      onRetryMicRoutes={() => void loadMicRoutes()}
     />
   {/if}
 </div>

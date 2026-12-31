@@ -518,6 +518,9 @@
           onPatch={realSettingsServices.patch}
           onSpeakMode={realSettingsServices.speakMode}
           {controller}
+          {selftest}
+          selfTestActions={tauriSelfTestActions(navigateFromHome)}
+          {home}
           modal={route.modal}
           tab={route.tab}
           section={route.section}

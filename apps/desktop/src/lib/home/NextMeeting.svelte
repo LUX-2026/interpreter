@@ -8,7 +8,7 @@
   import type { SceneDto } from '$lib/quick/types';
   import HelpTip from '$lib/components/HelpTip.svelte';
   import { summarizeSetup } from '$lib/scenes/changes';
-  import { LANG_OPTIONS } from '$lib/settings/languages';
+  import { LANG_OPTIONS_ALL } from '$lib/settings/languages';
   import { getPath } from '$lib/settings/logic';
   import type { ConfigView } from '$lib/settings/types';
 
@@ -33,11 +33,22 @@
     listSessions?: () => Promise<SessionRow[]>;
   } = $props();
 
-  const langName = (code: unknown): string => LANG_OPTIONS.find((l) => l.code === code)?.name ?? String(code ?? '');
+  const langName = (code: unknown): string => LANG_OPTIONS_ALL.find((l) => l.code === code)?.name ?? String(code ?? '');
   const mine = $derived(getPath(config, 'lang.mine'));
   const peer = $derived(getPath(config, 'lang.peer'));
   const auto = $derived(getPath(config, 'lang.per_sentence') === true);
   const direction = $derived(auto ? tf('home.next.lang_auto', { mine: langName(mine) }) : `${langName(mine)} ⇄ ${langName(peer)}`);
+  const schemeLabel = (v: unknown): string =>
+    v === 'cloud' ? t('settings.v3.method.s2s') : v === 'text' ? t('settings.v3.method.text') : t('settings.v3.method.local');
+  const methodSummary = $derived(
+    tf('home.next.method_summary', {
+      listen: schemeLabel(getPath(config, 'link.listen.scheme')),
+      speak: schemeLabel(getPath(config, 'link.speak.scheme')),
+    }),
+  );
+  const micLabel = $derived(String(getPath(config, 'devices.mic') || t('home.device.follow_input')));
+  const outLabel = $derived(String(getPath(config, 'devices.tts_out') || t('home.device.follow_output')));
+  const deviceSummary = $derived(`${micLabel} → ${outLabel}`);
 
   let setups = $state<SceneDto[]>([]);
   let last = $state<SessionRow | null>(null);
@@ -85,6 +96,16 @@
     <span class="key">{t('home.next.languages')}</span>
     <span class="value">{direction}</span>
     <Button size="sm" variant="ghost" data-testid="home-next-languages-edit" onclick={() => navigate('settings?section=language')}>{t('home.next.change')}</Button>
+  </div>
+  <div class="line" data-testid="home-next-method">
+    <span class="key">{t('home.next.method_label')}</span>
+    <span class="value">{methodSummary}</span>
+    <Button size="sm" variant="ghost" onclick={() => navigate('settings?section=language')}>{t('home.next.change')}</Button>
+  </div>
+  <div class="line" data-testid="home-next-devices">
+    <span class="key">{t('home.next.devices_label')}</span>
+    <span class="value">{deviceSummary}</span>
+    <Button size="sm" variant="ghost" onclick={() => navigate('settings?section=devices')}>{t('home.next.change')}</Button>
   </div>
   {#if setups.length > 0}
     <div class="line" data-testid="home-next-setups">

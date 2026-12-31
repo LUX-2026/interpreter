@@ -12,13 +12,13 @@ describe('Fold', () => {
     render(Fold, { props: { secKey: 'capability', title: '这台 Mac 的能力', children: body } });
     const summary = screen.getByTestId('set-adv-capability-summary');
     expect(summary).toHaveTextContent('这台 Mac 的能力');
-    expect(summary.querySelector('.chev')).not.toBeNull();
+    expect(summary.querySelector('.ptt-collapsible-chev')).not.toBeNull();
     expect(screen.queryByTestId('fold-kid')).toBeNull();
     await fireEvent.click(summary);
-    expect(summary.closest('details')?.open).toBe(true);
+    expect(summary).toHaveAttribute('aria-expanded', 'true');
     await waitFor(() => expect(screen.getByTestId('fold-kid')).toBeInTheDocument());
     await fireEvent.click(summary);
-    expect(summary.closest('details')?.open).toBe(false);
+    expect(summary).toHaveAttribute('aria-expanded', 'false');
     await waitFor(() => expect(screen.queryByTestId('fold-kid')).toBeNull());
   });
 

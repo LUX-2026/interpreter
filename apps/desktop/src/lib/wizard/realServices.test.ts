@@ -31,7 +31,6 @@ function fakeApi(over: Partial<WizardApi> = {}): WizardApi {
       }),
     closeWindow: () => ok(null),
     trialCancel: () => ok(null),
-    benchRun: () => ok({ outcome: 'passed', tier: 'B', os_version: '15.1', measured: false }),
     translateTest: () => ok({ ok: true, ms: 300, sample: '你好', error: null }),
     driverStatus: () => ok(drv('explain')),
     driverInstall: () => ok(drv('waiting_device', ['先装 BlackHole'])),
@@ -118,23 +117,6 @@ describe('向导真实服务：演练与声音出路', () => {
 });
 
 describe('向导真实服务', () => {
-  it('runCheck：用 bench_run 的真实结果（档位、系统版本过低）；读失败抛错（界面给“重试/用保守设置继续”）', async () => {
-    const s = createWizardServices(fakeApi(), fakeAi());
-    await expect(s.runCheck()).resolves.toEqual({ outcome: 'passed', tier: 'B' });
-    const old = createWizardServices(
-      fakeApi({ benchRun: () => ok({ outcome: 'os_unsupported', tier: null, os_version: '13.6', measured: false }) }),
-      fakeAi(),
-    );
-    await expect(old.runCheck()).resolves.toEqual({ outcome: 'os_unsupported', tier: null });
-    const weird = createWizardServices(
-      fakeApi({ benchRun: () => ok({ outcome: 'passed', tier: 'Z', os_version: null, measured: false }) }),
-      fakeAi(),
-    );
-    await expect(weird.runCheck()).resolves.toEqual({ outcome: 'passed', tier: null });
-    const bad = createWizardServices(fakeApi({ benchRun: () => err('读取失败') }), fakeAi());
-    await expect(bad.runCheck()).rejects.toBeTruthy();
-  });
-
   it('getPerms：固定查系统声音、麦克风两项（输入监控不需要），快照字段原样映射', async () => {
     // PERM-8：`required` / `satisfied` 由后端给，服务层只搬运，不在前端按用途重算。
     const permsCheck = vi.fn((k: string) =>

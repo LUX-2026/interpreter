@@ -20,7 +20,7 @@
   import SessionDetailPane from './SessionDetailPane.svelte';
   import SessionListPane from './SessionListPane.svelte';
   import {
-    formatBytes, groupSessions, isLiveRecord, replaceFailureText, sessionScheme, undoFailureText,
+    formatBytes, groupSessions, isLiveRecord, replaceFailureText, undoFailureText,
     type EditUndoResult, type ReplacePreviewResult, type ReplaceSaveResult,
   } from './logic';
 
@@ -109,15 +109,11 @@
 
   let query = $state('');
   let hits = $state<SearchHitDto[] | null>(null);
-  let schemeFilter = $state<'all' | 'local' | 'cloud' | 'mixed'>('all');
   const q = $derived(query.trim());
   const searchActive = $derived(q !== '');
   const hitSessionIds = $derived((hits ?? []).map((h) => h.session_id));
   const visibleSessions = $derived(searchActive && hits !== null ? sessions.filter((s) => hitSessionIds.includes(s.id)) : sessions);
-  const schemeSessions = $derived(
-    schemeFilter === 'all' ? visibleSessions : visibleSessions.filter((s) => sessionScheme(s) === schemeFilter),
-  );
-  const groups = $derived(groupSessions(schemeSessions, now()));
+  const groups = $derived(groupSessions(visibleSessions, now()));
   const sessionHits = $derived(
     (hits ?? [])
       .filter((h) => h.session_id === selectedId)
@@ -350,7 +346,6 @@
       bind:this={listPane}
       bind:query
       bind:hits
-      bind:schemeFilter
       bind:batchOpen
       {svc}
       {sessions}
@@ -359,7 +354,6 @@
       {usageNote}
       {reclaimFailed}
       {clearDisabled}
-      schemeEmpty={schemeSessions.length === 0}
       {picked}
       {minutesAvailable}
       {searchActive}
@@ -420,27 +414,28 @@
           onStopRecord={() => onToggleRecord(false)}
           onRename={rename}
           onSummaryCreated={(id) => (sessions = sessions.map((s) => (s.id === id ? { ...s, has_summary: true } : s)))}
-        />
+        >
+          {#snippet speakersPanel()}
+            {#if selected && spkReady}
+              <SpeakersSection
+                bind:open={spkOpen}
+                data={spkData}
+                {ops}
+                sessionId={selectedId}
+                {diarOn}
+                {recording}
+                running={selectedRunning}
+                hasRecord={selected !== null}
+                style={spkStyle}
+                colors={speakerColors}
+                onStartRecord={() => onToggleRecord(true)}
+                onChanged={speakersChanged}
+              />
+            {/if}
+          {/snippet}
+        </SessionDetailPane>
       {/snippet}
     </SessionListPane>
-    {#if selected && spkReady}
-      <div class="mt-4">
-        <SpeakersSection
-          bind:open={spkOpen}
-          data={spkData}
-          {ops}
-          sessionId={selectedId}
-          {diarOn}
-          {recording}
-          running={selectedRunning}
-          hasRecord={selected !== null}
-          style={spkStyle}
-          colors={speakerColors}
-          onStartRecord={() => onToggleRecord(true)}
-          onChanged={speakersChanged}
-        />
-      </div>
-    {/if}
     {#if inline}<p role="status" class="m-0 mt-2 text-small text-[var(--ink-2)]" data-testid="hp-inline">{inline}</p>{/if}
   {/if}
 </section>

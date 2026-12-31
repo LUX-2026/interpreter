@@ -5,6 +5,7 @@
   import { t, tf, type MessageKey } from '$lib/i18n';
   import { rovingKeydown } from '$lib/a11y/roving';
   import Button from '$lib/components/Button.svelte';
+  import CollapsibleSection from '$lib/components/CollapsibleSection.svelte';
   import HelpTip from '$lib/components/HelpTip.svelte';
   import SelectField from '$lib/components/SelectField.svelte';
   import { Input } from '$lib/components/ui/input';
@@ -94,6 +95,7 @@
     },
     onRealtimeChange = undefined,
     onRealtimeRetry = undefined,
+    onTrialSample = undefined,
   }: {
     choice: TrChoice | null;
     keyValue: string;
@@ -143,6 +145,7 @@
     onRealtimeConfirm?: () => void;
     /** 告知卡「改用本地」：回到本机 AI 选项。 */
     onRealtimeDecline?: () => void;
+    onTrialSample?: (text: string) => Promise<string>;
     /** 重新读 ADC / 已保存凭据状态（用户刚在终端登录 Google）。 */
     onRealtimeRetry?: () => void;
   } = $props();
@@ -254,7 +257,23 @@
 
   // 票 10：四个单选卡片是垂直 radiogroup，↑/↓ 循环、Home/End 到首尾；只有选中项在 Tab 序列里。
   const TR_CHOICES = ['cloud', 'local', 'system_mt', 'realtime'] as const;
-  const selectedChoice = $derived(TR_CHOICES.find((c) => c === choice) ?? 'cloud');
+  const selectedChoice = $derived(TR_CHOICES.find((c) => c === choice) ?? 'system_mt');
+  let trialBusy = $state(false);
+  let trialText = $state<string | null>(null);
+  let trialError = $state<string | null>(null);
+  async function runTrial(): Promise<void> {
+    if (!onTrialSample || trialBusy) return;
+    trialBusy = true;
+    trialError = null;
+    try {
+      const translated = await onTrialSample('Hello, nice to meet you.');
+      trialText = translated;
+    } catch (e) {
+      trialError = e instanceof Error ? e.message : t('quick.toast.generic_fail');
+    } finally {
+      trialBusy = false;
+    }
+  }
   function onChoiceKeydown(e: KeyboardEvent): void {
     rovingKeydown(e, 'vertical', (i) => {
       const next = TR_CHOICES[i];
@@ -297,8 +316,8 @@
           />
         </div>
         {#if showsEndpoint(provider)}
-          <details class="flex flex-col gap-1.5" open={baseUrl.trim() !== '' && baseUrl.trim() !== provider.baseUrl}>
-            <summary class="min-h-6 cursor-pointer select-none text-small leading-6 text-[var(--ink-2)]">{t('wizard.tr.endpoint_summary')}</summary>
+          <CollapsibleSection title={t('wizard.tr.endpoint_summary')} open={baseUrl.trim() !== '' && baseUrl.trim() !== provider.baseUrl}>
+          <div class="flex flex-col gap-1.5">
           <label class="text-small text-[var(--ink-2)]" for="wiz-base-url">{t('settings.ai.base_url')}</label>
           <Input
             id="wiz-base-url"
@@ -319,7 +338,8 @@
             class="h-9 border-[var(--line-strong)] bg-[var(--surface)] text-body"
             data-testid="wizard-model"
           />
-          </details>
+          </div>
+          </CollapsibleSection>
           {#if fieldError}
             <span class="text-small" style="color: var(--bad)" role="alert" data-testid="wizard-field-error">{fieldError}</span>
           {/if}
@@ -670,6 +690,15 @@
       </div>
     {/if}
     </div>
+  </div>
+
+  <div class="flex flex-col gap-2 rounded-[var(--radius)] border border-[var(--line)] bg-[var(--surface)] p-3" data-testid="wizard-trial-preview">
+    <div class="flex items-center justify-between gap-2">
+      <span class="text-small text-[var(--ink-2)]">{t('wizard.tr.trial_label')}</span>
+      <Button size="sm" variant="secondary" disabled={!onTrialSample || trialBusy} loading={trialBusy} data-testid="wizard-trial-btn" onclick={() => void runTrial()}>{t('wizard.tr.trial_btn')}</Button>
+    </div>
+    {#if trialText}<p class="m-0 text-body text-[var(--ink)]" data-testid="wizard-trial-result">{trialText}</p>{/if}
+    {#if trialError}<p class="m-0 text-small text-[var(--bad)]" data-testid="wizard-trial-error">{trialError}</p>{/if}
   </div>
 
   <p class="m-0 text-small text-[var(--ink-2)]" data-testid="wizard-current-translate">{currentLine}</p>

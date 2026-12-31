@@ -189,34 +189,40 @@ export function sameSpec(a: string, b: string): boolean {
  * `phrase_1…6` 是固定的常用语键位（⌃⌥1…⌃⌥6），无配置键，列入只为让其它键撞上它们时能报冲突。
  */
 export const GLOBAL_HOTKEYS: readonly (readonly [string, string])[] = [
-  ['phrase_1', 'Ctrl+Alt+1'],
-  ['phrase_2', 'Ctrl+Alt+2'],
-  ['phrase_3', 'Ctrl+Alt+3'],
-  ['phrase_4', 'Ctrl+Alt+4'],
-  ['phrase_5', 'Ctrl+Alt+5'],
-  ['phrase_6', 'Ctrl+Alt+6'],
+  ['phrase_1', ''],
+  ['phrase_2', ''],
+  ['phrase_3', ''],
+  ['phrase_4', ''],
+  ['phrase_5', ''],
+  ['phrase_6', ''],
   ['hold', 'Ctrl+Alt+Return'],
-  ['toggle', 'Ctrl+Alt+T'],
+  ['toggle', ''],
   ['toggle_overlay', 'Ctrl+Alt+S'],
-  ['pause_listen', 'Ctrl+Alt+P'],
-  ['unlock_overlay', 'Ctrl+Alt+L'],
+  ['pause_listen', ''],
+  ['unlock_overlay', ''],
   ['confirm_send', 'Ctrl+Alt+Y'],
   ['confirm_discard', 'Ctrl+Alt+N'],
-  ['confirm_retranslate', 'Ctrl+Alt+R'],
-  ['replay', 'Ctrl+Alt+Z'],
+  ['confirm_retranslate', ''],
+  ['replay', ''],
   ['panic', 'Ctrl+Alt+X'],
-  ['read_latest', 'Ctrl+Alt+V'],
-  ['scene_next', 'Ctrl+Alt+G'],
-  ['speak_mode', 'Ctrl+Alt+M'],
-    ['focus_overlay', 'Ctrl+Alt+F'],
-  ['cancel', 'Ctrl+Alt+C'],
-  // V2 G02：发言静音键；默认空串=未设置（唯一允许空串的热键），空串不参与冲突检测。
+  ['read_latest', ''],
+  ['scene_next', ''],
+  ['speak_mode', ''],
+  ['focus_overlay', ''],
+  ['cancel', ''],
   ['mute', ''],
 ];
 
-/** `hotkeys.mute` 为空串=未设置（同 Rust `is_unset_hotkey`）。 */
+/** Required core hotkeys cannot be empty; all secondary & phrase hotkeys allow empty string (= unset). */
 export function isUnsetHotkey(name: string, spec: string): boolean {
-  return name === 'mute' && spec === '';
+  return (
+    spec === '' &&
+    name !== 'hold' &&
+    name !== 'toggle_overlay' &&
+    name !== 'panic' &&
+    name !== 'confirm_send' &&
+    name !== 'confirm_discard'
+  );
 }
 
 /** 整套热键校验（规则同 Rust `check_hotkey_config`）。`values` 缺的键用默认值。 */

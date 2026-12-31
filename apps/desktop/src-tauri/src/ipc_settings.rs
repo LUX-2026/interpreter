@@ -626,6 +626,34 @@ fn preflight_patch(
     new: &Config,
 ) -> Result<(), AppError> {
     crate::meeting_ux::preflight_hotkeys(services.hotkey.get().map(|s| s.as_ref()), old, new)?;
+    // Two-tier language validation: cloud-only languages require at least one direction using text/cloud.
+    let lang_or_scheme_changed = old.get_str(ptt_core::cfg_keys::LANG_PEER)
+        != new.get_str(ptt_core::cfg_keys::LANG_PEER)
+        || old.get_str(ptt_core::cfg_keys::LANG_MINE) != new.get_str(ptt_core::cfg_keys::LANG_MINE)
+        || old.get_str(ptt_core::cfg_keys::LINK_LISTEN_SCHEME)
+            != new.get_str(ptt_core::cfg_keys::LINK_LISTEN_SCHEME)
+        || old.get_str(ptt_core::cfg_keys::LINK_SPEAK_SCHEME)
+            != new.get_str(ptt_core::cfg_keys::LINK_SPEAK_SCHEME);
+    if lang_or_scheme_changed {
+        let listen_cloud = matches!(
+            new.get_str(ptt_core::cfg_keys::LINK_LISTEN_SCHEME)
+                .unwrap_or("local"),
+            "text" | "cloud"
+        );
+        let speak_cloud = matches!(
+            new.get_str(ptt_core::cfg_keys::LINK_SPEAK_SCHEME)
+                .unwrap_or("local"),
+            "text" | "cloud"
+        );
+        let cloud_active = listen_cloud || speak_cloud;
+        let reg = ptt_core::LangRegistry::builtin().map_err(AppError::from)?;
+        for key in [ptt_core::cfg_keys::LANG_PEER, ptt_core::cfg_keys::LANG_MINE] {
+            if let Some(code) = new.get_str(key) {
+                reg.require_for_scheme(code, cloud_active)
+                    .map_err(AppError::from)?;
+            }
+        }
+    }
     // 自听（N-1166）：只在「关 → 开」时校验实际输出是不是耳机类；外放拒绝开启（会把自己的译音再收回来）。
     // 泵未装配（单测/降级）时跳过，实际出声仍受 `GatedOutput` 的设备守卫约束。
     let turning_on = !old

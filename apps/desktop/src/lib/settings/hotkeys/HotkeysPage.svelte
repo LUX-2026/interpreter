@@ -3,6 +3,7 @@
   import { t, tf } from '$lib/i18n';
   import { friendlyMessage } from '$lib/privacy/logic';
   import { Button } from '$lib/components/ui/button';
+  import CollapsibleSection from '$lib/components/CollapsibleSection.svelte';
   import Switch from '$lib/components/Switch.svelte';
   import PageSection from '$lib/components/PageSection.svelte';
   import SettingGroup from '../SettingGroup.svelte';
@@ -358,36 +359,41 @@
     </SettingGroup>
   </PageSection>
 
-  <!-- 高级：折叠卡（内容始终在 DOM 里，折叠只是收起；有问题时自动展开） -->
-  <details class="rounded-[var(--radius-lg)] border border-[var(--line)] bg-[var(--surface)] px-4" bind:open={advOpen} data-testid="hk-group-advanced">
-    <summary class="flex h-10 cursor-pointer items-center text-body font-medium"><h3 class="m-0 text-body font-medium">{t('settings.hotkeys.group.advanced')}</h3></summary>
-    <div class="pb-2">
-      {#each HOTKEY_GROUPS.advanced as name (name)}
-        {@render row(name)}
-      {/each}
-      <!-- 票 10 / U-36：运行关着按说话热键时，是否先开运行再执行本次触发（默认关）。 -->
-      <SettingRow
-        title={t('settings.hotkeys.auto_open_run.title')}
-        description={t('settings.hotkeys.auto_open_run.desc')}
-        testid="set-hotkeys-auto-open-run"
-        path="hotkeys.auto_open_run"
-      >
-        <Switch
-          checked={autoOpenRun}
-          controlled
-          label={t('settings.hotkeys.auto_open_run.title')}
-          onchange={async (v: boolean) => {
-            error = null;
-            try {
-              await onAutoOpenRunChange?.(v);
-            } catch (err) {
-              error = friendlyMessage(err);
-            }
-          }}
-        />
-      </SettingRow>
-    </div>
-  </details>
+  <div class="rounded-[var(--radius-lg)] border border-[var(--line)] bg-[var(--surface)] px-4 py-1" data-testid="hk-group-advanced">
+    <CollapsibleSection
+      bind:open={advOpen}
+      title={t('settings.hotkeys.group.advanced')}
+      triggerTestId="hk-group-advanced-summary"
+      contentTestId="hk-group-advanced-body"
+    >
+      <div class="pb-2">
+        {#each HOTKEY_GROUPS.advanced as name (name)}
+          {@render row(name)}
+        {/each}
+        <!-- 票 10 / U-36：运行关着按说话热键时，是否先开运行再执行本次触发（默认关）。 -->
+        <SettingRow
+          title={t('settings.hotkeys.auto_open_run.title')}
+          description={t('settings.hotkeys.auto_open_run.desc')}
+          testid="set-hotkeys-auto-open-run"
+          path="hotkeys.auto_open_run"
+        >
+          <Switch
+            checked={autoOpenRun}
+            controlled
+            label={t('settings.hotkeys.auto_open_run.title')}
+            onchange={async (v: boolean) => {
+              error = null;
+              try {
+                await onAutoOpenRunChange?.(v);
+              } catch (err) {
+                error = friendlyMessage(err);
+              }
+            }}
+          />
+        </SettingRow>
+      </div>
+    </CollapsibleSection>
+  </div>
 
   {#if error}
     <p role="alert" class="m-0 text-body text-[var(--bad)]" data-testid="hk-error">{error}</p>

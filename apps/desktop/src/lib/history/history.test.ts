@@ -1344,19 +1344,11 @@ describe('N-701：异常区间与发送失败标记', () => {
   });
 });
 
-describe('下拉统一（票 77）：方案筛选选项与默认值逐项锁定', () => {
-  it('hp-scheme-select 仍是原生 select；四项固定、默认全部', async () => {
+describe('历史页方案筛选已移除（PR-B）', () => {
+  it('不再渲染 hp-scheme-select，保留占用统计与说话人入口', async () => {
     mount();
-    const sel = (await screen.findByTestId('hp-scheme-select')) as HTMLSelectElement;
-    expect(sel.tagName).toBe('SELECT');
-    expect(Array.from(sel.options).map((o) => o.value)).toEqual(['all', 'local', 'cloud', 'mixed']);
-    expect(Array.from(sel.options).map((o) => o.textContent?.trim() ?? '')).toEqual([
-      '全部',
-      '本地',
-      '云端',
-      '本地+云端',
-    ]);
-    expect(sel.value).toBe('all');
+    await screen.findByTestId('hp-usage');
+    expect(screen.queryByTestId('hp-scheme-select')).toBeNull();
   });
 });
 

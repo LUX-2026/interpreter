@@ -654,7 +654,7 @@
         },
         "toggle": {
           "type": "string",
-          "default": "Ctrl+Alt+T"
+          "default": ""
         },
         "send": {
           "type": "string",
@@ -666,11 +666,11 @@
         },
         "pause_listen": {
           "type": "string",
-          "default": "Ctrl+Alt+P"
+          "default": ""
         },
         "unlock_overlay": {
           "type": "string",
-          "default": "Ctrl+Alt+L"
+          "default": ""
         },
         "confirm_send": {
           "type": "string",
@@ -683,12 +683,12 @@
         },
         "confirm_retranslate": {
           "type": "string",
-          "default": "Ctrl+Alt+R"
+          "default": ""
         },
         "replay": {
           "type": "string",
-          "default": "Ctrl+Alt+Z",
-          "description": "重播上一句译音（⌃⌥R 已用于重新翻译）"
+          "default": "",
+          "description": "重播上一句译音"
         },
         "panic": {
           "type": "string",
@@ -697,27 +697,27 @@
         },
         "read_latest": {
           "type": "string",
-          "default": "Ctrl+Alt+V",
+          "default": "",
           "description": "朗读最新一句字幕（读屏用）"
         },
         "scene_next": {
           "type": "string",
-          "default": "Ctrl+Alt+G",
-          "description": "循环切换场景/预设：用户场景在前，内置 4 预设在后；切换后字幕浮层确认角标（1.5 秒）显示当前名称。默认 ⌃⌥G 与按住键 ⌃⌥Return、取消键 ⌃⌥C 不冲突；与保留/已用键冲突时保存前报 E_HOTKEY_CONFLICT 并保留旧键"
+          "default": "",
+          "description": "循环切换场景/预设"
         },
         "speak_mode": {
           "type": "string",
-          "default": "Ctrl+Alt+M",
+          "default": "",
           "description": "一键切换发言模式 A（直说＋按键翻译）⇄ B（全自动翻译），会话中即时生效（audio-pipeline §15）"
         },
         "focus_overlay": {
           "type": "string",
-          "default": "Ctrl+Alt+F",
+          "default": "",
           "description": "把键盘给字幕窗手柄条/控制簇（cmd.overlay.focus，Esc 归还；VoiceOver/键盘用户入口）"
         },
         "cancel": {
           "type": "string",
-          "default": "Ctrl+Alt+C",
+          "default": "",
           "description": "取消本次录音（仅录音/锁定录音期间临时注册，离开该状态即注销；不使用全局 Esc）"
         },
         "mute": {
