@@ -12,7 +12,7 @@
 
 判据以 [docs/constraints.md](docs/constraints.md) 与 [spec/engineering.md](spec/engineering.md) 为准；这里只列禁止项。
 
-- 会议音频默认不出本机；只有用户显式选择「云端实时同传」并完成首次告知后才外发音频（C2、C3）。
+- 会议音频默认不出本机；只有用户显式选择「云端音到音」时才外发音频（C2、C3）。
 - 日志不写识别/翻译文本与密钥；密钥只存本地 0600 配置。
 - 业务 crate 不出现平台 API 或 `cfg(target_os)`；平台代码只在 `platform-*` 与 `app` 工厂。
 - 非测试代码不 `unwrap`；库 crate 用 `thiserror`，`app` 用 `anyhow`。

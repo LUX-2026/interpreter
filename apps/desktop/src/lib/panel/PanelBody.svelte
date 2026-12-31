@@ -3,22 +3,16 @@
   // 面板宽固定 360，高度随内容；上限 = 屏幕可用高 − 48。内容不超过上限时不出现滚动条，
   // 超过时只有中部滚动区滚动，运行 / 设备固定在顶、出口固定在底（maxHeight 由宿主算好传入，Infinity = 不限）。
   // 只负责按固定顺序装配与把内容高度报给窗口；数据与动作全部由宿主注入（测试可直接挂本组件）。
-  import { onMount, tick } from 'svelte';
+  import { onMount } from 'svelte';
   import { t } from '$lib/i18n';
   import type { SharedDerivedState } from '$lib/stores/shared-derived';
   import type { CloudStatusDto, DefaultInputSnap, DeviceWarningDto } from '$lib/bindings';
   import type { LinkConfigView, MethodScheme, Provider, Scheme } from '$lib/link/scheme';
-  import { modeOf } from '$lib/link/scheme';
-  import { capabilitiesFor } from '$lib/link/capabilities';
   import { speakBlockedByListenSource, type ListenSource, type ListenSourceView } from '$lib/listen/source';
-  import DeviceGroup from './DeviceGroup.svelte';
   import ExitGroup from './ExitGroup.svelte';
   import { fitPanelHeight, frameHeightOf, measurePanelFit } from './fit';
-  import GlossaryGroup from './GlossaryGroup.svelte';
   import Group from './Group.svelte';
   import LanCaptionsRow from './LanCaptionsRow.svelte';
-  import LastMeetingRow from './LastMeetingRow.svelte';
-  import LanguageGroup from './LanguageGroup.svelte';
   import ListenGroup from './ListenGroup.svelte';
   import RecordGroup from './RecordGroup.svelte';
   import RunGroup from './RunGroup.svelte';
@@ -28,6 +22,7 @@
   import type { GlossaryLike } from './panel-model';
   import { groupMuted } from './panel-model';
 
+  /* eslint-disable @typescript-eslint/no-unused-vars */
   let {
     derived,
     recording = false,
@@ -40,8 +35,8 @@
     speakMode = 'off',
     /** journey 审查：确认卡只在真正发言后出现；宿主据 `speak_mic_state` 置位。 */
     speakAttempted = false,
-    mic,
-    ttsOut,
+    mic: _mic,
+    ttsOut: _ttsOut,
     config = null,
     /** 票 13：`get_config` 读取态；不是 ready 时整块配置区换成 unknown + 重试。 */
     configState = 'ready',
@@ -50,23 +45,23 @@
     linkConsent = { gemini: false, doubao: false },
     cloudStatus = null,
     onRetryCloudStatus = undefined,
-    inputName,
-    outputName,
+    inputName: _inputName,
+    outputName: _outputName,
     inputs = [],
-    outputs = [],
-    inUseInput = null,
-    inUseOutput = null,
-    mine = 'zh',
-    peer = 'en',
-    tables = [],
-    glossaryLoading = false,
-    glossaryError = false,
-    glossaryErrorMessage = null,
-    onRetryGlossary = undefined,
+    outputs: _outputs = [],
+    inUseInput: _inUseInput = null,
+    inUseOutput: _inUseOutput = null,
+    mine: _mine = 'zh',
+    peer: _peer = 'en',
+    tables: _tables = [],
+    glossaryLoading: _glossaryLoading = false,
+    glossaryError: _glossaryError = false,
+    glossaryErrorMessage: _glossaryErrorMessage = null,
+    onRetryGlossary: _onRetryGlossary = undefined,
     hotkeys = {},
-    deviceTouched = false,
-    warnings = [],
-    defaultInput = null,
+    deviceTouched: _deviceTouched = false,
+    warnings: _warnings = [],
+    defaultInput: _defaultInput = null,
     undoVisible = false,
     undoNotice = false,
     permissionDenied = false,
@@ -79,8 +74,8 @@
     onToggleRun,
     onGoFix,
     onRestart = undefined,
-    onSetInput,
-    onSetOutput,
+    onSetInput: _onSetInput,
+    onSetOutput: _onSetOutput,
     onToggleTranslate,
     onToggleSubtitle,
     onToggleListenVoice,
@@ -98,17 +93,17 @@
     onToggleRecord,
     onToggleMinutes,
     minutesAvailable = true,
-    onSetLang,
-    onSwapLang,
-    onToggleGlossary,
-    onOpenGlossarySettings,
+    onSetLang: _onSetLang,
+    onSwapLang: _onSwapLang,
+    onToggleGlossary: _onToggleGlossary,
+    onOpenGlossarySettings: _onOpenGlossarySettings,
     onOpenMain,
     onOpenLast = () => {},
     onQuit,
     onInstallVmic,
     onVmicAcknowledge,
     vmicStatus = null,
-    onFixWarnings,
+    onFixWarnings: _onFixWarnings,
     onHeight,
     listenSource = null,
     onSetListenSource,
@@ -230,11 +225,7 @@
     onGrantMic?: () => void;
     onError?: (e: unknown) => void;
   } = $props();
-
-  const deviceUid = (key: 'mic_uid' | 'tts_out_uid'): string | null => {
-    const v = (config as { devices?: Record<string, unknown> } | null)?.devices?.[key];
-    return typeof v === 'string' && v !== '' ? v : null;
-  };
+  /* eslint-enable @typescript-eslint/no-unused-vars */
 
   let root = $state<HTMLElement | null>(null);
   let scrollerEl = $state<HTMLElement | null>(null);
@@ -242,16 +233,9 @@
   let pinTopEl = $state<HTMLElement | null>(null);
   let pinBottomEl = $state<HTMLElement | null>(null);
   let fadeBelow = $state(false);
-  /** 上次定位时的显示计数；-1 = 本次记录开始后还没定位过（票 29）。 */
-  let revealedAtSeq = -1;
   // 会话进行中（票 22）：复用共享派生的既有真值（记录 / 在听 / 一直说），不新起本地布尔。
   // 与主窗 `sessionActive(recording | listen 链 | speak 链)` 同义：本场已按旧链路参数建连，改了下次才生效。
   const sessionActiveNow = (d: SharedDerivedState): boolean => d.recording || d.listen.active || d.onAir;
-  function isGlossaryUnsupported(l: LinkConfigView | null | undefined): boolean {
-    if (!l) return false;
-    if (l.listenScheme !== 'cloud' && l.speakScheme !== 'cloud') return false;
-    return capabilitiesFor(l.provider, modeOf(l)).caps.glossary.state === 'no';
-  }
 
   /** 滚动区底部淡出：还有内容在下方时显示（与字幕窗总结带同款渐变，票 21）。 */
   function updateFade(): void {
@@ -291,24 +275,6 @@
     ro.observe(top);
     ro.observe(bottom);
     return () => ro.disconnect();
-  });
-
-  // 票 21：记录中打开面板时把记录组带到视口顶部，保证「停止记录」首屏可见且不从半截分组开始。
-  // 票 29：面板 hide 不销毁；每次由隐藏变可见（displaySeq 递增）都要重新定位，不能只滚一次。
-  $effect(() => {
-    const seq = displaySeq;
-    if (!recording) {
-      revealedAtSeq = -1;
-      return;
-    }
-    if (revealedAtSeq === seq || !scrollerEl) return;
-    revealedAtSeq = seq;
-    void tick().then(() => {
-      scrollerEl
-        ?.querySelector<HTMLElement>('[data-testid="panel-record-group"]')
-        ?.scrollIntoView?.({ block: 'start' });
-      updateFade();
-    });
   });
 
   onMount(() => {
@@ -381,12 +347,15 @@
       onToggleRun={onToggleRun}
       onGoFix={onGoFix}
       {onRestart}
-    />
+    >
+      {#snippet endSlot()}
+        <MeetingEnd
+          active={sessionActiveNow(derived) || (derived.runEnabled && speakMode !== 'off') || (config as { lan_captions?: { enabled?: boolean } } | null)?.lan_captions?.enabled === true}
+          onOpenRecord={onOpenLast}
+        />
+      {/snippet}
+    </RunGroup>
     <ShareBanner />
-    <div class="meeting-slot">
-      <MeetingEnd
-        active={sessionActiveNow(derived) || (derived.runEnabled && speakMode !== 'off') || (config as { lan_captions?: { enabled?: boolean } } | null)?.lan_captions?.enabled === true} onOpenRecord={onOpenLast} />
-    </div>
   </div>
 
   <!-- 滚动区：听 → 说 → 设备 → 记 → 语言 → 术语表；只在需要时出现纵向滚动条，永不横向滚动。 -->
@@ -407,17 +376,6 @@
         {minutesOn}
         {displaySeq}
         onToggleMinutes={onToggleMinutes}
-        {link}
-        {linkConsent}
-        {cloudStatus}
-        {onRetryCloudStatus}
-        {config}
-        onSetLinkScheme={(next) => onSetLinkScheme?.('listen', next)}
-        onSetLinkProvider={onSetLinkProvider}
-        onSetLinkMode={onSetLinkMode}
-        onConfirmLinkConsent={(provider, scheme) => onConfirmLinkConsent?.('listen', provider, scheme)}
-        onConfigureLink={onConfigureLink}
-        sessionRunning={sessionActiveNow(derived)}
         unreadDisabledReason={derived.conclusion.level === 'sharing' ? 'share' : null}
         {listenSource}
         {inputs}
@@ -441,23 +399,10 @@
         holdKeys={hotkeys.hold}
         toggleKeys={hotkeys.toggle}
         vmicMissing={derived.vmicMissing}
-        {link}
-        {linkConsent}
-        {cloudStatus}
-        {onRetryCloudStatus}
-        {config}
-        onSetLinkScheme={(next) => onSetLinkScheme?.('speak', next)}
-        onSetLinkProvider={onSetLinkProvider}
-        onSetLinkMode={onSetLinkMode}
-        onConfirmLinkConsent={(provider, scheme) => onConfirmLinkConsent?.('speak', provider, scheme)}
-        onConfigureLink={onConfigureLink}
-        sessionRunning={sessionActiveNow(derived)}
         onSetMode={onSetSpeakMode}
         onInstall={onInstallVmic}
         {vmicStatus}
         {onVmicAcknowledge}
-        {onOpenPhrases}
-        {onSpeakPhrase}
         roomBlocked={listenSource !== null && speakBlockedByListenSource(listenSource.source)}
         {onGrantMic}
         onSwitchToSystem={onSetListenSource ? () => onSetListenSource('system') : undefined}
@@ -482,65 +427,15 @@
       />
     </div>
 
-    <!-- 会前设一次的东西收在这里；设备有告警时自动展开，不能藏住。 -->
-    <details class="more" data-testid="panel-more" open={(warnings?.length ?? 0) > 0 || deviceTouched} ontoggle={reportHeight}>
-      <summary data-testid="panel-more-toggle">{t('panel.more')}</summary>
-
-    <DeviceGroup
-      runEnabled={derived.runEnabled}
-      {deviceTouched}
-      {inputName}
-      {outputName}
-      {inputs}
-      {outputs}
-      {inUseInput}
-      {inUseOutput}
-      {mic}
-      {ttsOut}
-      micUid={deviceUid('mic_uid')}
-      ttsOutUid={deviceUid('tts_out_uid')}
-      {warnings}
-      {defaultInput}
-      onSetInput={onSetInput}
-      onSetOutput={onSetOutput}
-      onFixWarnings={onFixWarnings}
-    />
-    <div
-      class="muted-wrap"
-      class:muted={groupMuted(derived.runEnabled, 'language')}
-      inert={groupMuted(derived.runEnabled, 'language')}
-    >
-      <LanguageGroup {mine} {peer} onSetLang={onSetLang} onSwap={onSwapLang} />
-    </div>
-
-    <div
-      class="muted-wrap"
-      class:muted={groupMuted(derived.runEnabled, 'glossary')}
-      inert={groupMuted(derived.runEnabled, 'glossary')}
-    >
-      <GlossaryGroup
-        {tables}
-        loading={glossaryLoading}
-        error={glossaryError}
-        errorMessage={glossaryErrorMessage}
-        unsupported={isGlossaryUnsupported(link)}
-        onRetry={onRetryGlossary}
-        onToggleTable={onToggleGlossary}
-        onOpenSettings={onOpenGlossarySettings}
-      />
-    </div>
+    <Group id="share" title={t('panel.share.title')}>
+      <LanCaptionsRow />
+    </Group>
 
     {#if onFindOverlay}
       <button type="button" class="link panel-link find-overlay" data-testid="panel-find-overlay" onclick={onFindOverlay}>
         {t('panel.find_overlay')}
       </button>
     {/if}
-
-    <Group id="share" title={t('panel.share.title')}>
-      <LanCaptionsRow />
-      <LastMeetingRow {displaySeq} onOpen={onOpenLast} />
-    </Group>
-    </details>
 
     {#if toast}
       <p class="toast" role="status" data-testid="panel-toast">{toast}</p>
@@ -560,9 +455,6 @@
 </main>
 
 <style>
-  .meeting-slot {
-    padding: 0 12px;
-  }
   .find-overlay {
     align-self: flex-start;
     margin: 4px 12px;
@@ -700,18 +592,6 @@
   .muted-wrap.muted {
     opacity: 0.38;
     pointer-events: none;
-  }
-
-  .more > summary {
-    padding: 8px 14px;
-    border-top: 1px solid var(--line);
-    color: var(--ink-2);
-    font-size: var(--fs-small);
-    cursor: pointer;
-  }
-  .more > summary:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: -2px;
   }
 
   .toast {

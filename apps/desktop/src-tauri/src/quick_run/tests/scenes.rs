@@ -360,12 +360,12 @@ fn quick_run_scene_update_hotkey_conflict_is_rejected_and_keeps_config() {
         Some(format!("hotkey:scene_{}:option_only", a.id).as_str())
     );
     assert_eq!(r.cfg(), before);
-    // 撞常用语键 ⌃⌥1
+    // 撞核心全局键 ⌃⌥X (panic)
     let e = r
         .state
         .scene_update(&crate::quick::SceneUpdateArgs {
             id: a.id.clone(),
-            hotkey: Some("Ctrl+Alt+1".into()),
+            hotkey: Some("Ctrl+Alt+X".into()),
             ..Default::default()
         })
         .unwrap_err();
@@ -411,7 +411,8 @@ fn quick_hotkeys_check_covers_scene_next_cancel_and_scene_keys() {
     assert!(crate::meeting_ux::check_hotkey_config(&Config::default()).is_empty());
     // scene_next 与 cancel 撞键
     let i = crate::meeting_ux::check_hotkey_config(&c(|v| {
-        v["hotkeys"]["cancel"] = json!("Ctrl+Alt+G")
+        v["hotkeys"]["scene_next"] = json!("Ctrl+Alt+G");
+        v["hotkeys"]["cancel"] = json!("Ctrl+Alt+G");
     }));
     assert!(i.iter().any(|x| x.key == "scene_next") && i.iter().any(|x| x.key == "cancel"));
     // 两个场景同热键
@@ -423,6 +424,7 @@ fn quick_hotkeys_check_covers_scene_next_cancel_and_scene_keys() {
     assert!(i.iter().any(|x| x.key == "scene_a") && i.iter().any(|x| x.key == "scene_b"));
     // 场景热键撞 scene_next
     let i = crate::meeting_ux::check_hotkey_config(&c(|v| {
+        v["hotkeys"]["scene_next"] = json!("Ctrl+Alt+G");
         v["scenes"] = json!([{"id": "a", "name": "a", "hotkey": "Ctrl+Alt+G", "values": {}}]);
     }));
     assert!(i.iter().any(|x| x.key == "scene_a"));

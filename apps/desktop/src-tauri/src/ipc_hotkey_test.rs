@@ -100,9 +100,10 @@ mod tests {
             Some("Ctrl+Alt+Return")
         );
         assert_eq!(
-            spec_for_key(&cfg, "scene_next").as_deref(),
-            Some("Ctrl+Alt+G")
+            spec_for_key(&cfg, "toggle_overlay").as_deref(),
+            Some("Ctrl+Alt+S")
         );
+        assert_eq!(spec_for_key(&cfg, "scene_next"), None);
         assert_eq!(spec_for_key(&cfg, "no_such_key"), None, "未知键不得猜");
     }
 

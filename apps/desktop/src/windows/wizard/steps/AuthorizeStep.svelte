@@ -1,7 +1,6 @@
 <script lang="ts">
   import StepAuthorize from '$lib/wizard/StepAuthorize.svelte';
   import { friendlyMessage } from '$lib/wizard/logic';
-  import type { ModelBlockKind } from '$lib/wizard/flow';
   import type { VmicOpState } from '$lib/wizard/vmicInstall';
   import type { ModelsController } from '$lib/settings/models/controller.svelte';
   import type { ModelsServices } from '$lib/settings/models/services';
@@ -16,9 +15,9 @@
     sysAudioRestart,
     vmicStatus = $bindable(),
     vmicHidden = false,
+    micHidden = false,
     vmicInstallerOpened,
     vmicOp,
-    modelBlockKind,
     modelFailures,
     modelPausedBytes,
     plan,
@@ -46,9 +45,10 @@
     vmicStatus: VmicStatusView | null;
     /** 只听对方时不需要虚拟麦。 */
     vmicHidden?: boolean;
+    /** 只听对方时不需要麦克风权限。 */
+    micHidden?: boolean;
     vmicInstallerOpened: boolean;
     vmicOp: VmicOpState;
-    modelBlockKind: ModelBlockKind;
     modelFailures: { id: string; name: string; reason: string }[];
     modelPausedBytes: number;
     plan: 'recommended' | 'minimal' | 'custom';
@@ -106,10 +106,11 @@
   {perms}
   {permsLoading}
   {sysAudioRestart}
+  {micHidden}
   vmicStatus={vmicHidden ? null : vmicStatus}
   {vmicInstallerOpened}
   {vmicOp}
-  modelBlock={modelBlockKind}
+  modelBlock="hidden"
   {modelFailures}
   {modelPausedBytes}
   modelRequired={mctl.required}

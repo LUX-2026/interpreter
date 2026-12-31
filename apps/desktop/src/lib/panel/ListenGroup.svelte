@@ -9,11 +9,8 @@
   import { IpcError, isNotReady, unwrap } from '$lib/ipc';
   import Switch from '$lib/components/Switch.svelte';
   import Group from '$lib/panel/Group.svelte';
-  import SchemePicker from '$lib/link/SchemePicker.svelte';
   import ListenSource from '$lib/listen/ListenSource.svelte';
   import type { ListenSourceView } from '$lib/listen/source';
-  import type { CloudStatusDto } from '$lib/bindings';
-  import { modeOf, type LinkConfigView, type MethodScheme, type Provider, type Scheme } from '$lib/link/scheme';
 
   let {
     on,
@@ -26,17 +23,6 @@
     minutesOn = false,
     displaySeq = 0,
     unreadDisabledReason = null,
-    link = null,
-    linkConsent = { gemini: false, doubao: false },
-    cloudStatus = null,
-    onRetryCloudStatus = undefined,
-    config = null,
-    onSetLinkScheme,
-    onSetLinkProvider,
-    onSetLinkMode,
-    onConfirmLinkConsent,
-    onConfigureLink,
-    sessionRunning = false,
     listenSource = null,
     inputs = [],
     roomLegFailed = false,
@@ -60,21 +46,6 @@
     displaySeq?: number;
     /** 共享中：未念跳转置灰并就地写原因；null = 可用（总结带打开时照常可用，验收 18a）。 */
     unreadDisabledReason?: 'share' | null;
-    /** 双同传方案（票 05）：null = 不渲染方案控件。 */
-    link?: LinkConfigView | null;
-    linkConsent?: Record<Provider, boolean>;
-    cloudStatus?: CloudStatusDto | null;
-    /** 票 13：`cloud_status` unknown 时就地重试。 */
-    onRetryCloudStatus?: () => void;
-    /** 票 76：只读 `link.cloud.*` 模型名，内联「现在用」。 */
-    config?: Record<string, unknown> | null;
-    onSetLinkScheme?: (next: MethodScheme) => void;
-    onSetLinkProvider?: (next: Provider) => void;
-    onSetLinkMode?: (next: string) => void;
-    onConfirmLinkConsent?: (provider: Provider, scheme: Scheme | null) => void;
-    onConfigureLink?: (method?: MethodScheme) => void;
-    /** 会话进行中（票 10）：方案类控件（`link.*`）照常可切，写「切换在下一句生效」；只有 `perf.*` 仍需重开应用。 */
-    sessionRunning?: boolean;
     /** 听源（ADR-0023 / 票 A4）：与首页同一份 `link.listen.*`；null = 独立测试壳不渲染。 */
     listenSource?: ListenSourceView | null;
     /** 本机输入设备（房间麦按 UID 引用）。 */
@@ -210,28 +181,6 @@
 </script>
 
 <Group id="listen" title={t('panel.listen.title')}>
-  {#if link}
-    <!-- 方案决定后面所有接收行为，放在听组最前；切换后就地说明后果（票 06 / L3）。 -->
-    <SchemePicker
-      direction="listen"
-      scheme={link.listenScheme}
-      provider={link.provider}
-      mode={modeOf(link)}
-      consented={linkConsent}
-      anyCloudActive={link.listenScheme === 'cloud' || link.speakScheme === 'cloud'}
-      status={cloudStatus}
-      {config}
-      onScheme={(next) => onSetLinkScheme?.(next)}
-      onProvider={(next) => onSetLinkProvider?.(next)}
-      onMode={(next) => onSetLinkMode?.(next)}
-      onConfirm={(provider, scheme) => onConfirmLinkConsent?.(provider, scheme)}
-      onConfigure={(method) => onConfigureLink?.(method)}
-      onRetryStatus={onRetryCloudStatus}
-      {sessionRunning}
-      compact
-    />
-  {/if}
-
   {#if listenSource && onSetListenSource && onSetRoomMic}
     <!-- 听源：与首页同一控件、同一份 `link.listen.*`（红线 12）。 -->
     <ListenSource view={listenSource} {inputs} {roomLegFailed} onSetSource={onSetListenSource} onSetRoomMic={onSetRoomMic} />
@@ -249,11 +198,9 @@
   {#if confirmTranslateOff}
     <div class="confirm" data-testid="panel-translate-confirm" role="alertdialog" aria-label={t('overlay.switch.confirm')}>
       <span>
-        {on && minutesOn
-          ? t('overlay.switch.confirm_both')
-          : minutesOn
-            ? t('overlay.switch.confirm_minutes')
-            : t('overlay.switch.confirm')}
+        {minutesOn
+          ? t('panel.translate.pause_with_minutes')
+          : t('overlay.switch.confirm')}
       </span>
       <button type="button" class="link panel-link" data-testid="panel-translate-confirm-all" onclick={turnOffAll}>
         {t('overlay.switch.confirm_all')}

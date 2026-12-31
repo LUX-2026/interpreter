@@ -44,10 +44,14 @@ export type ImportOutcome =
 export interface LangOption {
   code: string;
   name: string;
-  /** spec/languages.json 的 `enabled`；缺省（测试替身）按可用处理。 */
+  /** spec/languages.json `enabled` */
   enabled?: boolean;
-  /** spec/languages.json 的 `verified`；未验证的语言在下拉里禁选并写明原因（N-603）。 */
+  /** spec/languages.json `verified` */
   verified?: boolean;
+  /** Verified for local ASR/TTS */
+  localVerified?: boolean;
+  /** Supported when listen or speak uses a cloud scheme */
+  cloudSupported?: boolean;
 }
 
 /** 旧设置子页 id（14 个）：仍是旧深链 `settings/<子页>` 的解析键，见 lib/quick/navigation.ts 的 legacySubTarget。 */

@@ -105,21 +105,15 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe('首页收敛为纯状态 + 检查 + 诊断', () => {
-  it('不渲染 6 组设置折叠区、VoiceSlots、SchemePicker、HomeTryCard 与 RunOffNotice', async () => {
+describe('首页收敛为纯会议控制 + 就绪待办 + 同网络看字幕', () => {
+  it('不渲染 6 组设置折叠区、VoiceSlots、SchemePicker、HomeTryCard 与开发期诊断明细', async () => {
     const s = await setup({
       selfTestItems: [checkItem('auth.microphone', { state: 'pass' }), checkItem('audio.vmic', { state: 'pass' })],
     });
     expect(screen.getByTestId('device-checks')).toBeInTheDocument();
-    // 遥测明细与 6 项基线明细默认收进折叠详情，首屏聚焦就绪结论/待办。
-    expect(screen.getByTestId('home-diagnostics')).not.toBeVisible();
-    expect(screen.getByTestId('mic-routes')).toBeInTheDocument();
-    expect(screen.getByTestId('latency-card')).toBeInTheDocument();
-    expect(screen.getByTestId('checks-detail')).not.toBeVisible();
-    await fireEvent.click(screen.getByTestId('checks-detail-trigger'));
-    await tick();
-    expect(screen.getByTestId('checks-detail')).toBeVisible();
-    expect(screen.getByTestId('home-diagnostics')).toBeVisible();
+    expect(screen.getByTestId('home-lan-captions')).toBeInTheDocument();
+    expect(screen.queryByTestId('home-diagnostics')).toBeNull();
+    expect(screen.queryByTestId('checks-detail')).toBeNull();
 
     expect(screen.queryByTestId('home-groups-details')).toBeNull();
     expect(screen.queryByTestId('group-run')).toBeNull();
@@ -188,53 +182,7 @@ describe('通知真的被拒过：页顶给一次出路并在切回窗口时重�
   });
 });
 
-describe('MicRoutingFacts 错误与重试', () => {
-  it('首读失败显示错误提示与重试按钮；重试成功后展示路由行', async () => {
-    let attempt = 0;
-    const micRoutingFacts = vi.fn(async (): Promise<MicRoutingFactsDto | null> => {
-      attempt += 1;
-      if (attempt === 1) throw new Error('ipc failed');
-      return { readable: true, apps: [{ name: 'Zoom', state: 'virtual', device: null }] };
-    });
-
-    const s = await setup({
-      selfTestItems: [checkItem('auth.microphone', { state: 'pass' })],
-      micRoutingFacts,
-    });
-    await fireEvent.click(screen.getByTestId('checks-detail-trigger'));
-    await tick();
-    const retry = await screen.findByTestId('mic-routes-retry');
-    expect(screen.getByTestId('mic-routes-note')).toHaveAttribute('data-kind', 'failed');
-
-    await fireEvent.click(retry);
-    await waitFor(() => expect(screen.getByTestId('mic-route')).toHaveTextContent('Zoom'));
-    expect(screen.queryByTestId('mic-routes-retry')).toBeNull();
-    s.detach();
-  });
-
-  it('已有旧数据时刷新失败仍显示错误与重试按钮', async () => {
-    let attempt = 0;
-    const micRoutingFacts = vi.fn(async (): Promise<MicRoutingFactsDto | null> => {
-      attempt += 1;
-      if (attempt === 1) return { readable: true, apps: [{ name: 'Zoom', state: 'virtual', device: null }] };
-      throw new Error('refresh failed');
-    });
-
-    const s = await setup({
-      selfTestItems: [checkItem('auth.microphone', { state: 'pass' })],
-      micRoutingFacts,
-    });
-    await fireEvent.click(screen.getByTestId('checks-detail-trigger'));
-    await tick();
-    await waitFor(() => expect(screen.getByTestId('mic-route')).toHaveTextContent('Zoom'));
-
-    await s.home.refreshMicRoutes();
-    await tick();
-    expect(screen.getByTestId('mic-routes-note')).toHaveAttribute('data-kind', 'failed');
-    expect(screen.getByTestId('mic-routes-retry')).toBeInTheDocument();
-    s.detach();
-  });
-});
+// MicRoutingFacts moved to Settings -> 通用与数据 -> 诊断 Modal (DiagnosticsPanel.svelte).
 
 describe('崩溃恢复行：session_id 为 null 时支持收起', () => {
   it('recovery-fact 提供收起按钮并调用 dismissRecovery', async () => {
@@ -297,11 +245,11 @@ describe('首页运行条：如实说在做什么，可直接开始听译与总�
 });
 
 describe('只发言的会议也能结束', () => {
-  it('发言开着、没在听也没记录时给「结束本场」', async () => {
+  it('发言开着、没在听也没记录时给「结束本场」且不同时渲染 NextMeeting', async () => {
     const config = { ...structuredClone(BASE_CONFIG), speak: { mode: 'hold' } };
     const s = await setup({ tray: tray({ speak_mode: 'hold' }), config });
     expect(screen.getByTestId('meeting-end')).toBeInTheDocument();
-    expect(screen.getByTestId('home-run-stop')).toHaveTextContent('停止翻译对方和发言');
+    expect(screen.queryByTestId('home-next')).toBeNull();
     s.detach();
   });
 

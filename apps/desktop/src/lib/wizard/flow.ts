@@ -1,4 +1,4 @@
-// 首次引导的纯逻辑：4 步（1 欢迎 / 2 权限 / 3 翻译服务 / 4 语言对；完成页不占步骤编号，票 35）、
+// 首次引导的纯逻辑：3 步（1 用途与语言对 / 2 权限 / 3 翻译方式；完成页不占步骤编号）、
 // 旧步骤号兜底、四项地基与 `onboarding.done` 判定、权限/BlackHole/Key 的判定。
 // `done` 只看四项地基（系统声音、麦克风、翻译服务、随包组件），虚拟麦不参与（WA-1 / WA-3）。
 // 不含 IO、不含 Svelte：组件只做渲染与调用 `WizardServices`。
@@ -24,18 +24,18 @@ import type {
   WizardServices,
 } from './types';
 
-export const WIZARD_TOTAL_STEPS = 4 as const;
-export type WizardStepNo = 1 | 2 | 3 | 4;
+export const WIZARD_TOTAL_STEPS = 3 as const;
+export type WizardStepNo = 1 | 2 | 3;
 
-/** 四个步骤的稳定标识（与 Rust `OnboardingStep::as_str` 一致）。 */
-export const WIZARD_STEP_IDS = ['welcome', 'permissions', 'language_pair', 'translate'] as const;
+/** 三个步骤的稳定标识。 */
+export const WIZARD_STEP_IDS = ['welcome', 'permissions', 'translate'] as const;
 export type WizardStepId = (typeof WIZARD_STEP_IDS)[number];
 
-/** 旧 V1 步骤号 → 四步号（02 §5.3；`onboarding.step` 迁移，v3→v4 在 Rust 侧做一次，这里只用于兜底与测试对照）。 */
-export function mapLegacyOnboardingStep(old: number): 1 | 2 | 3 | 4 | null {
+/** 旧 V1 步骤号 → 三步号。 */
+export function mapLegacyOnboardingStep(old: number): 1 | 2 | 3 | null {
   switch (old) {
     case 1:
-      return 4;
+      return 3;
     case 2:
       return 1;
     case 3:
@@ -47,10 +47,9 @@ export function mapLegacyOnboardingStep(old: number): 1 | 2 | 3 | 4 | null {
   }
 }
 
-/** 落盘的 `onboarding.step` → 界面步骤；缺省/非法 = 第 1 步（不凭空跳步）。
- *  合法取值 1..4；更大/更小的旧值一律回到欢迎页。 */
+/** 落盘的 `onboarding.step` → 界面步骤；缺省/非法 = 第 1 步。 */
 export function clampStepNo(n: unknown): WizardStepNo {
-  return n === 2 ? 2 : n === 3 ? 3 : n === 4 ? 4 : 1;
+  return n === 2 ? 2 : n === 3 || n === 4 ? 3 : 1;
 }
 
 /** 进度「第 N 步，共 4 步」的 N：按实际到达步数，跳过或未走的不计入；越界收敛到 1。 */
@@ -101,7 +100,7 @@ export function foundationCompletion(f: Foundations, _virtualMicInstalled = fals
   ];
   const missing = pairs.filter(([, ok]) => !ok).map(([k]) => k);
   const first = missing[0];
-  const resume: WizardStepNo = first === 'translate' || !first ? 4 : 2;
+  const resume: WizardStepNo = first === 'translate' || !first ? 3 : 2;
   return { done: missing.length === 0, missing, resume };
 }
 
@@ -759,7 +758,7 @@ export function initialWizardSlices() {
   const dc = defaultCloudDefaults();
   return {
     tr: {
-      choice: null as AiChoice | 'realtime' | null,
+      choice: 'system_mt' as AiChoice | 'realtime' | null,
       provider: dc.id,
       baseUrl: dc.baseUrl,
       model: dc.model,
@@ -887,15 +886,13 @@ export async function fetchRealtimeView(services: Pick<WizardServices, 'realtime
 export const WIZARD_TITLES = {
   1: 'wizard.welcome.title',
   2: 'wizard.perm.heading',
-  3: 'wizard.lang.heading',
-  4: 'wizard.tr.heading',
+  3: 'wizard.tr.heading',
 } as const;
 
 export const WIZARD_DESCS = {
   1: 'wizard.welcome.tip',
   2: 'wizard.perm.desc',
-  3: 'wizard.lang.desc',
-  4: 'wizard.tr.desc',
+  3: 'wizard.tr.desc',
 } as const;
 
 export async function attachWindowCloseGuard(
@@ -922,11 +919,14 @@ export function devWizardOverrides(search: string) {
   const local = wl ? providerById(wl) : undefined;
   const wc = params.get('wizchoice');
   const choice = wc === 'cloud' || wc === 'local' || wc === 'system_mt' || wc === 'realtime' || wc === 'later' ? wc : null;
+  const wt = params.get('wiztask');
+  const task = wt === 'listen' || wt === 'speak' || wt === 'both' ? wt : null;
   return {
     wizdone: params.get('wizdone') === '1',
     provider: prov ? { id: prov.id, baseUrl: prov.baseUrl, model: prov.model } : null,
     localProviderId: local?.local ? local.id : null,
     choice,
+    task,
   };
 }
 

@@ -80,11 +80,11 @@ fn tray_state_default_matches_fixture_shape_and_has_no_text_or_secrets() {
     assert_eq!(st.scenes.iter().filter(|s| s.builtin).count(), 4);
     assert_eq!(st.scene.current_id, None);
     assert_eq!(
-        st.hotkeys.get("scene_next").map(String::as_str),
-        Some("⌃⌥G")
+        st.hotkeys.get("toggle_overlay").map(String::as_str),
+        Some("⌃⌥S")
     );
     assert_eq!(st.hotkeys.get("hold").map(String::as_str), Some("⌃⌥Return"));
-    assert_eq!(st.hotkeys.get("cancel").map(String::as_str), Some("⌃⌥C"));
+    assert_eq!(st.hotkeys.get("panic").map(String::as_str), Some("⌃⌥X"));
     // 票 01：字幕窗待确认按钮显示真实键位，必须出现在 tray_state.hotkeys。
     assert_eq!(
         st.hotkeys.get("confirm_send").map(String::as_str),
@@ -93,10 +93,6 @@ fn tray_state_default_matches_fixture_shape_and_has_no_text_or_secrets() {
     assert_eq!(
         st.hotkeys.get("confirm_discard").map(String::as_str),
         Some("⌃⌥N")
-    );
-    assert_eq!(
-        st.hotkeys.get("confirm_retranslate").map(String::as_str),
-        Some("⌃⌥R")
     );
     assert!(!st.meeting_active && st.elapsed_s.is_none() && st.undo.is_none());
     assert_eq!(st.preset.id, "careful");
@@ -320,7 +316,7 @@ fn hotkey_display_goes_through_platform_abstraction() {
     let (p, _h) = ptt_platform::mock::build();
     let mac = hotkey_display(&cfg, Some(p.hotkey.as_ref()));
     assert_eq!(mac.get("hold").map(String::as_str), Some("⌃⌥Return"));
-    assert_eq!(mac.get("cancel").map(String::as_str), Some("⌃⌥C"));
+    assert_eq!(mac.get("toggle_overlay").map(String::as_str), Some("⌃⌥S"));
     // 非法键位原样回退
     let bad =
         Config::from_value(json!({"schema_version": ptt_core::config::SCHEMA_VERSION, "hotkeys": {"hold": "Ctrl+Alt+"}})).unwrap();

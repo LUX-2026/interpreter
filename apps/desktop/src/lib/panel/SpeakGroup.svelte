@@ -3,13 +3,9 @@
   // 发言方式是互斥三态分段控件，唯一真值是 `speak.mode`（off / hold / auto），与字幕窗底栏、设置页同一份值；
   // 不再用「一直说」布尔掩盖 hold，也不允许两态同时成立。
   import '../../styles/panel.css';
-  import { t, tf } from '$lib/i18n';
+  import { t } from '$lib/i18n';
   import Segmented from '$lib/components/Segmented.svelte';
   import Group from '$lib/panel/Group.svelte';
-  import { panelPhrases, phraseCount } from '$lib/panel/panel-model';
-  import SchemePicker from '$lib/link/SchemePicker.svelte';
-  import type { CloudStatusDto } from '$lib/bindings';
-  import { modeOf, type LinkConfigView, type MethodScheme, type Provider, type Scheme } from '$lib/link/scheme';
   import VmicConfirmCard from '$lib/vmic/VmicConfirmCard.svelte';
   import { showConfirmCard, type VmicStatus } from '$lib/vmic/logic';
   import { speakModeBlockedByVmic } from '$lib/speak/vmic';
@@ -29,19 +25,6 @@
     onSetMode,
     onInstall,
     onVmicAcknowledge,
-    link = null,
-    linkConsent = { gemini: false, doubao: false },
-    cloudStatus = null,
-    onRetryCloudStatus = undefined,
-    config = null,
-    onSetLinkScheme,
-    onSetLinkProvider,
-    onSetLinkMode,
-    onConfirmLinkConsent,
-    onConfigureLink,
-    sessionRunning = false,
-    onOpenPhrases,
-    onSpeakPhrase = undefined,
     roomBlocked = false,
     micDenied = false,
     onGrantMic = undefined,
@@ -66,25 +49,6 @@
     onInstall: () => void;
     /** 确认卡「知道了」：写 `devices.virtual_mic_ack`。 */
     onVmicAcknowledge?: () => void;
-    /** 双同传方案（票 05）：null = 不渲染方案控件。 */
-    link?: LinkConfigView | null;
-    linkConsent?: Record<Provider, boolean>;
-    cloudStatus?: CloudStatusDto | null;
-    /** 票 13：`cloud_status` unknown 时就地重试。 */
-    onRetryCloudStatus?: () => void;
-    /** 票 76：只读 `link.cloud.*` 模型名，内联「现在用」。 */
-    config?: Record<string, unknown> | null;
-    onSetLinkScheme?: (next: MethodScheme) => void;
-    onSetLinkProvider?: (next: Provider) => void;
-    onSetLinkMode?: (next: string) => void;
-    onConfirmLinkConsent?: (provider: Provider, scheme: Scheme | null) => void;
-    onConfigureLink?: (method?: MethodScheme) => void;
-    /** 会话进行中（票 10）：方案类控件（`link.*`）照常可切，写「切换在下一句生效」；只有 `perf.*` 仍需重开应用。 */
-    sessionRunning?: boolean;
-    /** 票 76：打开常用语列表（⌃⌥1–6 与托盘子菜单不变）。 */
-    onOpenPhrases?: () => void;
-    /** 点一条常用语直接发言（仍过发送前确认）。 */
-    onSpeakPhrase?: (id: string) => void;
     /** 同室收音（ADR-0023 / 票 A4）：听源 room/both 时三态整组不可用，只留只读事实与出路。 */
     roomBlocked?: boolean;
     /** 麦克风权限被拒（票 132 PERM-3）：发言整组不可用并写明原因；旁听侧照常。 */
@@ -119,9 +83,6 @@
 
   /** 发言整组不可用：同室收音占用麦克风，或麦克风权限被拒（票 132 PERM-3）。 */
   const blocked = $derived(roomBlocked || micDenied);
-  /** 常用语条数：面板只决定入口形态（空态一行 vs 入口链接），编辑留在设置。 */
-  const phrases = $derived(phraseCount(config));
-  const quickPhrases = $derived(panelPhrases(config));
 
   function requestMode(next: SpeakMode): void {
     // 置灰时不吃点击：同室收音 / 麦克风被拒都不该从这里改发言方式。
@@ -139,26 +100,6 @@
 
 <Group id="speak" title={t('panel.speak.card_title')}>
   <div class="controls" inert={blocked}>
-    {#if link}
-      <SchemePicker
-        direction="speak"
-        scheme={link.speakScheme}
-        provider={link.provider}
-        mode={modeOf(link)}
-        consented={linkConsent}
-        anyCloudActive={link.listenScheme === 'cloud' || link.speakScheme === 'cloud'}
-        status={cloudStatus}
-        {config}
-        onScheme={(next) => onSetLinkScheme?.(next)}
-        onProvider={(next) => onSetLinkProvider?.(next)}
-        onMode={(next) => onSetLinkMode?.(next)}
-        onConfirm={(provider, scheme) => onConfirmLinkConsent?.(provider, scheme)}
-        onConfigure={(method) => onConfigureLink?.(method)}
-        onRetryStatus={onRetryCloudStatus}
-        {sessionRunning}
-        compact
-      />
-    {/if}
     <div class="mode-row" data-testid="panel-speak-mode">
       <span class="label">{t('panel.speak.title')}</span>
       <Segmented
@@ -224,63 +165,9 @@
       {/if}
     </p>
   {/if}
-
-  {#if onOpenPhrases}
-    {#if phrases > 0}
-      {#if onSpeakPhrase}
-        <div class="phrase-chips">
-          {#each quickPhrases as phrase (phrase.id)}
-            <button
-              type="button"
-              class="phrase-chip"
-              data-testid="panel-phrase"
-              aria-label={tf('panel.phrase.speak', { name: phrase.label })}
-              disabled={blocked}
-              onclick={() => onSpeakPhrase(phrase.id)}>{phrase.label}</button
-            >
-          {/each}
-        </div>
-      {/if}
-      <button type="button" class="link phrases panel-link" data-testid="panel-speak-phrases" onclick={onOpenPhrases}>
-        {t('panel.phrases')}
-      </button>
-    {:else}
-      <!-- 还没有常用语：一行 28px 说明 + 文字链，不铺卡片、不画插画。 -->
-      <p class="phrases-empty" data-testid="panel-speak-phrases-empty">
-        <span>{t('quick.speak.phrases_empty')}</span>
-        <button type="button" class="link panel-link" data-testid="panel-speak-phrases-add" onclick={onOpenPhrases}>
-          {t('quick.speak.phrases_add')}
-        </button>
-      </p>
-    {/if}
-  {/if}
 </Group>
 
 <style>
-  .phrase-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .phrase-chip {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    background: var(--surface);
-    padding: 4px 10px;
-    color: var(--ink);
-    font-size: var(--fs-small);
-  }
-  .phrase-chip:disabled {
-    opacity: 0.5;
-  }
-  .phrase-chip:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 1px;
-  }
   .room-note {
     margin: 0;
     color: var(--ink-2);
@@ -343,18 +230,6 @@
     color: var(--ink-2);
     font-size: var(--fs-small);
   }
-  /* 常用语空态：一行 28px，说明用 ink-2，动作用 accent 文字链；不做卡片。 */
-  .phrases-empty {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 8px;
-    min-height: 28px;
-    margin: 0;
-    color: var(--ink-2);
-    font-size: var(--fs-small);
-  }
-  /* 命中区与皮肤在 styles/panel.css 的 .panel-link（票 18）；这里只留本组布局差异。 */
   .link {
     align-self: flex-start;
   }

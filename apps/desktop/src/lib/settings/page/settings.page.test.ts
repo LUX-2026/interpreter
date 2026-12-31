@@ -41,21 +41,18 @@ const langs = [
 const groups = (root: HTMLElement) => Array.from(root.querySelectorAll<HTMLElement>('[data-setting-group]'));
 
 describe('设置单页分组', () => {
-  it('九个任务组顺序固定：音频与设备 → 翻译 → 字幕与朗读 → 发言与快捷键 → 纪要与记录 → 常用内容 → 本机模型与性能 → 数据与备份 → 帮助与恢复；云端技术项不在默认页', () => {
+  it('六个任务组顺序固定：音频与设备 → 语言与翻译 → 声音与朗读 → 字幕与发言 → 词库与纪要 → 通用与数据；云端技术项不在默认页', () => {
     const onPatch = vi.fn(async () => undefined);
     const { container } = render(SettingsShell, { props: { config: cfg(), languages: langs, onPatch } });
     const page = screen.getByTestId('settings-page');
-    expect(page).toHaveAttribute('data-group-count', '9');
+    expect(page).toHaveAttribute('data-group-count', '6');
     expect(groups(container).map((g) => g.dataset.testid)).toEqual([
       'settings-group-devices',
       'settings-group-language',
+      'settings-group-voice',
       'settings-group-subtitle',
-      'settings-group-speak',
-      'settings-group-minutes',
       'settings-group-content',
-      'settings-group-models',
-      'settings-group-data',
-      'settings-group-help',
+      'settings-group-general',
     ]);
     expect(screen.queryByTestId('settings-group-cloud')).toBeNull();
     expect(screen.queryByRole('tablist')).toBeNull();
@@ -63,15 +60,12 @@ describe('设置单页分组', () => {
     expect(screen.queryByText('保存设置')).toBeNull();
   });
 
-  it('会议背景与翻译上下文归「翻译」组，「纪要与记录」组只留纪要', () => {
+  it('会议背景与纪要归「词库与纪要」组', () => {
     render(SettingsShell, { props: { config: cfg(), languages: langs, onPatch: vi.fn(async () => undefined) } });
-    const translate = screen.getByTestId('settings-group-language');
-    const minutes = screen.getByTestId('settings-group-minutes');
-    for (const id of ['set-adv-memory-bg-use', 'set-adv-memory-bg-fixed', 'set-adv-memory-ctx']) {
-      expect(translate, id).toContainElement(screen.getByTestId(id));
-      expect(minutes, id).not.toContainElement(screen.getByTestId(id));
+    const content = screen.getByTestId('settings-group-content');
+    for (const id of ['set-adv-memory-bg-use', 'set-adv-memory-bg-fixed', 'set-adv-memory-minutes-interval']) {
+      expect(content, id).toContainElement(screen.getByTestId(id));
     }
-    expect(minutes).toContainElement(screen.getByTestId('set-adv-memory-minutes-interval'));
     expect(screen.getByTestId('set-adv-memory-bg-fixed')).toHaveTextContent('会议背景');
   });
 
@@ -124,27 +118,21 @@ describe('设置单页分组', () => {
     expect(within(g).queryByText('测试并保存')).toBeNull();
   });
 
-  it('组二：默认直通说明 / 原声送出 / 发言方式三态 / 发送前确认 / 这几种先问我 / 自我监听（off 时隐藏降噪与高级采集）', () => {
+  it('组四发言部分：原声送出 / 发言方式三态 / 发送前确认 / 异常时强制确认 / 自我监听', () => {
     render(SettingsShell, { props: { config: cfg(), languages: langs, onPatch: vi.fn(async () => undefined) } });
     const g = screen.getByTestId('settings-group-speak');
     const rows = Array.from(g.querySelectorAll<HTMLElement>('[data-setting-row]'));
-    // 发言五行 + 快捷键入口。
     expect(rows).toHaveLength(6);
-    // 票 23：原声直通（speak.passthrough）进「说话方式」，三态下拉。
     expect(within(g).getByTestId('set-speak-passthrough')).toHaveTextContent('原声送出');
     expect(within(g).getByTestId('set-speak-passthrough-select')).toBeInTheDocument();
     expect(within(g).getByTestId('set-speak-mode')).toHaveTextContent('发言方式');
-    // N-1164 / D4：不翻译 / 按住说话 / 一直说三态是唯一入口。
     for (const m of ['off', 'hold', 'auto']) expect(within(g).getByTestId(`segmented-${m}`)).toBeInTheDocument();
     expect(within(g).getByTestId('segmented-off')).toHaveTextContent('不翻译');
     expect(within(g).getByTestId('segmented-hold')).toHaveTextContent('按住说话');
     expect(within(g).getByTestId('segmented-auto')).toHaveTextContent('一直说');
     expect(within(g).getByTestId('set-speak-confirm')).toHaveTextContent('发送前确认');
-    expect(within(g).getByTestId('set-speak-guard')).toHaveTextContent('这几种先问我');
-    // 票 23：自我监听（speak.self_monitor）进「说话方式」。
+    expect(within(g).getByTestId('set-speak-guard')).toHaveTextContent('异常时强制确认');
     expect(within(g).getByTestId('set-speak-self-monitor')).toHaveTextContent('听到自己的译音');
-    // 五条规则名都在组内；总开关关则五条全关（同一事实）
-    for (const name of ['数字', '超长', '低置信', '串音', '语种不符']) expect(within(g).getByText(name)).toBeInTheDocument();
   });
 
   it('发言方式选「按住说话」写 speak.mode（未接三态命令时回落到 set_config）', async () => {
@@ -173,28 +161,24 @@ describe('设置单页分组', () => {
     expect(onSpeakMode).toHaveBeenCalledWith('auto');
   });
 
-  it('各任务组装着自己的行：设备、朗读与看字幕、快捷键、常用内容、模型与性能、数据、帮助', () => {
+  it('各任务组装着自己的行：设备、声音与朗读、字幕与发言、词库与纪要、通用与数据', () => {
     render(SettingsShell, { props: { config: cfg(), languages: langs, onPatch: vi.fn(async () => undefined) } });
     const group = (id: string) => screen.getByTestId(`settings-group-${id}`);
     const has = (g: string, ids: string[]) => {
       for (const id of ids) expect(within(group(g)).getByTestId(id), `${g}/${id}`).toBeInTheDocument();
     };
     has('devices', ['set-device-mic', 'set-device-auto-default-input', 'set-device-tts-out', 'set-more-mic']);
-    has('subtitle', ['set-more-readaloud', 'set-more-lan', 'set-more-lan-switch']);
-    has('speak', ['set-more-entry-shortcuts']);
-    has('content', ['set-more-entry-scenes', 'set-more-entry-terms', 'set-more-entry-phrases']);
-    has('models', ['set-more-entry-models', 'set-more-recognition', 'set-more-entry-advanced']);
-    has('data', ['set-retention', 'set-history-size', 'set-more-entry-privacy', 'set-data-backup']);
-    has('help', ['set-adv-general-onboard', 'set-more-entry-about']);
+    has('voice', ['set-more-readaloud']);
+    has('subtitle', ['set-more-entry-shortcuts']);
+    has('content', ['set-more-entry-terms', 'set-more-entry-phrases', 'set-more-recognition']);
+    has('general', ['set-general-autostart', 'set-adv-general-sleep', 'set-more-entry-models', 'set-retention', 'set-history-size', 'set-more-entry-privacy', 'set-data-backup', 'set-adv-general-onboard', 'set-more-entry-diagnostics', 'set-more-entry-about']);
+    expect(screen.queryByTestId('set-more-lan')).toBeNull();
     expect(screen.queryByTestId('set-more-entry-mic-guide')).toBeNull();
-    expect(screen.queryByTestId('set-more-perf')).toBeNull();
-    // 票 23：朗读小节收拢语速 / 追赶倍率 / 跳过旧句。
-    const readaloud = within(group('subtitle')).getByTestId('set-more-readaloud');
+    const readaloud = within(group('voice')).getByTestId('set-more-readaloud');
     expect(readaloud).toHaveTextContent('朗读');
     for (const id of ['set-voice-volume', 'set-voice-catchup-rate', 'set-more-skip-old', 'set-voice-zh', 'set-voice-speed']) {
       expect(within(readaloud).getByTestId(id)).toBeInTheDocument();
     }
-    // 票 04：有界面没消费者的控件必须移除，不许留半截。
     expect(screen.queryByTestId('set-more-speed')).toBeNull();
     expect(screen.queryByTestId('set-more-perf-accuracy')).toBeNull();
   });
@@ -209,26 +193,25 @@ describe('设置单页分组', () => {
 
   it('目录按钮跳到对应分组并展开', async () => {
     render(SettingsShell, { props: { config: cfg(), languages: langs, onPatch: vi.fn(async () => undefined) } });
-    const models = screen.getByTestId('settings-group-models') as HTMLDetailsElement;
-    expect(models.open).toBe(false);
-    await fireEvent.click(screen.getByTestId('settings-nav-models'));
-    expect(models.open).toBe(true);
-    expect(document.activeElement).toBe(models.querySelector('summary'));
+    const trigger = screen.getByTestId('settings-group-general-summary');
+    await fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await fireEvent.click(screen.getByTestId('settings-nav-general'));
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('搜索设置：列出命中行与所属分组，回车跳到首个并展开折叠组', async () => {
+  it('搜索设置：列出命中行与所属分组，回车跳到首个', async () => {
     render(SettingsShell, { props: { config: cfg(), languages: langs, onPatch: vi.fn(async () => undefined) } });
     const box = screen.getByTestId('settings-search');
     await fireEvent.input(box, { target: { value: '说话人区分' } });
     const hits = screen.getAllByTestId('settings-search-hit');
-    expect(hits[0]).toHaveTextContent('本机模型与性能');
+    expect(hits[0]).toHaveTextContent('词库与纪要');
     await fireEvent.keyDown(box, { key: 'Enter' });
-    expect((screen.getByTestId('settings-group-models') as HTMLDetailsElement).open).toBe(true);
     expect(screen.queryByTestId('settings-search-results')).toBeNull();
     await fireEvent.input(box, { target: { value: '没有这个设置xyz' } });
     expect(screen.getByTestId('settings-search-empty')).toHaveTextContent('没有找到相关设置');
     await fireEvent.keyDown(box, { key: 'Escape' });
-    expect(screen.getByTestId('settings-nav-help')).toBeInTheDocument();
+    expect(screen.getByTestId('settings-nav-general')).toBeInTheDocument();
   });
 
   it('版本号只在「关于」出现：设置首屏不含版本号', () => {
@@ -241,12 +224,10 @@ describe('设置单页分组', () => {
     render(SettingsShell, { props: { config: cfg(), languages: langs, onPatch: vi.fn(async () => undefined), onNavigate } });
     await fireEvent.click(screen.getByTestId('set-more-entry-shortcuts-go'));
     expect(onNavigate).toHaveBeenCalledWith('settings?modal=keys');
-    await fireEvent.click(screen.getByTestId('set-more-entry-advanced-go'));
-    expect(onNavigate).toHaveBeenCalledWith('settings?modal=adv');
+    await fireEvent.click(screen.getByTestId('set-more-entry-diagnostics-go'));
+    expect(onNavigate).toHaveBeenCalledWith('settings?modal=diagnostics');
     await fireEvent.click(screen.getByTestId('set-more-entry-terms-go'));
     expect(onNavigate).toHaveBeenCalledWith('settings?modal=terms');
-    await fireEvent.click(screen.getByTestId('set-more-entry-scenes-go'));
-    expect(onNavigate).toHaveBeenCalledWith('settings?modal=scenes');
   });
 });
 
@@ -272,33 +253,21 @@ describe('改即存与保存反馈', () => {
     expect(screen.getByTestId('save-state-set-speak-confirm')).toHaveTextContent('已保存 ✓');
   });
 
-  it('五条守卫规则与总开关都合并成一次补丁、一次等待', async () => {
+  it('异常时强制确认总开关：一次补丁写入 auto_send_guard', async () => {
     const config = cfg({
       speak: {
         mode: 'off',
         confirm: true,
         auto_send_guard: true,
-        guard: {
-          number: true,
-          length_ratio: true,
-          low_confidence: true,
-          cross_talk: true,
-          lang_mismatch: true,
-        },
       },
     });
     const onPatch = vi.fn(async () => undefined);
     render(SettingsShell, { props: { config, languages: langs, onPatch } });
-    // 单条规则关：一次写入本规则（此处「超长」），不并发补其它键。
-    await fireEvent.click(screen.getByTestId('set-speak-guard-rule-1'));
-    expect(onPatch).toHaveBeenCalledTimes(1);
-    expect(onPatch).toHaveBeenCalledWith('speak', { guard: { length_ratio: false } }, 'set-speak-guard');
-    // 总开关关：一次写入 auto_send_guard。
+    expect(screen.queryByTestId('set-speak-guard-rule-1')).toBeNull();
     await fireEvent.click(screen.getByTestId('set-speak-guard-switch'));
-    expect(onPatch).toHaveBeenCalledTimes(2);
+    expect(onPatch).toHaveBeenCalledTimes(1);
     expect(onPatch).toHaveBeenLastCalledWith('speak', { auto_send_guard: false }, 'set-speak-guard');
 
-    // 总开关开（全关状态起步）：总开关 + 五条规则同一笔补丁。
     cleanup();
     const off = vi.fn(async () => undefined);
     render(SettingsShell, {

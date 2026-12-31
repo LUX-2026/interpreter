@@ -25,7 +25,7 @@
     backup = realSettingsServices,
   }: {
     /** 分组设置页按任务拆开渲染：保持唤醒 / 首次引导 / 备份与恢复。 */
-    part?: 'all' | 'sleep' | 'onboard' | 'backup';
+    part?: 'all' | 'sleep' | 'onboard' | 'backup' | 'general';
     view?: ConfigView | null;
     ready?: boolean;
     patch: PatchFn;
@@ -106,6 +106,22 @@
   }
 </script>
 
+{#snippet autostartRow()}
+  <SettingRow
+    title={t('settings.v3.general.autostart')}
+    testid="set-general-autostart"
+    path="general.autostart"
+  >
+    <Switch
+      label={t('settings.v3.general.autostart')}
+      checked={getPath(view, 'general.autostart') === true}
+      controlled
+      disabled={disabled}
+      data-testid="set-general-autostart-switch"
+      onchange={(v) => void patch('general.autostart', v, 'set-general-autostart')}
+    />
+  </SettingRow>
+{/snippet}
 {#snippet sleepRow()}
   <SettingRow
     title={t('settings.adv.sleep.row')}
@@ -176,6 +192,9 @@
   {@render onboardRow()}
 {:else if part === 'backup'}
   <div class="py-3" data-testid="set-data-backup">{@render backupPanel()}</div>
+{:else if part === 'general'}
+  {@render autostartRow()}
+  {@render sleepRow()}
 {:else}
   <div class="flex flex-col gap-6" data-testid="general-section">
     <SettingGroup>

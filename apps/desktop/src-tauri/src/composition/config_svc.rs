@@ -876,7 +876,7 @@ mod tests {
     fn import_runs_the_hotkey_preflight_and_rejects_without_saving() {
         let (_d, s) = svc();
         let mut v = s.get().as_value().clone();
-        v["hotkeys"]["hold"] = json!("Ctrl+Alt+T"); // 与 toggle 默认键重复
+        v["hotkeys"]["hold"] = json!("Ctrl+Alt+X"); // 与 panic 默认键重复
         let text = serde_json::to_string(&v).unwrap();
         let before = s.get();
         let err = s

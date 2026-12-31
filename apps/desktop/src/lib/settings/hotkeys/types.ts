@@ -83,20 +83,19 @@ export const CORE_HOTKEYS: readonly HotkeyName[] = ['hold', 'panic', 'toggle_ove
 /** 默认键位（spec/config.schema.json `hotkeys.*.default`）。 */
 export const HOTKEY_DEFAULTS: Record<HotkeyName, string> = {
   hold: 'Ctrl+Alt+Return',
-  toggle: 'Ctrl+Alt+T',
+  toggle: '',
   toggle_overlay: 'Ctrl+Alt+S',
-  pause_listen: 'Ctrl+Alt+P',
+  pause_listen: '',
   confirm_send: 'Ctrl+Alt+Y',
   confirm_discard: 'Ctrl+Alt+N',
-  confirm_retranslate: 'Ctrl+Alt+R',
-  replay: 'Ctrl+Alt+Z',
+  confirm_retranslate: '',
+  replay: '',
   panic: 'Ctrl+Alt+X',
-  read_latest: 'Ctrl+Alt+V',
-  scene_next: 'Ctrl+Alt+G',
-  cancel: 'Ctrl+Alt+C',
-  speak_mode: 'Ctrl+Alt+M',
-  focus_overlay: 'Ctrl+Alt+F',
-  /** 默认空串=未设置（唯一允许空串的热键；⌃⌥M 已是 speak_mode）。 */
+  read_latest: '',
+  scene_next: '',
+  cancel: '',
+  speak_mode: '',
+  focus_overlay: '',
   mute: '',
 };
 

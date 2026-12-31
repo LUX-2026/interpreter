@@ -3,6 +3,7 @@
   import { t, tf, tOr, type MessageKey } from '$lib/i18n';
   import { Input } from '$lib/components/ui/input';
   import Button from '$lib/components/Button.svelte';
+  import CollapsibleSection from '$lib/components/CollapsibleSection.svelte';
   import SelectField from '$lib/components/SelectField.svelte';
   import Switch from '$lib/components/Switch.svelte';
   import Segmented from '$lib/components/Segmented.svelte';
@@ -686,8 +687,13 @@
     </div>
   {/if}
 
-  <details class="rounded-md border border-[var(--line)] px-3 py-1.5" bind:open={advOpen} data-testid="set-lang-text-advanced">
-    <summary class="min-h-6 cursor-pointer select-none text-small leading-6" style="color: var(--ink-2)">{t('settings.v3.text.advanced_section')}</summary>
+  <div class="rounded-md border border-[var(--line)] px-3 py-1.5" data-testid="set-lang-text-advanced">
+    <CollapsibleSection
+      bind:open={advOpen}
+      title={t('settings.v3.text.advanced_section')}
+      triggerTestId="set-lang-text-advanced-summary"
+      contentTestId="set-lang-text-advanced-body"
+    >
     <SettingRow title={t('settings.v3.row.api_kind')} testid="set-lang-provider" path="llm.tasks.translate.primary">
       <SelectField
         id="set-lang-provider-select"
@@ -755,5 +761,6 @@
       </SettingRow>
       {/if}
     {/if}
-  </details>
+    </CollapsibleSection>
+  </div>
 </ConfigDialog>

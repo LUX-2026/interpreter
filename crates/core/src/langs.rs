@@ -22,6 +22,8 @@ pub enum LangError {
     Unknown(String),
     #[error("语言未启用：{0}")]
     Disabled(String),
+    #[error("该语言仅支持云端翻译，请先切换为云端方案：{0}")]
+    CloudOnly(String),
 }
 
 /// 映射到统一错误（spec/errors.md 注“语言注册表错误”，B163）：
@@ -33,6 +35,7 @@ impl From<LangError> for crate::AppError {
         let tag = match e {
             LangError::Unknown(_) => "invalid:lang_unknown",
             LangError::Disabled(_) => "invalid:lang_disabled",
+            LangError::CloudOnly(_) => "invalid:lang_cloud_only",
             LangError::Parse(_) | LangError::UnsupportedVersion(_) | LangError::Invalid(_) => {
                 "unavailable:lang_registry"
             }
@@ -54,6 +57,10 @@ pub struct LangEntry {
     pub number_style: String,
     #[serde(default)]
     pub verified: bool,
+    #[serde(default)]
+    pub local_verified: bool,
+    #[serde(default)]
+    pub cloud_supported: bool,
 }
 
 impl LangEntry {
@@ -127,6 +134,27 @@ impl LangRegistry {
         } else {
             Err(LangError::Disabled(code.to_string()))
         }
+    }
+
+    /// Validate a language code against whether a cloud translation scheme (`text` or `cloud`) is active.
+    pub fn require_for_scheme(&self, code: &str, cloud_active: bool) -> Result<Lang, LangError> {
+        let e = self.get(code)?;
+        if e.local_verified || (e.enabled && e.verified) {
+            Ok(e.lang())
+        } else if e.cloud_supported {
+            if cloud_active {
+                Ok(e.lang())
+            } else {
+                Err(LangError::CloudOnly(code.to_string()))
+            }
+        } else {
+            Err(LangError::Disabled(code.to_string()))
+        }
+    }
+
+    /// Iterator over languages supported in cloud mode.
+    pub fn cloud_supported(&self) -> impl Iterator<Item = &LangEntry> {
+        self.entries.iter().filter(|e| e.cloud_supported)
     }
 }
 
@@ -208,7 +236,24 @@ mod tests {
         assert_eq!(a.detail.as_deref(), Some("invalid:lang_unknown"));
         let d: AppError = LangError::Disabled("xx".into()).into();
         assert_eq!(d.detail.as_deref(), Some("invalid:lang_disabled"));
+        let c: AppError = LangError::CloudOnly("ja".into()).into();
+        assert_eq!(c.detail.as_deref(), Some("invalid:lang_cloud_only"));
         let r: AppError = LangError::UnsupportedVersion(9).into();
         assert_eq!(r.detail.as_deref(), Some("unavailable:lang_registry"));
+    }
+
+    #[test]
+    fn lang_registry_two_tier_cloud_and_local_validation() {
+        let r = LangRegistry::builtin().unwrap();
+        assert_eq!(r.require_for_scheme("zh", false).unwrap(), Lang::new("zh"));
+        assert_eq!(r.require_for_scheme("en", false).unwrap(), Lang::new("en"));
+        for code in ["ja", "ko", "yue", "es", "fr", "de"] {
+            assert_eq!(
+                r.require_for_scheme(code, false),
+                Err(LangError::CloudOnly(code.into()))
+            );
+            assert_eq!(r.require_for_scheme(code, true).unwrap(), Lang::new(code));
+        }
+        assert!(r.cloud_supported().count() >= 8);
     }
 }

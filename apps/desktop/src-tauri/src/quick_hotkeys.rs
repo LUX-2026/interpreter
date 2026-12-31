@@ -141,13 +141,14 @@ impl SceneHotkeys {
 
     /// 期望注册的键：`scene_next` + 每个有热键的场景。
     fn desired(cfg: &Config) -> Vec<(String, String, SceneKey)> {
-        let mut v = vec![(
-            "scene_next".to_string(),
-            cfg.get_str(ptt_core::cfg_keys::HOTKEYS_SCENE_NEXT)
-                .unwrap_or(crate::meeting_ux::default_hotkey("scene_next"))
-                .to_string(),
-            SceneKey::Next,
-        )];
+        let mut v = Vec::new();
+        let sn_spec = cfg
+            .get_str(ptt_core::cfg_keys::HOTKEYS_SCENE_NEXT)
+            .unwrap_or(crate::meeting_ux::default_hotkey("scene_next"))
+            .to_string();
+        if !crate::meeting_ux::is_unset_hotkey("scene_next", &sn_spec) {
+            v.push(("scene_next".to_string(), sn_spec, SceneKey::Next));
+        }
         for (name, target, _) in MEETING_KEYS {
             let spec = cfg
                 .get_str(&format!("hotkeys.{name}"))
@@ -605,20 +606,16 @@ mod tests {
         let (svc, h) = mock::build();
         let hk = SceneHotkeys::new(svc.hotkey.clone());
         assert!(hk.reload(&Config::default()).is_empty());
-        assert_eq!(
-            h.hotkey.registered(),
-            7,
-            "scene_next（⌃⌥G）+ 会中四键（⌃⌥S/P/L/V，W-01）+ 发言模式（⌃⌥M，U7b）+ 字幕窗键盘入口（⌃⌥F）"
-        );
+        assert_eq!(h.hotkey.registered(), 1);
         let c = cfg(|v| {
             v["scenes"] = json!([scene("a", Some("Ctrl+Alt+K")), scene("b", None)]);
         });
         assert!(hk.reload(&c).is_empty());
-        assert_eq!(h.hotkey.registered(), 8);
-        assert_eq!(hk.registered_count(), 8);
+        assert_eq!(h.hotkey.registered(), 2);
+        assert_eq!(hk.registered_count(), 2);
         // 场景被删/热键被清：注销
         assert!(hk.reload(&Config::default()).is_empty());
-        assert_eq!(h.hotkey.registered(), 7);
+        assert_eq!(h.hotkey.registered(), 1);
         hk.unregister_all();
         assert_eq!(h.hotkey.registered(), 0);
     }
@@ -631,10 +628,10 @@ mod tests {
         let host = Arc::new(Host::default());
         hk.bind(host.clone());
         assert!(hk.reload(&Config::default()).is_empty(), "空串不算失败");
-        assert_eq!(h.hotkey.registered(), 7, "默认不注册 mute");
+        assert_eq!(h.hotkey.registered(), 1, "默认不注册 mute");
         let c = cfg(|v| v["hotkeys"]["mute"] = json!("Ctrl+Alt+U"));
         assert!(hk.reload(&c).is_empty());
-        assert_eq!(h.hotkey.registered(), 8);
+        assert_eq!(h.hotkey.registered(), 2);
         let task = hk.spawn();
         assert!(h.hotkey.press(HK_MUTE, 0));
         for _ in 0..100 {
@@ -647,7 +644,7 @@ mod tests {
         task.abort();
         // 清空：注销，且不上报失败
         assert!(hk.reload(&Config::default()).is_empty());
-        assert_eq!(h.hotkey.registered(), 7);
+        assert_eq!(h.hotkey.registered(), 1);
     }
 
     #[tokio::test]
@@ -656,7 +653,10 @@ mod tests {
         let hk = SceneHotkeys::new(svc.hotkey.clone());
         let host = Arc::new(Host::default());
         hk.bind(host.clone());
-        let c = cfg(|v| v["scenes"] = json!([scene("a", Some("Ctrl+Alt+K"))]));
+        let c = cfg(|v| {
+            v["hotkeys"]["scene_next"] = json!("Ctrl+Alt+G");
+            v["scenes"] = json!([scene("a", Some("Ctrl+Alt+K"))]);
+        });
         hk.reload(&c);
         let task = hk.spawn();
         assert!(h.hotkey.press(HK_SCENE_NEXT, 0));
@@ -684,13 +684,19 @@ mod tests {
         let hk = SceneHotkeys::new(svc.hotkey.clone());
         let host = Arc::new(Host::default());
         hk.bind(host.clone());
-        let c1 = cfg(|v| v["scenes"] = json!([scene("a", Some("Ctrl+Alt+K"))]));
+        let c1 = cfg(|v| {
+            v["hotkeys"]["scene_next"] = json!("Ctrl+Alt+G");
+            v["scenes"] = json!([scene("a", Some("Ctrl+Alt+K"))]);
+        });
         assert!(hk.reload(&c1).is_empty());
         // 另一个模块占住 ⌃⌥J
         svc.hotkey
             .register(HotkeyId(999), parse_hotkey("Ctrl+Alt+J").unwrap())
             .unwrap();
-        let c2 = cfg(|v| v["scenes"] = json!([scene("a", Some("Ctrl+Alt+J"))]));
+        let c2 = cfg(|v| {
+            v["hotkeys"]["scene_next"] = json!("Ctrl+Alt+G");
+            v["scenes"] = json!([scene("a", Some("Ctrl+Alt+J"))]);
+        });
         let failed = hk.reload(&c2);
         assert_eq!(failed, vec!["scene_a".to_string()]);
         assert_eq!(
@@ -706,7 +712,10 @@ mod tests {
         assert!(hk.reload(&c2).is_empty());
         assert_eq!(host.failed.lock().unwrap().len(), 1);
         // scene_next 被占用 → 报 scene_next
-        let c3 = cfg(|v| v["hotkeys"]["scene_next"] = json!("Ctrl+Alt+J"));
+        let c3 = cfg(|v| {
+            v["hotkeys"]["scene_next"] = json!("Ctrl+Alt+J");
+            v["scenes"] = json!([scene("a", Some("Ctrl+Alt+K"))]);
+        });
         assert_eq!(hk.reload(&c3), vec!["scene_next".to_string()]);
         assert!(
             h.hotkey.press(HK_SCENE_NEXT, 0),
@@ -721,10 +730,8 @@ mod tests {
             .register(HotkeyId(999), parse_hotkey("Ctrl+Alt+G").unwrap())
             .unwrap();
         let hk = SceneHotkeys::new(svc.hotkey.clone());
-        assert_eq!(
-            hk.reload(&Config::default()),
-            vec!["scene_next".to_string()]
-        );
+        let with_sn = cfg(|v| v["hotkeys"]["scene_next"] = json!("Ctrl+Alt+G"));
+        assert_eq!(hk.reload(&with_sn), vec!["scene_next".to_string()]);
         let host = Arc::new(Host::default());
         hk.bind(host.clone());
         assert_eq!(

@@ -4,10 +4,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deriveSharedState, type SharedDerivedInput } from '$lib/stores/shared-derived';
-import { DEFAULT_LINK_CONFIG } from '$lib/link/scheme';
 import zh from '$lib/i18n/zh-CN.json';
 import type { VmicStatus } from '$lib/vmic/logic';
 import PanelBody from './PanelBody.svelte';
@@ -16,10 +14,6 @@ import { commands } from '$lib/bindings';
 import listenSourceSource from '../listen/ListenSource.svelte?raw';
 
 import {
-  PANEL_GROUP_ORDER,
-  clampPanelHeight,
-  glossarySummary,
-  panelMaxHeight,
   sevenState,
   visibilityPatch,
 } from './panel-model';
@@ -238,67 +232,6 @@ describe('听组两个可见性开关各写对键（票 05 / D4）', () => {
     expect(visibilityPatch('translate', false)).toEqual({ listen: { enabled: false } });
     expect(visibilityPatch('subtitle', true)).toEqual({ subtitle: { enabled: true } });
     expect(visibilityPatch('subtitle', false)).toEqual({ subtitle: { enabled: false } });
-  });
-});
-
-describe('8 段固定顺序', () => {
-  it('DOM 顺序 = 运行 → 听 → 说 → 设备 → 记 → 语言 → 术语表 → 出口', () => {
-    render(PanelBody, props());
-    const groups = [...screen.getByTestId('panel-shell').querySelectorAll('[data-group]')].map(
-      (el) => el.getAttribute('data-group'),
-    );
-    expect(groups).toEqual([...PANEL_GROUP_ORDER]);
-  });
-});
-
-describe('运行关：其余可见但置灰，设备与出口例外', () => {
-  it('听 / 说 / 记 / 语言 / 术语表套置灰层，设备与出口不套；设备仍可改', async () => {
-    const onSetInput = vi.fn();
-    render(
-      PanelBody,
-      props({ derived: deriveSharedState(baseInput({ runEnabled: false })), onSetInput }),
-    );
-    for (const id of ['listen', 'speak', 'record', 'language', 'glossary']) {
-      const group = screen.getByTestId(`panel-${id}-group`);
-      expect(group).toBeInTheDocument(); // 可见
-      expect(group.parentElement?.classList.contains('muted')).toBe(true);
-      // inert（DOM 属性）：不可点、不可聚焦、不进辅助技术（§8「禁用行不响应且不可聚焦」）。
-      expect((group.parentElement as HTMLElement).inert).toBe(true);
-    }
-    expect(screen.getByTestId('panel-device-group').closest('.muted-wrap')).toBeNull();
-    expect(screen.getByTestId('panel-exit-group').closest('.muted-wrap')).toBeNull();
-    expect(screen.getByTestId('panel-device-group').closest('.muted')).toBeNull();
-    expect(screen.getByTestId('panel-exit-group').closest('.muted')).toBeNull();
-
-    const select = screen.getByTestId('panel-device-input') as HTMLSelectElement;
-    await fireEvent.change(select, { target: { value: 'm2' } });
-    expect(onSetInput).toHaveBeenCalledWith('AirPods Pro', 'm2');
-  });
-
-  it('运行开时中间各组不带 inert；运行关时正好 5 个 muted 层带 inert', () => {
-    const first = render(PanelBody, props());
-    for (const id of ['listen', 'speak', 'record', 'language', 'glossary']) {
-      expect((screen.getByTestId(`panel-${id}-group`).parentElement as HTMLElement).inert).toBe(false);
-    }
-    first.unmount();
-
-    render(PanelBody, props({ derived: deriveSharedState(baseInput({ runEnabled: false })) }));
-    const wraps = [...screen.getByTestId('panel-shell').querySelectorAll<HTMLElement>('.muted-wrap')];
-    expect(wraps).toHaveLength(5);
-    expect(wraps.every((el) => el.inert)).toBe(true);
-  });
-
-  it('运行关：合并主状态写「已停止 · 不采集不翻译」，设备组尾写「开运行后生效」', () => {
-    render(
-      PanelBody,
-      props({
-        derived: deriveSharedState(baseInput({ runEnabled: false })),
-        deviceTouched: true,
-      }),
-    );
-    expect(screen.queryByTestId('panel-run-status')).toBeNull();
-    expect(screen.getByTestId('panel-run-conclusion')).toHaveTextContent('已停止 · 不采集不翻译');
-    expect(screen.getByTestId('panel-device-after-run')).toHaveTextContent('开运行后生效');
   });
 });
 
@@ -548,22 +481,6 @@ describe('结论行与主状态合并', () => {
   });
 });
 
-describe('设备组（B3-1：只保留输入/输出设备选择，移除 VoiceSlots；保留已保存设备兜底）', () => {
-  it('输入 / 输出保留简单选择，不再渲染 VoiceSlots', () => {
-    render(PanelBody, props({ mic: 'AirPods Pro', ttsOut: 'AirPods Pro' }));
-    // 下拉值是设备 UID（同名设备按 UID 区分）。
-    expect((screen.getByTestId('panel-device-input') as HTMLSelectElement).value).toBe('m2');
-    expect((screen.getByTestId('panel-device-output') as HTMLSelectElement).value).toBe('o2');
-    expect(screen.queryByTestId('voice-slots')).toBeNull();
-  });
-
-  it('已保存设备不在当前设备列表时仍保留在下拉选项中（withSavedDevice 兜底）', () => {
-    render(PanelBody, props({ mic: 'Unplugged Mic', ttsOut: 'Unplugged Speaker' }));
-    expect((screen.getByTestId('panel-device-input') as HTMLSelectElement).value).toBe('Unplugged Mic');
-    expect((screen.getByTestId('panel-device-output') as HTMLSelectElement).value).toBe('Unplugged Speaker');
-  });
-});
-
 describe('听、说、记', () => {
   it('听组行名固定为功能名词，开关只通知自己的回调', async () => {
     const onToggleSubtitle = vi.fn();
@@ -596,47 +513,8 @@ describe('听、说、记', () => {
     expect(onSetSpeakMode).toHaveBeenCalledWith('off');
   });
 
-  it('说组有「常用语」入口，点开进入常用语列表（⌃⌥1–6 与托盘子菜单不变）', async () => {
-    const onOpenPhrases = vi.fn();
-    render(
-      PanelBody,
-      props({
-        onOpenPhrases,
-        config: { speak: { phrases: [{ id: 'p1', label: '稍等', text: '请稍等一下' }] } },
-      }),
-    );
-    const entry = within(screen.getByTestId('panel-speak-group')).getByTestId('panel-speak-phrases');
-    expect(entry).toHaveTextContent('常用语');
-    await fireEvent.click(entry);
-    expect(onOpenPhrases).toHaveBeenCalledTimes(1);
-  });
 
-  it('常用语直接列在说组里（最多 4 条），点一条走发言；其余到常用语页', async () => {
-    const onSpeakPhrase = vi.fn();
-    const phrases = [1, 2, 3, 4, 5].map((n) => ({ id: `p${n}`, label: `短语${n}`, text: `内容${n}` }));
-    render(PanelBody, props({ onOpenPhrases: vi.fn(), onSpeakPhrase, config: { speak: { phrases } } }));
-    const group = within(screen.getByTestId('panel-speak-group'));
-    expect(group.getAllByTestId('panel-phrase')).toHaveLength(4);
-    await fireEvent.click(group.getByRole('button', { name: '发言：短语2' }));
-    expect(onSpeakPhrase).toHaveBeenCalledWith('p2');
-  });
 
-  it('已选设备掉线时另起一行说现在实际用哪台', () => {
-    render(
-      PanelBody,
-      props({
-        inputs: [{ name: 'USB Mic', uid: 'a' }],
-        outputs: [{ name: 'USB Out', uid: 'o1' }],
-        mic: 'USB Mic',
-        ttsOut: 'USB Out',
-        config: { devices: { mic_uid: 'b', tts_out_uid: 'o2' } },
-        inUseInput: '内置麦克风',
-        inUseOutput: null,
-      }),
-    );
-    expect(screen.getByTestId('panel-device-input-fallback')).toHaveTextContent('现在实际用：内置麦克风');
-    expect(screen.getByTestId('panel-device-output-fallback')).toHaveTextContent('没有可用设备');
-  });
 
   it('「更多」里能找回跑丢的字幕窗', async () => {
     const onFindOverlay = vi.fn();
@@ -645,19 +523,6 @@ describe('听、说、记', () => {
     expect(onFindOverlay).toHaveBeenCalledTimes(1);
   });
 
-  it('还没有常用语时给一行空状态：说明 + 去设置添加，不铺卡片', async () => {
-    const onOpenPhrases = vi.fn();
-    render(PanelBody, props({ onOpenPhrases }));
-    const group = within(screen.getByTestId('panel-speak-group'));
-    // 空列表不渲染入口链接，改渲染一行说明 + 文字链。
-    expect(group.queryByTestId('panel-speak-phrases')).toBeNull();
-    const empty = group.getByTestId('panel-speak-phrases-empty');
-    expect(empty).toHaveTextContent('还没有常用语');
-    const add = group.getByTestId('panel-speak-phrases-add');
-    expect(add).toHaveTextContent('去设置添加');
-    await fireEvent.click(add);
-    expect(onOpenPhrases).toHaveBeenCalledTimes(1);
-  });
 
   it('记组：记录是三选一；纪要可单独停，停记录回「不记录」', async () => {
     const onToggleRecord = vi.fn();
@@ -688,275 +553,6 @@ describe('听、说、记', () => {
     cleanup();
     render(PanelBody, props({ stopReceipt: { record_id: 9, count: 0, duration_s: 5 } }));
     expect(screen.queryByTestId('panel-record-open')).toBeNull();
-  });
-});
-
-describe('语言与术语表', () => {
-  it('我说 / 对方说显示同源值，对调是一个独立动作', async () => {
-    const onSwapLang = vi.fn();
-    const onSetLang = vi.fn();
-    render(PanelBody, props({ mine: 'zh', peer: 'auto', onSwapLang, onSetLang }));
-    expect((screen.getByTestId('panel-language-mine') as HTMLSelectElement).value).toBe('zh');
-    expect((screen.getByTestId('panel-language-peer') as HTMLSelectElement).value).toBe('auto');
-    expect(screen.getByTestId('panel-language-peer')).toHaveTextContent('自动识别');
-    await fireEvent.click(screen.getByTestId('panel-language-swap'));
-    expect(onSwapLang).toHaveBeenCalledTimes(1);
-    await fireEvent.change(screen.getByTestId('panel-language-mine'), { target: { value: 'en' } });
-    expect(onSetLang).toHaveBeenCalledWith('mine', 'en');
-  });
-
-  it('折叠摘要只写在用词条总数；一张都没勾时只写状态，不重复组标题', () => {
-    // 产品设计定稿：#170 起摘要不再带「术语表 ·」前缀（标题已经写了「术语表」）。
-    expect(glossarySummary(tables)).toBe('6 个词在用');
-    expect(glossarySummary(tables.map((t) => ({ ...t, on: false })))).toBe('没有在用的词');
-    // PNL-1 / PNL-2：摘要与组标题不能同名、也不能包含标题。
-    expect(zh['panel.glossary.summary_none']).not.toBe(zh['panel.glossary.title']);
-    expect(zh['panel.glossary.summary']).not.toContain(zh['panel.glossary.title']);
-    // 整组可见文字里「术语表」只出现一次（组标题），摘要行只报状态。
-    const countTitle = (el: HTMLElement): number => (el.textContent?.match(/术语表/g) ?? []).length;
-    render(PanelBody, props({ tables: tables.map((t) => ({ ...t, on: false })) }));
-    expect(countTitle(screen.getByTestId('panel-glossary-group'))).toBe(1);
-    expect(screen.getByTestId('panel-glossary-toggle')).toHaveTextContent('没有在用的词');
-    cleanup();
-    render(PanelBody, props());
-    expect(countTitle(screen.getByTestId('panel-glossary-group'))).toBe(1);
-    expect(screen.getByTestId('panel-glossary-toggle')).toHaveTextContent('6 个词在用');
-  });
-
-  it('默认折叠行带「管理」入口：点它去设置，且不展开列表', async () => {
-    const onOpenGlossarySettings = vi.fn();
-    render(PanelBody, props({ onOpenGlossarySettings }));
-    const manage = screen.getByTestId('panel-glossary-manage');
-    expect(manage).toHaveTextContent('管理');
-    await fireEvent.click(manage);
-    expect(onOpenGlossarySettings).toHaveBeenCalledTimes(1);
-    // 「管理」不是展开动作：列表仍折叠。
-    expect(screen.queryByTestId('panel-glossary-mine')).toBeNull();
-  });
-
-  it('展开后列全部术语表，不设条数上限、不组内滚动', async () => {
-    const many = Array.from({ length: 30 }, (_, i) => ({
-      id: `t${i}`,
-      name: `表${i}`,
-      direction: 'mine',
-      on: true,
-      words: [],
-    }));
-    render(PanelBody, props({ tables: many }));
-    await fireEvent.click(screen.getByTestId('panel-glossary-toggle'));
-    expect(screen.getAllByTestId(/^panel-glossary-table-/)).toHaveLength(30);
-  });
-
-  it('展开后按我说 / 对方说两栏列已有表，勾整表即回调', async () => {
-    const onToggleGlossary = vi.fn();
-    render(PanelBody, props({ onToggleGlossary }));
-    expect(screen.queryByTestId('panel-glossary-mine')).toBeNull();
-    await fireEvent.click(screen.getByTestId('panel-glossary-toggle'));
-    expect(screen.getByTestId('panel-glossary-mine')).toHaveTextContent('产品术语');
-    expect(screen.getByTestId('panel-glossary-mine')).toHaveTextContent('人名与缩写');
-    expect(screen.getByTestId('panel-glossary-peer')).toHaveTextContent('对方产品术语');
-    const table = screen.getByTestId('panel-glossary-table-g3') as HTMLInputElement;
-    expect(table.checked).toBe(false);
-    await fireEvent.click(table);
-    expect(onToggleGlossary).toHaveBeenCalledWith('g3', true);
-  });
-
-  it('展开后把术语表第一行带入视野（票 21）', async () => {
-    const scroll = vi.fn();
-    const orig = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = scroll;
-    try {
-      render(PanelBody, props());
-      await fireEvent.click(screen.getByTestId('panel-glossary-toggle'));
-      await tick();
-      expect(scroll).toHaveBeenCalledTimes(1);
-      expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
-    } finally {
-      Element.prototype.scrollIntoView = orig;
-    }
-  });
-
-  it('还没有术语表：给一条去设置的路，不置灰、不写成故障', async () => {
-    const onOpenGlossarySettings = vi.fn();
-    render(PanelBody, props({ tables: [], onOpenGlossarySettings }));
-    await fireEvent.click(screen.getByTestId('panel-glossary-toggle'));
-    expect(screen.getByTestId('panel-glossary-empty')).toHaveTextContent('还没有术语表');
-    await fireEvent.click(screen.getByTestId('panel-glossary-settings'));
-    expect(onOpenGlossarySettings).toHaveBeenCalledTimes(1);
-  });
-
-  it('当前云端模式不支持术语表（如 Gemini translate）时就地提示不支持', () => {
-    render(
-      PanelBody,
-      props({
-        link: {
-          listenScheme: 'cloud',
-          speakScheme: 'local',
-          provider: 'gemini',
-          geminiMode: 'translate',
-          doubaoMode: 's2s',
-        },
-      }),
-    );
-    expect(screen.getByTestId('panel-glossary-unsupported')).toHaveTextContent('当前云端模式不生效');
-  });
-});
-
-describe('出口', () => {
-  it('打开主窗口与退出分别回调；运行关着也可用', async () => {
-    const onOpenMain = vi.fn();
-    const onQuit = vi.fn();
-    render(
-      PanelBody,
-      props({
-        derived: deriveSharedState(baseInput({ runEnabled: false })),
-        onOpenMain,
-        onQuit,
-      }),
-    );
-    await fireEvent.click(screen.getByTestId('panel-open-main'));
-    expect(onOpenMain).toHaveBeenCalledTimes(1);
-    await fireEvent.click(screen.getByTestId('panel-exit'));
-    expect(onQuit).toHaveBeenCalledTimes(1);
-  });
-
-  it('上次会议在打开主窗口之上；两个按钮同一行、退出降权，点上次会议带 session id 回调（票 06）', async () => {
-    const onOpenLast = vi.fn();
-    render(PanelBody, props({ onOpenLast }));
-
-    const last = await screen.findByTestId('panel-last-meeting');
-    const openMain = screen.getByTestId('panel-open-main');
-    const exit = screen.getByTestId('panel-exit');
-
-    const follows = (a: HTMLElement, b: HTMLElement) =>
-      (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    expect(follows(last, openMain)).toBe(true);
-    expect(follows(openMain, exit)).toBe(true);
-    expect(openMain.parentElement).toBe(exit.parentElement);
-    expect(openMain.getAttribute('data-variant')).not.toBe('quiet');
-    expect(exit.getAttribute('data-variant')).toBe('quiet');
-    // 票 21：退出恢复描边次级按钮，仍低于「打开主窗口」的主按钮权重。
-    expect(exit).toHaveClass('panel-secondary');
-
-    await fireEvent.click(last);
-    expect(onOpenLast).toHaveBeenCalledWith(7);
-  });
-});
-
-describe('滚动区淡出与记录定位（票 21）', () => {
-  it('底部淡出遮罩：还有内容在下方时出现，滚到底消失', async () => {
-    render(PanelBody, props());
-    const sc = screen.getByTestId('panel-scroll');
-    Object.defineProperty(sc, 'clientHeight', { configurable: true, value: 100 });
-    Object.defineProperty(sc, 'scrollHeight', { configurable: true, value: 300 });
-    await fireEvent.scroll(sc);
-    expect(screen.getByTestId('panel-scroll-fade')).toBeInTheDocument();
-    Object.defineProperty(sc, 'scrollTop', { configurable: true, value: 200 });
-    await fireEvent.scroll(sc);
-    expect(screen.queryByTestId('panel-scroll-fade')).toBeNull();
-  });
-
-  it('记录中打开面板：把记录组带入视野，保证「会议记录」首屏可见', async () => {
-    const scroll = vi.fn();
-    const orig = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = scroll;
-    try {
-      render(PanelBody, props({ recording: true }));
-      await tick();
-      await tick();
-      const group = screen.getByTestId('panel-record-group');
-      expect(screen.getByTestId('panel-record-row')).toHaveTextContent('会议记录');
-      expect(scroll.mock.contexts[0]).toBe(group);
-      expect(scroll).toHaveBeenCalledWith({ block: 'start' });
-    } finally {
-      Element.prototype.scrollIntoView = orig;
-    }
-  });
-
-  it('记录中面板每次重新显示都重新定位记录组（票 29）', async () => {
-    const scroll = vi.fn();
-    const orig = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = scroll;
-    try {
-      const r = render(PanelBody, props({ recording: true, displaySeq: 0 }));
-      await tick();
-      await tick();
-      expect(scroll).toHaveBeenCalledTimes(1);
-      // 面板 hide 不销毁；重新显示时宿主递增 displaySeq，内容区必须再次滚到记录组顶部。
-      await r.rerender(props({ recording: true, displaySeq: 1 }));
-      await tick();
-      await tick();
-      expect(scroll).toHaveBeenCalledTimes(2);
-      expect(scroll.mock.contexts[1]).toBe(screen.getByTestId('panel-record-group'));
-    } finally {
-      Element.prototype.scrollIntoView = orig;
-    }
-  });
-});
-
-describe('听组方案行（票 06）', () => {
-  const sourceProps = {
-    listenSource: { source: 'system' as const, roomMic: null },
-    onSetListenSource: vi.fn(),
-    onSetRoomMic: vi.fn(),
-  };
-
-  it('方案在听源与翻译对方之前，且支持三选一（不渲染冗长后果段落）', () => {
-    render(PanelBody, props({ link: { ...DEFAULT_LINK_CONFIG }, ...sourceProps }));
-
-    const group = screen.getByTestId('panel-listen-group');
-    const scheme = within(group).getByTestId('scheme-listen');
-    const source = within(group).getByTestId('listen-source');
-    const translate = within(group).getByTestId('panel-translate-row');
-
-    expect(within(group).queryByTestId('scheme-listen-consequence')).toBeNull();
-    expect(within(scheme).getByTestId('segmented-local')).toBeInTheDocument();
-    expect(within(scheme).getByTestId('segmented-text')).toBeInTheDocument();
-    expect(within(scheme).getByTestId('segmented-cloud')).toBeInTheDocument();
-    expect(
-      scheme.compareDocumentPosition(source) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      scheme.compareDocumentPosition(translate) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
-  it('听组切换云端文字回调 scheme=text', async () => {
-    const onSetLinkScheme = vi.fn();
-    render(
-      PanelBody,
-      props({
-        link: { ...DEFAULT_LINK_CONFIG },
-        config: {
-          voice: { zh_engine: 'melo', en_engine: 'vctk' },
-          llm: {
-            tasks: { translate: { primary: 'openai' } },
-            backends: {
-              openai: {
-                kind: 'openai',
-                base_url: 'https://api.openai.com/v1',
-                model: 'gpt-4o-mini',
-                api_key: 'sk-test',
-              },
-            },
-          },
-        },
-        onSetLinkScheme,
-        ...sourceProps,
-      }),
-    );
-    const scheme = within(screen.getByTestId('panel-listen-group')).getByTestId('scheme-listen');
-    await fireEvent.click(within(scheme).getByTestId('segmented-text'));
-    expect(onSetLinkScheme).toHaveBeenCalledWith('listen', 'text');
-  });
-
-  it('听组云端文字未配置时拦截 scheme=text 并显示「未配置 · 去设置」', async () => {
-    const onSetLinkScheme = vi.fn();
-    render(PanelBody, props({ link: { ...DEFAULT_LINK_CONFIG }, onSetLinkScheme, ...sourceProps }));
-    const scheme = within(screen.getByTestId('panel-listen-group')).getByTestId('scheme-listen');
-    await fireEvent.click(within(scheme).getByTestId('segmented-text'));
-    expect(onSetLinkScheme).not.toHaveBeenCalled();
-    expect(within(scheme).getByTestId('scheme-listen-compact-unconfigured')).toHaveTextContent('未配置');
   });
 });
 
@@ -1001,200 +597,6 @@ describe('运行组：停止运行立即生效（2026-11-18 用户反馈）', ()
     );
     expect(screen.getByTestId('panel-run-undo')).toHaveTextContent('运行已停止 · 撤销');
     expect(screen.getByTestId('panel-run-undo')).not.toHaveTextContent('这次的字幕不会保存');
-  });
-});
-
-describe('窗口高度随内容，上限 = 屏幕可用高 − 48', () => {
-  it('屏幕可用高度 800 / 1200 → 面板上限 752 / 1152', () => {
-    expect(panelMaxHeight(800)).toBe(752);
-    expect(panelMaxHeight(1200)).toBe(1152);
-    // 向下取整到整数像素；可用高不足 48 时仍给至少 1。
-    expect(panelMaxHeight(801)).toBe(753);
-    expect(panelMaxHeight(1)).toBe(1);
-    // 拿不到可用高度（0 / NaN / Infinity）＝不限高，退化为随内容。
-    expect(panelMaxHeight(0)).toBe(Number.POSITIVE_INFINITY);
-    expect(panelMaxHeight(Number.NaN)).toBe(Number.POSITIVE_INFINITY);
-    expect(panelMaxHeight(Number.POSITIVE_INFINITY)).toBe(Number.POSITIVE_INFINITY);
-  });
-
-  it('clampPanelHeight 向上取整、最小 1、不超过可用高 − 48', () => {
-    expect(clampPanelHeight(537.2, 800)).toBe(538);
-    expect(clampPanelHeight(900, 800)).toBe(752);
-    // 900 未超过 1200 − 48 = 1152，按内容走。
-    expect(clampPanelHeight(900, 1200)).toBe(900);
-    // 内容不足时按内容收缩，不留空滚动区。
-    expect(clampPanelHeight(400, 800)).toBe(400);
-    expect(clampPanelHeight(0, 800)).toBe(1);
-    // 默认（浏览器演示 / 测试）不限高，不写死 480 / 600。
-    expect(clampPanelHeight(537.2)).toBe(538);
-    expect(clampPanelHeight(900)).toBe(900);
-    // 非有限内容高度按 0 处理，仍能落到最小 1。
-    expect(clampPanelHeight(Number.NaN, 800)).toBe(1);
-  });
-
-  it('只有运行固定在滚动区外，听…术语表在滚动区内，出口固定在底部（U-25）', () => {
-    render(PanelBody, props({ maxHeight: 560 }));
-    const shell = screen.getByTestId('panel-shell');
-    const top = screen.getByTestId('panel-fixed-top');
-    const scroll = screen.getByTestId('panel-scroll');
-    const bottom = screen.getByTestId('panel-fixed-bottom');
-
-    // 面板的直接子层顺序 = 固定上 / 滚动 / 固定下（滚动区外套一层用于底部淡出定位，票 21）。
-    expect([...shell.children].map((el) => el.getAttribute('data-testid'))).toEqual([
-      'panel-fixed-top',
-      'panel-scroll-wrap',
-      'panel-fixed-bottom',
-    ]);
-    expect(screen.getByTestId('panel-scroll-wrap')).toContainElement(scroll);
-
-    expect(top.querySelector('[data-group="run"]')).not.toBeNull();
-    expect(top.querySelector('[data-group="device"]')).toBeNull();
-    for (const id of ['listen', 'speak', 'device', 'record', 'language', 'glossary']) {
-      expect(scroll.querySelector(`[data-group="${id}"]`)).not.toBeNull();
-      expect(top.querySelector(`[data-group="${id}"]`)).toBeNull();
-    }
-    expect(bottom.querySelector('[data-group="exit"]')).not.toBeNull();
-    expect(scroll.querySelector('[data-group="exit"]')).toBeNull();
-    // 固定组不在滚动容器里：滚动只带走中间 6 段。
-    for (const id of ['run', 'exit']) {
-      expect(scroll.querySelector(`[data-group="${id}"]`)).toBeNull();
-    }
-  });
-
-  it('高度上限落到面板元素；不传 maxHeight 时以 100vh 兜底（不超出窗口）', () => {
-    const first = render(PanelBody, props({ maxHeight: 752 }));
-    // min(可用高 − 48, 100vh)：即使 setSize 失败、窗口停在默认高度，也不会把出口切在窗口外。
-    expect(screen.getByTestId('panel-shell').style.maxHeight).toBe('min(752px, 100vh)');
-    first.unmount();
-
-    render(PanelBody, props());
-    expect(screen.getByTestId('panel-shell').style.maxHeight).toBe('100vh');
-  });
-
-  it('滚动容器只负责中间 7 段，自成一个滚动层（class = scroller）', () => {
-    render(PanelBody, props({ maxHeight: 560 }));
-    const scroll = screen.getByTestId('panel-scroll');
-    expect(scroll.classList.contains('scroller')).toBe(true);
-    expect(scroll.querySelectorAll('[data-group]')).toHaveLength(7);
-  });
-
-  it('内容高度报告给宿主（窗口据此 setSize）', async () => {
-    const onHeight = vi.fn();
-    const rect = (height: number) =>
-      ({ height, width: 360, top: 0, left: 0, right: 360, bottom: height, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
-    // item 194：报的是三块之和（固定区上 + 滚动区内容 + 固定区下），不是 `<main>` 的盒子。
-    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
-      this: HTMLElement,
-    ) {
-      if (this.dataset.testid === 'panel-fixed-top') return rect(200);
-      if (this.dataset.testid === 'panel-fixed-bottom') return rect(100);
-      return rect(640);
-    });
-    render(PanelBody, props({ onHeight }));
-    const scroll = screen.getByTestId('panel-scroll');
-    Object.defineProperty(scroll, 'scrollHeight', { value: 237.4, configurable: true });
-    scroll.append(document.createElement('div'));
-    await new Promise((r) => setTimeout(r, 0));
-    expect(onHeight).toHaveBeenCalled();
-    expect(onHeight.mock.calls.at(-1)?.[0]).toBe(537.4);
-    spy.mockRestore();
-  });
-
-  // item 194：占位阶段报高度会把窗口钉死在占位矮值上（真机 360×193，内容约 700）。
-  it('加载占位阶段不上报高度（窗口保留建窗高度，等真实内容出现）', async () => {
-    const onHeight = vi.fn();
-    render(PanelBody, props({ onHeight, configState: 'loading' }));
-    await new Promise((r) => setTimeout(r, 0));
-    expect(onHeight).not.toHaveBeenCalled();
-  });
-
-  it('就绪后按「固定区上 + 滚动区内容 + 固定区下」上报，不按被 100vh 夹住的主元素高度', async () => {
-    const onHeight = vi.fn();
-    // 每块给不同的高度：主元素 386 = 100 + 193(滚动区视口) + 93，内容 404 比视口高。
-    // 这样「主元素盒子 + scrollHeight」会算成 790，只有三块口径才是 597。
-    const rect = (height: number) =>
-      ({ height, width: 360, top: 0, left: 0, right: 360, bottom: height, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
-    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
-      this: HTMLElement,
-    ) {
-      if (this.dataset.testid === 'panel-fixed-top') return rect(100);
-      if (this.dataset.testid === 'panel-fixed-bottom') return rect(93);
-      return rect(386);
-    });
-    render(PanelBody, props({ onHeight }));
-    const scroll = screen.getByTestId('panel-scroll');
-    Object.defineProperty(scroll, 'clientHeight', { value: 193, configurable: true });
-    Object.defineProperty(scroll, 'scrollHeight', { value: 404, configurable: true });
-    // 内容变化 → MutationObserver 重新量一次
-    scroll.append(document.createElement('div'));
-    await new Promise((r) => setTimeout(r, 0));
-    const last = onHeight.mock.calls.at(-1)?.[0];
-    expect(last).toBe(100 + 404 + 93);
-    expect(last).not.toBe(386 + 404);
-    spy.mockRestore();
-  });
-
-  // item 194：`.panel` 的上下内边距与边框（本面板 12+12+1+1）不在三块内容里，也要装进窗口。
-  it('就绪后把面板自身的竖向内边距与边框加进窗口高度', async () => {
-    const onHeight = vi.fn();
-    const rect = (height: number) =>
-      ({ height, width: 360, top: 0, left: 0, right: 360, bottom: height, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
-    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
-      this: HTMLElement,
-    ) {
-      if (this.dataset.testid === 'panel-fixed-top') return rect(100);
-      if (this.dataset.testid === 'panel-fixed-bottom') return rect(93);
-      return rect(386);
-    });
-    // jsdom 不计算 Svelte scoped CSS：给 `<main class="panel">` 一份真实的计算样式，其余元素走原实现。
-    const original = window.getComputedStyle.bind(window);
-    const styleSpy = vi
-      .spyOn(window, 'getComputedStyle')
-      .mockImplementation((el: Element, pseudo?: string | null) => {
-        if (el instanceof HTMLElement && el.classList.contains('panel')) {
-          return {
-            paddingTop: '12px',
-            paddingBottom: '12px',
-            borderTopWidth: '1px',
-            borderBottomWidth: '1px',
-          } as CSSStyleDeclaration;
-        }
-        return original(el, pseudo ?? undefined);
-      });
-    render(PanelBody, props({ onHeight }));
-    const scroll = screen.getByTestId('panel-scroll');
-    Object.defineProperty(scroll, 'scrollHeight', { value: 404, configurable: true });
-    scroll.append(document.createElement('div'));
-    await new Promise((r) => setTimeout(r, 0));
-    expect(onHeight.mock.calls.at(-1)?.[0]).toBe(100 + 404 + 93 + 26);
-    styleSpy.mockRestore();
-    rectSpy.mockRestore();
-  });
-});
-
-describe('会话进行中的方案控件（票 22）', () => {
-  const link = {
-    listenScheme: 'local',
-    speakScheme: 'local',
-    provider: 'gemini',
-    geminiMode: 'translate',
-    doubaoMode: 's2s',
-  } as const;
-
-  it('记录进行中：听 / 说方案控件就地切换，说明下一句生效', () => {
-    const input = baseInput();
-    const derived = deriveSharedState({
-      ...input,
-      consumers: { ...input.consumers, record: { on: true, available: true } },
-    });
-    render(PanelBody, props({ derived, link }));
-    expect(screen.getByTestId('scheme-listen-session-lock')).toHaveTextContent('会话进行中，切换在下一句生效');
-    expect(screen.getByTestId('scheme-speak-session-lock')).toHaveTextContent('会话进行中，切换在下一句生效');
-  });
-
-  it('没有会话时不写锁定说明', () => {
-    render(PanelBody, props({ link }));
-    expect(screen.queryByTestId('scheme-listen-session-lock')).toBeNull();
   });
 });
 
@@ -1285,69 +687,26 @@ describe('听源（ADR-0023 / 票 A4）：面板与首页同一控件、同一�
   });
 });
 
-describe('设备设反提醒（票 07）', () => {
-  it('会中打开面板也能看到系统默认输出设成虚拟设备的提醒，并可一键打开声音设置', async () => {
-    const onFixWarnings = vi.fn();
-    render(
-      PanelBody,
-      props({
-        warnings: [{ code: 'system_output_is_virtual', action: 'open_settings:sound_output' }],
-        onFixWarnings,
-      }),
-    );
-    const warning = screen.getByTestId('panel-device-warning-system_output_is_virtual');
-    expect(warning).toHaveTextContent('系统的声音输出被设成了同传箱麦克风');
-    const fix = screen.getByTestId('panel-device-warning-fix-system_output_is_virtual');
-    expect(fix).toHaveTextContent('打开声音设置');
-    await fireEvent.click(fix);
-    expect(onFixWarnings).toHaveBeenCalledWith('open_settings:sound_output');
-  });
-
-  it('输入被设成虚拟设备同样提示；未知 code 不显示，没有提醒时整块不出现', async () => {
-    const onFixWarnings = vi.fn();
-    render(
-      PanelBody,
-      props({
-        warnings: [{ code: 'system_input_is_virtual', action: 'open_settings:sound_input' }],
-        onFixWarnings,
-      }),
-    );
-    expect(screen.getByTestId('panel-device-warning-system_input_is_virtual')).toHaveTextContent(
-      '系统的麦克风被设成了同传箱麦克风',
-    );
-    const fix = screen.getByTestId('panel-device-warning-fix-system_input_is_virtual');
-    await fireEvent.click(fix);
-    expect(onFixWarnings).toHaveBeenCalledWith('open_settings:sound_input');
-    cleanup();
-    render(
-      PanelBody,
-      props({ warnings: [{ code: 'unknown_future_code', action: 'open_settings:sound_output' }] }),
-    );
-    expect(screen.queryByTestId('panel-device-warnings')).toBeNull();
-  });
-});
-
-const vmicReady = (over: Partial<VmicStatus> = {}): VmicStatus => ({
-  state: 'ready',
-  display_name: 'BlackHole 2ch',
-  device_id: 'bh',
-  device_name: 'BlackHole 2ch',
-  target_uid: 'bh-uid',
-  target_name: 'BlackHole 2ch',
-  acknowledged: false,
-  confirmation_pending: true,
-  selected_target_missing: false,
-  read_only: false,
-  devices: [],
-  suggestions: [],
-  steps: [],
-  needs_admin: false,
-  official_url: null,
-  restarts: [],
-  ...over,
-});
-
 describe('说组 · 确认卡只在真正发言后出现（spec/ipc/04a:14）', () => {
+  const vmicReady = (over: Partial<VmicStatus> = {}): VmicStatus => ({
+    state: 'ready',
+    display_name: 'BlackHole 2ch',
+    device_id: 'bh',
+    device_name: 'BlackHole 2ch',
+    target_uid: 'bh-uid',
+    target_name: 'BlackHole 2ch',
+    acknowledged: false,
+    confirmation_pending: true,
+    selected_target_missing: false,
+    read_only: false,
+    devices: [],
+    suggestions: [],
+    steps: [],
+    needs_admin: false,
+    official_url: '',
+    restarts: [],
+    ...over,
+  });
   it('面板打开但还没发言：不出确认卡，不能提前写 ack', () => {
     const onVmicAcknowledge = vi.fn();
     render(PanelBody, props({ speakMode: 'hold', vmicStatus: vmicReady(), onVmicAcknowledge }));
@@ -1419,83 +778,6 @@ describe('说组 · 切「一直说」被虚拟麦拦下（任务 5）', () => {
   });
 });
 
-describe('B3-1 回归修复', () => {
-  it('LanguageGroup：已保存语言不在过滤列表时保留在下拉中（withSavedLang 兜底）', () => {
-    render(PanelBody, props({ mine: 'custom-mine', peer: 'custom-peer' }));
-    expect((screen.getByTestId('panel-language-mine') as HTMLSelectElement).value).toBe('custom-mine');
-    expect((screen.getByTestId('panel-language-peer') as HTMLSelectElement).value).toBe('custom-peer');
-  });
-
-  it('GlossaryGroup：区分 loading / failed+retry / empty 三态', async () => {
-    const onRetryGlossary = vi.fn();
-    const r = render(PanelBody, props({ tables: [], glossaryLoading: true, glossaryError: false, onRetryGlossary }));
-    await fireEvent.click(screen.getByTestId('panel-glossary-toggle'));
-    expect(screen.getByTestId('panel-glossary-loading')).toBeInTheDocument();
-    expect(screen.queryByTestId('panel-glossary-empty')).toBeNull();
-
-    await r.rerender(props({ tables: [], glossaryLoading: false, glossaryError: true, onRetryGlossary }));
-    expect(screen.getByTestId('panel-glossary-error')).toBeInTheDocument();
-    await fireEvent.click(screen.getByTestId('panel-glossary-retry'));
-    expect(onRetryGlossary).toHaveBeenCalledTimes(1);
-
-    await r.rerender(props({ tables: [], glossaryLoading: false, glossaryError: false, onRetryGlossary }));
-    expect(screen.getByTestId('panel-glossary-empty')).toBeInTheDocument();
-  });
-
-  it('ListenGroup：displaySeq 变化时重置 confirmTranslateOff', async () => {
-    const r = render(
-      PanelBody,
-      props({ displaySeq: 1, translateOn: true, listenVoiceOn: true }),
-    );
-    await fireEvent.click(screen.getByRole('switch', { name: zh['panel.translate.switch_aria'] }));
-    expect(screen.getByTestId('panel-translate-confirm')).toBeInTheDocument();
-
-    await r.rerender(props({ displaySeq: 2, translateOn: true, listenVoiceOn: true }));
-    expect(screen.queryByTestId('panel-translate-confirm')).toBeNull();
-  });
-
-  it('GlossaryGroup：收起态失败时也展示具体错误摘要与内联重试按钮', async () => {
-    const onRetryGlossary = vi.fn();
-    render(
-      PanelBody,
-      props({
-        tables: [],
-        glossaryLoading: false,
-        glossaryError: true,
-        glossaryErrorMessage: '后端暂未就绪',
-        onRetryGlossary,
-      }),
-    );
-    expect(screen.getByTestId('panel-glossary-toggle')).toHaveTextContent('后端暂未就绪');
-    await fireEvent.click(screen.getByTestId('panel-glossary-retry'));
-    expect(onRetryGlossary).toHaveBeenCalledTimes(1);
-  });
-
-  it('SpeakGroup：micDenied 给内联去授权按钮，roomBlocked 给内联切回系统声音按钮', async () => {
-    const onGrantMic = vi.fn();
-    const onSetListenSource = vi.fn();
-    const r = render(
-      PanelBody,
-      props({
-        micDenied: true,
-        onGrantMic,
-      }),
-    );
-    await fireEvent.click(screen.getByTestId('panel-speak-grant-mic'));
-    expect(onGrantMic).toHaveBeenCalledTimes(1);
-
-    await r.rerender(
-      props({
-        micDenied: false,
-        listenSource: { source: 'room', roomMicUid: 'mic-1', roomMicName: 'Room Mic' },
-        onSetListenSource,
-      }),
-    );
-    await fireEvent.click(screen.getByTestId('panel-speak-switch-system'));
-    expect(onSetListenSource).toHaveBeenCalledWith('system');
-  });
-});
-
 describe('面板里结束本场的重试', () => {
   it('回执挂着时开了新的一场：重试不停它', async () => {
     const meetings = fakeMeetings();
@@ -1511,5 +793,24 @@ describe('面板里结束本场的重试', () => {
     expect(meetings.recording()).toBe(2);
     expect(meetings.ends()).toBe(1);
     expect(screen.queryByTestId('meeting-retry')).toBeNull();
+  });
+});
+
+describe('一屏无滚动遥控器（PR-B）', () => {
+  it('不包含常用语 chips、术语表、上次会议、方案选择器与 panel-more', () => {
+    render(PanelBody, props({ onFindOverlay: vi.fn() }));
+    expect(screen.queryByTestId('panel-phrase')).toBeNull();
+    expect(screen.queryByTestId('panel-speak-phrases')).toBeNull();
+    expect(screen.queryByTestId('panel-more')).toBeNull();
+    expect(screen.queryByTestId('panel-glossary-group')).toBeNull();
+    expect(screen.queryByTestId('panel-last-meeting')).toBeNull();
+    expect(screen.queryByTestId('panel-find-overlay')).toBeInTheDocument();
+  });
+
+  it('文字加纪要进行中暂停翻译对方时，就地提示并给出确认', async () => {
+    render(PanelBody, props({ translateOn: true, minutesOn: true }));
+    const row = screen.getByTestId('panel-translate-row');
+    await fireEvent.click(within(row).getByRole('switch'));
+    expect(screen.getByTestId('panel-translate-confirm')).toHaveTextContent('暂停翻译对方？记录文字会保留，纪要将随之暂停。');
   });
 });

@@ -754,7 +754,11 @@ async fn e2e_wiring_quick_apply_scene_then_session_start_then_undo() {
 
 #[tokio::test]
 async fn e2e_wiring_speak_mute_blocks_ptt_with_muted_busy_and_scene_next_hotkey_works() {
-    let r = rig(Opts::default()).await;
+    let r = rig(Opts {
+        patch: json!({"hotkeys": {"scene_next": "Ctrl+Alt+G"}}),
+        ..Opts::default()
+    })
+    .await;
     let st = &r.root.state;
     st.quick_run("cmd.session.start", None);
     // 静音：真实发言 actor 持有标志，镜像随 Notice 回到 tray_state

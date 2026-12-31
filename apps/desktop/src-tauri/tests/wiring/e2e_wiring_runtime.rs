@@ -38,7 +38,11 @@ fn toast_with(r: &Rig, needle: &str) -> bool {
 /// 四个键在真实 compose 后都已注册；⌃⌥P/⌃⌥V/⌃⌥L 按下有可见反馈（toast），⌃⌥P 真的改了旁听状态。
 #[tokio::test]
 async fn e2e_wiring_meeting_hotkeys_are_registered_and_do_something() {
-    let r = rig(Opts::default()).await;
+    let r = rig(Opts {
+        patch: json!({"hotkeys": {"read_latest": "Ctrl+Alt+V", "pause_listen": "Ctrl+Alt+P", "unlock_overlay": "Ctrl+Alt+L"}}),
+        ..Opts::default()
+    })
+    .await;
     // 平台层真的注册了这四个 id（以前整个仓库没人注册它们）：`press` 对未注册的 id 返回 false。
     // ⌃⌥V：补读缓存为空 → 白话提示，而不是静默。
     assert!(r.mock.hotkey.press(HK_READ_LATEST, 0));

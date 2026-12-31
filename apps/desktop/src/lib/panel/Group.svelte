@@ -30,9 +30,9 @@
   .group {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 5px;
     min-width: 0;
-    padding: 10px 14px;
+    padding: 8px 14px;
     border-top: 1px solid var(--line);
   }
 
@@ -40,13 +40,13 @@
      顶部/底部固定区的组没有滚动祖先，吸顶不生效；中部滚动区里滚动到分组中间时，
      标题停在滚动区顶部而不是被裁成半个字（issue #47）。
      负外边距 + 等量内边距撑满组的内边距：不吸顶时与原排版逐像素一致；
-     不透明底色在吸顶时盖住下方滚过的内容，底部的 8px 正好等于组内 gap。 */
+     不透明底色在吸顶时盖住下方滚过的内容，底部的 5px 正好等于组内 gap。 */
   .title {
     position: sticky;
     top: 0;
     z-index: 1;
-    margin: -10px -14px -8px;
-    padding: 10px 14px 8px;
+    margin: -8px -14px -5px;
+    padding: 8px 14px 5px;
     background: var(--surface);
     color: var(--ink);
     font-size: var(--fs-body, 13px);

@@ -1,6 +1,6 @@
 // 票 55：持续卡顿只在详情提示并给跳转——不自动降级、不写任何用户选项。
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { cleanup, render, screen, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import '@testing-library/jest-dom/vitest';
 import type { CapabilityReportDto, TrayState } from '$lib/bindings';
@@ -55,24 +55,12 @@ async function mount() {
 
 afterEach(cleanup);
 
-describe('持续卡顿只提示并给跳转', () => {
-  it('没有卡顿事实时不出现提示', async () => {
-    await mount();
-    expect(screen.queryByTestId('stutter-hint')).toBeNull();
-  });
-
-  it('收到 latency / cpu 提示后出现一句「这台电脑有点吃力 · 调整性能设置」', async () => {
-    const { h } = await mount();
+describe('持续卡顿提示已随诊断明细迁出首页', () => {
+  it('首页不渲染 developer stutter-hint（诊断在设置 → 通用与数据 → 诊断 Modal）', async () => {
+    const { q, h } = await mount();
     h.emit.perfWarning('cpu');
-    await waitFor(() => expect(screen.getByTestId('stutter-hint')).toHaveTextContent('这台电脑有点吃力 · 调整性能设置'));
-  });
-
-  it('点提示进设置 · 高级 · 本机服务，且不写任何用户选项', async () => {
-    const { q, h, navigate } = await mount();
-    h.emit.perfWarning('latency');
-    await waitFor(() => expect(screen.getByTestId('stutter-hint')).toBeTruthy());
-    await fireEvent.click(screen.getByTestId('stutter-hint'));
-    expect(navigate).toHaveBeenCalledWith('settings?modal=adv&section=local');
+    await tick();
+    expect(screen.queryByTestId('stutter-hint')).toBeNull();
     expect(q.api.setConfig).not.toHaveBeenCalled();
   });
 });

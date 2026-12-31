@@ -21,7 +21,7 @@ use ptt_platform::hotkey_logic::{
 };
 use ptt_platform::{HotkeyEvent, HotkeyId, HotkeyService, KeyCombo, PlatformError};
 
-use crate::meeting_ux::{ConfirmKeyAction, ConfirmKeyFailure, ConfirmKeyHost};
+use crate::meeting_ux::{is_unset_hotkey, ConfirmKeyAction, ConfirmKeyFailure, ConfirmKeyHost};
 
 use super::quick_speak::{QuickSpeak, Sent};
 use super::{Input, SpeakHandle};
@@ -162,6 +162,9 @@ impl SpeakHotkeys {
         let mut failures = Vec::new();
         for (id, name, default) in CONFIGURABLE {
             let spec = cfg.get_str(&format!("hotkeys.{name}")).unwrap_or(default);
+            if is_unset_hotkey(name, spec) {
+                continue;
+            }
             match parse_hotkey(spec) {
                 Ok(c) => keys.push((id, name.to_string(), c)),
                 Err(_) => failures.push(HotkeyFailure {
@@ -200,15 +203,19 @@ impl SpeakHotkeys {
             .get_str(ptt_core::cfg_keys::HOTKEYS_CANCEL)
             .unwrap_or(DEFAULT_CANCEL)
             .to_string();
-        let cancel_combo = match parse_hotkey(&cancel_spec) {
-            Ok(c) => Some(c),
-            Err(_) => {
-                failures.push(HotkeyFailure {
-                    key: "cancel".to_string(),
-                    code: ErrorCode::HotkeyConflict,
-                    reason: Some(HotkeyRegisterFailure::Invalid),
-                });
-                None
+        let cancel_combo = if is_unset_hotkey("cancel", &cancel_spec) {
+            None
+        } else {
+            match parse_hotkey(&cancel_spec) {
+                Ok(c) => Some(c),
+                Err(_) => {
+                    failures.push(HotkeyFailure {
+                        key: "cancel".to_string(),
+                        code: ErrorCode::HotkeyConflict,
+                        reason: Some(HotkeyRegisterFailure::Invalid),
+                    });
+                    None
+                }
             }
         };
         Ok((
@@ -268,6 +275,12 @@ impl SpeakHotkeys {
             return None;
         }
         self.cancel_spec = spec.clone();
+        if is_unset_hotkey("cancel", &spec) {
+            self.cancel_combo = None;
+            self.cancel_scope = None;
+            self.cancel_failed = None;
+            return None;
+        }
         let combo = match parse_hotkey(&spec) {
             Ok(c) => c,
             Err(_) => {
@@ -304,6 +317,14 @@ impl SpeakHotkeys {
         let mut failures = Vec::new();
         for (id, name, default) in CONFIGURABLE {
             let spec = cfg.get_str(&format!("hotkeys.{name}")).unwrap_or(default);
+            if is_unset_hotkey(name, spec) {
+                self.attempted.remove(&id);
+                if self.active.remove(&id).is_some() || self.registered.contains(&id) {
+                    let _ = self.svc.unregister(id);
+                    self.registered.retain(|r| *r != id);
+                }
+                continue;
+            }
             let combo = match parse_hotkey(spec) {
                 Ok(c) => c,
                 Err(_) => {
@@ -585,8 +606,8 @@ mod tests {
         let (hk, failures) =
             SpeakHotkeys::register(svc.hotkey.clone(), &Config::default(), Trigger::Hold).unwrap();
         assert!(failures.is_empty(), "{failures:?}");
-        assert_eq!(hk.registered_count(), 4 + 6);
-        assert_eq!(h.hotkey.registered(), 10, "确认键 Y/N/R 到确认期才注册");
+        assert_eq!(hk.registered_count(), 2 + 6);
+        assert_eq!(h.hotkey.registered(), 8, "确认键 Y/N/R 到确认期才注册");
     }
 
     #[test]
@@ -595,9 +616,9 @@ mod tests {
         let (mut hk, _) =
             SpeakHotkeys::register(svc.hotkey.clone(), &Config::default(), Trigger::Hold).unwrap();
         assert!(hk.set_confirm_keys(true).is_empty());
-        assert_eq!(h.hotkey.registered(), 13);
-        assert!(hk.set_confirm_keys(false).is_empty());
         assert_eq!(h.hotkey.registered(), 10);
+        assert!(hk.set_confirm_keys(false).is_empty());
+        assert_eq!(h.hotkey.registered(), 8);
     }
 
     /// 票 01：确认键逐个注册。⌃⌥Y 被占用只影响发送键；失败按真实配置键名上报，且同一坏键不重复刷屏。
@@ -660,8 +681,8 @@ mod tests {
         assert_eq!(failures[0].code, ErrorCode::HotkeyConflict);
         // mock 的错误消息没有真实服务的 `hotkey_conflict` 前缀，所以细分原因为 None（真实服务见 platform-macos 测试）。
         assert_eq!(failures[0].reason, None);
-        assert_eq!(hk.registered_count(), 9);
-        assert_eq!(h.hotkey.registered(), 10); // 999 + 9
+        assert_eq!(hk.registered_count(), 7);
+        assert_eq!(h.hotkey.registered(), 8); // 999 + 7
     }
 
     fn with_hold(spec: &str) -> Config {
@@ -677,8 +698,8 @@ mod tests {
             SpeakHotkeys::register(svc.hotkey.clone(), &Config::default(), Trigger::Hold).unwrap();
         assert!(hk.reload(&Config::default()).is_empty(), "未变化不动");
         assert!(hk.reload(&with_hold("Ctrl+Alt+K")).is_empty());
-        assert_eq!(h.hotkey.registered(), 10, "旧键注销、新键注册，总数不变");
-        assert_eq!(hk.registered_count(), 10);
+        assert_eq!(h.hotkey.registered(), 8, "旧键注销、新键注册，总数不变");
+        assert_eq!(hk.registered_count(), 8);
         assert!(h.hotkey.press(HK_HOLD, 0));
         // 再次用同一配置：不再注册（用注入失败证明没有再调 register）
         h.hotkey.fail_nth_register(1);
@@ -686,7 +707,7 @@ mod tests {
         // 改回默认键位也能热更
         h.hotkey.fail_nth_register(99);
         assert!(hk.reload(&Config::default()).is_empty());
-        assert_eq!(h.hotkey.registered(), 10);
+        assert_eq!(h.hotkey.registered(), 8);
     }
 
     #[test]
@@ -704,7 +725,7 @@ mod tests {
             ("hold", ErrorCode::HotkeyConflict)
         );
         assert!(h.hotkey.press(HK_HOLD, 0), "回滚后原键仍然可用");
-        assert_eq!(h.hotkey.registered(), 11);
+        assert_eq!(h.hotkey.registered(), 9);
         assert!(
             hk.reload(&with_hold("Ctrl+Alt+J")).is_empty(),
             "同一冲突不重复上报"
@@ -928,20 +949,24 @@ mod tests {
     #[test]
     fn cancel_key_registers_only_while_recording_and_unregisters_on_leave() {
         let (svc, h) = mock::build();
-        let (mut hk, failures) =
-            SpeakHotkeys::register(svc.hotkey.clone(), &Config::default(), Trigger::Hold).unwrap();
+        let (mut hk, failures) = SpeakHotkeys::register(
+            svc.hotkey.clone(),
+            &with_cancel("Ctrl+Alt+C"),
+            Trigger::Hold,
+        )
+        .unwrap();
         assert!(failures.is_empty(), "{failures:?}");
         assert_eq!(
             h.hotkey.registered(),
-            10,
+            8,
             "取消键平时不注册（也不注册全局 Esc）"
         );
         assert!(hk.set_cancel_key(true).is_none());
-        assert_eq!(h.hotkey.registered(), 11);
+        assert_eq!(h.hotkey.registered(), 9);
         assert!(hk.set_cancel_key(true).is_none(), "幂等");
-        assert_eq!(h.hotkey.registered(), 11);
+        assert_eq!(h.hotkey.registered(), 9);
         assert!(hk.set_cancel_key(false).is_none());
-        assert_eq!(h.hotkey.registered(), 10, "离开录音态即注销");
+        assert_eq!(h.hotkey.registered(), 8, "离开录音态即注销");
         // 退出时也一并注销
         assert!(hk.set_cancel_key(true).is_none());
         hk.unregister_all();
@@ -951,8 +976,12 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn cancel_key_press_discards_recording_without_translating_or_speaking() {
         let (svc, _m) = mock::build();
-        let (mut hk, _) =
-            SpeakHotkeys::register(svc.hotkey.clone(), &Config::default(), Trigger::Hold).unwrap();
+        let (mut hk, _) = SpeakHotkeys::register(
+            svc.hotkey.clone(),
+            &with_cancel("Ctrl+Alt+C"),
+            Trigger::Hold,
+        )
+        .unwrap();
         let mut h = Harness::new(
             SpeakCfg::new("zh", "en"),
             vec![Ok("你好")],
@@ -1000,8 +1029,12 @@ mod tests {
         svc.hotkey
             .register(HotkeyId(999), parse_hotkey("Ctrl+Alt+C").unwrap())
             .unwrap();
-        let (mut hk, failures) =
-            SpeakHotkeys::register(svc.hotkey.clone(), &Config::default(), Trigger::Hold).unwrap();
+        let (mut hk, failures) = SpeakHotkeys::register(
+            svc.hotkey.clone(),
+            &with_cancel("Ctrl+Alt+C"),
+            Trigger::Hold,
+        )
+        .unwrap();
         assert!(
             failures.is_empty(),
             "启动时不注册取消键，不会在启动时报冲突"
@@ -1016,7 +1049,7 @@ mod tests {
             hk.set_cancel_key(true).is_none(),
             "同一个坏键位不在每次录音时重复上报"
         );
-        assert_eq!(h.hotkey.registered(), 11, "999 + 常驻 10，取消键没注册上");
+        assert_eq!(h.hotkey.registered(), 9, "999 + 常驻 8，取消键没注册上");
     }
 
     #[test]
@@ -1039,12 +1072,16 @@ mod tests {
     #[test]
     fn cancel_key_reload_rebinds_active_key_and_keeps_old_on_conflict() {
         let (svc, h) = mock::build();
-        let (mut hk, _) =
-            SpeakHotkeys::register(svc.hotkey.clone(), &Config::default(), Trigger::Hold).unwrap();
+        let (mut hk, _) = SpeakHotkeys::register(
+            svc.hotkey.clone(),
+            &with_cancel("Ctrl+Alt+C"),
+            Trigger::Hold,
+        )
+        .unwrap();
         assert!(hk.set_cancel_key(true).is_none());
         // 录音期间改键：旧键注销、新键注册
         assert!(hk.reload(&with_cancel("Ctrl+Alt+K")).is_empty());
-        assert_eq!(h.hotkey.registered(), 11);
+        assert_eq!(h.hotkey.registered(), 9);
         assert!(h.hotkey.press(HK_CANCEL, 0));
         // 新键被占用：保留旧键并上报
         svc.hotkey

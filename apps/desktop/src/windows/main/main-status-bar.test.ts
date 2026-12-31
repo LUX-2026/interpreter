@@ -225,12 +225,9 @@ describe('「去修」落到设备状态页并聚焦第一处问题行', () => {
     await home.refreshConfig();
     await tick();
     expect(screen.getByTestId('status-bar-text')).toHaveTextContent('可以开会了');
-    await fireEvent.click(nav('设备状态'));
+    await fireEvent.click(nav('会议'));
     await tick();
-    await fireEvent.click(screen.getByTestId('checks-detail-trigger'));
-    await tick();
-    expect(screen.getByTestId('check-fact-translate')).toHaveTextContent('云端音到音 · 不需要本地翻译服务');
-    expect(screen.queryByTestId('check-fix-translate')).toBeNull();
+    expect(screen.getByTestId('home-page')).toBeInTheDocument();
   });
 
   it('旧自测为 no_key 时重填 Key：手动重测前状态条不再卡在「还差一步」', async () => {

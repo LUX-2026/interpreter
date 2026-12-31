@@ -23,6 +23,10 @@
   import AboutPage from './subpages/AboutPage.svelte';
   import PrivacyPage from './subpages/PrivacyPage.svelte';
   import MoreGroup from './page/MoreGroup.svelte';
+  import DiagnosticsPanel from '$lib/status/DiagnosticsPanel.svelte';
+  import type { SelfTestStore } from '$lib/selftest/store.svelte';
+  import type { SelfTestActions } from '$lib/selftest/actions';
+  import type { HomeStore } from '$lib/home/home.svelte';
   import { configKnown } from '$lib/link/readiness';
   import { speakModeBlockedByVmic } from '$lib/speak/vmic';
 
@@ -38,6 +42,9 @@
     onSpeakMode,
     controller = undefined,
     modal = null,
+    selftest = null,
+    selfTestActions = undefined,
+    home = null,
     tab = null,
     section = null,
     focus = null,
@@ -62,6 +69,9 @@
     controller?: QuickController;
     /** 当前打开的居中弹窗（null = 无弹窗）。 */
     modal?: SettingsModalId | null;
+    selftest?: SelfTestStore | null;
+    selfTestActions?: SelfTestActions;
+    home?: HomeStore | null;
     /** 兼容旧属性：`adv` = 高级设置弹窗；null = 默认单页。 */
     tab?: SettingsTab | null;
     /** 当前分区锚点（来自路由）：滚到该分区并高亮 1.2 秒；不存在则停在页顶。 */
@@ -158,7 +168,7 @@
         : rawModal,
   );
 
-  const MODAL_TITLE: Record<SettingsModalId, 'settings.v3.more.models' | 'settings.v3.more.shortcuts' | 'settings.v3.more.scenes' | 'settings.v3.more.terms' | 'settings.v3.more.phrases' | 'settings.v3.more.advanced' | 'settings.v3.more.about' | 'settings.v3.more.privacy'> = {
+  const MODAL_TITLE: Record<SettingsModalId, 'settings.v3.more.models' | 'settings.v3.more.shortcuts' | 'settings.v3.more.scenes' | 'settings.v3.more.terms' | 'settings.v3.more.phrases' | 'settings.v3.more.advanced' | 'settings.v3.more.about' | 'settings.v3.more.privacy' | 'settings.v3.more.diagnostics'> = {
     models: 'settings.v3.more.models',
     keys: 'settings.v3.more.shortcuts',
     scenes: 'settings.v3.more.scenes',
@@ -167,6 +177,7 @@
     adv: 'settings.v3.more.advanced',
     about: 'settings.v3.more.about',
     privacy: 'settings.v3.more.privacy',
+    diagnostics: 'settings.v3.more.diagnostics',
   };
 
   function handleNavigate(r: string) {
@@ -273,6 +284,12 @@
             <AboutPage />
           {:else if activeModal === 'privacy'}
             <PrivacyPage />
+          {:else if activeModal === 'diagnostics'}
+            {#if selftest && selfTestActions}
+              <DiagnosticsPanel {selftest} actions={selfTestActions} {home} navigate={handleNavigate} />
+            {:else}
+              <p class="m-0 text-small text-[var(--ink-2)]" data-testid="diag-unavailable">{t('common.not_ready')}</p>
+            {/if}
           {:else if activeModal === 'adv'}
             <div class="flex flex-col gap-4" data-testid="settings-adv-page" data-section-count="2">
               {#if sessionRunning}

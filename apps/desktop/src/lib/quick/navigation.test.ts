@@ -38,7 +38,7 @@ describe('主窗口路由解析（07 §C-19 / G21）', () => {
     expect(parseRoute('prep?selftest=run')).toEqual(R('home'));
     expect(parseRoute('settings')).toEqual(R('settings'));
     expect(SETTINGS_TABS).toEqual(['adv']);
-    expect(SETTINGS_MODALS).toEqual(['models', 'keys', 'scenes', 'terms', 'phrases', 'adv', 'about', 'privacy']);
+    expect(SETTINGS_MODALS).toEqual(['models', 'keys', 'scenes', 'terms', 'phrases', 'adv', 'about', 'privacy', 'diagnostics']);
 
     // Modal 路由
     for (const m of SETTINGS_MODALS) {

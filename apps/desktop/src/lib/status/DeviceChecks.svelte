@@ -5,12 +5,10 @@
   // - 诊断详情：默认收进 CollapsibleSection（6 项基线、重新校验环境、实时麦克风电平条、独立测试音、MicRoutingFacts、LatencyCard、CapabilityCard、CloudUsage）。
   import { t, tf } from '$lib/i18n';
   import { tick } from 'svelte';
-  import CollapsibleSection from '$lib/components/CollapsibleSection.svelte';
   import { commands } from '$lib/bindings';
   import type { ModelRowDto, SelftestAction } from '$lib/bindings';
   import { unwrap } from '$lib/ipc';
   import type { HomeStore } from '$lib/home/home.svelte';
-  import LatencyCard from '$lib/home/LatencyCard.svelte';
   import type { SelfTestStore } from '$lib/selftest/store.svelte';
   import type { SelfTestActions } from '$lib/selftest/actions';
   import { parseAction } from '$lib/selftest/logic';
@@ -18,13 +16,9 @@
     deriveDeviceChecks,
     deriveDeviceWarnings,
     deriveHomeReadiness,
-    modelsFocusTarget,
-    type CheckRow,
     type HomeTodoItem,
   } from './deviceChecks';
   import { deriveTranslateRealtime } from '$lib/settings/ai/logic';
-  import CloudUsage from './CloudUsage.svelte';
-  import MicRoutingFacts from './MicRoutingFacts.svelte';
 
   let {
     selftest,
@@ -32,28 +26,15 @@
     home = null,
     navigate = undefined,
     runOn = true,
-    micRoutesLoading = false,
-    micRoutesFailed = false,
-    onRetryMicRoutes = undefined,
   }: {
     selftest: SelfTestStore;
     actions: SelfTestActions;
     home?: HomeStore | null;
     navigate?: ((route: string) => void) | undefined;
     runOn?: boolean;
-    micRoutesLoading?: boolean;
-    micRoutesFailed?: boolean;
-    onRetryMicRoutes?: (() => void) | undefined;
   } = $props();
 
   // 仅供 dev 截图脚本：?detail=open 把详情直接摆出来；生产构建里 DEV=false，不生效。
-  const devParams = import.meta.env.DEV && typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
-  let detailOpen = $state(devParams?.get('detail') === 'open');
-  const stutter = $derived(home?.stutter ?? false);
-  function goPerf(): void {
-    navigate?.('settings?modal=adv&section=local');
-  }
-
   let modelRows = $state<ModelRowDto[] | null>(null);
   $effect(() => {
     void selftest.result;
@@ -103,13 +84,6 @@
   );
   const warnings = $derived(deriveDeviceWarnings(home?.devices?.warnings ?? null, home?.defaultInput ?? null));
   const running = $derived(selftest.running);
-
-  // 实时麦克风电平百分比（-60 dBFS..0 dBFS 映射到 0..100%）
-  const micPercent = $derived.by(() => {
-    const db = home?.micLevelDb ?? null;
-    if (db === null || db <= -119.5) return 0;
-    return Math.max(4, Math.min(100, Math.round(((db + 60) / 60) * 100)));
-  });
 
   let toneBusy = $state(false);
   let toneMessage = $state<string | null>(null);
@@ -209,10 +183,6 @@
       navigate(todo.secondaryRoute);
     }
   }
-  function rowFix(row: CheckRow, trigger: HTMLElement | null): void {
-    void runFix(row.fix, `${row.key}:fix`, trigger);
-  }
-
   function runTodoAction(todo: HomeTodoItem, trigger: HTMLElement | null): void {
     if (todo.actionKind === 'restart') {
       void restartApp();
@@ -332,20 +302,6 @@
           {/if}
         </div>
       {/if}
-      <div class="ready-grid">
-        <div class="ready-cell">
-          <span class="cell-label">{t('home.ready.cell.audio')}</span>
-          <span class="cell-value" data-testid="home-ready-audio">{readiness.summary.audioSource}</span>
-        </div>
-        <div class="ready-cell">
-          <span class="cell-label">{t('home.ready.cell.listen')}</span>
-          <span class="cell-value" data-testid="home-ready-listen">{readiness.summary.listenMethod}</span>
-        </div>
-        <div class="ready-cell">
-          <span class="cell-label">{t('home.ready.cell.speak')}</span>
-          <span class="cell-value" data-testid="home-ready-speak">{readiness.summary.speakMethod}</span>
-        </div>
-      </div>
     </div>
   {:else if readiness.todos.length > 0}
     <div class="diag-toolbar mb-2">
@@ -436,165 +392,6 @@
       {/each}
     </ul>
   {/if}
-
-  <CollapsibleSection
-    class="detail"
-    bind:open={detailOpen}
-    title={detailOpen ? t('device.detail.collapse') : t('device.detail.toggle')}
-    triggerTestId="checks-detail-trigger"
-    contentTestId="checks-detail"
-  >
-    <div class="mb-3 flex flex-col gap-3">
-      <div class="mic-meter" data-testid="diag-mic-meter">
-        <div class="mic-meter-head">
-          <span class="mic-meter-label">{t('home.diag.mic_level')}</span>
-          <span class="mic-meter-val">
-            {home?.voicedRecent ? t('home.diag.mic_voiced') : t('home.diag.mic_idle')}
-            {#if home?.micLevelDb != null}
-              · {Math.round(home.micLevelDb)} dBFS
-            {/if}
-          </span>
-        </div>
-        <div class="mic-meter-track" aria-hidden="true">
-          <div class="mic-meter-fill" style:width="{micPercent}%"></div>
-        </div>
-      </div>
-
-      <div class="diagnostics" data-testid="home-diagnostics">
-        <MicRoutingFacts
-          facts={home?.micRoutes ?? null}
-          loading={micRoutesLoading}
-          failed={micRoutesFailed}
-          onRetry={onRetryMicRoutes}
-        />
-        <LatencyCard config={home?.config ?? null} />
-      </div>
-
-      <CloudUsage />
-
-      {#if stutter}
-        <button type="button" class="link stutter" data-testid="stutter-hint" onclick={goPerf}>
-          {t('device.cap.stutter')}
-        </button>
-      {/if}
-    </div>
-
-    <ul class="rows">
-      {#each rows as row (row.key)}
-        <li
-          class="check-row"
-          data-testid="check-row-{row.key}"
-          data-status-row={readiness.todos.some((td) => td.key === row.key) ? undefined : row.key}
-          data-status-row-item={readiness.todos.some((td) => td.key === row.key) ? undefined : row.itemIds.join(' ')}
-          data-state={row.state}
-          tabindex="-1"
-        >
-          <div class="row">
-            <span class="name-cell">
-              <span class="name">{row.title}</span>
-            </span>
-            <span class="conclusion-cell">
-              {#if row.state !== 'checking' && row.state !== 'waiting'}
-                {#if row.state !== 'ok'}
-                  <span class="conclusion" data-testid="check-conclusion-{row.key}">{row.conclusion}</span>
-                {/if}
-                {#if row.components.length > 0}
-                  <span class="components" data-testid="check-components-{row.key}">{row.components.join(' / ')}</span>
-                {/if}
-              {/if}
-            </span>
-            <span class="status-cell">
-              <span class="dot" data-state={row.state} aria-hidden="true"></span>
-              <span class="status" data-testid="check-status-{row.key}">{row.status}</span>
-            </span>
-            <span class="action-cell">
-              {#if row.key === 'vmic' && row.state !== 'ok' && row.state !== 'checking' && row.state !== 'waiting'}
-                <button
-                  type="button"
-                  class="link"
-                  data-testid="check-vmic-guide"
-                  onclick={() => navigate?.('settings?section=more&focus=vmic')}
-                >
-                  {t('device.action.vmic_guide')}
-                </button>
-              {/if}
-              {#if row.key === 'models' && row.state !== 'ok' && row.state !== 'progress' && row.state !== 'checking' && row.state !== 'waiting' && navigate}
-                <button
-                  type="button"
-                  class="link"
-                  data-testid="check-models-page"
-                  onclick={() => navigate(`settings?modal=models&focus=${modelsFocusTarget(modelRows)}`)}
-                >
-                  {t('device.models.open')}
-                </button>
-              {:else if row.state === 'checking' || row.state === 'waiting'}
-                <!-- 进行中不承诺该行结论，也不放可点动作。 -->
-              {:else if row.action === 'restart'}
-                <button
-                  type="button"
-                  class="link"
-                  data-testid="check-restart-{row.key}"
-                  onclick={() => void restartApp()}
-                >
-                  {t('perm.restart_action')}
-                </button>
-              {:else if row.action === 'fix'}
-                <button
-                  type="button"
-                  class="link"
-                  data-testid="check-fix-{row.key}"
-                  disabled={running || selftest.busy !== null}
-                  onclick={(e) => rowFix(row, e.currentTarget)}
-                >
-                  {row.fix?.label || t('conclusion.fix')}
-                </button>
-              {:else if row.action === 'recheck'}
-                <button type="button" class="link" data-testid="check-recheck-{row.key}" disabled={running} onclick={startRetest}>
-                  {t('conclusion.recheck')}
-                </button>
-              {/if}
-            </span>
-          </div>
-
-          {#if row.fact}
-            <p class="note fact" data-testid="check-fact-{row.key}">{row.fact}</p>
-          {/if}
-
-          {#if row.guidance && row.state !== 'checking' && row.state !== 'waiting'}
-            <p class="note" data-testid="check-guidance-{row.key}">{row.guidance}</p>
-          {/if}
-
-          {#if row.subrows.length > 0}
-            <ul class="subrows">
-              {#each row.subrows as sub (sub.key)}
-                <li class="subrow" data-testid="check-subrow-{sub.key}" data-state={sub.state}>
-                  <span class="subrow-title">{sub.title}</span>
-                  <span class="conclusion">{sub.conclusion}</span>
-                  <span class="status-cell">
-                    <span class="dot" data-state={sub.state} aria-hidden="true"></span>
-                    <span class="status">{sub.status}</span>
-                  </span>
-                  <span class="action-cell">
-                    {#if sub.fix}
-                      <button
-                        type="button"
-                        class="link"
-                        data-testid="check-subfix-{sub.key}"
-                        disabled={running || selftest.busy !== null}
-                        onclick={(e) => void runFix(sub.fix, `${sub.key}:fix`, e.currentTarget)}
-                      >
-                        {t('conclusion.fix')}
-                      </button>
-                    {/if}
-                  </span>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-        </li>
-      {/each}
-    </ul>
-  </CollapsibleSection>
 </section>
 
 <style>
@@ -635,34 +432,6 @@
     font-size: var(--fs-title-sm);
     font-weight: 600;
     color: var(--ink);
-  }
-  .ready-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    border-top: 1px solid var(--hairline);
-    background: var(--raised);
-  }
-  .ready-cell {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 10px 16px;
-    min-width: 0;
-  }
-  .ready-cell + .ready-cell {
-    border-left: 1px solid var(--hairline);
-  }
-  .cell-label {
-    font-size: var(--fs-small);
-    color: var(--ink-2);
-  }
-  .cell-value {
-    font-size: var(--fs-body);
-    font-weight: 500;
-    color: var(--ink);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   /* ── 可行动待办卡片 ── */
@@ -826,119 +595,10 @@
     color: var(--ink-2);
     font-variant-numeric: tabular-nums;
   }
-  .mic-meter {
-    padding: 10px 12px;
-    margin-bottom: 12px;
-    border: 1px solid var(--hairline);
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-  }
-  .mic-meter-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 6px;
-  }
-  .mic-meter-label {
-    font-size: var(--fs-small);
-    font-weight: 500;
-    color: var(--ink);
-  }
-  .mic-meter-val {
-    font-size: var(--fs-small);
-    color: var(--ink-2);
-    font-variant-numeric: tabular-nums;
-  }
-  .mic-meter-track {
-    height: 6px;
-    border-radius: var(--radius-pill);
-    background: var(--hairline);
-    overflow: hidden;
-  }
-  .mic-meter-fill {
-    height: 100%;
-    border-radius: var(--radius-pill);
-    background: var(--accent-speak);
-    transition: width var(--dur-fast) var(--ease);
-  }
-
-  .diagnostics {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    margin-top: 12px;
-  }
-  .rows,
-  .subrows {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-  .rows {
-    border: 1px solid var(--hairline);
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-    padding: 6px 12px;
-  }
-  .check-row {
-    padding: 6px 6px;
-    border-top: 1px solid var(--hairline);
-    border-radius: var(--radius);
-    outline: none;
-    transition: background-color 150ms var(--ease);
-  }
-  .check-row:first-of-type {
-    border-top: 0;
-  }
-  .check-row:focus-visible,
   [data-status-row]:focus-visible {
     background: var(--raised);
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
-  }
-  .row,
-  .subrow {
-    display: grid;
-    grid-template-columns: minmax(96px, 140px) minmax(0, 1fr) auto auto;
-    align-items: center;
-    column-gap: 16px;
-    row-gap: 4px;
-    min-height: 28px;
-  }
-  .name-cell {
-    min-width: 0;
-  }
-  .conclusion-cell {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 6px;
-    min-width: 0;
-  }
-  .status-cell {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    justify-self: end;
-    white-space: nowrap;
-  }
-  .action-cell {
-    justify-self: end;
-    display: inline-flex;
-    align-items: center;
-    min-width: 64px;
-    justify-content: flex-end;
-  }
-  .subrows {
-    margin-top: 4px;
-    padding-left: 16px;
-    border-left: 1px solid var(--hairline);
-    margin-left: 2px;
-  }
-  .subrow {
-    min-height: 28px;
-    grid-template-columns: minmax(96px, 140px) minmax(0, 1fr) auto auto;
   }
   .dot {
     width: 6px;
@@ -963,30 +623,6 @@
   .dot[data-state='waiting'],
   .dot[data-state='unknown'] {
     background: var(--state-unknown);
-  }
-  .name,
-  .subrow-title {
-    font-size: var(--fs-body);
-    color: var(--ink);
-    font-weight: 500;
-  }
-  .status {
-    font-size: var(--fs-small);
-    color: var(--ink-2);
-  }
-  .conclusion {
-    min-width: 0;
-    font-size: var(--fs-body);
-    color: var(--ink);
-  }
-  .components {
-    font-size: var(--fs-small);
-    color: var(--ink-2);
-  }
-  .note {
-    margin: 2px 0 0;
-    font-size: var(--fs-small);
-    color: var(--ink-2);
   }
   .link {
     display: inline-flex;
@@ -1017,18 +653,8 @@
     .link,
     .action-btn,
     .todo-card,
-    .todo-progress-fill,
-    .mic-meter-fill {
+    .todo-progress-fill {
       transition: none;
     }
-  }
-  :global(.detail) {
-    margin-top: 2px;
-    border-top: 1px solid var(--hairline);
-    padding-top: 6px;
-  }
-  .stutter {
-    margin-top: 8px;
-    text-align: left;
   }
 </style>

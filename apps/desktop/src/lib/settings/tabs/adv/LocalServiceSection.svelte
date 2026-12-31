@@ -1,21 +1,13 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { t, tf, type MessageKey } from '$lib/i18n';
+  import { t, type MessageKey } from '$lib/i18n';
   import Alert from '$lib/components/Alert.svelte';
-  import AutoOverrideField from '$lib/components/AutoOverrideField.svelte';
   import Badge from '$lib/components/Badge.svelte';
   import Button from '$lib/components/Button.svelte';
   import Card from '$lib/components/Card.svelte';
   import SettingRow from '../../SettingRow.svelte';
   import { friendlyError, getPath } from '../../logic';
   import type { ConfigView, PatchFn } from '../../types';
-  import {
-    detectedTier,
-    tierOverride,
-    tierRestorePatch,
-  } from '../../perf/logic';
-  import { realAutoServices } from '../../perf/services';
-  import type { AutoServices, AutoTier, TierLetter } from '../../perf/types';
   import { memoryBand } from '../../ai/memory';
   import type { MemoryBand } from '../../ai/types';
   import { backendEntry } from '../../ai/logic';
@@ -30,13 +22,11 @@
     ready = false,
     patch,
     ai = realAiServices,
-    perf = realAutoServices,
   }: {
     view?: ConfigView | null;
     ready?: boolean;
     patch: PatchFn;
     ai?: AiServices;
-    perf?: AutoServices;
   } = $props();
 
   type LocalId = 'ollama' | 'lmstudio';
@@ -131,24 +121,6 @@
     untrack(() => void loadMemory());
   });
 
-  // ---- 能力等级（perf.tier_override） ----
-  let auto = $state<AutoTier | null>(null);
-  const override = $derived(tierOverride(view));
-  const autoTierLetter = $derived<TierLetter | null>(auto?.source === 'auto' ? auto.tier : null);
-  const detected = $derived(detectedTier(view));
-  const TIER_NAME = { A: 'auto.tier.a', B: 'auto.tier.b', C: 'auto.tier.c' } as const;
-  const tierName = (v: TierLetter): string => t(TIER_NAME[v]);
-  const tierOptions = (['A', 'B', 'C'] as const).map((v) => ({ value: v as TierLetter, label: tierName(v) }));
-
-  $effect(() => {
-    if (!ready) return;
-    untrack(() => {
-      void (async () => {
-        auto = await perf.autoTier().catch(() => null);
-      })();
-    });
-  });
-
   async function save(path: string, value: unknown, rowId: string) {
     error = null;
     try {
@@ -156,12 +128,6 @@
     } catch (e) {
       error = friendlyError(e, t('common.not_ready'));
     }
-  }
-
-  function inner(p: Record<string, unknown> | null, key: 'perf'): Record<string, unknown> | null {
-    if (!p) return null;
-    const v = p[key];
-    return v && typeof v === 'object' ? (v as Record<string, unknown>) : null;
   }
 
   async function confirmForce() {
@@ -213,29 +179,6 @@
           <Button size="sm" variant="ghost" {disabled} data-testid="set-adv-local-memory-force-cancel" onclick={() => (riskOpen = false)}>{t('common.cancel')}</Button>
         </div>
       </Alert>
-    {/if}
-  </Card>
-
-  <Card title={t('auto.tier.title')} description={t('auto.tier.desc')}>
-    <SettingRow title={t('auto.tier.label')} testid="set-adv-cap-tier" path="perf.tier_override" applies="restart">
-      <AutoOverrideField
-        testid="auto-tier"
-        labelledby="lbl-set-adv-cap-tier"
-        autoValue={autoTierLetter}
-        autoLabel={autoTierLetter ? tierName(autoTierLetter) : undefined}
-        autoReason={auto?.source === 'auto' ? auto.reason : t('auto.tier.reason_default')}
-        options={tierOptions}
-        {override}
-        {disabled}
-        hint={t('auto.tier.hint')}
-        onChange={(v) =>
-          void save('perf', inner(v === null ? tierRestorePatch() : { perf: { tier_override: v } }, 'perf'), 'set-adv-cap-tier')}
-      />
-    </SettingRow>
-    {#if detected}
-      <p class="m-0 mt-2 text-small" style="color: var(--ink-2)" data-testid="auto-detected-tier">
-        {tf('auto.detected', { tier: tierName(detected) })}{#if override}<span class="ml-1">{tf('auto.detected.override', { tier: tierName(override) })}</span>{/if}
-      </p>
     {/if}
   </Card>
 </div>

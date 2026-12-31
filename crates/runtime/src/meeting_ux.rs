@@ -70,7 +70,9 @@ impl ConfirmKeyHost {
             let spec = cfg
                 .get_str(&format!("hotkeys.{name}"))
                 .unwrap_or_else(|| default_hotkey(name));
-            keys.push((id, name, parse_hotkey(spec)?));
+            if !is_unset_hotkey(name, spec) {
+                keys.push((id, name, parse_hotkey(spec)?));
+            }
             specs.push((name, spec.to_string()));
         }
         Ok(Self {
@@ -164,8 +166,11 @@ impl ConfirmKeyHost {
     /// 新键失败则回滚该键旧键位并按真实键名上报。非法键位保留旧键并上报 `Invalid`。
     pub fn reload(&mut self, cfg: &Config) -> Vec<ConfirmKeyFailure> {
         let mut failures = Vec::new();
-        for i in 0..self.keys.len() {
-            let (id, name, current) = self.keys[i].clone();
+        for (id, name) in [
+            (HK_CONFIRM_SEND, "confirm_send"),
+            (HK_CONFIRM_DISCARD, "confirm_discard"),
+            (HK_CONFIRM_RETRANSLATE, "confirm_retranslate"),
+        ] {
             let spec = cfg
                 .get_str(&format!("hotkeys.{name}"))
                 .unwrap_or_else(|| default_hotkey(name))
@@ -175,6 +180,12 @@ impl ConfirmKeyHost {
             }
             if let Some(entry) = self.specs.iter_mut().find(|(n, _)| *n == name) {
                 entry.1 = spec.clone();
+            }
+            if is_unset_hotkey(name, &spec) {
+                self.keys.retain(|(kid, _, _)| *kid != id);
+                self.scopes.retain(|(sid, _)| *sid != id);
+                self.failed.retain(|(fid, _)| *fid != id);
+                continue;
             }
             let new = match parse_hotkey(&spec) {
                 Ok(c) => c,
@@ -186,10 +197,19 @@ impl ConfirmKeyHost {
                     continue;
                 }
             };
-            if new == current {
+            let current = self
+                .keys
+                .iter()
+                .find(|(kid, _, _)| *kid == id)
+                .map(|(_, _, c)| c.clone());
+            if current.as_ref() == Some(&new) {
                 continue;
             }
-            self.keys[i].2 = new.clone();
+            if let Some(entry) = self.keys.iter_mut().find(|(kid, _, _)| *kid == id) {
+                entry.2 = new.clone();
+            } else {
+                self.keys.push((id, name, new.clone()));
+            }
             self.failed.retain(|(fid, _)| *fid != id);
             if !self.active {
                 continue;
@@ -207,11 +227,17 @@ impl ConfirmKeyHost {
                         });
                     }
                     // 回滚：旧键位重新注册；连旧键都回不去就留空（失败已报出）。
-                    self.keys[i].2 = current.clone();
-                    if let Ok(scope) =
-                        TempKeyScope::register(Arc::clone(&self.svc), &[(id, current)])
-                    {
-                        self.scopes.push((id, scope));
+                    if let Some(prev) = current {
+                        if let Some(entry) = self.keys.iter_mut().find(|(kid, _, _)| *kid == id) {
+                            entry.2 = prev.clone();
+                        }
+                        if let Ok(scope) =
+                            TempKeyScope::register(Arc::clone(&self.svc), &[(id, prev)])
+                        {
+                            self.scopes.push((id, scope));
+                        }
+                    } else {
+                        self.keys.retain(|(kid, _, _)| *kid != id);
                     }
                 }
             }
@@ -264,34 +290,37 @@ pub struct HotkeyIssue {
 /// `scene_next`（循环切场景）与 `cancel`（录音期间的取消键，T-0048/T-0051）同属全局键；每个场景自己的热键
 /// （`scenes[].hotkey`，名字 `scene_<id>`）在 [`check_hotkey_config`] 里一并检查。
 const GLOBAL_HOTKEYS: [(&str, &str); 22] = [
-    ("phrase_1", "Ctrl+Alt+1"),
-    ("phrase_2", "Ctrl+Alt+2"),
-    ("phrase_3", "Ctrl+Alt+3"),
-    ("phrase_4", "Ctrl+Alt+4"),
-    ("phrase_5", "Ctrl+Alt+5"),
-    ("phrase_6", "Ctrl+Alt+6"),
+    ("phrase_1", ""),
+    ("phrase_2", ""),
+    ("phrase_3", ""),
+    ("phrase_4", ""),
+    ("phrase_5", ""),
+    ("phrase_6", ""),
     ("hold", "Ctrl+Alt+Return"),
-    ("toggle", "Ctrl+Alt+T"),
+    ("toggle", ""),
     ("toggle_overlay", "Ctrl+Alt+S"),
-    ("pause_listen", "Ctrl+Alt+P"),
-    ("unlock_overlay", "Ctrl+Alt+L"),
+    ("pause_listen", ""),
+    ("unlock_overlay", ""),
     ("confirm_send", "Ctrl+Alt+Y"),
     ("confirm_discard", "Ctrl+Alt+N"),
-    ("confirm_retranslate", "Ctrl+Alt+R"),
-    ("replay", "Ctrl+Alt+Z"),
+    ("confirm_retranslate", ""),
+    ("replay", ""),
     ("panic", "Ctrl+Alt+X"),
-    ("read_latest", "Ctrl+Alt+V"),
-    ("scene_next", "Ctrl+Alt+G"),
-    ("speak_mode", "Ctrl+Alt+M"),
-    ("focus_overlay", "Ctrl+Alt+F"),
-    ("cancel", "Ctrl+Alt+C"),
-    // V2 G02：发言静音键，默认空串=未设置（⌃⌥M 已是 speak_mode，不得挪用）；**唯一允许空串的热键**，见 [`is_unset_hotkey`]。
+    ("read_latest", ""),
+    ("scene_next", ""),
+    ("speak_mode", ""),
+    ("focus_overlay", ""),
+    ("cancel", ""),
     ("mute", ""),
 ];
 
-/// `hotkeys.mute` 为空串=未设置：校验放行、热键注册表跳过（G02）。其余热键空串仍按非法（`empty`）处理。
+/// Required core hotkeys cannot be empty; all secondary & phrase hotkeys allow empty string (= unset).
 pub fn is_unset_hotkey(name: &str, spec: &str) -> bool {
-    name == "mute" && spec.is_empty()
+    spec.is_empty()
+        && !matches!(
+            name,
+            "hold" | "toggle_overlay" | "panic" | "confirm_send" | "confirm_discard"
+        )
 }
 
 /// 配置里各场景绑定的热键：`(scene_<id>, 规格)`（空/缺省不计）。
@@ -483,8 +512,8 @@ mod tests {
         assert!(bad
             .iter()
             .any(|i| i.key == "panic" && i.kind == HotkeyIssueKind::Invalid(SpecError::Empty)));
-        let bad = check_hotkey_config(&cfg_with(json!({"scene_next": ""})));
-        assert!(bad.iter().any(|i| i.key == "scene_next"));
+        let ok_empty = check_hotkey_config(&cfg_with(json!({"scene_next": ""})));
+        assert!(ok_empty.is_empty());
         // 设了键位：与别的键重复会报冲突；合法且不重复则无问题
         assert!(check_hotkey_config(&cfg_with(json!({"mute": "Ctrl+Alt+U"}))).is_empty());
         let dup = check_hotkey_config(&cfg_with(json!({"mute": "Ctrl+Alt+X"})));
@@ -511,9 +540,10 @@ mod tests {
         assert_eq!(h.hotkey.registered(), 0, "未进入确认态不得注册");
         assert!(host.set_active(true).is_empty());
         assert!(host.is_active());
-        assert_eq!(h.hotkey.registered(), 3);
+        assert_eq!(host.keys.len(), 2);
+        assert_eq!(h.hotkey.registered(), 2);
         assert!(host.set_active(true).is_empty()); // 幂等：不重复注册
-        assert_eq!(h.hotkey.registered(), 3);
+        assert_eq!(h.hotkey.registered(), 2);
         host.set_active(false);
         assert!(!host.is_active());
         assert_eq!(h.hotkey.registered(), 0, "离开确认态立即注销");
@@ -523,7 +553,11 @@ mod tests {
     #[test]
     fn ptt_ux_confirm_keys_map_to_actions_only_when_active() {
         let (svc, h) = mock::build();
-        let mut host = ConfirmKeyHost::from_config(svc.hotkey.clone(), &Config::default()).unwrap();
+        let mut host = ConfirmKeyHost::from_config(
+            svc.hotkey.clone(),
+            &cfg_with(json!({"confirm_retranslate": "Ctrl+Alt+R"})),
+        )
+        .unwrap();
         let pressed = |id| HotkeyEvent::Pressed(id, 1);
         assert_eq!(
             host.classify(&pressed(HK_CONFIRM_SEND)),
@@ -563,7 +597,11 @@ mod tests {
         svc.hotkey
             .register(HotkeyId(900), send_combo.clone())
             .unwrap();
-        let mut host = ConfirmKeyHost::from_config(svc.hotkey.clone(), &Config::default()).unwrap();
+        let mut host = ConfirmKeyHost::from_config(
+            svc.hotkey.clone(),
+            &cfg_with(json!({"confirm_retranslate": "Ctrl+Alt+R"})),
+        )
+        .unwrap();
         let failures = host.set_active(true);
         assert_eq!(failures.len(), 1, "{failures:?}");
         assert_eq!(failures[0].key, "confirm_send");
@@ -591,7 +629,7 @@ mod tests {
         assert_eq!(failures.len(), 1, "{failures:?}");
         assert_eq!(failures[0].key, "confirm_discard");
         assert!(host.is_active());
-        assert_eq!(h.hotkey.registered(), 2, "只少了失败的那一个键");
+        assert_eq!(h.hotkey.registered(), 1, "只少了失败的那一个键");
         assert!(!h.hotkey.press(HK_CONFIRM_DISCARD, 1));
         assert!(h.hotkey.press(HK_CONFIRM_SEND, 1));
     }
@@ -709,12 +747,8 @@ mod tests {
             // 11 个原有全局键 + scene_next + cancel（T-0048）+ speak_mode（U7b）+ focus_overlay（F6）+ mute（V2 G02，默认空串）+ 常用语槽位
             16 + ptt_core::quick_phrase::HOTKEY_SLOTS
         );
-        // 把 panic 改成 ⌃⌥1：与常用语 1 互报冲突。
-        let issues = check_hotkey_config(&cfg_with(json!({"panic": "Ctrl+Alt+1"})));
-        assert!(issues.iter().any(|i| i.key == "panic"
-            && i.kind == HotkeyIssueKind::Conflict(Conflict::App("phrase_1".into()))));
-        assert!(issues.iter().any(|i| i.key == "phrase_1"
-            && i.kind == HotkeyIssueKind::Conflict(Conflict::App("panic".into()))));
+        // Default phrase slots are unbound ("") so they don't trigger conflicts on fresh install.
+        assert!(check_hotkey_config(&Config::default()).is_empty());
     }
 
     #[test]
@@ -788,13 +822,13 @@ mod tests {
             "hotkey:toggle:reserved"
         );
         assert_eq!(
-            detail(&patch_cfg(|v| v["hotkeys"]["toggle"] = json!("Ctrl+Alt+Z"))),
+            detail(&patch_cfg(|v| v["hotkeys"]["toggle"] = json!("Ctrl+Alt+X"))),
             "hotkey:toggle:app"
         );
         // 循环切换预设键（scene_next）：改成与既有键相同的组合，保存前如实报冲突，不静默覆盖
         assert_eq!(
             detail(&patch_cfg(
-                |v| v["hotkeys"]["scene_next"] = json!("Ctrl+Alt+Z")
+                |v| v["hotkeys"]["scene_next"] = json!("Ctrl+Alt+X")
             )),
             "hotkey:scene_next:app"
         );
@@ -828,7 +862,7 @@ mod tests {
         assert_eq!(c.get_str("hotkeys.panic"), Some("Ctrl+Alt+X"));
         assert_eq!(c.get_str("hotkeys.confirm_send"), Some("Ctrl+Alt+Y"));
         assert_eq!(c.get_str("hotkeys.confirm_discard"), Some("Ctrl+Alt+N"));
-        assert_eq!(c.get_str("hotkeys.confirm_retranslate"), Some("Ctrl+Alt+R"));
+        assert_eq!(c.get_str("hotkeys.confirm_retranslate"), Some(""));
     }
 
     #[test]

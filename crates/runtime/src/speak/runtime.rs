@@ -895,7 +895,7 @@ mod tests {
                 ptt_platform::hotkey_logic::quick_phrase_combo(2).unwrap(),
             )],
         );
-        assert_eq!(r.mock.hotkey.registered(), 1 + 9);
+        assert_eq!(r.mock.hotkey.registered(), 1 + 7);
         let f = r.events.hotkey_failures.lock().unwrap().clone();
         assert_eq!(
             f,
@@ -1032,7 +1032,7 @@ mod tests {
         r.rt.apply_config(&config, Some("m/1")).unwrap();
         tokio::time::sleep(Duration::from_secs(1)).await;
         settle().await;
-        assert_eq!(r.mock.hotkey.registered(), 10, "平时不注册撤回键");
+        assert_eq!(r.mock.hotkey.registered(), 8, "平时不注册撤回键");
         r.mock.hotkey.press(phrase_hotkey_id(1), 0);
         tokio::time::sleep(Duration::from_millis(50)).await;
         settle().await;
@@ -1044,7 +1044,7 @@ mod tests {
             .iter()
             .any(|n| matches!(n, Notice::UndoWindow { .. }));
         assert!(in_window, "常用语直发应进入撤回窗口");
-        assert_eq!(r.mock.hotkey.registered(), 11, "撤回窗口内：⌃⌥N 已注册");
+        assert_eq!(r.mock.hotkey.registered(), 9, "撤回窗口内：⌃⌥N 已注册");
         assert!(
             r.mock
                 .hotkey
@@ -1053,7 +1053,7 @@ mod tests {
         );
         tokio::time::sleep(Duration::from_secs(1)).await;
         settle().await;
-        assert_eq!(r.mock.hotkey.registered(), 10, "撤回后注销");
+        assert_eq!(r.mock.hotkey.registered(), 8, "撤回后注销");
         assert!(r
             .events
             .notices
@@ -1078,7 +1078,7 @@ mod tests {
         r.mock.hotkey.release(HK_HOLD, 0);
         tokio::time::sleep(Duration::from_secs(2)).await;
         settle().await;
-        // 进入确认态：临时键 Y/N/R 已注册（10 常驻 + 3）
+        // 进入确认态：临时键 Y/N/R 已注册（8 常驻 + 3）
         assert!(r
             .events
             .notices
@@ -1086,29 +1086,35 @@ mod tests {
             .unwrap()
             .iter()
             .any(|n| matches!(n, Notice::ConfirmRequest { .. })));
-        assert_eq!(r.mock.hotkey.registered(), 13);
+        assert_eq!(r.mock.hotkey.registered(), 10);
         // 面板按钮放弃 → 离开确认态立即注销
         r.rt.handle.send(Input::Discard { utt_id: None });
         tokio::time::sleep(Duration::from_secs(1)).await;
         settle().await;
-        assert_eq!(r.mock.hotkey.registered(), 10);
+        assert_eq!(r.mock.hotkey.registered(), 8);
         let _ = HotkeyEvent::Snapshot;
     }
 
     /// T-0051：取消键随阶段通知临时注册（录音中），取消/离开后立即注销；取消不翻译不发声。
     #[tokio::test(start_paused = true)]
     async fn cancel_key_follows_recording_phase_and_discards_without_speaking() {
-        let r = rig(SpeakCfg::new("zh", "en"), Config::default(), &[]);
-        assert_eq!(r.mock.hotkey.registered(), 10, "平时不注册取消键");
+        let mut root = Config::default().as_value().clone();
+        root["hotkeys"]["cancel"] = serde_json::json!("Ctrl+Alt+C");
+        let r = rig(
+            SpeakCfg::new("zh", "en"),
+            Config::from_value(root).unwrap(),
+            &[],
+        );
+        assert_eq!(r.mock.hotkey.registered(), 8, "平时不注册取消键");
         assert!(!r.mock.hotkey.press(crate::speak::hotkeys::HK_CANCEL, 0));
         r.mock.hotkey.press(HK_HOLD, 0);
         settle().await;
-        assert_eq!(r.mock.hotkey.registered(), 11, "录音中：取消键已注册");
+        assert_eq!(r.mock.hotkey.registered(), 9, "录音中：取消键已注册");
         // 取消键按下：丢弃本次录音
         assert!(r.mock.hotkey.press(crate::speak::hotkeys::HK_CANCEL, 0));
         tokio::time::sleep(Duration::from_millis(500)).await;
         settle().await;
-        assert_eq!(r.mock.hotkey.registered(), 10, "取消后立即注销");
+        assert_eq!(r.mock.hotkey.registered(), 8, "取消后立即注销");
         let seen = r.events.notices.lock().unwrap().clone();
         assert!(!seen
             .iter()
@@ -1213,7 +1219,13 @@ mod tests {
     /// 取消键被占用：录音中给一次用户可见提示（走 toast），同一个坏键位不在每次录音时重复。
     #[tokio::test(start_paused = true)]
     async fn cancel_key_conflict_gives_one_user_visible_toast() {
-        let r = rig(SpeakCfg::new("zh", "en"), Config::default(), &[]);
+        let mut root = Config::default().as_value().clone();
+        root["hotkeys"]["cancel"] = serde_json::json!("Ctrl+Alt+C");
+        let r = rig(
+            SpeakCfg::new("zh", "en"),
+            Config::from_value(root).unwrap(),
+            &[],
+        );
         // 别的应用已占用 ⌃⌥C
         ptt_platform::HotkeyService::register(
             &*r.mock.hotkey,
@@ -1245,7 +1257,9 @@ mod tests {
         // S1：tap_to_lock 默认 false；本用例验证锁定提示，显式打开。
         let mut speak = SpeakCfg::new("zh", "en");
         speak.step.tap_to_lock = true;
-        let r = rig(speak, Config::default(), &[]);
+        let mut root = Config::default().as_value().clone();
+        root["hotkeys"]["cancel"] = serde_json::json!("Ctrl+Alt+C");
+        let r = rig(speak, Config::from_value(root).unwrap(), &[]);
         // 轻点（按下后很快松开）= 转锁定录音
         r.mock.hotkey.press(HK_HOLD, 0);
         settle().await;

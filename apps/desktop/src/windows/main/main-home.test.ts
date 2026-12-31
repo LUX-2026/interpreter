@@ -48,10 +48,10 @@ describe('主窗口三项导航', () => {
   it('左栏恰好三项：设备状态 / 历史记录 / 设置；默认落在设备状态', async () => {
     await mount();
     const names = Array.from(document.querySelectorAll('nav button')).map((b) => b.textContent?.trim());
-    expect(names).toEqual(['设备状态', '历史记录', '设置']);
+    expect(names).toEqual(['会议', '历史记录', '设置']);
     expect(names).toHaveLength(3);
     expect(page()).toBe('home');
-    expect(nav('设备状态')).toHaveAttribute('aria-current', 'page');
+    expect(nav('会议')).toHaveAttribute('aria-current', 'page');
     expect(screen.getByTestId('home-page')).toBeTruthy();
   });
 
@@ -74,12 +74,10 @@ describe('主窗口三项导航', () => {
     expect(screen.queryByTestId('status-page')).toBeNull();
   });
 
-  it('首页只保留状态检查与诊断，不包含 6 组设置折叠区', async () => {
+  it('首页只保留会议控制与就绪待办，不包含 6 组设置折叠区或开发期诊断明细', async () => {
     await mount();
     expect(screen.getByTestId('device-checks')).toBeInTheDocument();
-    expect(screen.getByTestId('home-diagnostics')).toBeInTheDocument();
-    expect(screen.getByTestId('mic-routes')).toBeInTheDocument();
-    expect(screen.getByTestId('latency-card')).toBeInTheDocument();
+    expect(screen.queryByTestId('home-diagnostics')).toBeNull();
     expect(screen.queryByTestId('home-groups-details')).toBeNull();
     expect(screen.queryByTestId('group-run')).toBeNull();
   });

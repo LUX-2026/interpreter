@@ -1,10 +1,14 @@
-/** 深链与设置搜索共用：展开外层折叠、滚到目标并短暂描边。 */
+/** Expand enclosing CollapsibleSections, scroll to target, and briefly highlight. */
 export function revealElement(target: HTMLElement, block: ScrollLogicalPosition): void {
-  if (target instanceof HTMLDetailsElement) target.open = true;
-  let parent = target.parentElement?.closest('details');
-  while (parent) {
-    parent.open = true;
-    parent = parent.parentElement?.closest('details') ?? null;
+  if (target.hasAttribute('data-setting-group')) {
+    const trigger = target.querySelector<HTMLElement>('[data-collapsible-trigger][aria-expanded="false"]');
+    trigger?.click();
+  }
+  let collapsible = target.closest<HTMLElement>('.ptt-collapsible');
+  while (collapsible) {
+    const trigger = collapsible.querySelector<HTMLElement>(':scope > [data-collapsible-trigger][aria-expanded="false"]');
+    trigger?.click();
+    collapsible = collapsible.parentElement?.closest<HTMLElement>('.ptt-collapsible') ?? null;
   }
   target.scrollIntoView?.({ block });
   target.classList.add('settings-section-hl');
@@ -17,13 +21,13 @@ export interface SettingHit {
   target: HTMLElement;
 }
 
-/** 从已渲染的分组与设置行里找；不适用而未渲染的行不会出现在结果里。 */
+/** Search rendered setting groups and rows. */
 export function searchSettings(root: ParentNode, query: string): SettingHit[] {
   const q = query.trim().toLocaleLowerCase();
   if (!q) return [];
   const hits: SettingHit[] = [];
   for (const section of root.querySelectorAll<HTMLElement>('[data-setting-group]')) {
-    const group = section.querySelector(':scope > summary')?.textContent?.trim() ?? '';
+    const group = section.querySelector('[data-collapsible-trigger]')?.textContent?.trim() ?? '';
     if (group.toLocaleLowerCase().includes(q)) hits.push({ group, title: group, target: section });
     for (const row of section.querySelectorAll<HTMLElement>('[data-setting-row]')) {
       const title = row.querySelector('[data-row-label]')?.firstElementChild?.textContent?.trim() ?? '';

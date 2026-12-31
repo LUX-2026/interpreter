@@ -1,12 +1,12 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { tick } from 'svelte';
-  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import CollapsibleSection from '$lib/components/CollapsibleSection.svelte';
   import { t, tf, type MessageKey } from '$lib/i18n';
   import SelectField from '$lib/components/SelectField.svelte';
   import Button from '$lib/components/Button.svelte';
   import Settings2 from '@lucide/svelte/icons/settings-2';
-  import { LANG_OPTIONS, langEnabled } from '../languages';
+  import { LANG_OPTIONS_ALL, langEnabled } from '../languages';
   import { getPath, getString } from '../logic';
   import { realAiServices } from '../ai/services';
   import type { AiServices } from '../ai/types';
@@ -84,7 +84,7 @@
   const saves = useSaveStates();
   // 票 10 起 `link.*` 已热切：会话进行中方式行照常可切，只多一行「切换在下一句生效」说明。
   const interactive = $derived(ready);
-  const list = $derived(languages.length > 0 ? languages : LANG_OPTIONS);
+  const list = $derived(languages.length > 0 ? languages : LANG_OPTIONS_ALL);
 
   const METHOD_LABEL: Record<TranslateMethod, MessageKey> = {
     local: 'settings.v3.method.local',
@@ -141,6 +141,14 @@
   );
   const listenMethod = $derived(methodOf(view, 'listen'));
   const speakMethod = $derived(methodOf(view, 'speak'));
+  const cloudActive = $derived(
+    listenMethod === 'text' || listenMethod === 'cloud' || speakMethod === 'text' || speakMethod === 'cloud',
+  );
+  let langError = $state<string | null>(null);
+  const isLangAllowed = (code: string, cloudOn = cloudActive): boolean => {
+    const entry = list.find((l) => l.code === code);
+    return entry ? langEnabled(entry, cloudOn) : true;
+  };
   const textOverview = $derived(textDraft(view));
   const listenDirKey = $derived(
     listenMethod === 'cloud'
@@ -277,6 +285,14 @@
     }
     hint = null;
     applyHint = null;
+    const nextListen = direction === 'listen' ? next : listenMethod;
+    const nextSpeak = direction === 'speak' ? next : speakMethod;
+    const nextCloud = nextListen !== 'local' || nextSpeak !== 'local';
+    if (!isLangAllowed(mine, nextCloud) || (!peerAuto && !isLangAllowed(peerBase, nextCloud))) {
+      langError = t('settings.v3.lang.cloud_only_error');
+      return;
+    }
+    langError = null;
     const p = selectMethodPatch(direction, next);
     const rowId = direction === 'listen' ? 'set-lang-method-listen' : 'set-lang-method-speak';
     await patch(p.path, p.value, rowId);
@@ -473,7 +489,16 @@
       {disabled}
       value={mine}
       options={options()}
-      onchange={(e) => void patch('lang.mine', e.currentTarget.value, 'set-lang-mine')}
+      onchange={(e) => {
+        const nextCode = e.currentTarget.value;
+        if (!isLangAllowed(nextCode)) {
+          langError = t('settings.v3.lang.cloud_only_error');
+          e.currentTarget.value = mine;
+          return;
+        }
+        langError = null;
+        void patch('lang.mine', nextCode, 'set-lang-mine');
+      }}
     />
   </SettingRow>
 
@@ -485,9 +510,21 @@
       {disabled}
       value={peerValue}
       options={peerOptions}
-      onchange={(e) => void changePeer(e)}
+      onchange={(e) => {
+        const nextCode = e.currentTarget.value;
+        if (nextCode !== 'auto' && !isLangAllowed(nextCode)) {
+          langError = t('settings.v3.lang.cloud_only_error');
+          e.currentTarget.value = peerValue;
+          return;
+        }
+        langError = null;
+        void changePeer(e);
+      }}
     />
   </SettingRow>
+  {#if langError}
+    <p class="m-0 px-1 text-small text-[var(--bad)]" role="alert" data-testid="set-lang-cloud-only-error">{langError}</p>
+  {/if}
 
   <SettingRow title={t('settings.v3.row.swap')} testid="set-lang-swap">
     <Button size="sm" variant="secondary" data-testid="set-lang-swap-btn" {disabled} onclick={swap}>{t('settings.v3.row.swap')}</Button>
@@ -632,30 +669,31 @@
 
   {@render children?.()}
 
-  <details class="adv-fold border-t border-[var(--line)]" data-testid="set-lang-advanced">
-    <summary class="adv-summary flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 py-2 text-title-sm font-medium text-[var(--ink)]">
-      <span>{t('settings.cloud.advanced')}</span>
-      <span class="adv-chev inline-flex text-[var(--ink-2)]" aria-hidden="true"><ChevronRight size={15} /></span>
-    </summary>
-    <div class="flex flex-col gap-3 pb-2">
-      <SettingRow title={t('settings.tr.lang.uncertain.row')} help={t('settings.tr.lang.uncertain.desc')} testid="set-adv-subtitle-uncertain" path="lang.uncertain">
-        <SelectField
-          class="w-56"
-          aria-labelledby="lbl-set-adv-subtitle-uncertain"
-          {disabled}
-          value={(getPath(view, 'lang.uncertain') as string) ?? 'ask'}
-          options={[
-            { value: 'ask', label: t('settings.tr.lang.uncertain.ask') },
-            { value: 'keep_source', label: t('settings.tr.lang.uncertain.keep') },
-            { value: 'drop', label: t('settings.tr.lang.uncertain.drop') },
-          ]}
-          onchange={(e) => void patch('lang.uncertain', e.currentTarget.value, 'set-adv-subtitle-uncertain')}
-          data-testid="set-adv-subtitle-uncertain-select"
-        />
-      </SettingRow>
-
-    </div>
-  </details>
+  <div class="border-t border-[var(--line)] pt-1" data-testid="set-lang-advanced">
+    <CollapsibleSection
+      title={t('settings.cloud.advanced')}
+      triggerTestId="set-lang-advanced-summary"
+      contentTestId="set-lang-advanced-body"
+    >
+      <div class="flex flex-col gap-3 pb-2">
+        <SettingRow title={t('settings.tr.lang.uncertain.row')} help={t('settings.tr.lang.uncertain.desc')} testid="set-adv-subtitle-uncertain" path="lang.uncertain">
+          <SelectField
+            class="w-56"
+            aria-labelledby="lbl-set-adv-subtitle-uncertain"
+            {disabled}
+            value={(getPath(view, 'lang.uncertain') as string) ?? 'ask'}
+            options={[
+              { value: 'ask', label: t('settings.tr.lang.uncertain.ask') },
+              { value: 'keep_source', label: t('settings.tr.lang.uncertain.keep') },
+              { value: 'drop', label: t('settings.tr.lang.uncertain.drop') },
+            ]}
+            onchange={(e) => void patch('lang.uncertain', e.currentTarget.value, 'set-adv-subtitle-uncertain')}
+            data-testid="set-adv-subtitle-uncertain-select"
+          />
+        </SettingRow>
+      </div>
+    </CollapsibleSection>
+  </div>
 </SettingsGroupSection>
 
 <LocalConfigDialog
@@ -808,27 +846,5 @@
       transparent 58%
     );
     box-shadow: inset 0 0 0 1px var(--ink-3);
-  }
-  .adv-summary::-webkit-details-marker {
-    display: none;
-  }
-  .adv-summary:hover {
-    color: var(--ink);
-  }
-  .adv-summary:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
-    border-radius: var(--radius-sm);
-  }
-  .adv-chev {
-    transition: transform var(--dur-fast, 140ms) var(--ease, ease);
-  }
-  details[open] > .adv-summary .adv-chev {
-    transform: rotate(90deg);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .adv-chev {
-      transition: none;
-    }
   }
 </style>

@@ -6,12 +6,12 @@
 
 | 界面 | 入口 / 根文件 | 主职责 | 允许的控件 | 明确排除 |
 |---|---|---|---|---|
-| **Home（首页）** | `apps/desktop/src/lib/home/HomePage.svelte` | 运行状态与开始 / 停止、硬件/权限自检与诊断 | 顶部操作横幅（`onboarding`、`notifyDenied`、`recovery`）；开始 / 停止同传（写 `run.enabled`）；`DeviceChecks`（全部就绪时展示「实时就绪摘要卡」+ 3 格微摘要；有缺口时按「授权 → 翻译 → 模型与虚拟麦」优先级展示可行动待办卡片；诊断详情默认收进 `CollapsibleSection`，含 6 项基线、重新校验环境、实时麦克风电平条、独立测试音、`MicRoutingFacts`、动态方案 `LatencyCard`、`CloudUsage`） | 持久化配置分组、音色选择、翻译方案配置、会中总开关、静态图例表与大段风险/原因说明 |
-| **Settings（设置）** | `apps/desktop/src/lib/settings/SettingsShell.svelte`、`apps/desktop/src/lib/settings/page/SettingsPage.svelte` | 所有持久化偏好、设备、翻译后端、模型、热键的**唯一完整配置中心**（单页任务分组 + 左侧目录与搜索，无二级/三级页面） | 按**音频与设备 → 翻译 → 字幕与朗读 → 发言与快捷键 → 纪要与记录 → 常用内容 → 本机模型与性能 → 数据与备份 → 帮助与恢复**九组排序（纪要与记录、本机模型与性能默认收起）；数据与备份组含历史保留期、记录占用、数据流向与清理入口、备份与恢复，帮助与恢复组含首次引导与关于；「本机模型 / 快捷键 / 常用方案 / 术语表 / 常用语 / 高级设置 / 数据流向与清理 / 关于」通过居中 Modal 弹框打开；「高级设置」弹窗含本机能力/内存门、省内存与空闲释放、防休眠 | 独立二级/三级页面路由（`settings/sub/*`、`settings/adv`）、独立 `MicGuidePage`、模型「推荐组合 / 更改组合 / 组合内」概念、常用语页内的「再送一遍上一句」、说教式「音频/文字去云端」说明文案 |
-| **Panel（面板）** | `apps/desktop/src/windows/panel/PanelWindow.svelte`、`apps/desktop/src/lib/panel/PanelBody.svelte` | **会中**轻量运行期开关与状态 | `run.enabled` 开关 + 状态/结论；轻量 3 路翻译方式切换（按方向切换 `本地` / `云端模型` / `云端音到音`）；`listen.enabled`、`listen.voice`、`link.listen.source`、`link.listen.room_mic`、`speak.mode`、`llm.tasks.minutes.enabled`、`record` 运行期开关；输入 / 输出设备快速切换；只读语言摘要 + 深链至 Settings | 服务商/模式/API Key 表单；音色选择器与模型下载 |
-| **History（历史）** | `apps/desktop/src/lib/history/HistoryPage.svelte` | 会话归档、逐字稿回看、说话人命名与导出 | 会话列表、搜索、逐字稿视图、说话人改名/合并（`SpeakersPanel`）、`SummaryCard`、`ExportMenu` | 写入 `perf.diarization` 的控件（仅只读 `perf.diarization !== 'off'`） |
-| **Overlay（字幕浮窗）** | `apps/desktop/src/windows/overlay/OverlayWindow.svelte`、`DisplayPopover.svelte`、`SubtitleTopBar.svelte` | 会中实时字幕与纪要展示 | 窗口显隐（`subtitle.enabled`）、折叠（`subtitle.collapsed`）、位置/尺寸（`subtitle.pos`、`subtitle.size`）及 `DisplayPopover`（`subtitle.show`、`subtitle.font_size`、`subtitle.opacity`）；只读状态/延迟指示；委托至 Panel/运行期命令的操作按钮（`listen.enabled`、`listen.voice`、`llm.tasks.minutes.enabled`、`record`） | 持久化音频/设备/翻译/模型设置；直接写入 `speak.confirm` 或 `link.*.scheme`（深链至 Settings/Panel） |
-| **Wizard（向导）** | `apps/desktop/src/windows/wizard/WizardWindow.svelte`、`StepAuthorize.svelte`、`StepTranslate.svelte`、`StepFinish.svelte` | **仅负责**首次启动引导（`onboarding.*`） | 第 1 步欢迎与选用途（翻译对方 / 我发言 / 都要）；第 2 步权限 + 虚拟麦克风安装/复检 + 模型包选择；第 3 步语言对；第 4 步对齐的 3 路翻译选择（`本地` / `云端模型` / `云端音到音`）；完成页结论与缺项引导操作 | `vmicStatus.state === 'ready'` 时的 `openSoundSettings` 按钮；权限后果说明段落；完整设置编辑 |
+| **Home（首页）** | `apps/desktop/src/lib/home/HomePage.svelte` | 会议控制、语言/方案/设备摘要、就绪待办与同网络看字幕 | 顶部操作横幅（`onboarding`、`notifyDenied`、`recovery`）；开始 / 暂停 + 结束本场（`run.enabled`）；`DeviceChecks`（就绪摘要卡或优先级待办卡片）；`NextMeeting`（语言对、方案与设备摘要、上次会议链接）；每场「同网络看字幕」开关与二维码 | 持久化配置分组、音色选择、翻译方案表单、开发期诊断明细（已迁入 设置 → 通用与数据 → 诊断 Modal） |
+| **Settings（设置）** | `apps/desktop/src/lib/settings/SettingsShell.svelte`、`apps/desktop/src/lib/settings/page/SettingsPage.svelte` | 所有持久化偏好、设备、翻译后端、模型、热键的**唯一完整配置中心**（单页 6 任务分组 + 左侧目录与搜索，无二级/三级页面） | 按**音频与设备 → 语言与翻译 → 声音与朗读 → 字幕与发言 → 词库与纪要 → 通用与数据** 6 组排序；「本机模型 / 快捷键 / 术语表 / 常用语 / 高级设置 / 清理数据 / 诊断 / 关于」通过居中 Modal 弹框打开；通用与数据含 `general.autostart`、`power.prevent_idle_sleep`、本地模型、历史保留、备份恢复、重看引导、诊断与关于 | 独立二级/三级页面路由、`LanCaptionsSettingsRow`、手动 `perf.tier_override` A/B/C 覆盖、说教式「音频/文字去云端」说明文案 |
+| **Panel（面板）** | `apps/desktop/src/windows/panel/PanelWindow.svelte`、`apps/desktop/src/lib/panel/PanelBody.svelte` | **会中**一屏无滚动遥控器 | 状态 + 暂停/恢复 + 结束本场；Listen（`翻译对方` / `显示字幕窗` / `朗读译文` / 听源）；Speak（`关闭 / 按住 / 一直说` + 快捷键）；Record（`不记录 / 只记文字 / 文字加纪要`）；同网络看字幕开关与二维码；「找回字幕窗」；「打开主窗口」/「退出」 | 服务商/模式/API Key 表单、3 路方案选择器、常用语 chips、术语表、上次会议、`panel-more` 折叠区 |
+| **History（历史）** | `apps/desktop/src/lib/history/HistoryPage.svelte` | 会话归档、逐字稿回看、说话人命名与导出 | 会话列表、搜索、逐字稿视图、说话人改名/合并（详情页头「管理说话人」）、`SummaryCard`、`ExportMenu` | 写入 `perf.diarization` 的控件、已废弃的方案筛选下拉 |
+| **Overlay（字幕浮窗）** | `apps/desktop/src/windows/overlay/OverlayWindow.svelte`、`DisplayPopover.svelte`、`SubtitleTopBar.svelte` | 会中实时字幕与纪要展示 | 窗口显隐（`subtitle.enabled`）、折叠（`subtitle.collapsed`）、位置/尺寸（`subtitle.pos`、`subtitle.size`）及 `DisplayPopover`（`subtitle.show`、`subtitle.font_size`、`subtitle.opacity`）；只读状态/延迟指示；委托至 Panel/运行期命令的操作按钮（`listen.enabled`、`listen.voice`、`llm.tasks.minutes.enabled`、`record`） | 持久化音频/设备/翻译/模型设置；直接写入 `speak.confirm` 或 `link.*.scheme`（深链至 Settings） |
+| **Wizard（向导）** | `apps/desktop/src/windows/wizard/WizardWindow.svelte`、`StepAuthorize.svelte`、`StepTranslate.svelte` | **仅负责**首次启动 3 步引导（`onboarding.*`） | 第 1 步用途（只听懂对方 / 边听边说 / 仅翻译我的发言）+ 语言对；第 2 步最小化权限（只听懂对方仅请求系统音频，隐藏麦克风与 BlackHole）；第 3 步等权重二选一（本机免费翻译 / 云端 AI 翻译）+ 句试听预览 → 「完成，开始使用」 | `vmicStatus.state === 'ready'` 时的 `openSoundSettings` 按钮；权限后果说明段落；完整设置编辑 |
 
 ### 界面职责与统一规则
 
@@ -37,26 +37,26 @@
 | `devices.auto_default_input` | **Settings** | Home、Panel | 仅在 Settings 修改 |
 | `devices.tts_out`、`devices.tts_out_uid` | **Settings** | Home（`DeviceChecks`）、Panel（`DeviceGroup` 摘要） | 归属 Settings（`LocalServiceSection` / 设备区） |
 | `devices.virtual_mic`、`devices.virtual_mic_uid`、`devices.virtual_mic_ack`、`devices.allow_same_device_with_cooldown`、`devices.mic_prefer_builtin`、`devices.sys_out_uid` | **Settings** | Home（`DeviceChecks`）、Panel（`SpeakGroup`）、Wizard（仅首启） | 归属 Settings 虚拟麦克风行；Wizard 仅首次引导可写 |
-| `perf.diarization` | **Settings**（「本机模型与性能」组） | Home（`DeviceChecks`）、History（`HistoryPage` / `SpeakersSection`）、Overlay（`SubtitleRow`） | 唯一写入口在 Settings「本机模型与性能」组；其余界面一律只读 |
-| `perf.denoise` | **Settings**（「发言与快捷键」组） | Home（`DeviceChecks`） | 仅 `speak.mode !== 'off'` 时在 Settings「发言与快捷键」组显示（标 `[仅发言麦克风]`） |
-| `perf.*`（其余全部键：`tier_override`、`asr_share`、`idle_unload_min`、`draft_asr`、`accelerator`、`adaptive`、`self_recognition`、`subtitle_refresh`、`threads`） | **Settings** | Home（`DeviceChecks` 卡顿提示深链至 `settings?section=more`）、Overlay | 仅在 Settings 修改 |
+| `perf.diarization` | **Settings**（「词库与纪要」组） | Home、History、Overlay | 唯一写入口在 Settings；其余界面一律只读 |
+| `perf.*`（其余有效键：`asr_share`、`idle_unload_min`、`adaptive`、`self_recognition`、`subtitle_refresh`、`threads`） | **Settings**（「通用与数据」组） | Diagnostics modal、Overlay | 仅在 Settings 修改 |
 | `listen.enabled` | **Panel**（会中开关） | Overlay（`SubtitleTopBar` 反映状态；点击调用运行期切换）、Home（状态）、Settings | **区分 `subtitle.enabled` 与 `listen.enabled`**：`listen.enabled` = 翻译管线开/关 |
 | `listen.voice` | **Panel**（会中开关） | Overlay（`SubtitleTopBar` 反映状态）、Home（状态） | 运行期译文语音播报开关 |
 | `listen.*`（管线调优：`context_turns`、`draft_asr`、`early_split`、`merge_gap_ms`、`punctuation`、`stable_prefix.*`、`use_itn`、`vad.*`） | **Settings** | — | 持久化 ASR/VAD 调优参数 |
-| `subtitle.enabled` | **Overlay**（窗口显隐） | Panel（读状态 / 触发显隐）、Settings（`SubtitleTab` 展示只读状态 + 重置/恢复窗口操作）、Home | **区分 `subtitle.enabled` 与 `listen.enabled`**：`subtitle.enabled` = 字幕浮窗开/关，不启动翻译 |
-| `subtitle.show`、`subtitle.font_size`、`subtitle.opacity`、`subtitle.collapsed`、`subtitle.pos`、`subtitle.size` | **Overlay**（`DisplayPopover` / 窗口边框） | Settings（`SubtitleTab` 读取当前值）、Panel | 实时视觉呈现控件归属 Overlay |
-| `subtitle.*`（其余全部键：`anchor`、`auto_fade`、`auto_jump_s`、`bar.*`、`bg_mode`、`blur`、`clear_after_s`、`fade_after_s`、`finalize_anim_ms`、`font_size_raw`、`hide_when_sharing`、`lag_hint_s`、`max_cpl`、`max_hold_s`、`max_lines`、`min_hold_s`、`mode`、`page_lines`、`read_cps_*`、`review_*`、`rhythm.*`、`screen_follow`、`show_raw_lines`、`speaker_colors`、`speaker_style`、`trans_stream`） | **Settings**（`SubtitleTab`） | Overlay、History（`speaker_style`） | 持久化字幕行为与排版 |
+| `subtitle.enabled` | **Overlay**（窗口显隐）与 **Settings**（`SubtitleGroup`） | Panel、Home | **区分 `subtitle.enabled` 与 `listen.enabled`**：`subtitle.enabled` = 字幕浮窗开/关，不阻塞设置页其余字幕控件 |
+| `subtitle.show`、`subtitle.font_size`、`subtitle.opacity`、`subtitle.collapsed`、`subtitle.pos`、`subtitle.size` | **Overlay**（`DisplayPopover` / 窗口边框）与 **Settings**（`SubtitleGroup`） | Panel | 实时视觉呈现与持久化字幕外观 |
+| `subtitle.hide_when_sharing`、`subtitle.screen_follow` | **Settings**（`SubtitleGroup`） | Overlay | 持久化字幕共享与屏幕跟随 |
 | `run.enabled` | **Panel**（会中总开关）与 Home（开始 / 停止条） | Overlay（`StatusPill`）、Settings | Panel 与 Home 控制 |
 | `speak.mode` | **Panel**（会中 `off` / `hold` / `auto`） | Home（状态）、Overlay（状态胶囊/进度）、Settings（`SpeakGroup` 只读或深链） | Panel 内唯一发言模式运行期控件 |
 | `speak.*`（其余全部键：`confirm`、`guard.*`、`passthrough`、`self_monitor`、`disclosure*`、`max_rate`、`max_record_s`、`undo_window_ms`、`voice` 等） | **Settings**（`SpeakGroup`） | Panel、Overlay | 持久化发言行为与保护参数，仅在 Settings 修改 |
-| `link.listen.scheme`、`link.speak.scheme` | **Panel**（会中 3 路切换） | Settings（`LanguageGroup` 读取生效方案）、Home、Overlay | 轻量 3 路切换（`local` / `text` / `cloud`） |
+| `link.listen.scheme`、`link.speak.scheme` | **Settings**（`LanguageGroup`） | Panel（只读）、Home、Overlay | 3 路切换（`local` / `text` / `cloud`） |
 | `link.listen.source`、`link.listen.room_mic`、`link.listen.aec`、`link.listen.trim_output_mic_channels` | **Panel**（`source` / `room_mic`）/ **Settings**（`aec`、`trim_output_mic_channels`） | Home、Overlay | 拆分运行期音源选择（Panel）与音频 DSP 开关（Settings） |
 | `link.cloud.*`（`provider`、`consent.*`、`fallback_local`、`keepalive_ms`、`gemini.*`、`doubao.*`） | **Settings**（`CloudGroup`） | Panel（仅做就绪检查）、Wizard（仅首启配置） | Panel 不放服务商/模式/密钥表单 |
 | `lang.*`（`mine`、`peer`、`per_sentence`、`uncertain`） | **Settings**（`LanguageGroup`） | Panel（只读语种展示 + 深链）、Home、Overlay、History | 归属 Settings `LanguageGroup` |
-| `voice.*`（`engine`、`fixed_voice`、`zh_engine`、`zh_kokoro_voice`、`en_engine`、`en_kokoro_voice`、`vctk_sid`、`speed`、`catchup.*`） | **Settings**（`MoreGroup` / `ModelsPage`） | Panel、Home | 归属 Settings 音色与模型设置 |
+| `voice.*`（`engine`、`fixed_voice`、`zh_engine`、`zh_kokoro_voice`、`en_engine`、`en_kokoro_voice`、`vctk_sid`、`speed`、`catchup.*`） | **Settings**（`声音与朗读` 组） | Panel、Home | 归属 Settings 声音与朗读设置 |
 | `llm.tasks.minutes.enabled` | **Panel**（会中开关） | Overlay（`SummaryBand` / `SubtitleTopBar`）、History | 实时会议纪要开关 |
 | `llm.*`（其余全部键：`budget.*`、`fallback.*`、`local.*`、`never_cloud_fallback`、`tasks.translate.*`、`tasks.minutes.*` 除 `enabled` 外） | **Settings** | Home（`DeviceChecks` 翻译状态）、Wizard（仅首启） | 后端路由、密钥、预算与提示词 |
-| `audio.*`、`background.*`、`cost.*`、`downloads.*`、`duplex.*`、`general.*`、`hotkeys.*`、`hotwords.*`、`lan_captions.*`、`minutes.*`、`models.*`、`pipeline.*`、`power.*`、`preset`、`privacy.*`、`record.*`、`scene_on_start`、`translate.*` | **Settings** | Home、Panel、History、Overlay | 持久化应用配置 |
+| `audio.*`、`background.*`、`cost.*`、`downloads.*`、`duplex.*`、`general.*`、`hotkeys.*`、`hotwords.*`、`minutes.*`、`models.*`、`pipeline.*`、`power.*`、`privacy.*`、`record.*`、`translate.*` | **Settings** | Home、Panel、History、Overlay | 持久化应用配置 |
+| `lan_captions.*` | **Home / Panel**（会中开关） | Settings | 每场会议运行时开关（启动默认关闭） |
 | `privacy.retention_days` | **Settings**（「数据与备份」组） | 启动与会后清理 | 默认 `null`=永久保留；界面缩短保留期须先确认并给出当前到期场数 |
 | `onboarding.*`（`done`、`guided`、`step`） | **Wizard** | Home（`home-onboarding` 横幅）、Settings | 仅由新手引导流程写入 |
 | `ui.*`、`device.detected_tier`、`last_scene` | **系统 / 运行期**（自动写入） | 所有界面 | 由应用生命周期、窗口状态与场景切换器管理 |

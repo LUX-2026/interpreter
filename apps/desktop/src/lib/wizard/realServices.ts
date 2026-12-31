@@ -5,7 +5,6 @@
 import { listen } from '@tauri-apps/api/event';
 import { commands, events } from '$lib/bindings';
 import type {
-  BenchReport,
   CloudStatusDto,
   DiskCheckResult,
   DriverLoopback,
@@ -28,7 +27,6 @@ import { realAiServices } from '../settings/ai/services';
 import type { AiServices } from '../settings/ai/types';
 import type {
   AiTestOutcome,
-  CheckOutcome,
   DiskVerdict,
   PackStatus,
   PermEntry,
@@ -37,7 +35,6 @@ import type {
   Persisted,
   RealtimeSaveInput,
   RealtimeState,
-  Tier,
   VmicStatusView,
   WizardServices,
 } from './types';
@@ -58,7 +55,6 @@ export interface WizardApi {
   cloudStatus(): Promise<CloudStatusDto>;
   closeWindow(kind: 'wizard'): Promise<IpcResult<null>>;
   trialCancel(ticket: number): Promise<IpcResult<null>>;
-  benchRun(): Promise<IpcResult<BenchReport>>;
   translateTest(text: string | null): Promise<IpcResult<TranslateTestResult>>;
   driverStatus(fresh: boolean): Promise<IpcResult<DriverStatus>>;
   driverInstall(): Promise<IpcResult<DriverStatus>>;
@@ -96,7 +92,6 @@ const realApi: WizardApi = {
   cloudStatus: () => commands.cloudStatus(),
   closeWindow: (k) => commands.closeWindow(k),
   trialCancel: (ticket) => commands.trialCancel(ticket),
-  benchRun: () => commands.benchRun(),
   translateTest: (text) => commands.translateTest(text),
   driverStatus: (fresh) => commands.driverStatus(fresh),
   driverInstall: () => commands.driverInstall(),
@@ -133,8 +128,6 @@ const realApi: WizardApi = {
   modelsDiskCheck: (ids) => commands.modelsDiskCheck(ids),
   packStatus: () => commands.packStatus(),
 };
-
-const asTier = (s: string | null): Tier | null => (s === 'A' || s === 'B' || s === 'C' ? s : null);
 
 /** 后端包型/组合只认已知值；不认识按坏包/推荐（不自动下载）处理，不猜。 */
 function asPackStatus(r: PackStatusDto): PackStatus {
@@ -298,13 +291,6 @@ async function commitTranslation(
 export function createWizardServices(api: WizardApi = realApi, ai: AiServices = realAiServices): WizardServices {
   return {
     supportsLivePreview: true,
-    // 基础版：读硬件与系统版本，给“预计档位”（未跑真实基准）；系统 <15.0 的 os_unsupported 仅作诊断，
-    // 运行时已由启动日志记一条 warn（见 spec/errors.md），界面不得据此阻断。
-    runCheck: async () => {
-      const r = unwrap(await api.benchRun());
-      const outcome: CheckOutcome = r.outcome === 'os_unsupported' ? 'os_unsupported' : r.outcome === 'passed' ? 'passed' : 'failed';
-      return { outcome, tier: outcome === 'passed' ? asTier(r.tier) : null };
-    },
     // 快照每项自带 `required` / `satisfied`（PERM-8）：窗口只读，不再按用途自算第二份清单。
     getPerms: async (): Promise<PermEntry[]> =>
       Promise.all(

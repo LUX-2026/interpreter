@@ -9,7 +9,7 @@ const read = (rel: string) =>
 
 const PLACES = [
   ['引导 WA-5', ['../wizard/StepAuthorize.svelte'], 'perm.restart_hint'],
-  ['设备状态权限行', ['../status/deviceChecks.ts', '../status/DeviceChecks.svelte'], 'perm.restart_hint'],
+  ['设备状态权限行', ['../status/deviceChecks.ts', '../status/DeviceChecks.svelte', '../status/DiagnosticsPanel.svelte'], 'perm.restart_hint'],
   // 票 21：面板把整句拆成「授权后要」+ 按钮「重启同传箱」，动作词只出现一次；拼起来仍是同一句。
   ['快捷面板运行组', ['../panel/RunGroup.svelte'], 'perm.restart_hint_prefix'],
 ] as const;

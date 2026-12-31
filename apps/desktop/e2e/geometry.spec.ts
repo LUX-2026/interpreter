@@ -297,6 +297,18 @@ if (enabled) {
     });
   }
 
+  test('@geometry panel no vertical scroll at 760', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 760 });
+    await page.goto('/src/windows/panel/index.html?mock=1');
+    await page.waitForTimeout(1600);
+    const scroller = page.locator('.panel .scroller');
+    const metrics = await scroller.evaluate((el) => ({
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+    }));
+    expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight);
+  });
+
   test('@geometry light-os-dark-tokens', async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'light' });
     for (const name of windows) {

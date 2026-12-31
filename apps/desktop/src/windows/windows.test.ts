@@ -42,7 +42,7 @@ describe('主窗口', () => {
     const nav = screen.getByRole('navigation', { name: '主导航' });
     expect(nav.querySelectorAll('button')).toHaveLength(3);
     for (const n of ['说话人', '热词', '诊断', '声音', '设备', '状态与诊断']) expect(screen.queryByRole('button', { name: n })).toBeNull();
-    expect(screen.getByRole('button', { name: '设备状态' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: '会议' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('AI 引导横幅：引导已走完但 AI 未配置时出现，点击进设置（AI 配置在默认设置页）', async () => {
@@ -126,7 +126,7 @@ describe('主窗口', () => {
 
   it('方向键切换页面', async () => {
     render(MainWindow);
-    await fireEvent.keyDown(screen.getByRole('button', { name: '设备状态' }), { key: 'ArrowDown' });
+    await fireEvent.keyDown(screen.getByRole('button', { name: '会议' }), { key: 'ArrowDown' });
     expect(screen.getByRole('button', { name: '历史记录' })).toHaveAttribute('aria-current', 'page');
     // 新历史页（V2-12）读不到记录时显示空状态
     expect(await screen.findByTestId('hp-empty')).toBeInTheDocument();
@@ -135,14 +135,14 @@ describe('主窗口', () => {
     expect(screen.getByTestId('settings-shell')).toBeInTheDocument();
     // 循环回到第一项
     await fireEvent.keyDown(screen.getByRole('button', { name: '设置' }), { key: 'ArrowDown' });
-    expect(screen.getByRole('button', { name: '设备状态' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: '会议' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('说话人、热词已并入设置（票 16），仍可经旧深链到达；旧诊断深链回设备状态页', async () => {
     location.hash = '#/settings/subtitle/speakers';
     const a = render(MainWindow);
     // N-335：说话人不再整页挂进设置，改为「在历史里管理说话人」入口（03 §4 B3）；旧分区落到字幕外观。
-    expect(await screen.findByTestId('set-subtitle-manage-speakers')).toBeInTheDocument();
+    expect(await screen.findByTestId('settings-group-subtitle')).toBeInTheDocument();
     await waitFor(() => expect(location.hash).toBe('#/settings?section=subtitle'));
     a.unmount();
     // 旧「翻译与语言 · 热词」小节 → 术语表弹窗（热词只剩这一处入口）。
@@ -186,7 +186,7 @@ describe('主窗口', () => {
 
   it('roving tabindex：仅当前页可 Tab', async () => {
     render(MainWindow);
-    expect(screen.getByRole('button', { name: '设备状态' })).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('button', { name: '会议' })).toHaveAttribute('tabindex', '0');
     expect(screen.getByRole('button', { name: '历史记录' })).toHaveAttribute('tabindex', '-1');
   });
 

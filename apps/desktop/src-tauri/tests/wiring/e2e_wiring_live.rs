@@ -14,7 +14,7 @@ use serde_json::json;
 #[tokio::test]
 async fn e2e_wiring_live_mode_opens_mic_on_toggle_and_closes_on_second_toggle() {
     let r = rig(Opts {
-        patch: json!({"speak": {"trigger": "live"}}),
+        patch: json!({"speak": {"trigger": "live"}, "hotkeys": {"toggle": "Ctrl+Alt+T"}}),
         ..Opts::default()
     })
     .await;
@@ -62,7 +62,7 @@ impl Rig {
 #[tokio::test]
 async fn e2e_wiring_live_sentence_is_cut_translated_and_spoken_into_virtual_mic() {
     let r = rig(Opts {
-        patch: json!({"speak": {"trigger": "live", "confirm": false}}),
+        patch: json!({"speak": {"trigger": "live", "confirm": false}, "hotkeys": {"toggle": "Ctrl+Alt+T"}}),
         ..Opts::default()
     })
     .await;
@@ -81,7 +81,7 @@ async fn e2e_wiring_live_sentence_is_cut_translated_and_spoken_into_virtual_mic(
 #[tokio::test]
 async fn e2e_wiring_live_vmic_failure_stops_live_and_tells_user_it_failed() {
     let r = rig(Opts {
-        patch: json!({"speak": {"trigger": "live", "confirm": false}, "pipeline": {"tts_queue_max": 1}}),
+        patch: json!({"speak": {"trigger": "live", "confirm": false}, "hotkeys": {"toggle": "Ctrl+Alt+T"}, "pipeline": {"tts_queue_max": 1}}),
         ..Opts::default()
     })
     .await;

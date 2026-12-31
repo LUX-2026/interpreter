@@ -49,16 +49,16 @@
   const savedId = $derived((stopReceipt?.count ?? 0) > 0 ? (stopReceipt?.record_id ?? null) : null);
 </script>
 
-<Group id="record" title={t('panel.record.title')}>
+<Group id="record" title={t('panel.record.title')} hideTitle>
   <div class="row" data-testid="panel-record-row">
     <span class="label">{t('panel.record.label')}</span>
-    {#if recording}
-      <span class="status" data-testid="panel-record-status">{t('panel.record.status')}</span>
-    {/if}
+    <div data-testid="panel-record-mode">
+      <Segmented value={mode} {options} label={t('panel.record.label')} controlled onchange={(v) => pick(v)} />
+    </div>
   </div>
-  <div data-testid="panel-record-mode">
-    <Segmented value={mode} {options} label={t('panel.record.label')} controlled onchange={(v) => pick(v)} />
-  </div>
+  {#if recording}
+    <span class="status" data-testid="panel-record-status">{t('panel.record.status')}</span>
+  {/if}
   {#if !minutesAvailable}
     <p class="status" data-testid="panel-minutes-hint">
       <span>{t('minutes.need_text_llm')}</span>

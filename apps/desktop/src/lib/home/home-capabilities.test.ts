@@ -1,7 +1,7 @@
 // 票 55：设备状态「详情」的能力清单——四行状态、按档位的原因、风险句与就地强开。
 // 只测首页真实组件 + 真实 HomeStore，替换 IPC 与体检结果。
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { cleanup, render, screen, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import '@testing-library/jest-dom/vitest';
 import type { CapabilityReportDto, CheckItem, TrayState } from '$lib/bindings';
@@ -69,13 +69,11 @@ async function mount(opts: {
 
 afterEach(cleanup);
 
-describe('首页不再渲染「这台电脑能做什么」冗余能力列表', () => {
-  it('DeviceChecks 不渲染 capability-list，详情折叠与主诊断区正常工作', async () => {
+describe('首页不再渲染「这台电脑能做什么」冗余能力列表与开发期诊断详情', () => {
+  it('DeviceChecks 不渲染 capability-list 或 checks-detail', async () => {
     await mount({ tier: 'B' });
     expect(screen.queryByTestId('capability-list')).toBeNull();
-    await fireEvent.click(screen.getByTestId('checks-detail-trigger'));
-    await tick();
-    expect(screen.queryByTestId('capability-list')).toBeNull();
-    expect(screen.getByTestId('checks-detail')).toBeVisible();
+    expect(screen.queryByTestId('checks-detail-trigger')).toBeNull();
+    expect(screen.queryByTestId('checks-detail')).toBeNull();
   });
 });
