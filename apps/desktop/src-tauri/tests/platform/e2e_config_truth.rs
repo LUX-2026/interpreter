@@ -345,7 +345,6 @@ async fn e2e_settings_readback_and_consumers_use_the_saved_values() {
                 "cloud": {
                     "provider": "doubao",
                     "fallback_local": false,
-                    "consent": {"doubao": true},
                     "doubao": {"api_key": "sk-test-not-a-real-key", "app_key": "app-x", "access_key": "acc-x"}
                 }
             },
@@ -485,7 +484,6 @@ async fn e2e_scheme_switch_writes_one_direction_and_only_rebuilds_its_leg() {
         .config
         .set_patch(&json!({"link": {"cloud": {
             "fallback_local": true,
-            "consent": {"gemini": true},
             "gemini": {"project": "ptt-test"}
         }}}))
         .unwrap();

@@ -495,7 +495,7 @@ describe('向导真实服务', () => {
         speak: { scheme: 'local' },
         cloud: {
           provider: 'doubao',
-          consent: { gemini: true, doubao: false },
+          consent: { gemini: true, doubao: true },
           gemini: { auth: 'api_key', project: 'proj-1', api_key: '********' },
           doubao: { api_key: '', app_key: 'app-1', access_key: '', mode: 's2s', voice: '' },
         },
@@ -507,7 +507,7 @@ describe('向导真实服务', () => {
       auth: 'api_key',
       project: 'proj-1',
       saved: { gemini: true, doubaoApi: false, doubaoApp: true, doubaoAccess: false },
-      consent: { gemini: true, doubao: false },
+      consent: { gemini: true, doubao: true },
       adc: 'logged_in',
       bothCloud: false,
       doubaoClones: true,
@@ -532,7 +532,6 @@ describe('向导真实服务', () => {
         speak: { scheme: 'cloud' },
         cloud: {
           provider: 'gemini',
-          consent: { gemini: true },
           gemini: { auth: 'adc', project: 'proj-2', api_key: 'AIza-key' },
         },
       },
@@ -552,7 +551,7 @@ describe('向导真实服务', () => {
       link: {
         listen: { scheme: 'cloud' },
         speak: { scheme: 'cloud' },
-        cloud: { provider: 'doubao', consent: { doubao: true }, doubao: { api_key: 'doubao-key' } },
+        cloud: { provider: 'doubao', doubao: { api_key: 'doubao-key' } },
       },
     });
   });

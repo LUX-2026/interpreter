@@ -199,78 +199,19 @@ describe('两方向独立与首次告知', () => {
     expect(onScheme).toHaveBeenCalledTimes(1);
   });
 
-  it('首次选云端先出告知卡，确认前不写 scheme', async () => {
-    const { onScheme, onConfirm } = picker();
-    await fireEvent.click(screen.getByTestId('segmented-cloud'));
-    expect(onScheme).not.toHaveBeenCalled();
-    expect(screen.getByTestId('scheme-listen-consent')).toBeTruthy();
-    expect(screen.getByTestId('scheme-listen-consent').textContent).toContain('会议声音会发给 Gemini');
-    await fireEvent.click(screen.getByTestId('scheme-listen-consent-confirm'));
-    expect(onConfirm).toHaveBeenCalledWith('gemini', 'cloud');
-  });
-
-  it('改用本地 = 取消本次选择，不写任何配置，选中项仍是本地', async () => {
-    const { onScheme, onConfirm } = picker();
-    await fireEvent.click(screen.getByTestId('segmented-cloud'));
-    await fireEvent.click(screen.getByTestId('scheme-listen-consent-cancel'));
-    expect(screen.queryByTestId('scheme-listen-consent')).toBeNull();
-    expect(onScheme).not.toHaveBeenCalled();
-    expect(onConfirm).not.toHaveBeenCalled();
-    // 确认前不能把「云端」乐观选中。
-    expect(screen.getByTestId('segmented-local').getAttribute('data-state')).toBe('on');
-    expect(screen.getByTestId('segmented-cloud').getAttribute('data-state')).toBe('off');
-  });
-
-  it('已告知过的服务商直接切云端，不再弹卡', async () => {
+  it('选云端直接切换，不再弹告知卡', async () => {
     const { onScheme } = picker({ consented: { gemini: true, doubao: false } });
     await fireEvent.click(screen.getByTestId('segmented-cloud'));
     expect(onScheme).toHaveBeenCalledWith('cloud');
     expect(screen.queryByTestId('scheme-listen-consent')).toBeNull();
   });
 
-  it('云端在跑时换到未告知的服务商 = 重新告知；下拉回退，确认后只写 provider', async () => {
-    const { onProvider, onConfirm } = picker({ scheme: 'cloud', consented: { gemini: true, doubao: false }, anyCloudActive: true });
+  it('云端在跑时换服务商直接写 provider，不弹告知卡', async () => {
+    const { onProvider } = picker({ scheme: 'cloud', consented: { gemini: true, doubao: false }, anyCloudActive: true });
     const select = screen.getByTestId('scheme-listen-provider') as HTMLSelectElement;
     await fireEvent.change(select, { target: { value: 'doubao' } });
-    expect(onProvider).not.toHaveBeenCalled();
-    expect(select.value).toBe('gemini');
-    expect(screen.getByTestId('scheme-listen-consent').textContent).toContain('会议声音会发给 豆包');
-    // 音色克隆告知只对豆包出现（票 15a），且取消按钮是「取消」（不改方案）。
-    expect(screen.getByTestId('scheme-listen-consent-voice').textContent).toContain('语音克隆');
-    expect(screen.getByTestId('scheme-listen-consent-cancel').textContent).toBe('取消');
-    await fireEvent.click(screen.getByTestId('scheme-listen-consent-confirm'));
-    expect(onConfirm).toHaveBeenCalledWith('doubao', null);
-  });
-
-  it('已选固定音色或字幕模式时，告知卡不再写音色克隆', async () => {
-    const { onConfirm } = picker({
-      scheme: 'cloud',
-      provider: 'gemini',
-      consented: { gemini: true, doubao: false },
-      anyCloudActive: true,
-      config: { link: { cloud: { doubao: { mode: 's2s', voice: 'zh_female_vv_uranus_bigtts' } } } },
-    });
-    await fireEvent.change(screen.getByTestId('scheme-listen-provider') as HTMLSelectElement, { target: { value: 'doubao' } });
-    await fireEvent.click(screen.getByTestId('scheme-listen-consent-confirm'));
-    expect(onConfirm).toHaveBeenCalledWith('doubao', null);
-    expect(screen.queryByTestId('scheme-listen-consent-voice')).toBeNull();
-  });
-
-  it('Gemini 的告知卡不出现音色克隆说明', async () => {
-    picker();
-    await fireEvent.click(screen.getByTestId('segmented-cloud'));
-    expect(screen.getByTestId('scheme-listen-consent').textContent).toContain('会议声音会发给 Gemini');
-    expect(screen.queryByTestId('scheme-listen-consent-voice')).toBeNull();
-  });
-
-  it('配置已是云端但未记账：常驻告知卡，确认补记账 / 改用本地写回本地', async () => {
-    const { onConfirm, onScheme } = picker({ scheme: 'cloud', provider: 'gemini' });
-    const card = screen.getByTestId('scheme-listen-consent');
-    expect(card.textContent).toContain('还没确认，云端音到音不会开始。');
-    await fireEvent.click(screen.getByTestId('scheme-listen-consent-confirm'));
-    expect(onConfirm).toHaveBeenCalledWith('gemini', null);
-    await fireEvent.click(screen.getByTestId('scheme-listen-consent-cancel'));
-    expect(onScheme).toHaveBeenCalledWith('local');
+    expect(onProvider).toHaveBeenCalledWith('doubao');
+    expect(screen.queryByTestId('scheme-listen-consent')).toBeNull();
   });
 
   it('两个方向都本地时没有服务商行；点不可用云端展开后换服务商不弹卡（没有音频外发）', async () => {

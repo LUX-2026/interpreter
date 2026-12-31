@@ -11,23 +11,12 @@ export const commands = {
 	/**  归还键盘（F3）。幂等：未持有时 `key:false`、不发事件。 */
 	windowReleaseKey: (label: string) => typedError<WindowKeyDto, AppErrorDto>(__TAURI_INVOKE("window_release_key", { label })),
 	/**
-	 *  字幕窗上报可交互元素的外接矩形。
-	 * 
-	 *  2026-11-25 起字幕窗无点击穿透（整窗恒可点），上报不再影响窗口命中，命令保留为空操作，
-	 *  以免尚未清理的前端调用报错；前端调用点随字幕窗下一次改动一并移除。
-	 */
-	overlaySetInteractiveRegions: (rects: RegionRect[]) => typedError<null, AppErrorDto>(__TAURI_INVOKE("overlay_set_interactive_regions", { rects })),
-	/**  字幕窗手柄条显隐回报。点击穿透移除后“锁定态手柄条”不再存在，命令保留为空操作（同上）。 */
-	overlayHandleState: (on: boolean) => typedError<null, AppErrorDto>(__TAURI_INVOKE("overlay_handle_state", { on })),
-	/**
 	 *  字幕窗把当前尺寸写回 `subtitle.size` 与按屏记忆 `subtitle.screen_sizes.<monitor_id>`
 	 *  （N-187 / 票 07 验收 P1-5，spec/ipc/01/13）：读 `inner_size` 折算逻辑像素、取整并夹到
 	 *  最小 360×80 / 最大 4000；值与该屏记忆都未变不写。**只应由用户拖动 ◢ 缩放把手的路径调用**——
 	 *  胶囊/顶部条/临时撑高/「回到默认大小」等程序化尺寸若也写回，重启后会在胶囊或撑高态里展开成错误尺寸。
 	 */
 	overlayPersistSize: () => typedError<null, AppErrorDto>(__TAURI_INVOKE("overlay_persist_size")),
-	/**  一屏红黄绿自检：只读、不弹授权框、不出声。 */
-	preflightRun: () => typedError<PreflightReport, AppErrorDto>(__TAURI_INVOKE("preflight_run")),
 	/**
 	 *  送出通道回环。**`passive` 缺省 = `true`（V2 G23，D59）**：不写任何信号、不开任何输入流、不读回，只读写端指标 `vmic_stats`
 	 *  并观察约 1.5 秒，返回 `health`（`ok/device_error/stalled/underrun/unavailable`）与 `stats`；不因会话返回 `busy`；不做设备占用检测。
@@ -48,8 +37,6 @@ export const commands = {
 	 *  只读：事实现读自引擎同一个事实接口，不写设备、不开流、不联网。
 	 */
 	selftestExplain: () => typedError<SelftestExplain, AppErrorDto>(__TAURI_INVOKE("selftest_explain")),
-	/**  一键体检：实时跑一遍全部检查，返回红黄绿结论 + 可复制的摘要全文。只读、不弹授权框、不出声、不落盘。 */
-	healthCheck: () => typedError<HealthReport, AppErrorDto>(__TAURI_INVOKE("health_check")),
 	/**  当前包型、计划与每槽来源（关于页与诊断共用；只读、不落盘、不含路径/文本/密钥）。 */
 	packPlanGet: () => typedError<PackPlanDto, AppErrorDto>(__TAURI_INVOKE("pack_plan_get")),
 	/**  本场延迟指标：读活动日志、取最后一次启动之后的样本，按口径汇聚。只读，不出声、不联网、不读文本。 */
@@ -66,8 +53,6 @@ export const commands = {
 	 *  **自动修复从不调用本命令**（"不由自测主动切换设备"，D43）；没发生切换（没在回落/PTT 录音中）= `false`。
 	 */
 	selftestDeviceRevert: () => typedError<boolean, AppErrorDto>(__TAURI_INVOKE("selftest_device_revert")),
-	/**  导出前预览（G25，V2-8c）：诊断包将包含什么（逐项白话）与明确不含什么。纯静态清单：不读用户数据、不落盘、不依赖会话。 */
-	diagnosticsPreview: () => typedError<DiagnosticsPreview, AppErrorDto>(__TAURI_INVOKE("diagnostics_preview")),
 	/**  原声直通当前状态（只读；页面打开时取一次，之后跟 `passthrough_state` 事件，spec/audio-pipeline §14.7）。 */
 	passthroughStateGet: () => typedError<PassthroughStateData, AppErrorDto>(__TAURI_INVOKE("passthrough_state_get")),
 	/**  用户显式开关：持久 `lan_captions.enabled` 后立即起/停服务。 */
@@ -211,8 +196,6 @@ export const commands = {
 	listenVoicePause: () => typedError<null, AppErrorDto>(__TAURI_INVOKE("listen_voice_pause")),
 	/**  恢复旁听译音朗读（面板「继续听译文」：立即恢复，不补念积压旧句）。 */
 	listenVoiceResume: () => typedError<null, AppErrorDto>(__TAURI_INVOKE("listen_voice_resume")),
-	/**  回答克隆声预告语询问（`play=true` 则下一句合成前先播一句说明）。 */
-	disclosureAnswer: (play: boolean) => typedError<null, AppErrorDto>(__TAURI_INVOKE("disclosure_answer", { play })),
 	sceneList: () => typedError<SceneList, AppErrorDto>(__TAURI_INVOKE("scene_list")),
 	/**  从当前配置截取白名单子集另存为场景（`groups` 缺省=全部；`name` 缺省=自动命名“场景 N”）。 */
 	sceneSave: (name: string | null, groups: SceneGroup[] | null, overwriteId: string | null) => typedError<SceneDto, AppErrorDto>(__TAURI_INVOKE("scene_save", { name, groups, overwriteId })),
@@ -335,10 +318,6 @@ export const commands = {
 	 *  候选判断复用 `models_status` 的同一份行结果；候选外/不可运行 → `rejected:preference_invalid`。
 	 */
 	modelsSetPreference: (slot: string, model: string) => typedError<ModelRowDto[], AppErrorDto>(__TAURI_INVOKE("models_set_preference", { slot, model })),
-	/**  只读：将删除/保留哪些用户数据与大小。 */
-	uninstallPlan: () => typedError<UninstallPlanItem[], AppErrorDto>(__TAURI_INVOKE("uninstall_plan")),
-	/**  执行卸载清理（不删应用本体）。模型与不可恢复项须 `confirm_text == "清除"`；有会议进行时不得清理。 */
-	uninstallRun: (items: UninstallItem[], confirmText: string) => typedError<UninstallReport, AppErrorDto>(__TAURI_INVOKE("uninstall_run", { items, confirmText })),
 	/**  读配置（密钥以占位回传，见 `config_svc::SECRET_MASK`）。 */
 	getConfig: () => typedError<Value, AppErrorDto>(__TAURI_INVOKE("get_config")),
 	/**  合并修改（JSON merge patch；占位密钥视为不改）。校验 config.schema.json；改预设涉及的开关自动重判 `preset`。 */
@@ -401,13 +380,6 @@ export const commands = {
 	 *  前端在调用前先落盘（引导进度由 `onboarding_set` 保存）；Tauri 的 `restart()` 重新拉起应用并退出当前进程。
 	 */
 	appRestart: () => __TAURI_INVOKE<void>("app_restart"),
-	/**  确认面板：重录（丢弃本句并回到待说话；hold=免按住的锁定录音，toggle=直接开始，live=连续监听本来就在继续）。 */
-	confirmRerecord: (uttId: number) => typedError<null, AppErrorDto>(__TAURI_INVOKE("confirm_rerecord", { uttId })),
-	/**
-	 *  确认面板：回译核对（`speak.backtranslate` 打开时）。异步：立即返回，结果经 `confirm_backtranslation` 事件；
-	 *  失败/被顶替时事件的 `text=null`，前端静默回退为无回译。
-	 */
-	confirmBacktranslate: (uttId: number, text: string) => typedError<null, AppErrorDto>(__TAURI_INVOKE("confirm_backtranslate", { uttId, text })),
 	/**  字幕窗等非主窗口：打开主窗口并去某落点（主窗口未开时落点存为待取，见 `open_main_route`）。 */
 	quickOpenMain: (route: string) => typedError<null, AppErrorDto>(__TAURI_INVOKE("quick_open_main", { route })),
 	/**  主窗口挂载并订阅 `quick://open` 之后取一次“创建前被请求的落点”（取走即清）；没有则 `None`。 */
@@ -463,10 +435,6 @@ export const commands = {
 	getNetworkPeers: () => typedError<NetworkPeer[], AppErrorDto>(__TAURI_INVOKE("get_network_peers")),
 	/**  勾选式清除。含不可恢复项须 `confirm_text == "清除"`；有运行中会话时不得清“历史与纪要”。 */
 	runErase: (items: EraseItem[], confirmText: string) => typedError<EraseReport, AppErrorDto>(__TAURI_INVOKE("run_erase", { items, confirmText })),
-	/**  一键自检：虚拟麦 / 旁听 / 麦克风 / 快捷键 / AI / 模型。无法探测的项返回 ok=false + 说明，绝不假装通过。 */
-	runSelfCheck: () => typedError<SelfCheckItem[], AppErrorDto>(__TAURI_INVOKE("run_self_check")),
-	/**  自检项的“去修复”。麦克风=触发系统授权并复查；其余项程序不能代办，返回白话下一步（`done=false`）。 */
-	fixCheck: (id: SelfCheckId) => typedError<FixResult, AppErrorDto>(__TAURI_INVOKE("fix_check", { id })),
 	/**
 	 *  导出诊断包（zip：`诊断摘要.md` + 脱敏数据 + 脱敏日志）：优先写到用户的“下载”文件夹（好找），拿不到时回落到数据目录
 	 *  `diagnostics/`；写完在访达里选中该文件。文件名 `同传箱诊断包-v<版本>-<时间>.zip`。
@@ -490,24 +458,6 @@ export const commands = {
 	historyDiskUsage: () => typedError<number, AppErrorDto>(__TAURI_INVOKE("history_disk_usage")),
 	/**  删除成功后回收会话库（票 82）：checkpoint + VACUUM 放到阻塞线程池，避免大库卡住窗口。 */
 	historyScrub: () => typedError<null, AppErrorDto>(__TAURI_INVOKE("history_scrub")),
-	/**  判一段录音能否回放（只读）。`mode` 决定是否要求 `transcript`。 */
-	replayProbe: (path: string, mode: string, transcript: string | null) => typedError<ReplayProbeDto, AppErrorDto>(__TAURI_INVOKE("replay_probe", { path, mode, transcript })),
-	/**  打开系统文件框，只选一个 `.wav`；取消返回 `null`。只做选择，不探活、不写文件。 */
-	replayPickWav: () => typedError<string | null, AppErrorDto>(__TAURI_INVOKE("replay_pick_wav")),
-	/**  启动一次离线回放；后台线程执行，返回运行 id 与输出路径。 */
-	replayStart: (path: string, mode: string, transcript: string | null) => typedError<ReplayRunDto, AppErrorDto>(__TAURI_INVOKE("replay_start", { path, mode, transcript })),
-	/**  现在有没有在跑的回放（窗口关掉重开也能回到运行视图）。 */
-	replayCurrent: () => typedError<ReplayCurrentDto, AppErrorDto>(__TAURI_INVOKE("replay_current")),
-	/**  回放进度与最近逐句结果。 */
-	replayStatus: (runId: string) => typedError<ReplayStatusDto, AppErrorDto>(__TAURI_INVOKE("replay_status", { runId })),
-	/**  请求在下一句边界停止；已产出的结果保留。 */
-	replayCancel: (runId: string) => typedError<null, AppErrorDto>(__TAURI_INVOKE("replay_cancel", { runId })),
-	/**  从 `interrupted` 的 `next_index` 续跑。 */
-	replayResume: (runId: string) => typedError<ReplayRunDto, AppErrorDto>(__TAURI_INVOKE("replay_resume", { runId })),
-	/**  结束一段中断的回放（不删产物，入口回到「从 WAV 文件重跑…」）。 */
-	replayAbandon: (runId: string) => typedError<null, AppErrorDto>(__TAURI_INVOKE("replay_abandon", { runId })),
-	/**  丢弃回放产物（不删原录音/原转写）。 */
-	replayDiscard: (runId: string) => typedError<null, AppErrorDto>(__TAURI_INVOKE("replay_discard", { runId })),
 	/**  一场历史会话的逐句与说话人。 */
 	getSession: (id: number) => typedError<SessionDetail, AppErrorDto>(__TAURI_INVOKE("get_session", { id })),
 	/**
@@ -615,12 +565,10 @@ export const events = {
 	audioLevels: makeEvent<AudioLevelsEvent, AudioLevelsEvent>("audio_levels"),
 	backlogLevel: makeEvent<BacklogLevelEvent, BacklogLevelEvent>("backlog_level"),
 	benchStep: makeEvent<BenchStepEvent, BenchStepEvent>("bench_step"),
-	confirmBacktranslation: makeEvent<ConfirmBacktranslationEvent, ConfirmBacktranslationEvent>("confirm_backtranslation"),
 	confirmQueue: makeEvent<ConfirmQueueEvent, ConfirmQueueEvent>("confirm_queue"),
 	confirmRequest: makeEvent<ConfirmRequestEvent, ConfirmRequestEvent>("confirm_request"),
 	degraded: makeEvent<DegradedEvent, DegradedEvent>("degraded"),
 	deviceChanged: makeEvent<DeviceChangedEvent, DeviceChangedEvent>("device_changed"),
-	disclosureAsk: makeEvent<DisclosureAskEvent, DisclosureAskEvent>("disclosure_ask"),
 	downloadProgress: makeEvent<DownloadProgressEvent, DownloadProgressEvent>("download_progress"),
 	error: makeEvent<ErrorEvent, ErrorEvent>("error"),
 	hotkeyBusy: makeEvent<HotkeyBusyEvent, HotkeyBusyEvent>("hotkey_busy"),
@@ -1016,24 +964,6 @@ export type ConfigImportArgs = {
 	path: string | null,
 };
 
-/**
- *  `confirm_backtranslation`：确认窗回译核对的结果（`text=None` = 失败/被顶替，前端静默回退为无回译）。
- *  文本只经 IPC 到前端，不进日志。
- */
-export type ConfirmBacktranslationData = {
-	utt_id: number,
-	text: string | null,
-};
-
-export type ConfirmBacktranslationEvent = {
-	seq: number,
-	chain: ChainTag,
-	gen: number,
-	ts: number,
-	type: string,
-	data: ConfirmBacktranslationData,
-};
-
 /**  `confirm_queue`：确认队列深度与当前 `ready` 句（票 14）。`depth` 是当前句之外还在等待确认的句数。 */
 export type ConfirmQueueData = {
 	/**  当前 `ready`（确认面板对应）的句号；没有当前句时省略。 */
@@ -1255,33 +1185,6 @@ export type DiagnosticsExport = {
 	pack_plan?: PackPlanDto | null,
 };
 
-/**
- *  `diagnostics_preview`（G25）：导出前预览。`items` = 诊断包白名单（与 `DiagnosticBundle` 的字段一一对应）；
- *  `excluded` = 明确**不含**的东西。纯静态清单，不读任何用户数据、不落盘。
- */
-export type DiagnosticsPreview = {
-	items: DiagnosticsPreviewItem[],
-	excluded: string[],
-};
-
-/**  诊断包预览的一行（G25）：包里将包含什么（逐项白话，不含任何实际内容）。 */
-export type DiagnosticsPreviewItem = {
-	label: string,
-	included: boolean,
-};
-
-/**  `disclosure_ask`：克隆声预告语的非模态询问（回答走 `disclosure_answer`）。 */
-export type DisclosureAskData = Record<string, never>;
-
-export type DisclosureAskEvent = {
-	seq: number,
-	chain: ChainTag,
-	gen: number,
-	ts: number,
-	type: string,
-	data: DisclosureAskData,
-};
-
 /**  `models_disk_check` 结果。字节数用 f64（前端 number；磁盘大小远小于 2^53）。 */
 export type DiskCheckResult = {
 	/**  `nothing` | `ok` | `insufficient` | `unknown` */
@@ -1355,12 +1258,6 @@ export type ErrorEvent = {
 	data: AppErrorDto,
 };
 
-/**  `fix_check` 的结果：`done=true` 表示问题已解决；否则 `message` 是白话的“下一步请你做什么”。 */
-export type FixResult = {
-	done: boolean,
-	message: string,
-};
-
 export type FlowSummary = "all_on_device" | "text_to_cloud" | "audio_and_text_to_cloud" | "unknown";
 
 export type GeminiCatalogDto = {
@@ -1407,27 +1304,6 @@ export type Headline = {
 	what: string,
 	why: string,
 	todo: string,
-};
-
-/**  一键体检的一条结论（白话）。`level`：`ok` | `warn` | `bad` | `unknown`。 */
-export type HealthFinding = {
-	id: string,
-	level: string,
-	title: string,
-	detail: string,
-	/**  建议的下一步；正常项为空。 */
-	next: string | null,
-};
-
-/**  `health_check`：实时体检结果 + 可复制的摘要全文。 */
-export type HealthReport = {
-	/**  `ok` | `warn` | `bad` */
-	overall: string,
-	/**  已按严重程度排序（问题在前）。 */
-	findings: HealthFinding[],
-	summary_md: string,
-	/**  包型 / 计划 / 每槽来源（验收 41）。旧数据或读不到清单时为 `None`，界面显示“未知”。 */
-	pack_plan?: PackPlanDto | null,
 };
 
 export type HeardWordData = {
@@ -2539,21 +2415,6 @@ export type PowerEventData = {
 	value: string,
 };
 
-export type PreflightFix = {
-	/**  `request_perm` | `open_settings` | `open_route` | `open_wizard` | `run_loopback` | `copy` | `hint` */
-	kind: string,
-	arg: string | null,
-};
-
-export type PreflightItem = {
-	id: string,
-	/**  `ok` | `warn` | `bad` | `unknown` | `info` */
-	level: string,
-	/**  探测到的事实（设备名等），不含密钥与文本。 */
-	detail: string | null,
-	fix: PreflightFix | null,
-};
-
 export type PreflightLoopback = {
 	/**  `level` | `silent` | `no_device` | `busy`；被动模式（G23）恒为 `passive`。 */
 	result: string,
@@ -2562,12 +2423,6 @@ export type PreflightLoopback = {
 	health: string | null,
 	/**  被动模式的写端指标（仅数值，不含音频）。 */
 	stats: VmicDetail | null,
-};
-
-export type PreflightReport = {
-	/**  `ok` | `warn` | `bad` */
-	overall: string,
-	items: PreflightItem[],
 };
 
 /**  模型准备进度 `{done,total}`。 */
@@ -2814,14 +2669,6 @@ export type RecoveryStateDto = {
 	pending_count: number,
 };
 
-/**  前端上报的交互矩形（相对字幕窗左上角，逻辑像素）。 */
-export type RegionRect = {
-	x: number | null,
-	y: number | null,
-	w: number | null,
-	h: number | null,
-};
-
 export type RejectedDeviceDto = {
 	id: string,
 	name: string,
@@ -2838,45 +2685,6 @@ export type ReplaceReceipt = {
 	session_id: number,
 };
 
-/**  `replay_current` 的返回：入口三种字（无运行 / 运行中 / 有中断）都从这里来。 */
-export type ReplayCurrentDto = {
-	/**  在跑或可续跑的那次运行；两者都没有（含已跑完、已失败）时 `None`。 */
-	run_id: string | null,
-	/**  `running` / `interrupted`；没有可回到的运行记录时 `None`。 */
-	state: string | null,
-	done: number,
-};
-
-/**  一句回放结果（只给界面）。 */
-export type ReplayLineDto = {
-	index: number,
-	start_ms: number,
-	end_ms: number,
-	raw: string,
-	translated: string,
-	speaker: string | null,
-};
-
-/**  `replay_probe` 的返回。 */
-export type ReplayProbeDto = {
-	enabled: boolean,
-	reason: string | null,
-	duration_ms: number,
-	sample_rate: number,
-	channels: number,
-	/**  同一录音最近一次回放产出的 `.jsonl`（没有则 `null`）。 */
-	latest_jsonl: string | null,
-	/**  上面那个文件的修改时刻：诊断用，界面不显示。 */
-	latest_jsonl_ms: number | null,
-};
-
-/**  `replay_start` / `replay_resume` 的返回。 */
-export type ReplayRunDto = {
-	run_id: string,
-	output_jsonl: string,
-	output_meta: string,
-};
-
 /**  `tts_replay` 的处理方。 */
 export type ReplaySource = 
 /**  发言链路缓存里有该句：已投递，走虚拟麦重发（对方会再听到，沿用 T-0043 结论）。 */
@@ -2885,19 +2693,6 @@ export type ReplaySource =
 "listen" | 
 /**  两条链路的缓存里都没有该句（已被淘汰/会话已结束清空），本次未处理。 */
 "none";
-
-/**  `replay_status` 的返回。产物路径只在文件真的在时给出（没产物就是 `None`，不返回指向空处的路径）。 */
-export type ReplayStatusDto = {
-	run_id: string,
-	state: string,
-	done: number,
-	next_index: number,
-	output_jsonl: string | null,
-	output_meta: string | null,
-	failure: string | null,
-	diarization: string | null,
-	lines: ReplayLineDto[],
-};
 
 /**  系统/会议软件保留键。 */
 export type ReservedHotkeyDto = {
@@ -3052,14 +2847,6 @@ export type SearchHitDto = {
 	text: string | null,
 	session_title: string | null,
 	session_started_at: number,
-};
-
-export type SelfCheckId = "virtual_mic" | "listen" | "mic" | "hotkeys" | "ai" | "models";
-
-export type SelfCheckItem = {
-	id: SelfCheckId,
-	ok: boolean,
-	message: string,
 };
 
 export type SelfMonitorDto = {
@@ -3977,28 +3764,6 @@ export type UndoWindowEvent = {
 	ts: number,
 	type: string,
 	data: UndoWindowData,
-};
-
-export type UninstallFailure = {
-	item: UninstallItem,
-	/**  白话：没做成的原因与手动步骤。 */
-	hint: string,
-};
-
-export type UninstallItem = "app_settings" | "models" | "history" | "driver";
-
-export type UninstallPlanItem = {
-	item: UninstallItem,
-	/**  将处理的位置；没有固定位置的项（驱动）为空串。 */
-	path: string,
-	size: number | null,
-	/**  默认勾选（仅应用设置；模型删了不能在应用里重新下载，与历史、音色、驱动一样默认不勾）。 */
-	default_checked: boolean,
-};
-
-export type UninstallReport = {
-	cleared: UninstallItem[],
-	failed: UninstallFailure[],
 };
 
 export type UsageLine = {

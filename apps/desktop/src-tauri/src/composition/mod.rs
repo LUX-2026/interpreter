@@ -177,8 +177,6 @@ pub struct Services {
     pub listen_replay: OnceLock<Arc<dyn crate::listen::ports::ListenReplay>>,
     /// 向导试说用的录一句识一句；组合根装配后 `set` 一次，未装配时命令报不可用。
     pub trial_ear: OnceLock<Arc<dyn trial_ear::TrialEar>>,
-    /// 离线回放（票 #135）：组合根用真实识别/翻译工厂装配一次；未装配（内存装配/降级）时命令返回 `unavailable:replay`。
-    pub replay: OnceLock<Arc<crate::replay::ReplayHub>>,
     /// 说话人账本（票 26）：`speakers_known` 读已确认的名字、`speakers_rename` 把改名同步回内存；
     /// 与旁听 actor 用的是同一个 `DiarTagger`，由 `lib.rs` 在装配前 `set` 一次；未装配（测试/降级）时视为空。
     pub tagger: OnceLock<Arc<dyn crate::listen::ports::SpeakerTagger>>,
@@ -304,7 +302,6 @@ impl Services {
             tts: OnceLock::new(),
             listen_replay: OnceLock::new(),
             trial_ear: OnceLock::new(),
-            replay: OnceLock::new(),
             tagger: OnceLock::new(),
             hotkey: OnceLock::new(),
             hotkey_gate: OnceLock::new(),

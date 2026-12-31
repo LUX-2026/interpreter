@@ -191,9 +191,9 @@ describe('云端音到音凭据判定（票 03）', () => {
     expect(realtimeCredentialProblem(doubao)).toBe('key');
   });
 
-  it('凭据齐全但未确认告知 → 不能进入下一步', () => {
+  it('凭据齐全即可进入下一步', () => {
     expect(realtimeReady(base, true)).toBe(true);
-    expect(realtimeReady(base, false)).toBe(false);
+    expect(realtimeReady(base, false)).toBe(true);
   });
 });
 

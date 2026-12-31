@@ -2554,8 +2554,6 @@ mod tests {
             "link.cloud.doubao.mode",
             "link.cloud.keepalive_ms",
             "link.cloud.fallback_local",
-            "link.cloud.consent.gemini",
-            "link.cloud.consent.doubao",
             "link.listen.voice",
             "link.listen.source",
             "link.listen.room_mic",

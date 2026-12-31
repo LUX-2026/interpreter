@@ -134,15 +134,6 @@ fn ptt_ux_today_civil_date_with_offset_and_leap_years() {
     assert_eq!(civil_date(-86_400, 0), "1969-12-31");
 }
 
-// ───────────── ⑨ max_record_s（LA-2 废止为历史键位）─────────────
-#[test]
-fn ptt_ux_max_record_key_is_retained_for_compat() {
-    // LA-2：录音无时长上限，`speak.max_record_s` 仅保留键位作历史/迁移兼容，不再进 `StepCfg`。
-    let cfg = crate::config::Config::default();
-    assert_eq!(cfg.get_i64("speak.max_record_s"), Some(90));
-    assert!(include_str!("../../../../../spec/config.schema.json").contains("\"max_record_s\""));
-}
-
 // ───────────── ux-principles §6 误操作保护清单：逐项用例 ─────────────
 // 1 撤回窗口（Esc）→ ptt_ux_undo_esc_*；2 确认面板（回车/⌃⌥Y）→ ptt_ux_confirm_keys_*；
 // 3 紧急停声（⌃⌥X）→ ptt_ux_panic_*；4 按错语言非模态提示 → 下；5 串音保护 → ptt_ux_crosstalk_*；

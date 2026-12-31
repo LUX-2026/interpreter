@@ -111,12 +111,7 @@ impl FeatureFlags {
             adaptive: b("perf.adaptive", d.adaptive),
             self_recognition: b("perf.self_recognition", d.self_recognition),
             prevent_idle_sleep: b("power.prevent_idle_sleep", d.prevent_idle_sleep),
-            disclosure: match cfg.get_str(crate::cfg_keys::SPEAK_DISCLOSURE) {
-                Some("auto") => Disclosure::Auto,
-                Some("off") => Disclosure::Off,
-                Some("ask") => Disclosure::Ask,
-                _ => d.disclosure,
-            },
+            disclosure: d.disclosure,
         }
     }
 }
@@ -197,8 +192,7 @@ mod tests {
             }},
             "listen": {"voice": true},
             "perf": {"diarization": "off", "adaptive": false},
-            "power": {"prevent_idle_sleep": false},
-            "speak": {"disclosure": "off"}
+            "power": {"prevent_idle_sleep": false}
         }));
         let f = c.feature_flags();
         assert!(f.minutes_enabled);
@@ -208,7 +202,6 @@ mod tests {
         assert_eq!(f.diarization, Diarization::Off);
         assert!(!f.diarization.is_enabled());
         assert!(!f.adaptive && !f.prevent_idle_sleep);
-        assert_eq!(f.disclosure, Disclosure::Off);
     }
 
     #[test]

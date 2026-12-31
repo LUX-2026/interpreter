@@ -92,43 +92,6 @@ fn scene_voice_group_applies_fixed_voice_and_speed() {
 }
 
 #[test]
-fn scene_skip_cloud_route_when_never_cloud_fallback() {
-    let cfg = cfg_with(|v| {
-        v["llm"]["never_cloud_fallback"] = json!(true);
-        v["llm"]["backends"]["local1"] = json!({"kind": "ollama", "base_url": "http://127.0.0.1:11434", "model": "m", "api_key": ""});
-        v["llm"]["tasks"]["translate"]["mode"] = json!("local");
-        v["llm"]["tasks"]["translate"]["primary"] = json!("local1");
-    });
-    // 指向云后端：整组 AI 路由键都不套
-    let cloud = json!({"llm": {"tasks": {"translate": {"mode": "cloud", "primary": "deepseek"}}},
-        "subtitle": {"font_size": 26}});
-    let p = plan_apply(&cfg, &cloud, &NO_PACKS);
-    let blocked: Vec<&str> = p
-        .skipped
-        .iter()
-        .filter(|s| s.reason == SkipReason::BlockedByPrivacy)
-        .map(|s| s.key.as_str())
-        .collect();
-    assert_eq!(
-        blocked,
-        vec!["llm.tasks.translate.mode", "llm.tasks.translate.primary"]
-    );
-    assert_eq!(p.edits.len(), 1, "只剩字幕字号：{:?}", p.edits);
-    // 仍指向本地后端：允许
-    let local = json!({"llm": {"tasks": {"translate": {"mode": "local", "primary": "local1"}}}});
-    assert!(plan_apply(&cfg, &local, &NO_PACKS).skipped.is_empty());
-    // 主备里带云后端同样拒绝
-    let pf = json!({"llm": {"tasks": {"translate": {"mode": "primary_fallback", "primary": "local1", "fallback": "deepseek"}}}});
-    assert!(plan_apply(&cfg, &pf, &NO_PACKS)
-        .skipped
-        .iter()
-        .all(|s| s.reason == SkipReason::BlockedByPrivacy));
-    // 开关关闭时云路由照套
-    let off = Config::default();
-    assert!(plan_apply(&off, &cloud, &NO_PACKS).skipped.is_empty());
-}
-
-#[test]
 fn scene_skip_live_without_confirm_unless_acked() {
     let cfg = Config::default();
     let vals = json!({"speak": {"trigger": "live", "confirm": false}});

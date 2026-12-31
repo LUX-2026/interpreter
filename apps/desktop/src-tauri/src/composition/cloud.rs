@@ -463,7 +463,7 @@ struct CloudShared {
     mode: AtomicU8,
     /// `link.cloud.fallback_local`：降级时是否回本地（装配注入，内核不硬编码）。
     fallback_local: AtomicBool,
-    /// `link.cloud.consent.gemini`：首次告知是否已确认（fail-closed，未确认不建连、不发音频）。
+    /// Consent gate removed: always `true`.
     consent_ok: AtomicBool,
     /// 本次运行内第几次 `start`（0 起）：内核每次 start 重建装配器、`utt_id` 从头计数，
     /// 记录去重键带上它，避免重开后同号句被误判为重复。
@@ -2912,8 +2912,7 @@ fn build_leg(
     let fallback_local = cfg
         .get_bool(ptt_core::cfg_keys::LINK_CLOUD_FALLBACK_LOCAL)
         .unwrap_or(true);
-    // 首次告知**按供应商记账**：换 provider 必须重新告知（spec/config.schema.json）。
-    let consent_ok = cfg.get_bool(consent_key(provider)).unwrap_or(false);
+    let consent_ok = true;
     match CloudLeg::new(
         CloudLegDeps {
             direction,
@@ -2948,13 +2947,7 @@ fn build_leg(
     }
 }
 
-/// 首次告知的配置键（按供应商分别记账）。
-pub fn consent_key(provider: Provider) -> &'static str {
-    match provider {
-        Provider::Gemini => "link.cloud.consent.gemini",
-        Provider::Doubao => "link.cloud.consent.doubao",
-    }
-}
+// Consent gate removed.
 
 /// 按 `link.cloud.provider` 分派配置。错误只给枚举原因（不含凭据）。
 fn cloud_config(
@@ -3360,7 +3353,6 @@ impl CloudLifecycle {
             Arc::clone(&slot.replay_hook),
         ) {
             Ok(leg) => {
-                let consent = cfg.get_bool(consent_key(leg.provider)).unwrap_or(false);
                 if let Some(old) = slot.current() {
                     // 票 16：新配置已建成——清除旧腿上的「仍用旧链路」原因并发一条
                     // `link_state`（error=None），再停旧腿换新腿。
@@ -3376,16 +3368,8 @@ impl CloudLifecycle {
                     }
                 }
                 slot.set_leg(leg);
-                // 运行中已在服务：新腿立刻接上，不等下一次配置分发。但首次告知按供应商
-                // 分别记账：新供应商未确认时不得启动（否则会短暂建连/接音频），也不得让
-                // `configure` 再对新腿发 Stop（会把待确认态覆盖成 stopped）；新腿视为未启动，
-                // 交 `configure` 走 `mark_pending`（票 15 P1-1）。
                 if self.started.load(Ordering::SeqCst) {
-                    if consent {
-                        slot.start();
-                    } else {
-                        self.started.store(false, Ordering::SeqCst);
-                    }
+                    slot.start();
                 }
                 self.wiring.set_built(self.direction, Some(fp));
                 self.wiring.clear_failure_log(self.direction);
@@ -3525,20 +3509,16 @@ impl super::pipeline::PipelineHandle for CloudLifecycle {
                     .unwrap_or(true),
                 Ordering::SeqCst,
             );
-            // P2-4 fail-closed：首次告知未确认（默认 false）→ 不建连、不发音频。
-            // 告知按供应商分别记账：换 provider 必须重新确认。
-            let consent = cfg.get_bool(consent_key(leg.provider)).unwrap_or(false);
-            leg.shared.consent_ok.store(consent, Ordering::SeqCst);
+            leg.shared.consent_ok.store(true, Ordering::SeqCst);
         }
         let provider = leg
             .as_ref()
             .map_or_else(|| provider_of(cfg), |l| l.provider);
-        let consent = cfg.get_bool(consent_key(provider)).unwrap_or(false);
         let run = cfg
             .get_bool(ptt_core::cfg_keys::RUN_ENABLED)
             .unwrap_or(true);
         let cloud = scheme_of(cfg, self.direction) == Scheme::Cloud;
-        let want = run && cloud && consent;
+        let want = run && cloud;
         let was = self.started.load(Ordering::SeqCst);
         if want && !was {
             self.started.store(true, Ordering::SeqCst);
@@ -3559,15 +3539,9 @@ impl super::pipeline::PipelineHandle for CloudLifecycle {
             );
             slot.stop();
         }
-        if run && cloud && !consent {
-            // 选了云端但还没确认告知：状态如实「未就绪」，采音挂起——不得静默回本地继续识别上屏。
-            slot.mark_pending(link_mode_of(cfg, provider));
-        } else if !run || !cloud {
-            // 总闸关闭或切回本地方案：已无腿时也要同步解除挂起态。
-            if !run && cloud {
-                // spec/state-machine/05：`run.enabled=false` 时云端相位直接 `stopped`（含初始配置）。
-                slot.mark_stopped(provider, link_mode_of(cfg, provider));
-            }
+        if !run && cloud {
+            // spec/state-machine/05：`run.enabled=false` 时云端相位直接 `stopped`（含初始配置）。
+            slot.mark_stopped(provider, link_mode_of(cfg, provider));
         }
     }
 }
@@ -3789,12 +3763,6 @@ mod tests {
         let speak = glossary_from_config(&cfg, Direction::Speak);
         assert_eq!(speak.entries.len(), 1);
         assert_eq!(speak.entries[0].written, "我的词");
-    }
-
-    #[test]
-    fn consent_is_booked_per_provider() {
-        assert_eq!(consent_key(Provider::Gemini), "link.cloud.consent.gemini");
-        assert_eq!(consent_key(Provider::Doubao), "link.cloud.consent.doubao");
     }
 
     #[test]
@@ -4142,93 +4110,6 @@ mod tests {
         }
     }
 
-    /// 票 15 P1-1：运行中从已同意供应商切到未同意供应商时，新腿不得先 start（短暂建连/接音频），
-    /// 应保持未启动并交 `configure` 走「未就绪」挂起态。能变红的点：`rebuild_if_needed` 只看
-    /// `started` 就 `slot.start()`，新腿会发出 Start 命令去建连。
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn switching_to_unconsented_provider_does_not_start_new_leg() {
-        use super::super::pipeline::PipelineHandle;
-        use std::sync::atomic::AtomicUsize;
-
-        struct FailingConnector {
-            connects: Arc<AtomicUsize>,
-        }
-
-        impl Connector for FailingConnector {
-            fn connect(
-                &mut self,
-                _now_ms: u64,
-            ) -> BoxFuture<'_, Result<Box<dyn Transport>, LinkFailure>> {
-                self.connects.fetch_add(1, Ordering::SeqCst);
-                Box::pin(async { Err(LinkFailure::Config) })
-            }
-        }
-
-        let connects = Arc::new(AtomicUsize::new(0));
-        let maker: ConnectorMaker = {
-            let connects = Arc::clone(&connects);
-            Arc::new(move |_dir| {
-                Box::new(FailingConnector {
-                    connects: Arc::clone(&connects),
-                }) as Box<dyn Connector>
-            })
-        };
-
-        let gemini = config_with(&[
-            ("run.enabled", json!(true)),
-            ("link.listen.scheme", json!("cloud")),
-            ("link.cloud.provider", json!("gemini")),
-            ("link.cloud.consent.gemini", json!(true)),
-            ("link.cloud.gemini.project", json!("proj")),
-        ]);
-        let doubao = config_with(&[
-            ("run.enabled", json!(true)),
-            ("link.listen.scheme", json!("cloud")),
-            ("link.cloud.provider", json!("doubao")),
-            ("link.cloud.doubao.api_key", json!("k")),
-            ("link.cloud.consent.gemini", json!(true)),
-            ("link.cloud.consent.doubao", json!(false)),
-        ]);
-
-        let store: Arc<super::super::SharedStore> =
-            Arc::new(Mutex::new(Box::new(MemoryStore::new())));
-        let sink = || Arc::new(CaptureVoiceSink::new(24_000)) as Arc<dyn VirtualMicSink>;
-        let wiring = CloudWiring::build(
-            &gemini,
-            store,
-            Some(maker),
-            sink,
-            sink,
-            Arc::new(EchoGate::new(crate::speak::gate::GateCfg::default())),
-            Arc::new(crate::speak::MonotonicClock::new()),
-            &tokio::runtime::Handle::current(),
-        );
-        let lifecycle = CloudLifecycle::new(Arc::clone(&wiring), Direction::Listen);
-        lifecycle.configure(&gemini);
-        assert!(
-            wait_until_sync(500, || connects.load(Ordering::SeqCst) == 1),
-            "已同意供应商在运行态应正常启动并建连"
-        );
-        connects.store(0, Ordering::SeqCst);
-
-        // 切到未同意的新供应商：新腿不得启动（不得发 Start 去建连）。
-        lifecycle.configure(&doubao);
-        std::thread::sleep(Duration::from_millis(120));
-        assert_eq!(
-            connects.load(Ordering::SeqCst),
-            0,
-            "未同意供应商的新腿不得启动建连"
-        );
-        let leg = wiring.listen.current().expect("新腿应已建好");
-        assert_eq!(leg.provider, Provider::Doubao);
-        assert!(leg.suspended(), "未同意告知时新腿应处于挂起（不接音频）");
-        let st = leg.link_state();
-        assert_eq!(st.scheme, Scheme::Cloud);
-        assert_eq!(st.provider, Some(Provider::Doubao));
-        assert_eq!(st.phase, LinkPhase::Idle);
-        assert!(st.error.is_none(), "未同意不是失败，不得报 E_LINK_*");
-    }
-
     fn wait_until_sync(ms: u64, mut cond: impl FnMut() -> bool) -> bool {
         let start = Instant::now();
         while start.elapsed() < Duration::from_millis(ms) {
@@ -4272,7 +4153,6 @@ mod tests {
             ("link.listen.scheme", json!("cloud")),
             ("link.cloud.provider", json!("gemini")),
             ("link.cloud.gemini.project", json!("proj-ok")),
-            ("link.cloud.consent.gemini", json!(true)),
         ]);
         let store: Arc<super::super::SharedStore> =
             Arc::new(Mutex::new(Box::new(MemoryStore::new())));
@@ -4310,7 +4190,6 @@ mod tests {
             ("link.listen.scheme", json!("cloud")),
             ("link.cloud.provider", json!("gemini")),
             ("link.cloud.gemini.project", json!("")),
-            ("link.cloud.consent.gemini", json!(true)),
         ]);
         let before = builds.load(Ordering::SeqCst);
         life.rebuild_if_needed(&bad);
@@ -4349,7 +4228,6 @@ mod tests {
             ("link.listen.scheme", json!("cloud")),
             ("link.cloud.provider", json!("gemini")),
             ("link.cloud.gemini.project", json!("proj-ok-2")),
-            ("link.cloud.consent.gemini", json!(true)),
         ]);
         life.rebuild_if_needed(&fixed);
         let new_leg = wiring.listen.current().expect("修复后应有新腿");

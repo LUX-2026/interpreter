@@ -267,14 +267,6 @@ describe('引导第 3 步「云端音到音」（票 03）', () => {
     expect(screen.getByTestId('wizard-current-translate')).toHaveTextContent('现在用：豆包 云端音到音');
   });
 
-  it('未确认告知：显示同一张首次告知卡；确认回调由上层记账', async () => {
-    const onRealtimeConfirm = vi.fn();
-    render(StepTranslate, { ...base, choice: 'realtime', realtime: realtime({ consent: false }), onRealtimeConfirm });
-    expect(screen.getByTestId('wizard-rt-consent')).toBeInTheDocument();
-    await fireEvent.click(screen.getByTestId('wizard-rt-consent-confirm'));
-    expect(onRealtimeConfirm).toHaveBeenCalled();
-  });
-
   it('凭据缺口就地说明：缺项目 / 缺 ADC', () => {
     render(StepTranslate, { ...base, choice: 'realtime', realtime: realtime({ adc: 'logged_in' }) });
     expect(screen.getByTestId('wizard-rt-hint')).toHaveTextContent('先填 Gemini 项目');

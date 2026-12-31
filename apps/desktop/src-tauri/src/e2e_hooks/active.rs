@@ -131,7 +131,6 @@ fn ui_json(out: &UiOut) -> Option<Value> {
         UiOut::SubtitleFinal(e) => ev(e),
         UiOut::SubtitlePatch(e) => ev(e),
         UiOut::ConfirmRequest(e) => ev(e),
-        UiOut::ConfirmBacktranslation(e) => ev(e),
         UiOut::PipelineStage(e) => ev(e),
         UiOut::MicReady(e) => ev(e),
         UiOut::MicVoiced(e) => ev(e),

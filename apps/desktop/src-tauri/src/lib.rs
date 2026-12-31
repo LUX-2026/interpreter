@@ -27,7 +27,6 @@ pub mod ipc_lan_captions;
 pub mod ipc_meeting;
 pub mod ipc_models;
 pub mod ipc_preflight;
-pub mod ipc_replay;
 pub mod ipc_selftest;
 pub mod ipc_settings;
 pub mod ipc_sysmt;
@@ -55,7 +54,6 @@ pub mod quick_hotkeys;
 pub mod quick_publish;
 pub mod quick_run;
 pub mod quit;
-pub mod replay;
 pub mod selftest;
 pub use ptt_runtime::speak;
 #[cfg(test)]
@@ -994,9 +992,6 @@ pub fn run() -> tauri::Result<()> {
             ptt_runtime::hooks::set_listen_ready_hook(e2e_hooks::notify_listen_ready);
         }
         e2e_hooks::install(app.handle());
-        meeting_detect::spawn(app.handle());
-        // V2-8c：自测自动触发（G27）——会议软件探针（G26，受 `meeting_detect.enabled` 控制，N-302）+ 应用启动一次（上次没测过/没通过才测）。
-        meeting_detect::spawn_selftest_probe(app.handle());
         if let Some(t) = app.state::<ipc::AppState>().services().auto_selftest.get() {
             t.post(selftest::trigger::Source::Startup);
         }

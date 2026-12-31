@@ -556,7 +556,6 @@ fn cloud_patch(fallback: bool) -> serde_json::Value {
             "listen": {"scheme": "cloud"},
             "cloud": {
                 "fallback_local": fallback,
-                "consent": {"gemini": true},
                 "gemini": {"project": "ptt-test"}
             }
         }
@@ -571,7 +570,6 @@ fn cloud_live_patch() -> serde_json::Value {
             "listen": {"scheme": "cloud"},
             "cloud": {
                 "fallback_local": true,
-                "consent": {"gemini": true},
                 "gemini": {"project": "ptt-test", "mode": "live", "model": "gemini-live-test"}
             }
         }
@@ -1221,68 +1219,6 @@ async fn e2e_wiring_cloud_degrade_fallback_off_suspends_without_local() {
     }
 }
 
-/// P2-4（真实 compose）：`link.cloud.consent.gemini` 未确认（缺省 false）时 fail-closed——
-/// 不建连、不发音频；状态如实 `cloud/idle`（未就绪），采音挂起，不静默回本地。
-///
-/// 能变红的点：把 `want = run && cloud && consent` 里的 `&& consent` 删掉 → 会建连，本用例红。
-#[tokio::test]
-async fn e2e_wiring_cloud_consent_missing_does_not_connect() {
-    struct CountConnector(Arc<AtomicUsize>);
-    impl Connector for CountConnector {
-        fn connect(
-            &mut self,
-            _now_ms: u64,
-        ) -> BoxFuture<'_, Result<Box<dyn Transport>, LinkFailure>> {
-            self.0.fetch_add(1, Ordering::SeqCst);
-            Box::pin(async {
-                std::future::pending::<Result<Box<dyn Transport>, LinkFailure>>().await
-            })
-        }
-    }
-    let connects = Arc::new(AtomicUsize::new(0));
-    let maker: ConnectorMaker = {
-        let c = Arc::clone(&connects);
-        Arc::new(move |_dir| Box::new(CountConnector(Arc::clone(&c))) as Box<dyn Connector>)
-    };
-
-    let r = rig(Opts {
-        patch: json!({
-            "listen": {"enabled": true},
-            "link": {
-                "listen": {"scheme": "cloud"},
-                "cloud": {"gemini": {"project": "ptt-test"}}
-            }
-        }),
-        cloud_connector: Some(maker),
-        ..Opts::default()
-    })
-    .await;
-    let leg = r.root.cloud.current().expect("应装配云腿");
-
-    r.root.state.session_start().unwrap();
-    assert!(wait_until(5, || r.mock.capture.is_active()).await);
-    r.play_meeting(&tone_stream(1, 1_000, 1_000)).await;
-    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-
-    assert_eq!(
-        connects.load(Ordering::SeqCst),
-        0,
-        "首次告知未确认时不得建连（fail-closed）"
-    );
-    assert!(leg.suspended(), "未就绪时采音挂起，不喂云腿也不跑本地");
-    assert_eq!(leg.link_state().scheme, Scheme::Cloud);
-    assert_eq!(leg.link_state().phase, LinkPhase::Idle, "状态如实为未就绪");
-    assert!(
-        r.listen_finals().is_empty(),
-        "未确认告知时不得产出字幕（含本地）: {:?}",
-        r.listen_finals()
-    );
-    assert!(
-        !r.root.state.tray_inputs().degraded,
-        "未确认不是降级：菜单栏不应报「有问题」"
-    );
-}
-
 /// P2-3（真实 compose）：降级前有在途半句时，必须先发 `subtitle_draft{stage:"cancel"}`（句边界），
 /// 再发 `degraded`；该句不得出现 `subtitle_final`（不得半句静默成句）。
 ///
@@ -1371,8 +1307,7 @@ async fn e2e_wiring_cloud_audio_failure_reports_e_link_audio_without_switching_s
                 "listen": {"scheme": "cloud"},
                 "cloud": {
                     "fallback_local": true,
-                    "consent": {"gemini": true},
-                    "gemini": {"project": "ptt-test"}
+                        "gemini": {"project": "ptt-test"}
                 }
             }
         }),
@@ -1475,7 +1410,7 @@ async fn e2e_wiring_run_disabled_reports_stopped_without_connecting() {
             "listen": {"enabled": true},
             "link": {
                 "listen": {"scheme": "cloud"},
-                "cloud": {"consent": {"gemini": true}, "gemini": {"project": "ptt-test"}}
+                "cloud": {"gemini": {"project": "ptt-test"}}
             }
         }),
         cloud_connector: Some(maker),
@@ -1511,7 +1446,7 @@ async fn e2e_wiring_cloud_voice_respects_listen_voice_and_echo_gate() {
             "listen": {"enabled": true, "voice": true},
             "link": {
                 "listen": {"scheme": "cloud"},
-                "cloud": {"fallback_local": true, "consent": {"gemini": true}, "gemini": {"project": "ptt-test"}}
+                "cloud": {"fallback_local": true, "gemini": {"project": "ptt-test"}}
             }
         }),
         cloud_connector: Some(cloud_maker(long_voice_script())),
@@ -1557,7 +1492,7 @@ async fn e2e_wiring_cloud_panic_stop_drops_cloud_subtitles_until_resume() {
             "listen": {"enabled": true, "voice": true},
             "link": {
                 "listen": {"scheme": "cloud"},
-                "cloud": {"fallback_local": true, "consent": {"gemini": true}, "gemini": {"project": "ptt-test"}}
+                "cloud": {"fallback_local": true, "gemini": {"project": "ptt-test"}}
             }
         }),
         cloud_connector: Some(live_cloud_maker(Arc::clone(&feed))),
@@ -1666,7 +1601,7 @@ async fn e2e_wiring_cloud_panic_stop_without_speak_runtime_resumes_listen_voice(
             "listen": {"enabled": true, "voice": true},
             "link": {
                 "listen": {"scheme": "cloud"},
-                "cloud": {"fallback_local": true, "consent": {"gemini": true}, "gemini": {"project": "ptt-test"}}
+                "cloud": {"fallback_local": true, "gemini": {"project": "ptt-test"}}
             },
             // 确认键不可解析 → `SpeakRuntime::start` 失败 → 发言运行时缺席（生产同形态：热键配置非法）。
             "hotkeys": {"confirm_send": "NotACombo"}
@@ -1781,7 +1716,6 @@ fn cloud_speak_patch() -> serde_json::Value {
             "speak": {"scheme": "cloud"},
             "cloud": {
                 "fallback_local": true,
-                "consent": {"gemini": true},
                 "gemini": {"project": "ptt-test"}
             }
         }
@@ -1798,7 +1732,6 @@ fn cloud_both_patch() -> serde_json::Value {
             "speak": {"scheme": "cloud"},
             "cloud": {
                 "fallback_local": true,
-                "consent": {"gemini": true},
                 "gemini": {"project": "ptt-test"}
             }
         }
@@ -2044,7 +1977,6 @@ fn cloud_speak_confirm_patch() -> serde_json::Value {
             "speak": {"scheme": "cloud"},
             "cloud": {
                 "fallback_local": true,
-                "consent": {"gemini": true},
                 "gemini": {"project": "ptt-test"}
             }
         }
@@ -2463,47 +2395,7 @@ async fn m8_cloud_confirm_persists_cloud_source_after_fallback_and_separates_loc
 /// 按热键必须发 `hotkey_busy{reason: cloud_consent | cloud_degraded}`，绝不开麦也不滑进本地 TTS。
 #[tokio::test]
 async fn e2e_m10a_suspended_cloud_speak_blocks_capture_and_never_falls_back_local() {
-    // 1) 待首次告知（consent=false）→ `cloud_consent`
-    let r = rig(Opts {
-        patch: json!({
-            "listen": {"enabled": false},
-            "speak": {"mode": "hold", "passthrough": "off", "confirm": true, "cue_sound": false},
-            "link": {
-                "listen": {"scheme": "local"},
-                "speak": {"scheme": "cloud"},
-                "cloud": {
-                    "fallback_local": true,
-                    "consent": {"gemini": false},
-                    "gemini": {"project": "ptt-test"}
-                }
-            }
-        }),
-        grant_mic: true,
-        ..Opts::default()
-    })
-    .await;
-    let speak_leg = r.root.cloud_speak.current().expect("应装配发言云腿");
-    r.root.state.session_start().unwrap();
-    assert!(
-        wait_until(5, || speak_leg.suspended()).await,
-        "未告知时发言云腿应处于挂起态"
-    );
-
-    assert!(r.mock.hotkey.press(HK_HOLD, 0));
-    assert!(
-        r.wait(|o| matches!(
-            o,
-            Outbound::Ui(UiOut::HotkeyBusy(e)) if e.data.reason == "cloud_consent"
-        ))
-        .await,
-        "未告知挂起按发言键应提示 cloud_consent"
-    );
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-    assert!(!r.mock.mic.is_active(), "云端挂起期间绝不得打开麦克风");
-    assert_eq!(r.writer.samples.load(Ordering::SeqCst), 0);
-    assert!(r.mock.hotkey.release(HK_HOLD, 0));
-
-    // 2) `fallback_local=false` 降级挂起 → `cloud_degraded`
+    // `fallback_local=false` 降级挂起 → `cloud_degraded`
     struct FailConnector;
     impl Connector for FailConnector {
         fn connect(
@@ -2523,8 +2415,7 @@ async fn e2e_m10a_suspended_cloud_speak_blocks_capture_and_never_falls_back_loca
                 "speak": {"scheme": "cloud"},
                 "cloud": {
                     "fallback_local": false,
-                    "consent": {"gemini": true},
-                    "gemini": {"project": "ptt-test"}
+                        "gemini": {"project": "ptt-test"}
                 }
             }
         }),
@@ -2573,7 +2464,7 @@ impl ptt_app::listen::ports::VadFactory for SwitchVad {
     }
 }
 
-fn cloud_both_source_patch(uid: Option<&str>, fallback: bool, consent: bool) -> serde_json::Value {
+fn cloud_both_source_patch(uid: Option<&str>, fallback: bool, _consent: bool) -> serde_json::Value {
     let listen_link = match uid {
         Some(uid) => json!({"scheme": "cloud", "source": "both", "room_mic": uid}),
         None => json!({"scheme": "cloud", "source": "both"}),
@@ -2584,7 +2475,6 @@ fn cloud_both_source_patch(uid: Option<&str>, fallback: bool, consent: bool) -> 
             "listen": listen_link,
             "cloud": {
                 "fallback_local": fallback,
-                "consent": {"gemini": consent},
                 "gemini": {"project": "ptt-test"}
             }
         }
@@ -3825,8 +3715,7 @@ async fn e2e_wiring_cloud_ptt_pauses_and_resumes_listen_voice() {
                 "speak": {"scheme": "cloud"},
                 "cloud": {
                     "fallback_local": true,
-                    "consent": {"gemini": true},
-                    "gemini": {"project": "ptt-test"}
+                        "gemini": {"project": "ptt-test"}
                 }
             }
         }),
@@ -4413,8 +4302,7 @@ fn doubao_patch(fallback: bool, voice: bool) -> serde_json::Value {
             "cloud": {
                 "provider": "doubao",
                 "fallback_local": fallback,
-                "consent": {"doubao": true},
-                "doubao": {
+                    "doubao": {
                     // 明显假的占位串：不联网、不是真实凭据。
                     "api_key": "e2e-fake-doubao-key",
                     "mode": "s2s"
@@ -4917,7 +4805,6 @@ async fn e2e_hot_switch_old_leg_stops_before_new_leg_connects() {
         .config
         .set_patch(&json!({"link": {"cloud": {
             "provider": "doubao",
-            "consent": {"doubao": true},
             "doubao": {
                 "api_key": "test-api-key",
                 "app_key": "test-app",
@@ -5016,8 +4903,7 @@ async fn e2e_local_switch_without_leg_publishes_local_state() {
             "link": {
                 "listen": {"scheme": "cloud"},
                 "cloud": {
-                    "consent": {"gemini": true},
-                    "gemini": {"project": ""}
+                        "gemini": {"project": ""}
                 }
             }
         }),

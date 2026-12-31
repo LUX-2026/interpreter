@@ -399,7 +399,6 @@ export function createWizardServices(api: WizardApi = realApi, ai: AiServices = 
     saveRealtime: async (i: RealtimeSaveInput) => {
       const cloud: Record<string, unknown> = {
         provider: i.provider,
-        consent: { [i.provider]: true },
       };
       if (i.provider === 'gemini') {
         const gemini: Record<string, unknown> = { auth: i.auth, project: i.project.trim() };

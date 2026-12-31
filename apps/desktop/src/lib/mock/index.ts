@@ -155,7 +155,6 @@ export function installMock(): void {
       ...(llm.tasks as Record<string, unknown>),
       translate: { mode: 'primary_fallback', primary: 'ollama', fallback: 'deepseek' },
     };
-    if (llmrouteShot === 'mixed_blocked') llm.never_cloud_fallback = true;
   }
   // N-1185 截图：`?savedvals=1` 模拟旧配置 / 已拔设备——语言与设备保存值不在当前可选列表里，下拉仍要显示该值而不是空白。
   if (new URLSearchParams(location.search).get('savedvals') === '1') {

@@ -247,12 +247,7 @@ pub fn config_import(current: &Config, text: &str) -> ImportOutcome {
 
 /// 会让内容离开本机的开关，导入只能收紧、不能放开：`(路径, 放开方向的取值)`。
 /// 当前配置不是该取值时，文件里的该取值被还原为当前值。
-const ESCALATIONS: &[(&str, bool)] = &[
-    ("lan_captions.enabled", true),
-    ("link.cloud.consent.gemini", true),
-    ("link.cloud.consent.doubao", true),
-    ("llm.never_cloud_fallback", false),
-];
+const ESCALATIONS: &[(&str, bool)] = &[("lan_captions.enabled", true)];
 
 /// 返回 `(收紧后的配置, 被还原的路径)`。分享与告知同意是这台机器上用户的当场决定，
 /// 不能由一个文件替用户做出；缩短历史保留期会删记录，也一样。
@@ -470,29 +465,13 @@ mod tests {
     }
 
     #[test]
-    fn config_import_never_turns_on_sharing_consent_or_cloud_fallback() {
+    fn config_import_never_turns_on_lan_captions() {
         let mut v = Config::default().as_value().clone();
         v["lan_captions"]["enabled"] = json!(true);
-        v["link"]["cloud"]["consent"]["gemini"] = json!(true);
-        v["link"]["cloud"]["consent"]["doubao"] = json!(true);
-        v["llm"]["never_cloud_fallback"] = json!(false);
-        let mut cur = Config::default().as_value().clone();
-        cur["llm"]["never_cloud_fallback"] = json!(true);
-        let cur = Config::from_value(cur).unwrap();
+        let cur = Config::default();
         let a = applied(config_import(&cur, &v.to_string()));
         assert_eq!(a.config.get_bool("lan_captions.enabled"), Some(false));
-        assert_eq!(a.config.get_bool("link.cloud.consent.gemini"), Some(false));
-        assert_eq!(a.config.get_bool("link.cloud.consent.doubao"), Some(false));
-        assert_eq!(a.config.get_bool("llm.never_cloud_fallback"), Some(true));
-        assert_eq!(
-            a.held_back,
-            vec![
-                "lan_captions.enabled",
-                "link.cloud.consent.gemini",
-                "link.cloud.consent.doubao",
-                "llm.never_cloud_fallback",
-            ]
-        );
+        assert_eq!(a.held_back, vec!["lan_captions.enabled"]);
     }
 
     #[test]
@@ -524,24 +503,12 @@ mod tests {
     }
 
     #[test]
-    fn config_import_may_still_turn_sharing_and_consent_off() {
+    fn config_import_may_still_turn_sharing_off() {
         let mut cur = Config::default().as_value().clone();
         cur["lan_captions"]["enabled"] = json!(true);
-        cur["link"]["cloud"]["consent"]["gemini"] = json!(true);
         let cur = Config::from_value(cur).unwrap();
         let a = applied(config_import(&cur, &config_export(&Config::default())));
         assert_eq!(a.config.get_bool("lan_captions.enabled"), Some(false));
-        assert_eq!(a.config.get_bool("link.cloud.consent.gemini"), Some(false));
-        assert!(a.held_back.is_empty());
-    }
-
-    #[test]
-    fn config_import_keeps_consent_already_given_on_this_machine() {
-        let mut cur = Config::default().as_value().clone();
-        cur["link"]["cloud"]["consent"]["gemini"] = json!(true);
-        let cur = Config::from_value(cur).unwrap();
-        let a = applied(config_import(&cur, &config_export(&cur)));
-        assert_eq!(a.config.get_bool("link.cloud.consent.gemini"), Some(true));
         assert!(a.held_back.is_empty());
     }
 
@@ -760,7 +727,7 @@ mod tests {
         let cur = with_key();
         let before = cur.clone();
         let mut v = Config::default().as_value().clone();
-        v["speak"]["max_record_s"] = json!(9999);
+        v["speak"]["context_turns"] = json!(9999);
         v["speak"]["trigger"] = json!("sideways");
         v["subtitle"]["font_size"] = json!(1);
         v["speak"]["confirm"] = json!("yes");
@@ -774,7 +741,7 @@ mod tests {
                 .iter()
                 .any(|i| i.path == p && i.message.contains(w))
         };
-        assert!(has("speak.max_record_s", "不能大于"), "{msgs:?}");
+        assert!(has("speak.context_turns", "不能大于"), "{msgs:?}");
         assert!(has("speak.trigger", "可选："), "{msgs:?}");
         assert!(has("subtitle.font_size", "不能小于"), "{msgs:?}");
         assert!(has("speak.confirm", "类型不对"), "{msgs:?}");

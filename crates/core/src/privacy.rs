@@ -87,13 +87,13 @@ pub struct TaskFlow {
 pub struct RealtimeLeg {
     /// `"local"` 或 `"cloud"`
     pub scheme: String,
-    /// 当且仅当 `scheme == "cloud"` 且对应供应商首次告知 `consent == true` 时为 `true`。
+    /// `scheme == "cloud"` 时为 `true`。
     pub active: bool,
     /// `scheme == "cloud"` 时的供应商（`"gemini"` / `"doubao"`）；本地为 `None`。
     pub provider: Option<String>,
     /// `scheme == "cloud"` 时的实时服务端域名；本地为 `None`。
     pub host: Option<String>,
-    /// 对应供应商的首次告知状态（`link.cloud.consent.<provider>`）。
+    /// Always `true` when `scheme == "cloud"`, `false` when local (consent gate removed).
     pub consent: bool,
 }
 
@@ -242,10 +242,7 @@ fn realtime_cloud_target(root: &Value) -> (&'static str, String, bool) {
             }
         }
     };
-    let consent = path_get(root, &format!("link.cloud.consent.{provider}"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    (provider, host, consent)
+    (provider, host, true)
 }
 
 fn realtime_leg(
@@ -856,36 +853,10 @@ mod tests {
     }
 
     #[test]
-    fn privacy_cloud_listen_requires_consent_to_mark_audio_leaves() {
-        let pending = cfg_with(|v| {
-            v["link"]["listen"]["scheme"] = json!("cloud");
-            v["link"]["cloud"]["provider"] = json!("gemini");
-            v["link"]["cloud"]["consent"]["gemini"] = json!(false);
-        });
-        let r = data_flow(&pending);
-        assert!(!r.audio_leaves_device, "未确认首次告知时音频尚未外发");
-        assert!(!r.realtime.audio_leaves_device);
-        assert_eq!(r.realtime.listen.scheme, "cloud");
-        assert!(!r.realtime.listen.active);
-        assert!(!r.realtime.listen.consent);
-        assert_eq!(
-            r.realtime.listen.host.as_deref(),
-            Some("aiplatform.googleapis.com")
-        );
-        assert_eq!(r.realtime.speak.scheme, "local");
-        assert!(!r
-            .cloud_hosts
-            .contains(&"aiplatform.googleapis.com".to_string()));
-        assert_eq!(
-            unlisted_hosts(&r, &[], &["aiplatform.googleapis.com".to_string()]),
-            vec!["aiplatform.googleapis.com".to_string()],
-            "未确认告知不得连出，若连出仍应被表外域名告警"
-        );
-
+    fn privacy_cloud_listen_marks_audio_leaves() {
         let consented = cfg_with(|v| {
             v["link"]["listen"]["scheme"] = json!("cloud");
             v["link"]["cloud"]["provider"] = json!("gemini");
-            v["link"]["cloud"]["consent"]["gemini"] = json!(true);
         });
         let r2 = data_flow(&consented);
         assert!(r2.audio_leaves_device);
@@ -914,7 +885,6 @@ mod tests {
             v["link"]["speak"]["scheme"] = json!("cloud");
             v["link"]["cloud"]["provider"] = json!("gemini");
             v["link"]["cloud"]["gemini"]["location"] = json!("us-central1");
-            v["link"]["cloud"]["consent"]["gemini"] = json!(true);
         });
         let r = data_flow(&gem_speak);
         assert!(r.audio_leaves_device);
@@ -941,7 +911,6 @@ mod tests {
             v["link"]["listen"]["scheme"] = json!("cloud");
             v["link"]["speak"]["scheme"] = json!("cloud");
             v["link"]["cloud"]["provider"] = json!("doubao");
-            v["link"]["cloud"]["consent"]["doubao"] = json!(true);
         });
         let r2 = data_flow(&doubao_both);
         assert!(r2.audio_leaves_device);

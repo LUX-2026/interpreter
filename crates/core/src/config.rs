@@ -16,8 +16,8 @@ pub const SCHEMA_VERSION: u32 = 8;
 /// Centralized typed config key constants & helpers to prevent key-string typos.
 pub mod keys {
     pub use crate::cfg_keys::{
-        link_cloud_consent as cloud_consent_key, ONBOARDING_DONE, ONBOARDING_PENDING,
-        ONBOARDING_STEP, PRIVACY_LOG_OUTBOUND, SUBTITLE_ENABLED, SUBTITLE_MODE,
+        ONBOARDING_DONE, ONBOARDING_PENDING, ONBOARDING_STEP, PRIVACY_LOG_OUTBOUND,
+        SUBTITLE_ENABLED, SUBTITLE_MODE,
     };
 }
 
@@ -552,17 +552,13 @@ mod tests {
         assert_eq!(c.get_str("preset"), Some("careful"));
         assert_eq!(c.get_str("speak.trigger"), Some("hold"));
         assert_eq!(c.get_bool("speak.confirm"), Some(true));
-        assert_eq!(c.get_i64("speak.max_record_s"), Some(90));
         assert_eq!(c.get_i64("speak.undo_window_ms"), Some(1200));
         assert_eq!(c.get_i64("duplex.yield_after_ms"), Some(1200));
         assert_eq!(c.get_i64("translate.timeout_s"), Some(8));
         assert_eq!(c.get_i64("translate.max_retries"), Some(2));
         assert_eq!(c.get_i64("llm.tasks.translate.timeout_s"), Some(8));
         assert_eq!(c.get_str("llm.tasks.translate.primary"), Some("deepseek"));
-        assert_eq!(c.get("speak.confirm_timeout_s"), Some(&Value::Null));
         assert_eq!(c.get_i64("voice.catchup.tts_expire_s"), Some(12));
-        assert_eq!(c.get_i64("voice.catchup.tts_expire_s"), Some(12));
-        assert_eq!(c.get_f64("translate.backlog.lag_hint_s"), Some(6.0));
         assert_eq!(c.get_i64("subtitle.auto_jump_s"), Some(15));
         assert_eq!(c.get_i64("privacy.audio_cache_mb"), Some(500));
     }
@@ -674,38 +670,23 @@ mod tests {
         )
         .unwrap();
         assert_eq!(c.get_str("speak.trigger"), Some("toggle"));
-        assert_eq!(c.get_i64("speak.max_record_s"), Some(90));
         assert_eq!(c.step_cfg().trigger, Trigger::Toggle);
     }
 
     #[test]
     fn boundaries_accepted() {
         for (k, sub, v) in [
-            ("speak", "max_record_s", 10),
-            ("speak", "max_record_s", 120),
+            ("speak", "context_turns", 0),
             ("speak", "context_turns", 20),
         ] {
             let c = Config::from_value(json!({"schema_version": 8, k: {sub: v}}));
             assert!(c.is_ok(), "{k}.{sub}={v}");
         }
-        let c = Config::from_value(json!({"schema_version": 8, "speak": {"confirm_timeout_s": 3}}));
-        assert!(c.is_ok());
-        let c =
-            Config::from_value(json!({"schema_version": 8, "speak": {"confirm_timeout_s": 60}}));
-        assert!(c.is_ok());
     }
 
     #[test]
     fn invalid_values_rejected_with_path() {
         let cases = [
-            (
-                json!({"schema_version": 8, "speak": {"max_record_s": 9}}),
-                "/speak/max_record_s",
-            ),
-            (
-                json!({"schema_version": 8, "speak": {"max_record_s": 121}}),
-                "/speak/max_record_s",
-            ),
             (
                 json!({"schema_version": 8, "speak": {"trigger": "bogus"}}),
                 "/speak/trigger",
@@ -713,10 +694,6 @@ mod tests {
             (
                 json!({"schema_version": 8, "speak": {"undo_window_ms": 999}}),
                 "/speak/undo_window_ms",
-            ),
-            (
-                json!({"schema_version": 8, "speak": {"confirm_timeout_s": 2}}),
-                "/speak/confirm_timeout_s",
             ),
             (
                 json!({"schema_version": 8, "speak": {"confirm": "yes"}}),
@@ -813,7 +790,7 @@ mod tests {
             "[]",
             "{}",
             r#"{"schema_version":"3"}"#,
-            r#"{"schema_version":3,"speak":{"max_record_s":1}}"#,
+            r#"{"schema_version":3,"speak":{"undo_window_ms":1}}"#,
         ] {
             match Config::load_str(text) {
                 LoadOutcome::Corrupt { error, config, .. } => {
@@ -827,9 +804,9 @@ mod tests {
 
     #[test]
     fn load_corrupt_issue_has_path() {
-        match Config::load_str(r#"{"schema_version":3,"speak":{"max_record_s":1}}"#) {
+        match Config::load_str(r#"{"schema_version":3,"speak":{"undo_window_ms":1}}"#) {
             LoadOutcome::Corrupt { issues, .. } => {
-                assert!(issues.iter().any(|i| i.path == "/speak/max_record_s"))
+                assert!(issues.iter().any(|i| i.path == "/speak/undo_window_ms"))
             }
             other => panic!("{other:?}"),
         }

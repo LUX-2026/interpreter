@@ -41,10 +41,7 @@ impl UxCfg {
         let d = Self::default();
         Self {
             disclosure: cfg.feature_flags().disclosure,
-            disclosure_text: cfg
-                .get_str(ptt_core::cfg_keys::SPEAK_DISCLOSURE_TEXT)
-                .unwrap_or_default()
-                .to_string(),
+            disclosure_text: String::new(),
             normalize_numbers: cfg
                 .get_bool(ptt_core::cfg_keys::AUDIO_NORMALIZE_NUMBERS)
                 .unwrap_or(d.normalize_numbers),

@@ -120,11 +120,7 @@ describe('方式是否已配置', () => {
     expect(local.value.tasks).toEqual({ translate: { mode: 'primary_fallback', primary: 'deepseek', fallback: 'ollama' } });
   });
 
-  it('云端音到音：先要确认告知，再看 cloud_status；状态没到时不冒充已配置（ADC）', () => {
-    const base = cfg();
-    const link = base.link as Record<string, unknown>;
-    const noConsent = cfg({ link: { ...link, cloud: { ...(link.cloud as Record<string, unknown>), consent: { gemini: false, doubao: false } } } });
-    expect(cloudConfigured(noConsent, status(true))).toBe(false);
+  it('云端音到音：看 cloud_status；状态没到时不冒充已配置（ADC）', () => {
     expect(cloudConfigured(cfg(), status(true))).toBe(true);
     expect(cloudConfigured(cfg(), status(false))).toBe(false);
     expect(cloudConfigured(cfg(), null)).toBe(false);
@@ -195,7 +191,7 @@ describe('保存补丁', () => {
     expect(p.path).toBe('link');
     const cloud = asLink(p).cloud;
     expect(cloud.provider).toBe('doubao');
-    expect(cloud.consent).toEqual({ doubao: true });
+    expect(cloud.consent).toBeUndefined();
     expect(cloud.doubao.app_key).toBe('app-new');
     expect(cloud.doubao.access_key).toBe('access-new');
     expect(cloud.doubao.api_key).toBeUndefined();
@@ -211,12 +207,9 @@ describe('草稿校验', () => {
     expect(validateTextDraft(localOnly, { ...textDraft(localOnly), failure: 'cloud_primary' })).toBe('settings.v3.fail.missing');
   });
 
-  it('云端音到音：未确认告知 / 豆包凭据不全 / Gemini 非法区域都拦住，us-central1 与 api_key 无 project 放行', async () => {
+  it('云端音到音：豆包凭据不全 / Gemini 非法区域都拦住，us-central1 与 api_key 无 project 放行', async () => {
     const view = cfg();
     const d = cloudDraft(view);
-    d.consented.gemini = false;
-    expect(validateCloudDraft(d)).toBe('settings.v3.dialog.consent_required');
-    d.consented.gemini = true;
     d.gemini.location = 'us-central1';
     expect(validateCloudDraft(d)).toBeNull();
     d.gemini.location = 'us central1';

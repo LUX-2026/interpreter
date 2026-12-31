@@ -46,7 +46,6 @@
 | [18-v2-checkup-items.md](ipc/18-v2-checkup-items.md) | `CheckItem` 结果结构、三类检查、零用户动作的主动探测（系统声音回环、麦克风底噪、虚拟麦回环）、判定与原因码 | 4 | 12.3K |
 | [19-link-schemes.md](ipc/19-link-schemes.md) | 双同传方案：`link_state` / `degraded`、字幕方案字段、端口级 `voice_frame` | 5 | 12.1K |
 | [20-lan-captions.md](ipc/20-lan-captions.md) | 局域网字幕页：开关命令、三态状态事件、生命周期、访问令牌与事件推送 | 5 | 13.1K |
-| [21-offline-replay.md](ipc/21-offline-replay.md) | 离线回放：探活、启动、进度、取消、续跑与丢弃 | 1 | 4.3K |
 
 **节标题 → 分册**（原各节标题，代码注释与文档按标题引用）：
 
@@ -144,5 +143,4 @@
 ## 页面字幕事件流（SSE） → [20-lan-captions.md](ipc/20-lan-captions.md)
 ## 手机页面 → [20-lan-captions.md](ipc/20-lan-captions.md)
 ## 本地服务骨架 → [20-lan-captions.md](ipc/20-lan-captions.md)
-## 离线回放 → [21-offline-replay.md](ipc/21-offline-replay.md)
 <!-- IPC-INDEX:END -->

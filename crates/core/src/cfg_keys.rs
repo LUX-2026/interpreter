@@ -46,8 +46,6 @@ pub const LINK_LISTEN_AEC: &str = "link.listen.aec";
 pub const LINK_SPEAK_SCHEME: &str = "link.speak.scheme";
 pub const LINK_CLOUD_PROVIDER: &str = "link.cloud.provider";
 pub const LINK_CLOUD_FALLBACK_LOCAL: &str = "link.cloud.fallback_local";
-pub const LINK_CLOUD_CONSENT_GEMINI: &str = "link.cloud.consent.gemini";
-pub const LINK_CLOUD_CONSENT_DOUBAO: &str = "link.cloud.consent.doubao";
 pub const LINK_CLOUD_GEMINI_MODE: &str = "link.cloud.gemini.mode";
 pub const LINK_CLOUD_GEMINI_MODEL: &str = "link.cloud.gemini.model";
 pub const LINK_CLOUD_GEMINI_AUTH: &str = "link.cloud.gemini.auth";
@@ -73,9 +71,7 @@ pub const LAN_CAPTIONS_PORT: &str = "lan_captions.port";
 pub const SPEAK_TRIGGER: &str = "speak.trigger";
 pub const SPEAK_CONFIRM: &str = "speak.confirm";
 pub const SPEAK_CONFIRM_MEETING: &str = "speak.confirm_meeting";
-pub const SPEAK_CONFIRM_TIMEOUT_S: &str = "speak.confirm_timeout_s";
 pub const SPEAK_OUTPUT: &str = "speak.output";
-pub const SPEAK_MAX_RECORD_S: &str = "speak.max_record_s";
 pub const SPEAK_VOICE: &str = "speak.voice";
 pub const SPEAK_CONTEXT_TURNS: &str = "speak.context_turns";
 pub const SPEAK_SELF_MONITOR: &str = "speak.self_monitor";
@@ -93,13 +89,10 @@ pub const SPEAK_GUARD_LOW_CONFIDENCE: &str = "speak.guard.low_confidence";
 pub const SPEAK_GUARD_CROSS_TALK: &str = "speak.guard.cross_talk";
 pub const SPEAK_GUARD_LANG_MISMATCH: &str = "speak.guard.lang_mismatch";
 pub const SPEAK_CORRECTION_PREFIX: &str = "speak.correction_prefix";
-pub const SPEAK_DISCLOSURE: &str = "speak.disclosure";
-pub const SPEAK_DISCLOSURE_TEXT: &str = "speak.disclosure_text";
 pub const SPEAK_PHRASES: &str = "speak.phrases";
 pub const SPEAK_CHUNKED_SEND: &str = "speak.chunked_send";
 pub const SPEAK_INCREMENTAL_ASR: &str = "speak.incremental_asr";
 pub const SPEAK_CLOUD_ASR: &str = "speak.cloud_asr";
-pub const SPEAK_BACKTRANSLATE: &str = "speak.backtranslate";
 
 // ─── devices ───
 pub const DEVICES_MIC: &str = "devices.mic";
@@ -146,7 +139,6 @@ pub const TRANSLATE_MAX_RETRIES: &str = "translate.max_retries";
 pub const TRANSLATE_UNIT_HINT: &str = "translate.unit_hint";
 pub const TRANSLATE_BACKLOG_MERGE_SHORT: &str = "translate.backlog.merge_short";
 pub const TRANSLATE_BACKLOG_FAST_MODEL: &str = "translate.backlog.fast_model";
-pub const TRANSLATE_BACKLOG_LAG_HINT_S: &str = "translate.backlog.lag_hint_s";
 
 // ─── voice ───
 pub const VOICE_ENGINE: &str = "voice.engine";
@@ -218,10 +210,6 @@ pub const SUBTITLE_SIZE_W: &str = "subtitle.size.w";
 pub const SUBTITLE_SIZE_H: &str = "subtitle.size.h";
 pub const SUBTITLE_SCREEN_SIZES: &str = "subtitle.screen_sizes";
 pub const SUBTITLE_HIDE_WHEN_SHARING: &str = "subtitle.hide_when_sharing";
-
-// ─── meeting_detect ───
-pub const MEETING_DETECT_ENABLED: &str = "meeting_detect.enabled";
-pub const MEETING_DETECT_MODE: &str = "meeting_detect.mode";
 
 // ─── hotwords ───
 pub const HOTWORDS_PEER: &str = "hotwords.peer";
@@ -300,7 +288,6 @@ pub const LLM_BUDGET_DAILY_CAP: &str = "llm.budget.daily_cap";
 pub const LLM_BUDGET_MONTHLY_CAP: &str = "llm.budget.monthly_cap";
 pub const LLM_BUDGET_ON_CAP: &str = "llm.budget.on_cap";
 pub const LLM_BUDGET_WARN_RATIO: &str = "llm.budget.warn_ratio";
-pub const LLM_NEVER_CLOUD_FALLBACK: &str = "llm.never_cloud_fallback";
 pub const LLM_FALLBACK_SYSTEM_MT: &str = "llm.fallback.system_mt";
 
 // ─── minutes ───
@@ -381,11 +368,6 @@ pub const SECTION_SCENES: &str = "scenes";
 pub const SECTION_UI: &str = "ui";
 
 // ─── Dynamic Key Builders ───
-/// Build `link.cloud.consent.<provider>` key.
-pub fn link_cloud_consent(provider: &str) -> String {
-    format!("link.cloud.consent.{provider}")
-}
-
 /// Return `onboarding.pending` key.
 pub const fn onboarding_pending() -> &'static str {
     ONBOARDING_PENDING

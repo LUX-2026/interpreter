@@ -79,10 +79,6 @@
   "last_scene": null,
   "link": {
     "cloud": {
-      "consent": {
-        "doubao": false,
-        "gemini": false
-      },
       "doubao": {
         "access_key": "",
         "api_key": "",
@@ -156,7 +152,6 @@
       "primary": "",
       "system_mt_fallback": true
     },
-    "never_cloud_fallback": false,
     "tasks": {
       "minutes": {
         "enabled": false,
@@ -178,10 +173,6 @@
         "use_background": true
       }
     }
-  },
-  "meeting_detect": {
-    "enabled": false,
-    "mode": "notify"
   },
   "minutes": {
     "early_min_chars": 150,
@@ -240,17 +231,13 @@
   "speak": {
     "auto_confirm_s": 0,
     "auto_send_guard": true,
-    "backtranslate": false,
     "chunked_send": true,
     "cloud_asr": true,
     "confirm": true,
     "confirm_meeting": null,
-    "confirm_timeout_s": null,
     "context_turns": 8,
     "correction_prefix": true,
     "cue_sound": false,
-    "disclosure": "ask",
-    "disclosure_text": "",
     "guard": {
       "cross_talk": true,
       "lang_mismatch": true,
@@ -261,7 +248,6 @@
     "incremental_asr": "auto",
     "live_auto_ack": false,
     "max_rate": 1.15,
-    "max_record_s": 90,
     "mode": "off",
     "output": "voice",
     "passthrough": "auto",
@@ -287,7 +273,6 @@
     "font_size": 20,
     "font_size_raw": 13,
     "hide_when_sharing": true,
-    "lag_hint_s": 6,
     "max_cpl": 26,
     "max_hold_s": 7,
     "max_lines": 2,
@@ -318,7 +303,6 @@
   "translate": {
     "backlog": {
       "fast_model": "",
-      "lag_hint_s": 6,
       "merge_short": true
     },
     "max_retries": 2,

@@ -353,65 +353,6 @@
       }
     },
     {
-      "id": "never_cloud_fallback_with_system_mt",
-      "description": "never_cloud_fallback=true allows ollama -> system_mt fallback",
-      "config": {
-        "link": {
-          "listen": { "scheme": "text" },
-          "speak": { "scheme": "text" }
-        },
-        "llm": {
-          "never_cloud_fallback": true,
-          "tasks": {
-            "translate": { "mode": "primary_fallback", "primary": "ollama", "fallback": "system_mt" }
-          },
-          "backends": {
-            "ollama": { "kind": "ollama", "base_url": "http://127.0.0.1:11434", "model": "qwen2.5" },
-            "system_mt": { "kind": "system_mt" }
-          }
-        }
-      },
-      "expected": {
-        "ai_configured": true,
-        "local_text_configured": false,
-        "cloud_text_configured": true,
-        "translate_router_ok": true,
-        "minutes_router_ok": true
-      }
-    },
-    {
-      "id": "never_cloud_fallback_with_cloud",
-      "description": "never_cloud_fallback=true blocks unconfigured ollama -> valid cloud fallback",
-      "config": {
-        "link": {
-          "listen": { "scheme": "text" },
-          "speak": { "scheme": "text" }
-        },
-        "llm": {
-          "never_cloud_fallback": true,
-          "tasks": {
-            "translate": { "mode": "primary_fallback", "primary": "ollama", "fallback": "deepseek" }
-          },
-          "backends": {
-            "ollama": { "kind": "ollama", "base_url": "http://127.0.0.1:11434", "model": "" },
-            "deepseek": {
-              "kind": "deepseek",
-              "base_url": "https://api.deepseek.com",
-              "model": "deepseek-chat",
-              "api_key": "sk-123"
-            }
-          }
-        }
-      },
-      "expected": {
-        "ai_configured": false,
-        "local_text_configured": false,
-        "cloud_text_configured": false,
-        "translate_router_ok": true,
-        "minutes_router_ok": true
-      }
-    },
-    {
       "id": "asymmetric_listen_local_speak_text",
       "description": "listen=local (valid ollama) + speak=text (unconfigured deepseek) yields ai_configured=false",
       "config": {

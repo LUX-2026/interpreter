@@ -18,7 +18,6 @@
   import { friendlyMessage } from '$lib/privacy/logic';
   import { isSessionRunning, type createHistoryServices } from '$lib/settings/history/services';
   import type { SessionSummary } from '$lib/settings/history/types';
-  import type { ReplayController } from './replay/controller.svelte';
   import {
     displayTitle,
     isLiveRecord,
@@ -29,7 +28,6 @@
     type ReplaceSaveResult,
   } from './logic';
   import HistoryRecordList from './HistoryRecordList.svelte';
-  import ReplayDialog from './ReplayDialog.svelte';
 
   let {
     query = $bindable(''),
@@ -42,7 +40,6 @@
     say,
     usageNote,
     reclaimFailed,
-    replay,
     clearDisabled,
     schemeEmpty,
     picked,
@@ -77,7 +74,6 @@
     say: (text: string, opts?: { warn?: boolean }) => void;
     usageNote: string;
     reclaimFailed: boolean;
-    replay: ReplayController;
     clearDisabled: boolean;
     schemeEmpty: boolean;
     picked: SvelteSet<number>;
@@ -311,7 +307,6 @@
   {/if}
   <div class="ml-auto flex items-center gap-2">
     <span class="whitespace-nowrap text-small text-[var(--ink-2)]" data-testid="hp-usage">{usageNote}</span>
-    <ReplayDialog controller={replay} part="entry" />
     <Button variant="ghost" data-testid="hp-clear-all" disabled={clearDisabled} onclick={() => (clearOpen = !clearOpen)}>{t('history.clear.button')}</Button>
     {#if clearDisabled}<span class="text-small text-[var(--ink-2)]" data-testid="hp-clear-all-live">{t('history.clear.disabled')}</span>{/if}
   </div>

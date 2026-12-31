@@ -1,7 +1,7 @@
 // 票 13：云端状态与配置读取的 unknown 态，四处界面共用这一份判据与读取入口。
 // 原则：显示 = 真值；读不到（尚未返回 / 命令失败 / 超时）= unknown，不冒充「可用 / 未配置 / 默认值 / 旧值」。
 import type { CloudStatusDto } from '$lib/bindings';
-import { asProvider, cloudConsent, providerStatus } from './scheme';
+import { asProvider, providerStatus } from './scheme';
 
 /** 读取态：loading = 还没返回；ready = 读到真值；failed = 读失败 / 未返回。 */
 export type ReadState = 'loading' | 'ready' | 'failed';
@@ -144,7 +144,7 @@ export function localRouteConfigured(config: ConfigLike): boolean {
   return localBackendUsable(config, localPrimaryId(config));
 }
 
-/** 云端文字方向是否已配置好：按 mode 判定（local 不是云端文字 -> false，cloud 只查 primary，primary_fallback 查主/备并尊重 never_cloud_fallback）。 */
+/** 云端文字方向是否已配置好：按 mode 判定（local 不是云端文字 -> false，cloud 只查 primary，primary_fallback 查主/备）。 */
 export function textRouteConfigured(config: ConfigLike, taskPath = 'llm.tasks.translate'): boolean {
   const mode = stringAt(config, `${taskPath}.mode`, 'cloud') || 'cloud';
   if (mode === 'local') return false;
@@ -160,13 +160,6 @@ export function textRouteConfigured(config: ConfigLike, taskPath = 'llm.tasks.tr
   // Bug 4 修复：primary 为空时只允许可用的云端文字后端作为 fallback，不允许 system_mt/本机后端冒充「云端文字已配好」。
   if (primary === '') {
     return cloudTextBackendUsable(config, fallback);
-  }
-  const primaryKind = backendFacts(config, primary)?.kind ?? '';
-  const primaryIsOffline =
-    primaryKind === 'ollama' || primaryKind === 'lmstudio' || primaryKind === 'system_mt';
-  const neverCloudFallback = node(config, 'llm.never_cloud_fallback') === true;
-  if (neverCloudFallback && primaryIsOffline && cloudTextBackendUsable(config, fallback)) {
-    return false;
   }
   return cloudTextBackendUsable(config, fallback) || localBackendUsable(config, fallback);
 }
@@ -198,10 +191,6 @@ function taskRouteConfigured(config: ConfigLike, taskPath: string): boolean {
   if (mode === 'primary_fallback') {
     if (minutesBackendUsable(config, primaryId)) return true;
     if (primaryId === '' && localLlmBackendUsable(config, localPrimaryId(config))) return true;
-    const primaryIsOffline =
-      primaryKind === 'ollama' || primaryKind === 'lmstudio' || primaryKind === 'system_mt';
-    const neverCloudFallback = node(config, 'llm.never_cloud_fallback') === true;
-    if (neverCloudFallback && primaryIsOffline && cloudTextBackendUsable(config, fallbackId)) return false;
     return minutesBackendUsable(config, fallbackId);
   }
   if (primaryKind === 'ollama' || primaryKind === 'lmstudio') {
@@ -266,7 +255,7 @@ export interface DirectionReadiness {
   backendId: string;
 }
 
-/** Bug 1 修复：云端音到音链路就绪判据（cloudStatus 已知 + 当前 provider 可用 + 用户已同意隐私告知）。 */
+/** 云端音到音链路就绪判据（cloudStatus 已知 + 当前 provider 可用）。 */
 export function cloudLinkReady(
   config: ConfigLike,
   cloudStatus: CloudStatusDto | null | undefined,
@@ -274,7 +263,6 @@ export function cloudLinkReady(
   if (!configKnown(config)) return false;
   if (!cloudStatusKnown(cloudStatus)) return false;
   const provider = asProvider(node(config, 'link.cloud.provider'));
-  if (!cloudConsent(config)[provider]) return false;
   return providerStatus(cloudStatus, provider)?.available === true;
 }
 
@@ -329,12 +317,7 @@ export function directionReadiness(
   const method = textMethodOf(config, direction);
   if (method === 'cloud') {
     const provider = asProvider(node(config, 'link.cloud.provider'));
-    const consented = cloudConsent(config)[provider];
-    // 未传 cloudStatus（undefined）时仅核对 consent，兼容单参数旧调用方；显式传 null 或 DTO 时严格校验 cloudStatus。
     if (cloudStatus === undefined) {
-      if (!consented) {
-        return { direction, method, ready: false, reason: 'cloud_realtime_no_consent', backendId: provider };
-      }
       return { direction, method, ready: true, reason: 'ready', backendId: provider };
     }
     if (!cloudStatusKnown(cloudStatus)) {
@@ -342,9 +325,6 @@ export function directionReadiness(
     }
     if (providerStatus(cloudStatus, provider)?.available !== true) {
       return { direction, method, ready: false, reason: 'cloud_realtime_unconfigured', backendId: provider };
-    }
-    if (!consented) {
-      return { direction, method, ready: false, reason: 'cloud_realtime_no_consent', backendId: provider };
     }
     return { direction, method, ready: true, reason: 'ready', backendId: provider };
   }

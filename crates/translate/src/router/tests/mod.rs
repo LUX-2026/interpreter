@@ -42,7 +42,7 @@ fn harness_with(
     mode: Mode,
     primary: &str,
     fallback: Option<&str>,
-    strict: bool,
+    _strict: bool,
     clock: Arc<ManualClock>,
     cloud: Arc<FakeTranslator>,
     local: Arc<FakeTranslator>,
@@ -59,7 +59,6 @@ fn harness_with(
                 fallback: fallback.map(Into::into),
             },
         )],
-        never_cloud_fallback: strict,
         ..RouterConfig::default()
     };
     let r = LlmRouter::new(

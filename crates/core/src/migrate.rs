@@ -104,12 +104,33 @@ pub fn strip_legacy_key_refs(v: &mut Value) -> bool {
     }
     if let Some(root) = v.as_object_mut() {
         changed |= root.remove("cost").is_some();
+        changed |= root.remove("meeting_detect").is_some();
+    }
+    if let Some(sub) = v.get_mut("subtitle").and_then(Value::as_object_mut) {
+        changed |= sub.remove("lag_hint_s").is_some();
+    }
+    if let Some(bl) = v
+        .pointer_mut("/translate/backlog")
+        .and_then(Value::as_object_mut)
+    {
+        changed |= bl.remove("lag_hint_s").is_some();
+    }
+    if let Some(speak) = v.get_mut("speak").and_then(Value::as_object_mut) {
+        changed |= speak.remove("confirm_timeout_s").is_some();
+        changed |= speak.remove("max_record_s").is_some();
+        changed |= speak.remove("disclosure").is_some();
+        changed |= speak.remove("disclosure_text").is_some();
+        changed |= speak.remove("backtranslate").is_some();
+    }
+    if let Some(llm) = v.get_mut("llm").and_then(Value::as_object_mut) {
+        changed |= llm.remove("never_cloud_fallback").is_some();
     }
     // 2026-11-28（票 v2-dual-fix/05）：云端死配置从 schema 撤回，已落盘配置读时剔除，
     // 否则 `additionalProperties:false` 会判整份配置损坏。keepalive_ms 保留并已接上心跳周期。
     if let Some(cloud) = v.pointer_mut("/link/cloud").and_then(Value::as_object_mut) {
         changed |= cloud.remove("idle_ms").is_some();
         changed |= cloud.remove("max_reconnects").is_some();
+        changed |= cloud.remove("consent").is_some();
     }
     changed
 }
@@ -1132,6 +1153,33 @@ mod tests {
         assert!(strip_legacy_key_refs(&mut v));
         assert!(!strip_legacy_key_refs(&mut v), "清理必须幂等");
         assert!(Config::from_value(v).is_ok());
+    }
+
+    #[test]
+    fn strip_legacy_key_refs_cleans_pr_a_pruned_keys() {
+        let mut v = json!({
+            "schema_version": 8,
+            "link": { "cloud": { "consent": { "gemini": true, "doubao": false } } },
+            "llm": { "never_cloud_fallback": true },
+            "speak": {
+                "disclosure": "ask",
+                "disclosure_text": "hello",
+                "backtranslate": true,
+                "confirm_timeout_s": 5,
+                "max_record_s": 90
+            },
+            "translate": { "backlog": { "lag_hint_s": 6 } },
+            "subtitle": { "lag_hint_s": 6 },
+            "meeting_detect": { "enabled": false, "mode": "notify" }
+        });
+        assert!(strip_legacy_key_refs(&mut v));
+        assert!(!strip_legacy_key_refs(&mut v), "strip must be idempotent");
+        let cfg = Config::from_value(v).expect("legacy keys must load cleanly");
+        assert!(cfg.get("link.cloud.consent").is_none());
+        assert!(cfg.get("llm.never_cloud_fallback").is_none());
+        assert!(cfg.get("speak.disclosure").is_none());
+        assert!(cfg.get("speak.backtranslate").is_none());
+        assert!(cfg.get("meeting_detect").is_none());
     }
 
     #[test]

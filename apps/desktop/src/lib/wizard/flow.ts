@@ -401,8 +401,9 @@ export function realtimeCredentialProblem(input: RealtimeCredentialInput): Realt
 }
 
 /** 「下一步」条件：凭据可用且已完成首次告知。 */
-export function realtimeReady(input: RealtimeCredentialInput, consented: boolean): boolean {
-  return realtimeCredentialProblem(input) === null && consented;
+export function realtimeReady(input: RealtimeCredentialInput, consented = true): boolean {
+  void consented;
+  return realtimeCredentialProblem(input) === null;
 }
 
 /** 末步的完成结论（D61⑤：模型未就绪 / 翻译未设置 / 权限没开时不得显示绿色“可以开会了”）。

@@ -8,7 +8,6 @@
 |---|---|---|
 | `window_request_key` | `{label} -> WindowKeyDto{label, key, reason?}` | F2 取键：记录当前前台应用 → 窗口可成为 key → 激活应用并 `makeKeyAndOrderFront`。`label ∈ main/overlay/wizard`（球永不可取键；确认窗、说话条已退役）。**幂等**：已持有直接 `key:true`（不重记前台应用）。失败**不抛错**：`key:false` + `reason ∈ no_activation_policy / window_missing / timeout`（前端 `HudDriver.requestKey` 的返回形状，据此出兜底；故没有新增 `E_WINDOW_KEY` 错误码）。成功且状态变化时广播 `window_key_changed` |
 | `window_release_key` | `{label} -> WindowKeyDto` | F3 归还：窗口交还键盘；若此刻前台仍是本应用，则把键盘还给取键时记录的应用（用户已主动点了别的应用则不抢回）。未持有时空操作（`key:false`，不发事件）。字幕窗隐藏时登记自动作废 |
-| `overlay_set_interactive_regions` | `{rects: RegionRect[]} -> ()` | **已退役**：字幕窗无点击穿透后，可点区域恒为整窗，上报不再影响命中；命令保留为空操作，避免尚未清理的前端调用报错 |
 
 **字幕窗可点区域**：整窗恒可点（无点击穿透）。取键中、拖动中与运行时都无差别；旧的三档（`off` / `statusbar_only` / `full`）、手柄条基础区与顶边热区判定已删除。
 

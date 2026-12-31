@@ -54,12 +54,12 @@
         "tier_defaults.A.clone_backend",
         "tier_defaults.A.asr_tier",
         "device.tier_rules.clone_ok_s",
-        "device.tier_rules.clone_bad_s"
+        "device.tier_rules.clone_bad_s",
+        "speak.max_record_s"
       ],
       "expect": {
         "speak.voice": "fixed",
         "speak.mode": "hold",
-        "speak.max_record_s": 40,
         "voice.fixed_voice": "alloy",
         "voice.speed": 1.2,
         "perf.tier_override": "B",

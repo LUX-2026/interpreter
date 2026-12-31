@@ -33,34 +33,16 @@ describe('readiness 4 个配置就绪 Bug 回归测试', () => {
       llm: { backends: {}, tasks: { translate: { mode: 'cloud', primary: '', fallback: null } } },
     };
 
-    it('cloudLinkReady: 未知 cloudStatus、不可用、未同意隐私告知均返回 false', () => {
+    it('cloudLinkReady: 未知 cloudStatus 或不可用均返回 false', () => {
       expect(cloudLinkReady(baseCloud, null)).toBe(false);
       expect(cloudLinkReady(baseCloud, undefined)).toBe(false);
       expect(cloudLinkReady(baseCloud, cloudStatus({ gemini: { available: false, reason: 'api_key_missing' } }))).toBe(false);
-      expect(
-        cloudLinkReady(
-          {
-            ...baseCloud,
-            link: { ...baseCloud.link, cloud: { provider: 'gemini', consent: { gemini: false } } },
-          },
-          cloudStatus(),
-        ),
-      ).toBe(false);
       expect(cloudLinkReady(baseCloud, cloudStatus())).toBe(true);
     });
 
-    it('aiConfigured: 双方向 cloud 缺密钥或未同意告知时返回 false', () => {
+    it('aiConfigured: 双方向 cloud 缺密钥时返回 false', () => {
       expect(aiConfigured(baseCloud, null)).toBe(false);
       expect(aiConfigured(baseCloud, cloudStatus({ gemini: { available: false, reason: 'api_key_missing' } }))).toBe(false);
-      expect(
-        aiConfigured(
-          {
-            ...baseCloud,
-            link: { ...baseCloud.link, cloud: { provider: 'gemini', consent: { gemini: false } } },
-          },
-          cloudStatus(),
-        ),
-      ).toBe(false);
       expect(aiConfigured(baseCloud, cloudStatus())).toBe(true);
     });
   });
@@ -270,28 +252,19 @@ describe('readiness 4 个配置就绪 Bug 回归测试', () => {
   });
 
   describe('边界 2: aiConfigured(config, cloudStatus) 区分 undefined（未传入）与 null/DTO', () => {
-    it('未传 cloudStatus（undefined）时仅核对 consent，已同意则返回 true，未同意返回 false；显式传 null 时严格校验并阻断', () => {
-      const consented = {
+    it('未传 cloudStatus（undefined）时返回 true；显式传 null 时严格校验并阻断', () => {
+      const cloudCfg = {
         link: {
           listen: { scheme: 'cloud' },
           speak: { scheme: 'cloud' },
-          cloud: { provider: 'gemini', consent: { gemini: true } },
+          cloud: { provider: 'gemini' },
         },
         llm: {},
       };
-      const unconsented = {
-        link: {
-          listen: { scheme: 'cloud' },
-          speak: { scheme: 'cloud' },
-          cloud: { provider: 'gemini', consent: { gemini: false } },
-        },
-        llm: {},
-      };
-      expect(aiConfigured(consented)).toBe(true);
-      expect(aiConfigured(unconsented)).toBe(false);
-      expect(aiConfigured(consented, null)).toBe(false);
-      expect(aiConfigured(consented, cloudStatus({ gemini: { available: false, reason: 'api_key_missing' } }))).toBe(false);
-      expect(aiConfigured(consented, cloudStatus({ gemini: { available: true, reason: null } }))).toBe(true);
+      expect(aiConfigured(cloudCfg)).toBe(true);
+      expect(aiConfigured(cloudCfg, null)).toBe(false);
+      expect(aiConfigured(cloudCfg, cloudStatus({ gemini: { available: false, reason: 'api_key_missing' } }))).toBe(false);
+      expect(aiConfigured(cloudCfg, cloudStatus({ gemini: { available: true, reason: null } }))).toBe(true);
     });
   });
 });

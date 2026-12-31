@@ -903,38 +903,6 @@ pub fn compose(deps: RootDeps<'_>) -> Root {
         rt,
     } = deps;
     let _enter = rt.enter();
-    // 离线回放（票 #135 / #26）：装配真实识别/VAD 工厂与当前翻译路由。每次回放新建独立引擎与
-    // 独立说话人分离器，不和实时链路或跨次回放共用状态；识别/翻译仍走既有实现，不新增解码依赖。
-    let replay_level = services
-        .config
-        .get()
-        .get_str(ptt_core::cfg_keys::PERF_DIARIZATION)
-        .and_then(ptt_diar::DiarLevel::parse)
-        .unwrap_or(ptt_diar::DiarLevel::Off);
-    let replay_models = services.model_roots.clone();
-    let replay_fallback = engines.tagger.clone();
-    let replay_tagger_factory: crate::replay::TaggerFactory = Arc::new(move || {
-        if replay_level == ptt_diar::DiarLevel::Off {
-            return replay_fallback.clone();
-        }
-        ptt_diar::Diarizer::new(
-            ptt_diar::DiarConfig::for_level(replay_level),
-            crate::listen::engines::embedding_extractor(&replay_models),
-        )
-        .ok()
-        .map(|d| Arc::new(crate::listen::diar::DiarTagger::new(d)) as Arc<dyn SpeakerTagger>)
-    });
-    let replay_hub = Arc::new(
-        crate::replay::ReplayHub::new(
-            Arc::clone(&engines.asr),
-            Arc::clone(&engines.vad),
-            Arc::clone(&services.translator) as Arc<dyn ptt_translate::Translator>,
-            None,
-            rt.clone(),
-        )
-        .with_tagger_factory(replay_tagger_factory),
-    );
-    let _ = services.replay.set(replay_hub);
     // 启动档位探测（A/B/C 档位判定）：写 `device.detected_tier`，只作展示/诊断；
     // 用户手动档位 `perf.tier_override` 优先级更高。
     super::tier_probe::record_startup_tier(&services.config, &hardware);

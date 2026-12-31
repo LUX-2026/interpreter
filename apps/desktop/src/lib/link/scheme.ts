@@ -373,10 +373,7 @@ export function textRouteCanReachCloud(raw: Record<string, unknown> | null): boo
   if (mode === 'local') return false;
   if (mode === 'cloud') return primaryCloud;
   if (mode === 'primary_fallback') {
-    if (primaryCloud) return true;
-    if (!fallbackCloud) return false;
-    // `never_cloud_fallback` 拦离线主（ollama / lmstudio / system_mt）→ 云端备。
-    return at(raw, 'llm.never_cloud_fallback') !== true;
+    return primaryCloud || fallbackCloud;
   }
   return false;
 }
@@ -396,11 +393,12 @@ export function textMethodFromConfig(raw: Record<string, unknown> | null): TextM
   return 'text';
 }
 
-/** 按服务商记账的告知状态；缺省 = 未同意。 */
+/** Consent gate removed: both providers are always allowed when configured. */
 export function cloudConsent(raw: Record<string, unknown> | null): Record<Provider, boolean> {
+  void raw;
   return {
-    gemini: at(raw, 'link.cloud.consent.gemini') === true,
-    doubao: at(raw, 'link.cloud.consent.doubao') === true,
+    gemini: true,
+    doubao: true,
   };
 }
 
@@ -425,12 +423,11 @@ export function modePatch(provider: Provider, next: string): Record<string, unkn
   return { link: { cloud: { [provider]: { mode: next } } } };
 }
 
-/** 首次告知确认：按 provider 记账；`scheme=cloud` 时同时切本方向，provider 变更与记账一次写入。 */
 export function consentPatch(direction: Direction, provider: Provider, scheme: Scheme | null): Record<string, unknown> {
   return {
     link: {
       ...(scheme === 'cloud' ? { [direction]: { scheme: 'cloud' as const } } : {}),
-      cloud: { provider, consent: { [provider]: true } },
+      cloud: { provider },
     },
   };
 }

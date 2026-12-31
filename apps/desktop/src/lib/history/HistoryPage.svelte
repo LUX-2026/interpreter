@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import FileClock from '@lucide/svelte/icons/file-clock';
   import Alert from '$lib/components/Alert.svelte';
@@ -17,15 +17,12 @@
   import type { SessionSummary } from '$lib/settings/history/types';
   import { createSpeakerOps, type SpeakersApi, type SpeakersData } from '$lib/speakers/ops';
   import SpeakersSection from '$lib/speakers/SpeakersSection.svelte';
-  import ReplayDialog from './ReplayDialog.svelte';
   import SessionDetailPane from './SessionDetailPane.svelte';
   import SessionListPane from './SessionListPane.svelte';
   import {
     formatBytes, groupSessions, isLiveRecord, replaceFailureText, sessionScheme, undoFailureText,
     type EditUndoResult, type ReplacePreviewResult, type ReplaceSaveResult,
   } from './logic';
-  import { ReplayController } from './replay/controller.svelte';
-  import { realReplayApi, type ReplayApi } from './replay/services';
 
   let {
     recording,
@@ -37,7 +34,6 @@
     focus = null,
     speakersApi,
     readOnly: readOnlyProp,
-    replayApi,
     minutesAvailable = true,
     configLoadFailed = false,
     onRetryConfig,
@@ -52,15 +48,10 @@
     focus?: { session: number; utt: number } | null;
     speakersApi?: SpeakersApi;
     readOnly?: boolean;
-    replayApi?: ReplayApi;
     minutesAvailable?: boolean;
     configLoadFailed?: boolean;
     onRetryConfig?: () => void;
   } = $props();
-
-  const replay = new ReplayController(untrack(() => replayApi) ?? realReplayApi);
-  onMount(() => { void replay.init(); });
-  onDestroy(() => replay.dispose());
 
   const svc = $derived(createHistoryServices(api));
   const mockQ = import.meta.env.DEV && '__PTT_MOCK__' in window ? new URLSearchParams(location.search) : null;
@@ -345,10 +336,7 @@
     </Alert>
   {/if}
 
-  <ReplayDialog controller={replay} />
-
   {#if loaded && sessions.length === 0 && !loadFailed}
-    <div class="mb-3 flex justify-end"><ReplayDialog controller={replay} part="entry" /></div>
     <EmptyState compact icon={FileClock} title={t('history.empty.title')} data-testid="hp-empty">
       <div class="flex w-full flex-col items-center gap-2" data-testid="hp-empty-stack">
         <p class="m-0 text-small text-[var(--ink-2)]" data-testid="hp-empty-privacy">{t('history.empty.privacy')}</p>
@@ -370,7 +358,6 @@
       {say}
       {usageNote}
       {reclaimFailed}
-      {replay}
       {clearDisabled}
       schemeEmpty={schemeSessions.length === 0}
       {picked}
