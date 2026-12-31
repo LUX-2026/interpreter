@@ -402,7 +402,7 @@
 
 <svelte:window onkeydown={onWindowKey} />
 
-<div class="fixed inset-0 flex overflow-hidden" data-testid="main-shell">
+<div class="fixed inset-0 flex overflow-clip" data-testid="main-shell">
   <!-- macOS 左栏（主窗口 §1.3 / §1.7，D1）：恒定保留三项一级导航。 -->
   <aside class="sidebar" data-testid="main-sidebar">
     <nav class="sidebar-nav" aria-label={t('nav.label')}>
@@ -425,7 +425,7 @@
     </nav>
   </aside>
 
-  <main class="min-w-0 flex-1 overflow-auto px-6 py-6" tabindex="-1" aria-labelledby="page-title" data-testid="main-content">
+  <main class="relative min-w-0 flex-1 overflow-auto px-6 py-6" tabindex="-1" aria-labelledby="page-title" data-testid="main-content">
     <div class="mx-auto flex w-full max-w-[960px] flex-col gap-4" data-testid="content-column">
       <PageHeader id="page-title" title={pageTitle} />
 

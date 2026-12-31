@@ -103,17 +103,19 @@
         <p class="m-0 px-1 text-small" style="color: var(--ink-2)" role="status" data-testid="settings-session-note">{t('settings.lock.hot_switch')}</p>
       {/if}
       <MoreGroup part="devices" {view} {ready} {patch} {onNavigate} {modelsEpoch} {sharedDevices} {sharedDevicesPhase} />
-      <LanguageGroup {view} {ready} {patch} {languages} {sessionRunning} {cloudStatus} {onRecheckCloud} {section} {onNavigate} />
+      <LanguageGroup {view} {ready} {patch} {languages} {sessionRunning} {cloudStatus} {onRecheckCloud} {section} {onNavigate}>
+        <SessionMemorySection part="context" {view} {ready} {patch} />
+      </LanguageGroup>
       <SubtitleGroup {view} {ready} {patch} {controller} {onNavigate}>
-        <MoreGroup part="readaloud" {view} {ready} {patch} {onNavigate} {modelsEpoch} />
-        <!-- 票 09：同网络看字幕（ADR-0022）。 -->
+        <!-- 票 09：同网络看字幕（ADR-0022）。放在朗读小节之前，它管的是字幕。 -->
         <LanCaptionsSettingsRow />
+        <MoreGroup part="readaloud" {view} {ready} {patch} {onNavigate} {modelsEpoch} />
       </SubtitleGroup>
       <SpeakGroup {view} {ready} {patch} {onSpeakMode} {speakModeBlocked} {sharedDevices} {sharedDevicesPhase}>
         <MoreGroup part="entries" entries={['shortcuts']} {view} {ready} {patch} {onNavigate} />
       </SpeakGroup>
       <SettingsGroupSection title={t('settings.v3.group.minutes')} testid="settings-group-minutes" id="sec-minutes" open={false}>
-        <SessionMemorySection {view} {ready} {patch} {languages} />
+        <SessionMemorySection part="minutes" {view} {ready} {patch} {languages} />
       </SettingsGroupSection>
       <SettingsGroupSection title={t('settings.v3.group.content')} testid="settings-group-content" id="sec-content">
         <MoreGroup part="entries" entries={['scenes', 'terms', 'phrases']} {view} {ready} {patch} {onNavigate} />

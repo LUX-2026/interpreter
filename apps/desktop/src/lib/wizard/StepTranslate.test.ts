@@ -126,7 +126,7 @@ describe('引导第 3 步「系统翻译」', () => {
       .replace('{listen}', zh['settings.ai.sysmt.short.installed']);
     render(StepTranslate, { ...base, choice: 'system_mt', systemMtState: 'supported', systemMtDetail: detail });
     expect(screen.getByTestId('wizard-sysmt-directions')).toHaveTextContent('发言方向');
-    expect(screen.getByTestId('wizard-sysmt-directions')).toHaveTextContent('旁听方向');
+    expect(screen.getByTestId('wizard-sysmt-directions')).toHaveTextContent('对方方向');
   });
 });
 

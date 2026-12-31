@@ -281,7 +281,7 @@ describe('首页运行条：如实说在做什么，可直接开始听译与总�
       tray: tray({ speak_mode: 'hold', hotkeys: { hold: '⌃⌥Space' } }),
       config: config({ speak: { mode: 'hold' }, hotkeys: { hold: 'ctrl+alt+space' } }),
     });
-    expect(screen.getByTestId('home-run-state')).toHaveTextContent('没在听对方');
+    expect(screen.getByTestId('home-run-state')).toHaveTextContent('没在翻译对方');
     expect(screen.getByTestId('home-run-speak')).toHaveTextContent('按住说话');
     expect(screen.getByTestId('home-run-speak').querySelector('kbd')).not.toBeNull();
     s.detach();
@@ -301,7 +301,7 @@ describe('只发言的会议也能结束', () => {
     const config = { ...structuredClone(BASE_CONFIG), speak: { mode: 'hold' } };
     const s = await setup({ tray: tray({ speak_mode: 'hold' }), config });
     expect(screen.getByTestId('meeting-end')).toBeInTheDocument();
-    expect(screen.getByTestId('home-run-stop')).toHaveTextContent('停止听译和发言');
+    expect(screen.getByTestId('home-run-stop')).toHaveTextContent('停止翻译对方和发言');
     s.detach();
   });
 
@@ -363,7 +363,7 @@ describe('采集设备没能关掉', () => {
     expect(receipt).toHaveTextContent('采集设备没能关掉');
     expect(receipt).toHaveTextContent('从菜单栏退出同传箱');
     expect(receipt).not.toHaveTextContent('停止按钮');
-    expect(receipt).not.toHaveTextContent('已停止收听和翻译');
+    expect(receipt).not.toHaveTextContent('已停止收音和翻译');
     s.detach();
   });
 });

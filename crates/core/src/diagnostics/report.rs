@@ -328,14 +328,14 @@ pub fn digest_logs<S: AsRef<str>>(lines: &[S]) -> LogDigest {
 /// 阶段白话名；未登记的原样返回标签。
 pub fn stage_label(stage: &str) -> String {
     let l = match stage {
-        "latency_asr_infer" => "旁听识别耗时",
-        "latency_translate" => "旁听翻译耗时",
-        "latency_vad_sentence_end" => "旁听一句话时长(VAD)",
-        "latency_draft_first" => "旁听草稿首次出现",
-        "latency_draft_shown" => "旁听草稿上屏(自句末起)",
-        "latency_final_shown" => "旁听定稿上屏(自句末起)",
-        "latency_asr_start" => "旁听识别排队等待",
-        "latency_asr_lock_wait" => "旁听识别锁等待",
+        "latency_asr_infer" => "翻译对方识别耗时",
+        "latency_translate" => "翻译对方翻译耗时",
+        "latency_vad_sentence_end" => "翻译对方一句话时长(VAD)",
+        "latency_draft_first" => "翻译对方草稿首次出现",
+        "latency_draft_shown" => "翻译对方草稿上屏(自句末起)",
+        "latency_final_shown" => "翻译对方定稿上屏(自句末起)",
+        "latency_asr_start" => "翻译对方识别排队等待",
+        "latency_asr_lock_wait" => "翻译对方识别锁等待",
         "latency_diar_tag" => "说话人标注",
         "latency_speak_asr_infer" => "发言识别耗时",
         "latency_speak_translate" => "发言翻译耗时",

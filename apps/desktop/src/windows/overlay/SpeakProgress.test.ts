@@ -147,7 +147,7 @@ describe('SpeakProgress：阶段×动作表（01 §5，V2-4）', () => {
     await r.rerender({ phase: 'idle', onAction: fail });
     await tick();
     await fireEvent.click(screen.getByTestId('speak-progress-replay'));
-    expect(await screen.findByTestId('speak-progress-error')).toHaveTextContent('没能重播，请再试一次。');
+    expect(await screen.findByTestId('speak-progress-error')).toHaveTextContent('没能再送一遍，请再试一次。');
 
     cleanup();
     render(SpeakProgress, { props: { phase: 'translating', onAction: fail } });

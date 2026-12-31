@@ -11,7 +11,7 @@ const base: TopStatusInput = {
 
 describe('字幕窗顶栏状态位（GD-3 / UX-7）', () => {
   it('没有任何额外事实时，只显示唯一的常驻位「旁听已关 / 正在接收对方声音」', () => {
-    expect(deriveTopStatus(base)).toEqual([{ kind: 'listen', text: '旁听已关' }]);
+    expect(deriveTopStatus(base)).toEqual([{ kind: 'listen', text: '翻译对方已关' }]);
     expect(deriveTopStatus({ ...base, listenOn: true })).toEqual([{ kind: 'listen', text: '正在接收对方声音' }]);
   });
 
@@ -34,7 +34,7 @@ describe('字幕窗顶栏状态位（GD-3 / UX-7）', () => {
     const slots = deriveTopStatus({ ...base, recordOn: true, restricted: true });
     expect(slots).toEqual([
       { kind: 'unusable', text: '受限' },
-      { kind: 'listen', text: '旁听已关' },
+      { kind: 'listen', text: '翻译对方已关' },
     ]);
     expect(deriveTopStatus({ ...base, recordOn: true }).some((s) => s.text.includes('受限'))).toBe(false);
   });
@@ -42,17 +42,17 @@ describe('字幕窗顶栏状态位（GD-3 / UX-7）', () => {
   it('L2-09 / N-1098：受限时即使旁听事实为开，常驻位也必须是「旁听已关」，且受限不被翻译健康挤掉', () => {
     expect(deriveTopStatus({ ...base, listenOn: true, restricted: true })).toEqual([
       { kind: 'unusable', text: '受限' },
-      { kind: 'listen', text: '旁听已关' },
+      { kind: 'listen', text: '翻译对方已关' },
     ]);
     expect(deriveTopStatus({ ...base, listenOn: true, restricted: true, translateBroken: true })).toEqual([
       { kind: 'unusable', text: '受限' },
-      { kind: 'listen', text: '旁听已关' },
+      { kind: 'listen', text: '翻译对方已关' },
     ]);
   });
 
   it('运行总闸关掉 = 旁听已关，且不再报记录中 / 受限等额外事实', () => {
     const slots = deriveTopStatus({ ...base, runEnabled: false, listenOn: true, recordOn: true, restricted: true });
-    expect(slots).toEqual([{ kind: 'listen', text: '旁听已关' }]);
+    expect(slots).toEqual([{ kind: 'listen', text: '翻译对方已关' }]);
   });
 
   // AUD-4 / 契约 v7 §4：新 fact kind「只收麦克风」，排在翻译健康之后、记录之前；与受限互斥。
@@ -68,7 +68,7 @@ describe('字幕窗顶栏状态位（GD-3 / UX-7）', () => {
     const both = deriveTopStatus({ ...base, listenOn: true, micOnly: true, restricted: true });
     expect(both).toEqual([
       { kind: 'unusable', text: '受限' },
-      { kind: 'listen', text: '旁听已关' },
+      { kind: 'listen', text: '翻译对方已关' },
     ]);
     expect(both.some((s) => s.kind === 'mic_only')).toBe(false);
   });

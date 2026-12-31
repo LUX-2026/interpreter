@@ -34,6 +34,15 @@ test.describe('@smoke 四窗口', () => {
     await expect(page.getByTestId('main-content')).toBeVisible();
   });
 
+  test('主窗口：设置目录跳转只滚内容区，外壳不被带走', async ({ page }) => {
+    await page.setViewportSize({ width: 1740, height: 1100 });
+    await page.goto('/src/windows/main/index.html?mock=1#settings');
+    await page.getByTestId('settings-nav-help').click();
+    await expect.poll(() => page.getByTestId('main-content').evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    // overflow-hidden 的壳一旦被 scrollIntoView 滚走，用户没有滚动条可以拉回来。
+    expect(await page.getByTestId('main-shell').evaluate((el) => el.scrollTop)).toBe(0);
+  });
+
   test('快捷面板：固定结构', async ({ page }) => {
     await mockTauri(page);
     await page.goto('/src/windows/panel/index.html');

@@ -106,7 +106,7 @@ describe('deriveSharedState：在听原因与顺序', () => {
     const s = deriveSharedState(input());
     expect(s.listen.active).toBe(false);
     expect(s.listen.reasons).toEqual([]);
-    expect(s.listen.text).toBe('旁听已关');
+    expect(s.listen.text).toBe('翻译对方已关');
   });
 
   it('受限且实际没跑：不列进原因；全部受限时显示没在听', () => {
@@ -132,7 +132,7 @@ describe('deriveSharedState：在听原因与顺序', () => {
       }),
     );
     expect(allBlocked.listen.active).toBe(false);
-    expect(allBlocked.listen.text).toBe('旁听已关');
+    expect(allBlocked.listen.text).toBe('翻译对方已关');
   });
 
   it('运行关 = 没在听（即使消费者意愿值还开着）', () => {
@@ -250,7 +250,7 @@ describe('fromBackend：真实装配点（tray_state + 配置快照）', () => {
         config: { subtitle: { enabled: true } },
       }),
     );
-    expect(blocked.listen.text).toBe('旁听已关');
+    expect(blocked.listen.text).toBe('翻译对方已关');
     expect(blocked.conclusion.level).toBe('restricted');
 
     const micDenied = deriveSharedState(
@@ -333,7 +333,7 @@ describe('#153 权限 / 来源腿 / 流快照 → 在听与结论', () => {
 
     const i = fromBackend({ tray, config: listenConfig });
     const d = deriveSharedState(i);
-    expect(d.listen.text).toBe('旁听已关');
+    expect(d.listen.text).toBe('翻译对方已关');
     expect(i.problems.permissionUnknown).toBe(true);
     expect(d.conclusion.level).toBe('restricted');
   });
@@ -383,7 +383,7 @@ describe('#153 权限 / 来源腿 / 流快照 → 在听与结论', () => {
       config: listenConfig,
     });
     const d = deriveSharedState(i);
-    expect(d.listen.text).toBe('旁听已关');
+    expect(d.listen.text).toBe('翻译对方已关');
     expect(d.conclusion.level).toBe('restricted');
 
     const legacy = fromBackend({
@@ -450,7 +450,7 @@ describe('#153 权限 / 来源腿 / 流快照 → 在听与结论', () => {
         config: listenConfig,
       }),
     );
-    expect(sourceSilent.listen.text).toBe('旁听已关');
+    expect(sourceSilent.listen.text).toBe('翻译对方已关');
     expect(sourceSilent.conclusion.level).toBe('restricted');
   });
 
@@ -514,7 +514,7 @@ describe('三窗口一致性：各自实例化、读同一后端来源', () => {
     const tray = trayFixture({ record_on: false });
     // 初始都没在听
     windows.forEach((w) => w.emit(tray));
-    stores.forEach((s) => expect(s.derived.listen.text).toBe('旁听已关'));
+    stores.forEach((s) => expect(s.derived.listen.text).toBe('翻译对方已关'));
 
     // 关字幕、开记录 → 三个窗口同时变成「在听 · 记录」
     const recordOn = trayFixture({ record_on: true });

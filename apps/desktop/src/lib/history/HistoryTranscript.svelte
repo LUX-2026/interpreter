@@ -179,7 +179,7 @@
       data-testid="hist-row"
       data-focus={focusId === l.id ? 'true' : undefined}
       class="border-b border-[var(--line)] px-3 py-2"
-      style:opacity={l.cancelled ? '0.6' : undefined}
+      style:opacity={l.cancelled ? '0.8' : undefined}
       style:background={focusId === l.id ? 'var(--accent-soft)' : undefined}
     >
       <div class="mb-0.5 flex flex-wrap items-center gap-2 text-small text-[var(--ink-2)]">
@@ -256,7 +256,7 @@
           {#if editable && onSave && !l.cancelled}
             <button
               type="button"
-              class="ml-1 inline-flex items-center border-0 bg-transparent p-0 text-[var(--ink-2)]"
+              class="ml-1 inline-flex min-h-6 min-w-6 items-center justify-center rounded-sm border-0 bg-transparent p-0 text-[var(--ink-2)]"
               aria-label={t('history.edit.start')}
               title={t('history.edit.start')}
               data-testid="hist-edit-start"

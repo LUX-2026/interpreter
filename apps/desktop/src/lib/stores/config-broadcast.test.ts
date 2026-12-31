@@ -96,7 +96,7 @@ describe('config://changed 全局订阅', () => {
     const b = makeBackend(BASE_CONFIG, trayFixture());
     const store = createSharedState(b.api);
     await store.init();
-    expect(store.derived.listen.text).toBe('旁听已关');
+    expect(store.derived.listen.text).toBe('翻译对方已关');
 
     b.state.config = { ...BASE_CONFIG, listen: { voice: true } };
     b.emitConfig(['listen.voice']);
@@ -127,7 +127,7 @@ describe('获焦重读兜底（漏掉广播也要自愈）', () => {
     const b = makeBackend(BASE_CONFIG, trayFixture({ record_on: false }));
     const store = createSharedState(b.api);
     await store.init();
-    expect(store.derived.listen.text).toBe('旁听已关');
+    expect(store.derived.listen.text).toBe('翻译对方已关');
 
     // 模拟窗口失焦期间的变化：后端已更新，但 config://changed / tray_state 都没送达。
     b.state.config = { ...BASE_CONFIG, listen: { enabled: true, voice: false } };

@@ -63,6 +63,18 @@ describe('设置单页分组', () => {
     expect(screen.queryByText('保存设置')).toBeNull();
   });
 
+  it('会议背景与翻译上下文归「翻译」组，「纪要与记录」组只留纪要', () => {
+    render(SettingsShell, { props: { config: cfg(), languages: langs, onPatch: vi.fn(async () => undefined) } });
+    const translate = screen.getByTestId('settings-group-language');
+    const minutes = screen.getByTestId('settings-group-minutes');
+    for (const id of ['set-adv-memory-bg-use', 'set-adv-memory-bg-fixed', 'set-adv-memory-ctx']) {
+      expect(translate, id).toContainElement(screen.getByTestId(id));
+      expect(minutes, id).not.toContainElement(screen.getByTestId(id));
+    }
+    expect(minutes).toContainElement(screen.getByTestId('set-adv-memory-minutes-interval'));
+    expect(screen.getByTestId('set-adv-memory-bg-fixed')).toHaveTextContent('会议背景');
+  });
+
   it('行结构（票 12）：标签 → 一句人话 → 控件，控件在行尾，读屏标题仍指向本行', () => {
     render(SettingsShell, { props: { config: cfg(), languages: langs, onPatch: vi.fn(async () => undefined) } });
     const row = screen.getByTestId('set-lang-mine');

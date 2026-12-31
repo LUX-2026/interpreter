@@ -1607,7 +1607,7 @@ pub struct FixResult {
 pub(crate) fn manual_fix_hint(id: SelfCheckId) -> &'static str {
     match id {
         SelfCheckId::VirtualMic => "虚拟麦克风需要在设置向导的“虚拟麦克风”步骤里安装或修复（可能要输入管理员密码）。",
-        SelfCheckId::Listen => "旁听需要“系统音频录制”授权：打开 系统设置 → 隐私与安全性 → 系统音频录制，勾选同传箱，再回来点“一键自检并修复”。",
+        SelfCheckId::Listen => "翻译对方需要“系统音频录制”授权：打开 系统设置 → 隐私与安全性 → 系统音频录制，勾选同传箱，再回来点“一键自检并修复”。",
         SelfCheckId::Mic => "麦克风还没有授权：打开 系统设置 → 隐私与安全性 → 麦克风，勾选同传箱，再回来重新检查。",
         SelfCheckId::Hotkeys => "有快捷键冲突：到 设置 → 快捷键，把标红的键位改成别的组合。",
         SelfCheckId::Ai => "翻译服务还没配好：到 设置 → AI 服务，填好 Key 并点“测试连接”。",

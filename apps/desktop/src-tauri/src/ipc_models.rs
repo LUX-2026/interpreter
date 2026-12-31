@@ -267,7 +267,7 @@ impl From<plan_svc::PlanError> for AppErrorDto {
             ),
             plan_svc::PlanError::CoreRequired => AppErrorDto::rejected(
                 "models_required",
-                "语音检测和主力识别是必需的模型，删掉后旁听会不能用，所以不能删除。",
+                "语音检测和主力识别是必需的模型，删掉后就没法翻译对方，所以不能删除。",
             ),
             plan_svc::PlanError::Config(err) => err.into(),
         }
@@ -1186,7 +1186,7 @@ pub(crate) fn guard_delete(
     if core {
         return Err(AppErrorDto::rejected(
             "models_required",
-            "语音检测和主力识别是必需的模型，删掉后旁听会不能用，所以不能删除。",
+            "语音检测和主力识别是必需的模型，删掉后就没法翻译对方，所以不能删除。",
         ));
     }
     if session_running {

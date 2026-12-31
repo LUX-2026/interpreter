@@ -75,6 +75,6 @@
       <CircleHelp size={14} aria-hidden="true" />
     </Tooltip.Trigger>
     <span id="{uid}-d" class="sr-only" data-testid="{testid}-text">{text}</span>
-    <Tooltip.Content {side} sideOffset={6} collisionPadding={12} class="pointer-events-none" data-testid="{testid}-content">{text}</Tooltip.Content>
+    <Tooltip.Content {side} sideOffset={6} collisionPadding={12} class="pointer-events-none whitespace-pre-line" data-testid="{testid}-content">{text}</Tooltip.Content>
   </Tooltip.Root>
 </Tooltip.Provider>

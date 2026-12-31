@@ -109,7 +109,7 @@
     >{seg.failCode ? tf('overlay.trans_failed_why', { reason: tOr(`overlay.fail_reason.${seg.failCode}`, 'overlay.fail_reason.other') }) : t('overlay.trans_failed')}</span
   >{#if seg.failCode && onretrytranslation}
     <button type="button" class="row-retry" data-testid="retry-translation" data-no-select onclick={() => onretrytranslation(seg.id)}
-      >{t('overlay.mine.retry')}</button
+      >{t('common.retry')}</button
     >{/if}
 {/snippet}
 

@@ -14,8 +14,8 @@ const session = (id: number, ended_at: number | null, title: string | null) => (
 
 afterEach(cleanup);
 
-function mount(sessions = [session(1, 1000, '旧会议'), session(2, 9000, '周会'), session(3, null, '进行中')]) {
-  const f = fakeQuick({ scenes: list });
+function mount(sessions = [session(1, 1000, '旧会议'), session(2, 9000, '周会'), session(3, null, '进行中')], scenes: SceneList = list) {
+  const f = fakeQuick({ scenes });
   const navigate = vi.fn();
   const controller = new QuickController(f.api, f.events);
   render(NextMeeting, {
@@ -50,26 +50,41 @@ describe('首页：下次会议', () => {
     expect(screen.queryByTestId('home-next-last')).toBeNull();
   });
 
-  it('选常用方案先预览改动，不直接套用', async () => {
-    const { f } = mount();
-    const user = list.user[0]!;
-    await waitFor(() => expect(screen.getByTestId(`home-next-setup-${user.id}`)).toBeInTheDocument());
-    await fireEvent.click(screen.getByTestId(`home-next-setup-${user.id}`));
-    expect(f.api.sceneApply).toHaveBeenCalledWith(user.id, true);
-    expect(f.api.quickRun).not.toHaveBeenCalled();
-  });
-
-  it('确认套用后给撤销，撤销走后端回执', async () => {
+  it('点常用方案就套用，不再弹预览；回执带撤销', async () => {
     const { f, controller } = mount();
     const user = list.user[0]!;
     f.api.quickRun.mockResolvedValue({ ok: true, toast: { text: '已切到', undo: { op_id: 9, kind: 'scene_apply', label: '已切到', expires_ms: 10000 } } });
-    await waitFor(() => expect(screen.getByTestId(`home-next-setup-${user.id}`)).toBeInTheDocument());
-    await fireEvent.click(screen.getByTestId(`home-next-setup-${user.id}`));
-    await waitFor(() => expect(screen.getByTestId('setup-preview-apply')).toBeEnabled());
-    await fireEvent.click(screen.getByTestId('setup-preview-apply'));
+    await fireEvent.click(await screen.findByTestId(`home-next-setup-${user.id}`));
+    expect(f.api.quickRun).toHaveBeenCalledWith(`scene.${user.id}`, undefined);
+    expect(screen.queryByTestId('setup-preview')).toBeNull();
     await waitFor(() => expect(controller.toasts.current?.actions[0]?.label).toBe('撤销'));
     await controller.toasts.current!.actions[0]!.run();
     expect(f.api.quickUndo).toHaveBeenCalledWith(9);
-    expect(screen.queryByTestId('setup-preview')).toBeNull();
+  });
+
+  it('每套方案带自己的问号，只解释这一套', async () => {
+    const scene = (id: string, name: string, values: SceneList['builtin'][number]['values']) => ({ id, name, builtin: true, values });
+    const builtin = [
+      scene('builtin.listen_voice', '听+朗读', { listen: { enabled: true, voice: true }, speak: { trigger: 'off' } }),
+      scene('builtin.careful', '稳妥发言', { listen: { enabled: true, voice: false }, speak: { trigger: 'hold', confirm: true, output: 'voice' } }),
+      scene('s1', '线上大会', { lang: { peer: 'en' }, subtitle: { font_size: 24 } }),
+    ];
+    mount(undefined, { builtin, user: [], state: { current_id: null, dirty: false } });
+    await screen.findByTestId('home-next-setup-builtin.careful');
+    const help = (id: string) => screen.getByTestId(`home-next-setup-help-${id}-text`).textContent;
+    expect(help('builtin.listen_voice')).toBe('对方的话：字幕+朗读\n我发言：不发言');
+    expect(help('builtin.careful')).toBe('对方的话：仅字幕\n我发言：按住说话，发前确认');
+    expect(help('s1')).toBe('对方的话：不改\n我发言：不改（另含 2 项设置）');
+    expect(screen.getByRole('button', { name: '稳妥发言的说明' })).toBeInTheDocument();
+  });
+
+  it('标出当前在用的方案；改过设置后不再标', async () => {
+    const scene = list.user[0]!;
+    mount(undefined, { ...list, state: { current_id: scene.id, dirty: false } });
+    expect(await screen.findByTestId(`home-next-setup-${scene.id}`)).toHaveTextContent('当前');
+    cleanup();
+    mount(undefined, { ...list, state: { current_id: scene.id, dirty: true } });
+    expect(await screen.findByTestId(`home-next-setup-${scene.id}`)).not.toHaveTextContent('当前');
   });
 });
+

@@ -27,7 +27,7 @@ describe('听不到声音的分类提示（UI设计 §22.4）', () => {
     expect(n.tone).toBe('info');
     expect(n.textKey).toBe('quick.health.playback_paused');
     expect(n.buttons).toEqual([]);
-    expect(zh['quick.health.playback_paused']).toBe('播报中 · 已暂停收听');
+    expect(zh['quick.health.playback_paused']).toBe('播报中 · 已暂停翻译对方');
   });
 
   it('样例里的各类都有文案，且至多 2 个按钮', () => {

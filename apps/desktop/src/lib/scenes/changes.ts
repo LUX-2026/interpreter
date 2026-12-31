@@ -77,3 +77,40 @@ export function changeLines(changes: readonly Change[]): ChangeLine[] {
     return { key: c.key, label: label ? t(label) : c.key, before: formatValue(c.key, c.before), after: formatValue(c.key, c.after) };
   });
 }
+
+function leaves(value: unknown, prefix = ''): [string, unknown][] {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return prefix ? [[prefix, value]] : [];
+  return Object.entries(value).flatMap(([k, v]) => leaves(v, prefix ? `${prefix}.${k}` : k));
+}
+
+export interface SetupSummary {
+  listen: string;
+  speak: string;
+  /** 这两列之外还设了几项（自定义方案常见）。 */
+  extra: number;
+}
+
+/** 首页问号里的对照行：只说分得出方案的两件事。 */
+export function summarizeSetup(values: unknown): SetupSummary {
+  const set = new Map(leaves(values));
+  const enabled = set.get('listen.enabled');
+  const voice = set.get('listen.voice');
+  const trigger = set.get('speak.trigger');
+  const confirm = set.get('speak.confirm');
+  const listen = enabled === false ? 'scene.help.listen_off' : voice === true ? 'scene.help.listen_voice' : voice === false ? 'scene.help.listen_text' : null;
+  const triggers: Record<string, MessageKey> = {
+    off: 'scene.help.speak_off',
+    hold: 'settings.val.hold',
+    toggle: 'settings.val.toggle',
+    live: 'settings.val.live',
+  };
+  const how = typeof trigger === 'string' ? triggers[trigger] : undefined;
+  let speak = how ? t(how) : t('scene.help.unchanged');
+  if (how && trigger !== 'off' && typeof confirm === 'boolean') speak += `，${t(confirm ? 'scene.help.confirm' : 'scene.help.direct')}`;
+  const covered = ['listen.enabled', 'listen.voice', 'speak.trigger', 'speak.confirm', 'speak.output'];
+  return {
+    listen: listen ? t(listen) : t('scene.help.unchanged'),
+    speak,
+    extra: [...set.keys()].filter((k) => !covered.includes(k)).length,
+  };
+}

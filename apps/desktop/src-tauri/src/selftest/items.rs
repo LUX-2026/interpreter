@@ -146,7 +146,7 @@ fn vmic_driver(c: &Collected) -> CheckItem {
             "speak_off",
             "status",
             t,
-            "当前为纯旁听（未开启发言），不需要虚拟麦克风。",
+            "当前为只翻译对方（未开启发言），不需要虚拟麦克风。",
             None,
         );
     }
@@ -262,11 +262,11 @@ fn capture_path(c: &Collected) -> CheckItem {
         }
         None if c.listen_heard => it(
             "env.capture_path", "env", "pass", "listening_heard", "status", t,
-            "旁听在运行，并且已经收到过真实的系统声音（只读状态，没有放测试音）。", None,
+            "正在翻译对方，并且已经收到过真实的系统声音（只读状态，没有放测试音）。", None,
         ),
         None if c.listen_quiet => it(
             "env.capture_path", "env", "na", "listening_quiet", "status", t,
-            "旁听正在运行，此刻没有系统声音在播放；旁听采集排除了本应用自己的声音，没法回环。停止旁听后，体检会自动用测试音验证。", None,
+            "正在翻译对方，此刻没有系统声音在播放；系统声音采集排除了本应用自己的声音，没法回环。停止翻译对方后，体检会自动用测试音验证。", None,
         ),
         None if c.capture_skipped_auto => it(
             "env.capture_path", "env", "na", "auto_silent", "status", t,
@@ -387,7 +387,7 @@ fn vmic_path(c: &Collected) -> CheckItem {
             "speak_off",
             "status",
             t,
-            "当前为纯旁听（未开启发言），不需要送出到虚拟麦克风。",
+            "当前为只翻译对方（未开启发言），不需要送出到虚拟麦克风。",
             None,
         );
     }

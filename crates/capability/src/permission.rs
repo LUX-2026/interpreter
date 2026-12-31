@@ -73,7 +73,7 @@ pub fn guidance(kind: PermKind, revoked: bool) -> Guidance {
         (PermKind::SystemAudio, true) => (
             E_PERM_REVOKED,
             NoticeReason::PermissionRevoked,
-            "权限已被关闭，旁听已暂停。",
+            "权限已被关闭，翻译对方已暂停。",
         ),
         (PermKind::SystemAudio, false) => (
             E_PERM_SYSAUDIO,
@@ -806,7 +806,7 @@ mod tests {
         assert!(g.message.contains("可能没授权"));
         assert!(guidance(PermKind::SystemAudio, true)
             .message
-            .contains("旁听已暂停"));
+            .contains("翻译对方已暂停"));
     }
 
     #[test]

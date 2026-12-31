@@ -1272,7 +1272,7 @@ describe('听源（ADR-0023 / 票 A4）：面板与首页同一控件、同一�
   it('麦克风权限被拒：说组逐项禁用 + inert，不再整组压暗，写明「发言需要麦克风权限，旁听和字幕照常」', async () => {
     const onSetMode = vi.fn();
     render(PanelBody, props({ micDenied: true, onSetSpeakMode: onSetMode }));
-    expect(screen.getByTestId('panel-speak-mic-denied')).toHaveTextContent('发言需要麦克风权限，旁听和字幕照常');
+    expect(screen.getByTestId('panel-speak-mic-denied')).toHaveTextContent('发言需要麦克风权限，翻译对方和字幕照常');
     const controls = screen.getByTestId('panel-speak-mode').closest('.controls') as HTMLElement;
     expect(controls.classList.contains('muted')).toBe(false);
     expect(controls.inert).toBe(true);

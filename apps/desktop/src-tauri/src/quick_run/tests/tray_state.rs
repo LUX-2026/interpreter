@@ -129,7 +129,7 @@ fn tray_cloud_schemes_do_not_report_local_translate_unconfigured() {
     assert!(st.ai_unconfigured);
     let banner = st.banner.expect("单方向云端时本地腿未配置应提示");
     assert_eq!(banner.kind, crate::quick::BannerKind::Ai);
-    assert_eq!(banner.text, "云端音到音（旁听）· 发言仍需本地翻译服务");
+    assert_eq!(banner.text, "云端音到音（翻译对方）· 发言仍需本地翻译服务");
 }
 
 /// R-B1：配了 Key 但云后端地址是 http://（局域网网关）→ 翻译装配失败；托盘/设置页提示要说明“地址需用 https”，

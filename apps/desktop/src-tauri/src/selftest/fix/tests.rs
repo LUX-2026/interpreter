@@ -228,7 +228,7 @@ async fn system_paused_listen_is_resumed_automatically() {
             .collect::<Vec<_>>(),
         vec!["listen_resume"]
     );
-    assert!(o.r.done.fixes[0].message.contains("旁听已自动继续"));
+    assert!(o.r.done.fixes[0].message.contains("翻译对方已自动继续"));
     assert_eq!(o.fixes.len(), 1);
     assert!(o.fixes[0].done && o.fixes[0].id == "listen_resume");
 }

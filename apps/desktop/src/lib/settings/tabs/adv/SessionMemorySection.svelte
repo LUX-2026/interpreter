@@ -20,11 +20,14 @@
     ready = false,
     patch,
     languages = [],
+    part = 'all',
   }: {
     view?: ConfigView | null;
     ready?: boolean;
     patch: PatchFn;
     languages?: LangOption[];
+    /** 纪要行归「纪要与记录」组；会议背景与上下文归「翻译」组。 */
+    part?: 'all' | 'minutes' | 'context';
   } = $props();
 
   type Route = 'cloud' | 'local' | 'primary_fallback';
@@ -135,8 +138,9 @@
   }
 </script>
 
-<div class="flex flex-col gap-6" data-testid="session-memory-section">
+<div class="flex flex-col gap-6" data-testid={part === 'context' ? 'translate-context-section' : 'session-memory-section'}>
   <div class="border-t border-[var(--line)] pt-2">
+    {#if part !== 'context'}
     <SettingRow
       title={t('settings.tr.minutes.interval')}
       description={!minutesEnabled ? t('settings.tr.minutes.off_hint') : t('settings.tr.minutes.interval_desc')}
@@ -178,7 +182,7 @@
       testid="set-adv-memory-minutes-task"
       path="llm.tasks.minutes.mode,llm.tasks.minutes.primary,llm.tasks.minutes.fallback"
     >
-      <div class="flex w-full flex-col items-end gap-2">
+      <div class="flex w-full flex-wrap items-center justify-end gap-2">
         <div class="flex items-center gap-2">
           <span class="text-small" style="color: var(--ink-2)">{t('settings.tr.tasks.follow')}</span>
           <Switch
@@ -228,6 +232,8 @@
       </div>
     </SettingRow>
 
+    {/if}
+    {#if part !== 'minutes'}
     <SettingRow
       title={t('settings.tr.bg.use.row')}
       description={t('settings.tr.bg.use.desc')}
@@ -320,6 +326,7 @@
         </div>
       {/snippet}
     </SettingRow>
+    {/if}
   </div>
 </div>
 
