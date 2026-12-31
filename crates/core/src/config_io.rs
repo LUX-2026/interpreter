@@ -826,8 +826,8 @@ mod tests {
         assert_eq!(a.config.get("scenes"), Some(&json!([])));
         assert_eq!(a.config.get("last_scene"), Some(&Value::Null));
         assert_eq!(a.config.get_str("scene_on_start"), Some(""));
-        assert_eq!(a.config.get_str("hotkeys.scene_next"), Some("Ctrl+Alt+G"));
-        assert_eq!(a.config.get_str("hotkeys.cancel"), Some("Ctrl+Alt+C"));
+        assert_eq!(a.config.get_str("hotkeys.scene_next"), Some(""));
+        assert_eq!(a.config.get_str("hotkeys.cancel"), Some(""));
         assert_eq!(a.migrated_from, None);
     }
 

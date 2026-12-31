@@ -1,5 +1,6 @@
 <script lang="ts">
   // 快捷面板 · 运行组（票 10 / 票 47 / 票 76 / 快捷面板 §4.1）：总开关 + 异常七态 + 结论行 + 相位行 + 在听行 + 关运行可撤销。
+  import type { Snippet } from 'svelte';
   import '../../styles/panel.css';
   import Switch from '$lib/components/Switch.svelte';
   import { commands } from '$lib/bindings';
@@ -27,6 +28,7 @@
     onToggleRun,
     onGoFix,
     onRestart = undefined,
+    endSlot = undefined,
   }: {
     runEnabled: boolean;
     state: SharedDerivedState;
@@ -47,6 +49,7 @@
     onToggleRun: (enabled: boolean) => void;
     onGoFix?: () => void;
     onRestart?: () => void;
+    endSlot?: Snippet;
   } = $props();
 
   const showRestart = $derived(restartPending && state.conclusion.level === 'restricted');
@@ -62,12 +65,15 @@
 <Group id="run" title={t('panel.run.title')} hideTitle>
   <div class="row switch-row" data-testid="panel-run-switch-row">
     <span class="label" data-testid="panel-run-label">{t(runRowLabel(runEnabled))}</span>
-    <Switch
-      checked={runEnabled}
-      controlled
-      label={t(runActionKey(runEnabled))}
-      onchange={(v: boolean) => onToggleRun(v)}
-    />
+    <div class="switch-actions">
+      {#if endSlot}{@render endSlot()}{/if}
+      <Switch
+        checked={runEnabled}
+        controlled
+        label={t(runActionKey(runEnabled))}
+        onchange={(v: boolean) => onToggleRun(v)}
+      />
+    </div>
   </div>
 
   {#if speakLine && runEnabled}
@@ -132,10 +138,18 @@
 <style>
   .row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
     min-height: 28px;
+  }
+
+  .switch-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
   }
 
   .speak-line {

@@ -38,7 +38,11 @@ impl QuickHost for Host {
 
 #[tokio::test]
 async fn e2e_wiring_unlock_hotkey_reaches_the_overlay_host() {
-    let r = rig(Opts::default()).await;
+    let r = rig(Opts {
+        patch: serde_json::json!({"hotkeys": {"unlock_overlay": "Ctrl+Alt+L"}}),
+        ..Opts::default()
+    })
+    .await;
     let h = Arc::new(Host::default());
     r.root.state.services().quick.set_host(h.clone());
 
@@ -217,7 +221,11 @@ async fn e2e_wiring_focus_overlay_hotkey_reaches_the_host() {
             Ok(())
         }
     }
-    let r = rig(Opts::default()).await;
+    let r = rig(Opts {
+        patch: serde_json::json!({"hotkeys": {"focus_overlay": "Ctrl+Alt+F"}}),
+        ..Opts::default()
+    })
+    .await;
     let h = Arc::new(H::default());
     r.root.state.services().quick.set_host(h.clone());
     assert!(r.mock.hotkey.press(HK_FOCUS_OVERLAY, 1), "⌃⌥F 必须已注册");

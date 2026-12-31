@@ -2952,7 +2952,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(e.code, ErrorCode::HotkeyConflict);
         assert_eq!(e.detail.as_deref(), Some("hotkey:toggle:register_failed"));
-        assert_eq!(s.config.get().get_str("hotkeys.toggle"), Some("Ctrl+Alt+T"));
+        assert_eq!(s.config.get().get_str("hotkeys.toggle"), Some(""));
         // 成功：落盘
         h.hotkey.fail_nth_register(99);
         let c = set_patch_with_hotkey_preflight(&s, &json!({"hotkeys": {"toggle": "Ctrl+Alt+K"}}))

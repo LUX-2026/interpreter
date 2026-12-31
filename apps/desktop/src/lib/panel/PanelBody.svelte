@@ -347,12 +347,15 @@
       onToggleRun={onToggleRun}
       onGoFix={onGoFix}
       {onRestart}
-    />
+    >
+      {#snippet endSlot()}
+        <MeetingEnd
+          active={sessionActiveNow(derived) || (derived.runEnabled && speakMode !== 'off') || (config as { lan_captions?: { enabled?: boolean } } | null)?.lan_captions?.enabled === true}
+          onOpenRecord={onOpenLast}
+        />
+      {/snippet}
+    </RunGroup>
     <ShareBanner />
-    <div class="meeting-slot">
-      <MeetingEnd
-        active={sessionActiveNow(derived) || (derived.runEnabled && speakMode !== 'off') || (config as { lan_captions?: { enabled?: boolean } } | null)?.lan_captions?.enabled === true} onOpenRecord={onOpenLast} />
-    </div>
   </div>
 
   <!-- 滚动区：听 → 说 → 设备 → 记 → 语言 → 术语表；只在需要时出现纵向滚动条，永不横向滚动。 -->
@@ -452,9 +455,6 @@
 </main>
 
 <style>
-  .meeting-slot {
-    padding: 0 12px;
-  }
   .find-overlay {
     align-self: flex-start;
     margin: 4px 12px;

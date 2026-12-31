@@ -4029,7 +4029,6 @@
   "wizard.tr.sysmt_card_desc": "不用 Key、免配置，装好系统语言包即可使用。",
   "wizard.tr.cloud_card_title": "云端 AI 翻译",
   "wizard.tr.cloud_card_desc": "质量更高、支持多语种，粘贴 API Key 即可。",
-  "wizard.tr.more_advanced": "更多高级接入…",
   "wizard.tr.gemini_live_opt": "Gemini Live（云端音到音）",
   "wizard.vmic.later": "稍后安装"
 }

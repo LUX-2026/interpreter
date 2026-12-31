@@ -208,7 +208,7 @@ async fn e2e_wiring_mode_b_confirm_window_holds_then_auto_sends_and_discard_stay
 #[tokio::test]
 async fn e2e_wiring_mode_a_hold_flow_then_runtime_switch_to_b_and_back() {
     let r = rig(opts(
-        json!({"speak": {"passthrough": "auto"}}),
+        json!({"speak": {"passthrough": "auto"}, "hotkeys": {"speak_mode": "Ctrl+Alt+M"}}),
         "大家好我们开始开会",
         "zh",
     ))
@@ -468,7 +468,12 @@ async fn e2e_wiring_mode_set_normalizes_legacy_live_trigger() {
 /// `tray_state.speak_mode` 与 `speak_mode_state` 事件两处同步。票 76：原生菜单已删，不再断言菜单勾选。
 #[tokio::test]
 async fn e2e_wiring_u6b_speak_mode_is_shown_consistently_after_hotkey_and_quick_run() {
-    let r = rig(opts(json!({}), "你好你好你好", "zh")).await;
+    let r = rig(opts(
+        json!({"hotkeys": {"speak_mode": "Ctrl+Alt+M"}}),
+        "你好你好你好",
+        "zh",
+    ))
+    .await;
     let st = r.root.state.clone();
     let t0 = st.tray_state();
     assert_eq!(t0.speak_mode, "hold");
