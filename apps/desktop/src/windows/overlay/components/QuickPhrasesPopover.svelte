@@ -64,6 +64,8 @@
         <button
           type="button"
           class="phrase-item"
+          role="option"
+          aria-selected={busyId === p.id}
           data-testid="quick-phrase-item"
           data-phrase-id={p.id}
           disabled={busyId === p.id}

@@ -3,8 +3,10 @@
   // 松手即出现、原文随识别流式更新、译文随翻译更新；不随消息滚动，送出成功后移入上方滚动区（见 SubtitleRow 的小对勾）。
   // 失败句停在这里：红点可点重发，也可放弃。识别为空显示「没听清、重说」。
   // 待确认（票 06）：动作换成「放弃 / 发送」；票 11 起没有倒计时，句子等用户处理。
+  import { onDestroy } from 'svelte';
   import { t, tf } from '$lib/i18n';
   import type { PhaseDto } from '$lib/bindings';
+  import { releaseKey, requestKey } from '$lib/window/hud';
   import { region } from './regions';
   import type { MineView } from './mine';
 
@@ -50,11 +52,21 @@
   let editing = $state(false);
   let draftText = $state('');
   let editEl = $state<HTMLTextAreaElement | null>(null);
+  let keyRequested = false;
+
+  function releaseEditKey(): void {
+    if (!keyRequested) return;
+    keyRequested = false;
+    void releaseKey('overlay');
+  }
+
+  onDestroy(() => releaseEditKey());
 
   $effect(() => {
     if (confirm === null) {
       editing = false;
       draftText = '';
+      releaseEditKey();
     }
   });
 
@@ -62,6 +74,11 @@
     if (confirm === null || view.translated === '') return;
     draftText = view.translated;
     editing = true;
+    keyRequested = true;
+    void requestKey('overlay').then(() => {
+      editEl?.focus();
+      editEl?.select();
+    });
     queueMicrotask(() => {
       editEl?.focus();
       editEl?.select();
@@ -73,6 +90,7 @@
     const trimmed = editing ? draftText.trim() : '';
     const edited = editing && trimmed !== '' ? trimmed : undefined;
     editing = false;
+    releaseEditKey();
     onsend(target, edited);
   }
 
@@ -85,6 +103,7 @@
       e.preventDefault();
       e.stopPropagation();
       editing = false;
+      releaseEditKey();
     }
   }
 
@@ -191,6 +210,7 @@
             data-testid="mine-trans-edit"
             rows="2"
             aria-label={t('overlay.mine.edit_hint')}
+            onblur={() => releaseEditKey()}
             onkeydown={(e) => onEditKeydown(e, confirm.id ?? view.utt)}
           ></textarea>
         {:else if confirm !== null}

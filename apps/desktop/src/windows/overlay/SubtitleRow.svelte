@@ -318,7 +318,7 @@
     right: 8px;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
     padding: 2px;
     border-radius: var(--hud-r-sm);
     background: var(--hud-pop-bg);
@@ -340,9 +340,10 @@
   .row-act-btn {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
-    min-height: 22px;
-    padding: 0 6px;
+    gap: 4px;
+    min-width: var(--hit-hud);
+    min-height: var(--hit-hud);
+    padding: 0 8px;
     border: 0;
     border-radius: var(--hud-r-xs);
     background: transparent;

@@ -646,46 +646,50 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
       onToggleCloudDegrade={(dir) => store.toggleCloudDegrade(dir)} onRun={run}
       onPhrasesOpenChange={(open) => { popoverOpen = open; reveal.setPinned(open); chrome?.popoverChanged(open); }}
     />
-  {:else if collapsed && !barMode && (store.confirm !== null || mine.utt !== null || chains.speak !== 'idle')}
-    <div class="collapsed-speak" data-testid="collapsed-speak">
-      <MineFixed
-        view={mine}
-        phase={chains.speak}
-        confirm={store.confirm ? { forced: store.confirm.forced } : null}
-        tight={height > 0 && height < 120}
-        sendKey={hotkeys.confirm_send ?? null}
-        discardKey={hotkeys.confirm_discard ?? null}
-        busy={store.busy?.reason === 'processing' || store.busy?.reason === 'await_confirm' ? t('overlay.mine.busy_processing') : null}
-        notice={store.notice?.text ?? null}
-        onretry={(id) => void retryMine(id)}
-        onabandon={(id) => store.mineAbandon(id)}
-        onsend={(id, edited) => void sendConfirm(id, edited)}
-        ondiscard={(id) => void discardConfirm(id)}
-      />
-      {#if quick}
-        <SpeakProgress
-          phase={chains.speak}
-          undoWindow={store.undoWindow}
-          micReady={store.micReady}
-          undoKey={undoKeyHint(hotkeys.confirm_discard) ?? undefined}
-          cancelKey={hotkeys.cancel ?? '⌃⌥C'}
-          replayKey={hotkeys.replay ?? null}
-          onAction={speakAction}
-        />
-        <HudToastHost toasts={quick.controller.toasts} />
+  {:else if collapsed && !barMode && (collapsedSpeak || collapsedBlocker)}
+    <div class="collapsed-drawers" class:stacked={collapsedSpeak && collapsedBlocker !== null}>
+      {#if collapsedSpeak}
+        <div class="collapsed-speak" data-testid="collapsed-speak">
+          <MineFixed
+            view={mine}
+            phase={chains.speak}
+            confirm={store.confirm ? { forced: store.confirm.forced } : null}
+            tight={height > 0 && height < 120}
+            sendKey={hotkeys.confirm_send ?? null}
+            discardKey={hotkeys.confirm_discard ?? null}
+            busy={store.busy?.reason === 'processing' || store.busy?.reason === 'await_confirm' ? t('overlay.mine.busy_processing') : null}
+            notice={store.notice?.text ?? null}
+            onretry={(id) => void retryMine(id)}
+            onabandon={(id) => store.mineAbandon(id)}
+            onsend={(id, edited) => void sendConfirm(id, edited)}
+            ondiscard={(id) => void discardConfirm(id)}
+          />
+          {#if quick}
+            <SpeakProgress
+              phase={chains.speak}
+              undoWindow={store.undoWindow}
+              micReady={store.micReady}
+              undoKey={undoKeyHint(hotkeys.confirm_discard) ?? undefined}
+              cancelKey={hotkeys.cancel ?? '⌃⌥C'}
+              replayKey={hotkeys.replay ?? null}
+              onAction={speakAction}
+            />
+            <HudToastHost toasts={quick.controller.toasts} />
+          {/if}
+        </div>
       {/if}
-    </div>
-  {/if}
-  {#if collapsed && !barMode && collapsedBlocker}
-    <div class="collapsed-blocker" data-testid="collapsed-blocker" data-kind={collapsedBlocker.kind} role="status">
-      <span class="collapsed-blocker-dot" aria-hidden="true"></span>
-      <span class="collapsed-blocker-text" data-testid="collapsed-blocker-text">{collapsedBlocker.text}</span>
-      <button
-        type="button"
-        class="collapsed-blocker-action"
-        data-testid="collapsed-blocker-action"
-        onclick={collapsedBlocker.run}
-      >{collapsedBlocker.actionLabel}</button>
+      {#if collapsedBlocker}
+        <div class="collapsed-blocker" data-testid="collapsed-blocker" data-kind={collapsedBlocker.kind} role="status">
+          <span class="collapsed-blocker-dot" aria-hidden="true"></span>
+          <span class="collapsed-blocker-text" data-testid="collapsed-blocker-text">{collapsedBlocker.text}</span>
+          <button
+            type="button"
+            class="collapsed-blocker-action"
+            data-testid="collapsed-blocker-action"
+            onclick={collapsedBlocker.run}
+          >{collapsedBlocker.actionLabel}</button>
+        </div>
+      {/if}
     </div>
   {/if}
   </div>
@@ -711,6 +715,8 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
   .shell.collapsed.has-drawer .stack {
     padding-bottom: 8px;
   }
+  .collapsed-drawers { display: flex; flex-direction: column; gap: 4px; }
+  .collapsed-drawers.stacked { max-height: 45vh; overflow-y: auto; }
   .collapsed-speak { display: flex; flex-direction: column; gap: 4px; }
   .collapsed-blocker {
     display: flex;
