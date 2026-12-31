@@ -166,18 +166,13 @@ describe('设备设反提醒（票 71）', () => {
 });
 
 describe('Home 重构：就绪摘要卡、待办卡片与事件驱动刷新', () => {
-  it('全部就绪时只展示「实时就绪摘要卡」与 3 格微摘要，不铺 6 行绿字', async () => {
+  it('全部就绪时只展示单行「实时就绪摘要卡」，不铺 6 行绿字也不铺 3 列基线表', async () => {
     await mount(healthy);
     expect(screen.getByTestId('home-ready-card')).toBeInTheDocument();
     expect(screen.getByTestId('home-ready-title')).toHaveTextContent('各项检查正常');
     expect(screen.getByTestId('home-ready-retest')).toHaveTextContent('测一下设备');
-    expect(screen.getByTestId('home-ready-audio')).toBeInTheDocument();
-    expect(screen.getByTestId('home-ready-listen')).toBeInTheDocument();
-    expect(screen.getByTestId('home-ready-listen')).toHaveTextContent('本地');
-    expect(screen.getByTestId('home-ready-speak')).toHaveTextContent('本地');
-    expect(screen.getByTestId('home-ready-speak')).not.toHaveTextContent('按住说话');
-    expect(screen.getByTestId('home-ready-card')).toHaveTextContent('我发言');
-    expect(screen.getByTestId('home-ready-card')).not.toHaveTextContent('不说话');
+    expect(screen.queryByTestId('home-ready-audio')).toBeNull();
+    expect(screen.queryByTestId('home-ready-listen')).toBeNull();
     expect(screen.queryByTestId('home-todo-list')).toBeNull();
     expect(screen.queryByTestId('checks-detail')).toBeNull();
   });

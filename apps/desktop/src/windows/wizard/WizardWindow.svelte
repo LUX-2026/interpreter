@@ -602,6 +602,7 @@
         if (dev.provider) { tr.provider = dev.provider.id; tr.baseUrl = dev.provider.baseUrl; tr.model = dev.provider.model; }
         if (dev.localProviderId) tr.localProvider = dev.localProviderId;
         if (dev.choice) tr.choice = dev.choice as TrChoice;
+        if (dev.task) requestedTask = dev.task as WizardTask;
       }
       if (pending) await applyRoute(pending);
       if (tr.choice === 'system_mt' || translatePrimary(config) === 'system_mt') await loadSystemMt();
@@ -677,7 +678,7 @@
               bind:languageStepRef
             />
           {:else if step === 2}
-            <AuthorizeStep {services} {modelsSupply} {mctl} perms={task === 'listen' ? perms.filter((p) => p.kind === 'system_audio') : perms} {permsLoading} {sysAudioRestart} bind:vmicStatus vmicHidden={task === 'listen'} {vmicInstallerOpened} {vmicOp} modelBlockKind={modelSummary.modelBlockKind} modelFailures={modelSummary.modelFailures} modelPausedBytes={modelSummary.modelPausedBytes} plan={packStatus?.plan ?? 'recommended'} onModelLater={(v) => (modelLater = v)} bind:laterSteps onNotice={(m) => (notice = m)} onRefreshPerms={refreshPerms} onRefreshVmic={recheckVmic} onRefreshPack={refreshPack} onAuthorize={authorize} onInstallVmic={installVmic} onRepairVmic={repairVmic} onFallbackInstallVmic={fallbackInstallVmic} onLoopbackVmic={loopbackVmic} onRestartApp={restartApp} onSaveProgress={() => save(false)} onModelsRun={modelsRun} />
+            <AuthorizeStep {services} {modelsSupply} {mctl} perms={shownTask === 'listen' ? perms.filter((p) => p.kind === 'system_audio') : perms} {permsLoading} {sysAudioRestart} bind:vmicStatus vmicHidden={shownTask === 'listen'} micHidden={shownTask === 'listen'} {vmicInstallerOpened} {vmicOp} modelFailures={modelSummary.modelFailures} modelPausedBytes={modelSummary.modelPausedBytes} plan={packStatus?.plan ?? 'recommended'} onModelLater={(v) => (modelLater = v)} bind:laterSteps onNotice={(m) => (notice = m)} onRefreshPerms={refreshPerms} onRefreshVmic={recheckVmic} onRefreshPack={refreshPack} onAuthorize={authorize} onInstallVmic={installVmic} onRepairVmic={repairVmic} onFallbackInstallVmic={fallbackInstallVmic} onLoopbackVmic={loopbackVmic} onRestartApp={restartApp} onSaveProgress={() => save(false)} onModelsRun={modelsRun} />
           {:else}
             <TranslateStep bind:this={translateStepRef} {services} {config} bind:tr bind:rt {realtimeView} onNotice={(m) => (notice = m)} onRefreshConfig={refreshConfig} onProbeLocal={probeLocalNow} onLoadSystemMt={loadSystemMt} onLoadRealtime={loadRealtime} onVerifySaved={verifySaved} />
           {/if}

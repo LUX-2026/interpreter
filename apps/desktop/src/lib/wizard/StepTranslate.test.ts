@@ -18,10 +18,10 @@ const base = {
 };
 
 describe('引导第 3 步服务商（与设置页同一份清单）', () => {
-  it('在线：只有「OpenAI 兼容」，地址与模型常显，Key 输入在', () => {
+  it('在线：包含 CLOUD_PROVIDERS 与 Gemini Live，地址与模型常显，Key 输入在', () => {
     render(StepTranslate, { ...base, choice: 'cloud' });
     const sel = screen.getByTestId('wizard-provider') as HTMLSelectElement;
-    expect(Array.from(sel.options).map((o) => o.value)).toEqual(CLOUD_PROVIDERS.map((p) => p.id));
+    expect(Array.from(sel.options).map((o) => o.value)).toEqual([...CLOUD_PROVIDERS.map((p) => p.id), 'gemini_live']);
     expect(CLOUD_PROVIDERS.map((p) => p.id)).toEqual(['openai']);
     expect(screen.getByTestId('wizard-base-url')).toBeInTheDocument();
     expect(screen.getByTestId('wizard-model')).toBeInTheDocument();
@@ -277,37 +277,31 @@ describe('引导第 3 步「云端音到音」（票 03）', () => {
 });
 
 describe('引导第 3 步键盘（票 10）', () => {
-  it('垂直 radiogroup：只有选中项 tabindex=0；↑/↓ 循环选中并移动焦点，Home/End 到首尾', async () => {
+  it('垂直 radiogroup：只有选中项 tabindex=0；↑/↓ 在本机免费翻译与云端 AI 翻译间循环，Home/End 到首尾', async () => {
     const onChoose = vi.fn();
     render(StepTranslate, { ...base, choice: 'cloud', onChoose });
     const cloud = screen.getByTestId('wizard-tr-cloud');
-    const local = screen.getByTestId('wizard-tr-local');
     const sysmt = screen.getByTestId('wizard-tr-system-mt');
     expect(cloud).toHaveAttribute('tabindex', '0');
-    expect(local).toHaveAttribute('tabindex', '-1');
     expect(sysmt).toHaveAttribute('tabindex', '-1');
 
     cloud.focus();
     await fireEvent.keyDown(cloud, { key: 'ArrowDown' });
-    expect(onChoose).toHaveBeenLastCalledWith('local');
-    expect(document.activeElement).toBe(local);
+    expect(onChoose).toHaveBeenLastCalledWith('system_mt');
+    expect(document.activeElement).toBe(sysmt);
 
-    await fireEvent.keyDown(local, { key: 'End' });
-    expect(onChoose).toHaveBeenLastCalledWith('realtime');
-    expect(document.activeElement).toBe(screen.getByTestId('wizard-tr-realtime'));
-
-    await fireEvent.keyDown(screen.getByTestId('wizard-tr-realtime'), { key: 'ArrowDown' });
+    await fireEvent.keyDown(sysmt, { key: 'End' });
     expect(onChoose).toHaveBeenLastCalledWith('cloud');
     expect(document.activeElement).toBe(cloud);
 
     await fireEvent.keyDown(cloud, { key: 'Home' });
-    expect(onChoose).toHaveBeenLastCalledWith('cloud');
-    expect(document.activeElement).toBe(cloud);
+    expect(onChoose).toHaveBeenLastCalledWith('system_mt');
+    expect(document.activeElement).toBe(sysmt);
 
     // 垂直组不响应 ←/→：焦点与选中都不动。
-    await fireEvent.keyDown(cloud, { key: 'ArrowRight' });
-    expect(onChoose).toHaveBeenCalledTimes(4);
-    expect(document.activeElement).toBe(cloud);
+    await fireEvent.keyDown(sysmt, { key: 'ArrowRight' });
+    expect(onChoose).toHaveBeenCalledTimes(3);
+    expect(document.activeElement).toBe(sysmt);
   });
 
   it('选中项变化后 roving tabindex 跟着走（单选卡片只剩一张在 Tab 序列）', async () => {

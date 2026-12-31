@@ -24,6 +24,7 @@
     perms,
     permsLoading,
     sysAudioRestart,
+    micHidden = false,
     vmicStatus,
     vmicInstallerOpened,
     vmicOp = INITIAL_VMIC_OP,
@@ -52,6 +53,8 @@
     perms: PermEntry[];
     /** 首次权限读取还没返回：两行都按「读取中」显示，不给动作。 */
     permsLoading: boolean;
+    /** 只听对方时隐藏麦克风权限行。 */
+    micHidden?: boolean;
     /** 系统声音刚在本步授权：需要重启同传箱才生效（WA-5）。 */
     sysAudioRestart: boolean;
     /** 同传箱麦克风四态快照；null = 还在检测/读不到，不占位。 */
@@ -118,7 +121,10 @@
   const isDenied = (s: PermState) => s === 'denied' || s === 'needs_system_settings';
   // 票 132 PERM-8：行只按权限快照自带的 `required` 取舍（Rust `required_perms` 是唯一来源）；
   // 快照还没回来时两行都先占位为「读取中」，不凭用途猜。
-  const rows = $derived(perms.length === 0 ? ROWS : ROWS.filter((r) => perms.some((p) => p.kind === r.kind && p.required)));
+  const rows = $derived(
+    (perms.length === 0 ? ROWS : ROWS.filter((r) => perms.some((p) => p.kind === r.kind && p.required)))
+      .filter((r) => !micHidden || r.kind !== 'microphone'),
+  );
 </script>
 
 <section class="flex flex-col gap-2" data-testid="wizard-step-2">
@@ -238,6 +244,9 @@
         {#if vmicInstallerOpened && vmicStatus.state !== 'ready'}
           <span class="text-small text-[var(--ink-2)]" data-testid="wizard-vmic-after-install">{t('wizard.vmic2.after_install')}</span>
         {/if}
+        {#if vmicStatus.state !== 'ready'}
+          <span class="text-small text-[var(--ink-2)]" data-testid="wizard-vmic-later">{t('wizard.vmic.later')}</span>
+        {/if}
       </div>
     </Card>
   {/if}
@@ -329,8 +338,6 @@
       </div>
     </Card>
   {/if}
-
-  <p class="m-0 text-small text-[var(--ink-2)]" data-testid="wizard-perm-privacy">{t('wizard.perm.privacy')}</p>
 </section>
 
 <style>

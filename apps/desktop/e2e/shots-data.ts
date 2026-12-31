@@ -93,11 +93,10 @@ export const SHOTS: Record<string, Shot[]> = {
   ],
   wizard: [
     { name: 'step-1', query: '&wiz=1' },
-    { name: 'step-2', query: '&wiz=2' },
-    { name: 'step-3', query: '&wiz=3' },
-    { name: 'step-4', query: '&wiz=4' },
-    { name: 'step-4-local', query: '&wiz=4&wizchoice=local' },
-    { name: 'step-4-later', query: '&wiz=4&wizchoice=later' },
+    { name: 'step-2-listen', query: '&wiz=2&wiztask=listen' },
+    { name: 'step-2-both', query: '&wiz=2&wiztask=both' },
+    { name: 'step-3-local', query: '&wiz=3&wizchoice=system_mt' },
+    { name: 'step-3-cloud', query: '&wiz=3&wizchoice=cloud' },
   ],
   overlay: [
     ...SCENARIOS.map((s) => ({ name: s, query: `&st=${s}` })),

@@ -255,9 +255,11 @@
     guideOpen = !guideOpen;
   }
 
-  // 票 10：四个单选卡片是垂直 radiogroup，↑/↓ 循环、Home/End 到首尾；只有选中项在 Tab 序列里。
-  const TR_CHOICES = ['cloud', 'local', 'system_mt', 'realtime'] as const;
-  const selectedChoice = $derived(TR_CHOICES.find((c) => c === choice) ?? 'system_mt');
+  // 两个主卡片是垂直 radiogroup（本机免费翻译 / 云端 AI 翻译）。
+  const TR_CHOICES = ['system_mt', 'cloud'] as const;
+  const isGeminiLiveKey = $derived(choice === 'realtime' && realtime.provider === 'gemini' && realtime.auth === 'api_key');
+  const cloudCardActive = $derived(choice === 'cloud' || isGeminiLiveKey);
+  const selectedChoice = $derived(cloudCardActive ? 'cloud' : 'system_mt');
   let trialBusy = $state(false);
   let trialText = $state<string | null>(null);
   let trialError = $state<string | null>(null);
@@ -282,13 +284,80 @@
   }
 </script>
 
-<section class="flex flex-col gap-3" data-testid="wizard-step-4">
+<section class="flex flex-col gap-3" data-testid="wizard-step-3">
   <div role="radiogroup" aria-label={t('wizard.tr.title')} class="flex flex-col gap-2" tabindex="-1" onkeydown={onChoiceKeydown}>
-    <div class="opt-card {choice === 'cloud' ? 'on' : ''}">
+    <div class="opt-card {choice === 'system_mt' ? 'on' : ''}">
       <button
         type="button"
         role="radio"
-        aria-checked={choice === 'cloud'}
+        aria-checked={choice === 'system_mt'}
+        tabindex={selectedChoice === 'system_mt' ? 0 : -1}
+        class="opt-head"
+        onclick={() => onChoose('system_mt')}
+        data-testid="wizard-tr-system-mt"
+      >
+        <span class="rad" aria-hidden="true"></span>
+        <span class="flex min-w-0 flex-col">
+          <b class="text-title-sm">{t('wizard.tr.sysmt_card_title')}</b>
+          <span class="text-small text-[var(--ink-2)]">{t('wizard.tr.sysmt_card_desc')}</span>
+        </span>
+      </button>
+
+      {#if choice === 'system_mt'}
+        <div class="opt-body flex flex-col gap-1.5" data-testid="wizard-tr-sysmt-box">
+        <p class="m-0 text-small text-[var(--ink-2)]" data-testid="wizard-sysmt-state" data-state={systemMtState}>
+          {#if systemMtState === 'checking'}
+            {t('settings.ai.sysmt.status.checking')}
+          {:else if systemMtState === 'installed'}
+            {t('settings.ai.sysmt.status.installed')}
+          {:else if systemMtState === 'supported'}
+            {systemMtOutcome === 'failed' ? t('settings.ai.sysmt.status.failed') : t('settings.ai.sysmt.status.supported')}
+          {:else if systemMtState === 'unsupported'}
+            {t('settings.ai.sysmt.status.unsupported')}
+          {:else}
+            {t('settings.ai.sysmt.status_failed')}
+          {/if}
+        </p>
+        {#if systemMtState === 'supported'}
+          <Button
+            size="sm"
+            class="w-fit"
+            data-testid="wizard-sysmt-download"
+            disabled={systemMtBusy}
+            loading={systemMtBusy}
+            onclick={() => onSystemMtPrepare?.()}>{t('settings.ai.sysmt.download')}</Button
+          >
+          <span class="text-small text-[var(--ink-2)]" data-testid="wizard-sysmt-note" data-waiting={systemMtBusy}
+            >{systemMtBusy ? t('settings.ai.sysmt.waiting_note') : t('settings.ai.sysmt.download_note')}</span
+          >
+        {:else if systemMtState === 'unsupported'}
+          <span class="text-small text-[var(--ink-2)]" data-testid="wizard-sysmt-unsupported">{t('settings.ai.sysmt.outcome.unsupported')}</span>
+        {:else if systemMtState === 'error'}
+          <Button size="sm" variant="secondary" class="w-fit" data-testid="wizard-sysmt-retry-status" onclick={() => onSystemMtRetry?.()}
+            >{t('common.retry')}</Button
+          >
+        {/if}
+        {#if systemMtDetail}
+          <span class="text-small text-[var(--ink-2)]" data-testid="wizard-sysmt-directions">{systemMtDetail}</span>
+        {/if}
+        {#if systemMtOutcome}
+          <span
+            class="text-small"
+            role="status"
+            style:color={systemMtOutcome === 'unsupported' || systemMtOutcome === 'failed' ? 'var(--bad)' : 'var(--ink-2)'}
+            data-testid="wizard-sysmt-outcome"
+            data-outcome={systemMtOutcome}
+          >{t(`settings.ai.sysmt.outcome.${systemMtOutcome}` as MessageKey)}</span>
+        {/if}
+      </div>
+    {/if}
+    </div>
+
+    <div class="opt-card {cloudCardActive ? 'on' : ''}">
+      <button
+        type="button"
+        role="radio"
+        aria-checked={cloudCardActive}
         tabindex={selectedChoice === 'cloud' ? 0 : -1}
         class="opt-head"
         onclick={() => onChoose('cloud')}
@@ -296,12 +365,12 @@
       >
         <span class="rad" aria-hidden="true"></span>
         <span class="flex min-w-0 flex-col">
-          <b class="text-title-sm">{t('scheme.method.text')}</b>
-          <span class="text-small text-[var(--ink-2)]">{t('wizard.tr.cloud_desc')}</span>
+          <b class="text-title-sm">{t('wizard.tr.cloud_card_title')}</b>
+          <span class="text-small text-[var(--ink-2)]">{t('wizard.tr.cloud_card_desc')}</span>
         </span>
       </button>
 
-      {#if choice === 'cloud'}
+      {#if cloudCardActive}
         <div class="opt-body flex flex-col gap-1.5" data-testid="wizard-tr-key-box">
         <div class="flex items-center gap-2">
           <label class="text-small text-[var(--ink-2)]" for="wiz-provider">{t('wizard.tr.provider')}</label>
@@ -310,11 +379,42 @@
             class="h-9 w-56"
             aria-label={t('wizard.tr.provider')}
             data-testid="wizard-provider"
-            value={providerId}
-            options={CLOUD_PROVIDERS.map((p) => ({ value: p.id, label: p.display }))}
-            onchange={(e) => onProvider?.(e.currentTarget.value)}
+            value={isGeminiLiveKey ? 'gemini_live' : providerId}
+            options={[
+              ...CLOUD_PROVIDERS.map((p) => ({ value: p.id, label: p.display })),
+              { value: 'gemini_live', label: t('wizard.tr.gemini_live_opt') },
+            ]}
+            onchange={(e) => {
+              const v = e.currentTarget.value;
+              if (v === 'gemini_live') {
+                onRealtimeChange?.({ provider: 'gemini', auth: 'api_key' });
+                onChoose('realtime');
+              } else {
+                if (choice !== 'cloud') onChoose('cloud');
+                onProvider?.(v);
+              }
+            }}
           />
         </div>
+        {#if isGeminiLiveKey}
+          <div class="flex items-center gap-2">
+            <label class="text-small text-[var(--ink-2)]" for="wiz-rt-gemini-key">{t('settings.cloud.gemini_key')}</label>
+            {#if rtSaved('geminiKey') && realtime.keys.geminiKey === ''}
+              <span class="text-small text-[var(--ink-2)]" data-testid="wizard-rt-gemini-key-saved">{t('common.saved')}</span>
+            {/if}
+          </div>
+          <Input
+            id="wiz-rt-gemini-key"
+            type="password"
+            autocomplete="off"
+            spellcheck={false}
+            placeholder={rtSaved('geminiKey') ? t('wizard.tr.realtime_key_saved') : t('settings.ai.key.placeholder')}
+            value={realtime.keys.geminiKey}
+            oninput={onRtKey('geminiKey')}
+            class="h-9 border-[var(--line-strong)] bg-[var(--surface)] text-body"
+            data-testid="wizard-rt-gemini-key"
+          />
+        {:else}
         {#if showsEndpoint(provider)}
           <CollapsibleSection title={t('wizard.tr.endpoint_summary')} open={baseUrl.trim() !== '' && baseUrl.trim() !== provider.baseUrl}>
           <div class="flex flex-col gap-1.5">
@@ -391,16 +491,21 @@
             </span>
           {/if}
         </div>
+        {/if}
       </div>
     {/if}
     </div>
+  </div>
 
+  <CollapsibleSection
+    title={t('wizard.tr.more_advanced')}
+    open={choice === 'local' || (choice === 'realtime' && !isGeminiLiveKey)}
+    testid="wizard-more-advanced"
+  >
+    <div class="flex flex-col gap-2">
     <div class="opt-card {choice === 'local' ? 'on' : ''}">
       <button
         type="button"
-        role="radio"
-        aria-checked={choice === 'local'}
-        tabindex={selectedChoice === 'local' ? 0 : -1}
         class="opt-head"
         onclick={() => onChoose('local')}
         data-testid="wizard-tr-local"
@@ -457,79 +562,9 @@
     {/if}
     </div>
 
-    <div class="opt-card {choice === 'system_mt' ? 'on' : ''}">
+    <div class="opt-card {choice === 'realtime' && !isGeminiLiveKey ? 'on' : ''}">
       <button
         type="button"
-        role="radio"
-        aria-checked={choice === 'system_mt'}
-        tabindex={selectedChoice === 'system_mt' ? 0 : -1}
-        class="opt-head"
-        onclick={() => onChoose('system_mt')}
-        data-testid="wizard-tr-system-mt"
-      >
-        <span class="rad" aria-hidden="true"></span>
-        <span class="flex min-w-0 flex-col">
-          <b class="text-title-sm">{t('wizard.tr.system_mt')}</b>
-          <span class="text-small text-[var(--ink-2)]">{t('wizard.tr.system_mt_desc')}</span>
-        </span>
-      </button>
-
-      {#if choice === 'system_mt'}
-        <div class="opt-body flex flex-col gap-1.5" data-testid="wizard-tr-sysmt-box">
-        <p class="m-0 text-small text-[var(--ink-2)]" data-testid="wizard-sysmt-state" data-state={systemMtState}>
-          {#if systemMtState === 'checking'}
-            {t('settings.ai.sysmt.status.checking')}
-          {:else if systemMtState === 'installed'}
-            {t('settings.ai.sysmt.status.installed')}
-          {:else if systemMtState === 'supported'}
-            {systemMtOutcome === 'failed' ? t('settings.ai.sysmt.status.failed') : t('settings.ai.sysmt.status.supported')}
-          {:else if systemMtState === 'unsupported'}
-            {t('settings.ai.sysmt.status.unsupported')}
-          {:else}
-            {t('settings.ai.sysmt.status_failed')}
-          {/if}
-        </p>
-        {#if systemMtState === 'supported'}
-          <Button
-            size="sm"
-            class="w-fit"
-            data-testid="wizard-sysmt-download"
-            disabled={systemMtBusy}
-            loading={systemMtBusy}
-            onclick={() => onSystemMtPrepare?.()}>{t('settings.ai.sysmt.download')}</Button
-          >
-          <span class="text-small text-[var(--ink-2)]" data-testid="wizard-sysmt-note" data-waiting={systemMtBusy}
-            >{systemMtBusy ? t('settings.ai.sysmt.waiting_note') : t('settings.ai.sysmt.download_note')}</span
-          >
-        {:else if systemMtState === 'unsupported'}
-          <span class="text-small text-[var(--ink-2)]" data-testid="wizard-sysmt-unsupported">{t('settings.ai.sysmt.outcome.unsupported')}</span>
-        {:else if systemMtState === 'error'}
-          <Button size="sm" variant="secondary" class="w-fit" data-testid="wizard-sysmt-retry-status" onclick={() => onSystemMtRetry?.()}
-            >{t('common.retry')}</Button
-          >
-        {/if}
-        {#if systemMtDetail}
-          <span class="text-small text-[var(--ink-2)]" data-testid="wizard-sysmt-directions">{systemMtDetail}</span>
-        {/if}
-        {#if systemMtOutcome}
-          <span
-            class="text-small"
-            role="status"
-            style:color={systemMtOutcome === 'unsupported' || systemMtOutcome === 'failed' ? 'var(--bad)' : 'var(--ink-2)'}
-            data-testid="wizard-sysmt-outcome"
-            data-outcome={systemMtOutcome}
-          >{t(`settings.ai.sysmt.outcome.${systemMtOutcome}` as MessageKey)}</span>
-        {/if}
-      </div>
-    {/if}
-    </div>
-
-    <div class="opt-card {choice === 'realtime' ? 'on' : ''}">
-      <button
-        type="button"
-        role="radio"
-        aria-checked={choice === 'realtime'}
-        tabindex={selectedChoice === 'realtime' ? 0 : -1}
         class="opt-head"
         onclick={() => onChoose('realtime')}
         data-testid="wizard-tr-realtime"
@@ -541,7 +576,7 @@
         </span>
       </button>
 
-      {#if choice === 'realtime'}
+      {#if choice === 'realtime' && !isGeminiLiveKey}
         <div class="opt-body flex flex-col gap-1.5" data-testid="wizard-tr-realtime-box">
         <div class="flex items-center gap-2">
           <label class="text-small text-[var(--ink-2)]" for="wiz-rt-provider">{t('wizard.tr.provider')}</label>
@@ -690,7 +725,8 @@
       </div>
     {/if}
     </div>
-  </div>
+    </div>
+  </CollapsibleSection>
 
   <div class="flex flex-col gap-2 rounded-[var(--radius)] border border-[var(--line)] bg-[var(--surface)] p-3" data-testid="wizard-trial-preview">
     <div class="flex items-center justify-between gap-2">

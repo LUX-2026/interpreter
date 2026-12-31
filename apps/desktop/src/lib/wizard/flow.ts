@@ -919,11 +919,14 @@ export function devWizardOverrides(search: string) {
   const local = wl ? providerById(wl) : undefined;
   const wc = params.get('wizchoice');
   const choice = wc === 'cloud' || wc === 'local' || wc === 'system_mt' || wc === 'realtime' || wc === 'later' ? wc : null;
+  const wt = params.get('wiztask');
+  const task = wt === 'listen' || wt === 'speak' || wt === 'both' ? wt : null;
   return {
     wizdone: params.get('wizdone') === '1',
     provider: prov ? { id: prov.id, baseUrl: prov.baseUrl, model: prov.model } : null,
     localProviderId: local?.local ? local.id : null,
     choice,
+    task,
   };
 }
 

@@ -227,7 +227,7 @@
     </div>
     <MeetingEnd active={meetingActive} onOpenRecord={(id) => navigate(`hist?session=${id}`)} />
     {#if !meetingActive}
-      <NextMeeting {controller} {config} {navigate} />
+      <NextMeeting {config} {navigate} />
     {/if}
     <div class="rounded-[var(--radius-lg)] border border-[var(--line)] bg-[var(--surface)] px-4 py-2" data-testid="home-lan-captions">
       <LanCaptionsSettingsRow />

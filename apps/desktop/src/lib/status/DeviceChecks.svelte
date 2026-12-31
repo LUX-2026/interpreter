@@ -302,20 +302,6 @@
           {/if}
         </div>
       {/if}
-      <div class="ready-grid">
-        <div class="ready-cell">
-          <span class="cell-label">{t('home.ready.cell.audio')}</span>
-          <span class="cell-value" data-testid="home-ready-audio">{readiness.summary.audioSource}</span>
-        </div>
-        <div class="ready-cell">
-          <span class="cell-label">{t('home.ready.cell.listen')}</span>
-          <span class="cell-value" data-testid="home-ready-listen">{readiness.summary.listenMethod}</span>
-        </div>
-        <div class="ready-cell">
-          <span class="cell-label">{t('home.ready.cell.speak')}</span>
-          <span class="cell-value" data-testid="home-ready-speak">{readiness.summary.speakMethod}</span>
-        </div>
-      </div>
     </div>
   {:else if readiness.todos.length > 0}
     <div class="diag-toolbar mb-2">
@@ -446,34 +432,6 @@
     font-size: var(--fs-title-sm);
     font-weight: 600;
     color: var(--ink);
-  }
-  .ready-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    border-top: 1px solid var(--hairline);
-    background: var(--raised);
-  }
-  .ready-cell {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 10px 16px;
-    min-width: 0;
-  }
-  .ready-cell + .ready-cell {
-    border-left: 1px solid var(--hairline);
-  }
-  .cell-label {
-    font-size: var(--fs-small);
-    color: var(--ink-2);
-  }
-  .cell-value {
-    font-size: var(--fs-body);
-    font-weight: 500;
-    color: var(--ink);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   /* ── 可行动待办卡片 ── */
