@@ -205,6 +205,8 @@
   }
 
   let loadedId: number | null = null;
+  // 每个「生成总结」请求只处理一次：改名、换场回来都不能把页面再拽回总结页。
+  let handledGen = 0;
   $effect(() => {
     const id = selected?.id ?? null;
     if (id === loadedId) return;
@@ -222,7 +224,7 @@
       return;
     }
     const req = focusRequest && focusRequest.sessionId === id ? focusRequest.uttId : null;
-    const gen = genRequest !== null && genRequest.sessionId === id;
+    const gen = genRequest !== null && genRequest.sessionId === id && genRequest.seq !== handledGen;
     untrack(() => void loadDetail(id, req, gen));
   });
 
@@ -233,7 +235,8 @@
   });
 
   $effect(() => {
-    if (!genRequest || selected?.id !== genRequest.sessionId) return;
+    if (!genRequest || selected?.id !== genRequest.sessionId || genRequest.seq === handledGen) return;
+    handledGen = genRequest.seq;
     genPanel = true;
     view = 'summary';
   });

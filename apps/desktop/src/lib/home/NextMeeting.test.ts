@@ -62,6 +62,34 @@ describe('首页：下次会议', () => {
     expect(f.api.quickUndo).toHaveBeenCalledWith(9);
   });
 
+  it('撤销、托盘或热键改了方案后，「当前」跟着变', async () => {
+    const scene = list.user[0]!;
+    const { f, controller } = mount(undefined, { ...list, state: { current_id: scene.id, dirty: false } });
+    await controller.attach();
+    f.emit.scene({ current_id: scene.id, dirty: false });
+    await waitFor(() => expect(screen.getByTestId(`home-next-setup-${scene.id}`)).toHaveTextContent('当前'));
+    f.api.sceneList.mockResolvedValue({ ...list, state: { current_id: null, dirty: false } } as never);
+    f.emit.scene({ current_id: null, dirty: false });
+    await waitFor(() => expect(screen.getByTestId(`home-next-setup-${scene.id}`)).not.toHaveTextContent('当前'));
+  });
+
+  it('问号不漏项也不说反：朗读开着就是在翻译对方，没写到的设置计数', async () => {
+    const scene = (id: string, values: SceneList['builtin'][number]['values']) => ({ id, name: id, builtin: true, values });
+    const builtin = [
+      scene('voice', { listen: { enabled: false, voice: true } }),
+      scene('off', { listen: { enabled: false, voice: false } }),
+      scene('confirm', { speak: { confirm: false } }),
+      scene('subs', { speak: { trigger: 'hold', output: 'subtitle' } }),
+    ];
+    mount(undefined, { builtin, user: [], state: { current_id: null, dirty: false } });
+    await screen.findByTestId('home-next-setup-voice');
+    const help = (id: string) => screen.getByTestId(`home-next-setup-help-${id}-text`).textContent;
+    expect(help('voice')).toContain('对方的话：字幕+朗读');
+    expect(help('off')).toContain('对方的话：不翻译');
+    expect(help('confirm')).toContain('（另含 1 项设置）');
+    expect(help('subs')).toContain('（另含 1 项设置）');
+  });
+
   it('每套方案带自己的问号，只解释这一套', async () => {
     const scene = (id: string, name: string, values: SceneList['builtin'][number]['values']) => ({ id, name, builtin: true, values });
     const builtin = [

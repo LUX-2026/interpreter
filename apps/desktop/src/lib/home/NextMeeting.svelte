@@ -59,8 +59,14 @@
     return `${t('scene.help.col_listen')}：${listen}\n${t('scene.help.col_speak')}：${speak}${more}`;
   }
 
-  onMount(() => {
+  // 撤销、托盘、热键和手动改设置都会让「当前」变化，跟着后端状态重读。
+  const sceneKey = $derived(`${controller.state.sceneId}:${controller.state.tray?.scene.dirty}`);
+  $effect(() => {
+    void sceneKey;
     void loadSetups().catch(() => {});
+  });
+
+  onMount(() => {
     void listSessions()
       .then((rows) => {
         last =

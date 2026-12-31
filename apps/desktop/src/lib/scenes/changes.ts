@@ -97,7 +97,8 @@ export function summarizeSetup(values: unknown): SetupSummary {
   const voice = set.get('listen.voice');
   const trigger = set.get('speak.trigger');
   const confirm = set.get('speak.confirm');
-  const listen = enabled === false ? 'scene.help.listen_off' : voice === true ? 'scene.help.listen_voice' : voice === false ? 'scene.help.listen_text' : null;
+  // 朗读开着就一定在翻译对方（`run.rs`），所以先看它。
+  const listen = voice === true ? 'scene.help.listen_voice' : enabled === false ? 'scene.help.listen_off' : voice === false ? 'scene.help.listen_text' : null;
   const triggers: Record<string, MessageKey> = {
     off: 'scene.help.speak_off',
     hold: 'settings.val.hold',
@@ -106,11 +107,19 @@ export function summarizeSetup(values: unknown): SetupSummary {
   };
   const how = typeof trigger === 'string' ? triggers[trigger] : undefined;
   let speak = how ? t(how) : t('scene.help.unchanged');
-  if (how && trigger !== 'off' && typeof confirm === 'boolean') speak += `，${t(confirm ? 'scene.help.confirm' : 'scene.help.direct')}`;
-  const covered = ['listen.enabled', 'listen.voice', 'speak.trigger', 'speak.confirm', 'speak.output'];
+  // 只有写进这两句话的设置才不再计数。
+  const described = new Set<string>(listen ? ['listen.enabled', 'listen.voice'] : []);
+  if (how) described.add('speak.trigger');
+  if (how && trigger !== 'off') {
+    if (typeof confirm === 'boolean') {
+      speak += `，${t(confirm ? 'scene.help.confirm' : 'scene.help.direct')}`;
+      described.add('speak.confirm');
+    }
+    if (set.get('speak.output') === 'voice') described.add('speak.output');
+  }
   return {
     listen: listen ? t(listen) : t('scene.help.unchanged'),
     speak,
-    extra: [...set.keys()].filter((k) => !covered.includes(k)).length,
+    extra: [...set.keys()].filter((k) => !described.has(k)).length,
   };
 }

@@ -768,6 +768,33 @@ describe('会后总结（§3.6 / §3.8）', () => {
     expect(screen.getByTestId('hp-summary-tab')).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('「生成总结」只生效一次：之后改名或换场回来仍先看逐字稿', async () => {
+    mount();
+    await showTranscript();
+    await fireEvent.click(screen.getAllByTestId('hp-session-menu')[0] as HTMLElement);
+    await fireEvent.click(await screen.findByTestId('hp-menu-summary'));
+    await screen.findByTestId('hp-generate-panel');
+    const pressed = () => waitFor(() => expect(screen.getByTestId('hp-transcript-toggle')).toHaveAttribute('aria-pressed', 'true'));
+
+    await showTranscript();
+    await fireEvent.click(screen.getByTestId('hp-transcript-toggle'));
+    await fireEvent.click(screen.getAllByTestId('hp-session-menu')[0] as HTMLElement);
+    await fireEvent.click(screen.getByTestId('hp-menu-rename'));
+    const input = screen.getByTestId('hp-rename-input');
+    await fireEvent.input(input, { target: { value: '周会' } });
+    await fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(screen.getByTestId('hp-detail-title')).toHaveTextContent('周会'));
+    await pressed();
+
+    await fireEvent.click(screen.getAllByTestId('hp-session')[1] as HTMLElement);
+    await pressed();
+    await fireEvent.click(screen.getAllByTestId('hp-session')[0] as HTMLElement);
+    await waitFor(() => expect(screen.getByTestId('hp-detail-title')).toHaveTextContent('周会'));
+    await waitFor(() => expect(screen.queryByTestId('hp-detail-loading')).toBeNull());
+    await pressed();
+    expect(screen.queryByTestId('hp-generate-panel')).toBeNull();
+  });
+
   it('搜索只命中总结时停在总结页', async () => {
     const api = fakeApi([{ ...TODAY, has_summary: true }], {
       getSession: vi.fn((id: number) => withSummary(id)),

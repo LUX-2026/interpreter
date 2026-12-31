@@ -17,11 +17,18 @@ const rust = import.meta.glob(['../../../src-tauri/src/**/*.rs', '../../../../..
 /** 产品代码部分：去掉测试文件、测试模块与行注释。 */
 function productLines(path: string, source: string): string[] {
   if (/(\/tests\/|tests?\.rs$)/.test(path)) return [];
-  const body = source.split(/#\[cfg\(test\)\]\s*(?=(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))? )?mod )/)[0] ?? '';
+  const body = source.split(/#\[cfg\(test\)\]\s*(?=(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))? )?mod \w+\s*\{)/)[0] ?? '';
   return body.split('\n').map((l) => l.replace(/(^|[^:])\/\/.*$/, '$1'));
 }
 
 describe('统一叫法', () => {
+  it('只截掉内联测试模块；`mod x;` 声明之后的产品代码照查', () => {
+    const declared = '#[cfg(test)]\nmod helpers;\nlet a = "甲";';
+    const inline = 'let b = "乙";\n#[cfg(test)]\nmod tests {\n  let c = "丙";\n}';
+    expect(productLines('src/lib.rs', declared).join()).toContain('甲');
+    expect(productLines('src/lib.rs', inline).join()).not.toContain('丙');
+  });
+
   it('zh-CN.json 不再出现旧叫法', () => {
     expect(Object.entries(msgs).filter(([, v]) => RETIRED.test(v))).toEqual([]);
   });
