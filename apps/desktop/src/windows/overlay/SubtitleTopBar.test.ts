@@ -103,8 +103,8 @@ describe('顶栏四开关：同源真值与顺序', () => {
 
 describe('方案标识（ADR-0020 票 05）', () => {
   it('顶栏在「在听」之后显示唯一一处方案标识', () => {
-    mount({ schemeLabel: '旁听 · Gemini · 翻译' });
-    expect(screen.getByTestId('subtitle-scheme-badge').textContent).toBe('旁听 · Gemini · 翻译');
+    mount({ schemeLabel: '翻译对方 · Gemini · 翻译' });
+    expect(screen.getByTestId('subtitle-scheme-badge').textContent).toBe('翻译对方 · Gemini · 翻译');
   });
 
   it('没有方案文案时不渲染空胶囊', () => {
@@ -113,12 +113,12 @@ describe('方案标识（ADR-0020 票 05）', () => {
   });
 
   it('窄窗把方案标识收进「⋯」，标题与在听状态仍留在顶栏；展开后可读（票 21）', async () => {
-    mount({ narrow: true, schemeLabel: '旁听 · Gemini · 翻译' });
+    mount({ narrow: true, schemeLabel: '翻译对方 · Gemini · 翻译' });
     expect(screen.queryByTestId('subtitle-scheme-badge')).toBeNull();
     expect(screen.getByTestId('subtitle-title')).toBeInTheDocument();
     expect(screen.getByTestId('subtitle-top-status')).toBeInTheDocument();
     await fireEvent.click(screen.getByTestId('topbar-overflow'));
-    expect(screen.getByTestId('topbar-overflow-menu')).toHaveTextContent('旁听 · Gemini · 翻译');
+    expect(screen.getByTestId('topbar-overflow-menu')).toHaveTextContent('翻译对方 · Gemini · 翻译');
   });
 });
 

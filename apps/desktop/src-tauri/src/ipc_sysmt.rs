@@ -269,7 +269,7 @@ pub(crate) async fn retry_system_mt_of(
             let Some(listen) = svc.listen_replay.get() else {
                 return Err(AppErrorDto::rejected(
                     "not_in_session",
-                    "旁听还没在运行，先开始记录再用这句的「重试」",
+                    "翻译对方还没在运行，先开始记录再用这句的「重试」",
                 ));
             };
             match listen.retry_system_mt(utt_id).await {

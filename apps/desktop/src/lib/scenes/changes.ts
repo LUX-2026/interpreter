@@ -77,3 +77,49 @@ export function changeLines(changes: readonly Change[]): ChangeLine[] {
     return { key: c.key, label: label ? t(label) : c.key, before: formatValue(c.key, c.before), after: formatValue(c.key, c.after) };
   });
 }
+
+function leaves(value: unknown, prefix = ''): [string, unknown][] {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return prefix ? [[prefix, value]] : [];
+  return Object.entries(value).flatMap(([k, v]) => leaves(v, prefix ? `${prefix}.${k}` : k));
+}
+
+export interface SetupSummary {
+  listen: string;
+  speak: string;
+  /** 这两列之外还设了几项（自定义方案常见）。 */
+  extra: number;
+}
+
+/** 首页问号里的对照行：只说分得出方案的两件事。 */
+export function summarizeSetup(values: unknown): SetupSummary {
+  const set = new Map(leaves(values));
+  const enabled = set.get('listen.enabled');
+  const voice = set.get('listen.voice');
+  const trigger = set.get('speak.trigger');
+  const confirm = set.get('speak.confirm');
+  // 朗读开着就一定在翻译对方（`run.rs`），所以先看它。
+  const listen = voice === true ? 'scene.help.listen_voice' : enabled === false ? 'scene.help.listen_off' : voice === false ? 'scene.help.listen_text' : null;
+  const triggers: Record<string, MessageKey> = {
+    off: 'scene.help.speak_off',
+    hold: 'settings.val.hold',
+    toggle: 'settings.val.toggle',
+    live: 'settings.val.live',
+  };
+  const how = typeof trigger === 'string' ? triggers[trigger] : undefined;
+  let speak = how ? t(how) : t('scene.help.unchanged');
+  // 只有写进这两句话的设置才不再计数。
+  const described = new Set<string>(listen ? ['listen.enabled', 'listen.voice'] : []);
+  if (how) described.add('speak.trigger');
+  if (how && trigger !== 'off') {
+    if (typeof confirm === 'boolean') {
+      speak += `，${t(confirm ? 'scene.help.confirm' : 'scene.help.direct')}`;
+      described.add('speak.confirm');
+    }
+    if (set.get('speak.output') === 'voice') described.add('speak.output');
+  }
+  return {
+    listen: listen ? t(listen) : t('scene.help.unchanged'),
+    speak,
+    extra: [...set.keys()].filter((k) => !described.has(k)).length,
+  };
+}

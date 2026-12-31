@@ -112,7 +112,7 @@ fn quick_run_mute_and_panic_toasts_come_from_zh_cn_and_are_plain() {
     let p = r.run("cmd.panic");
     assert!(p.ok);
     let text = p.toast.unwrap().text;
-    assert!(text.contains("恢复输出") && text.contains("原声"), "{text}");
+    assert!(text.contains("恢复") && text.contains("原声"), "{text}");
     // 恢复输出：发言运行时没起来 → 给出路；不是静默无反应
     let u = r.run("cmd.output.unlock");
     assert!(!u.ok && u.open.is_some());

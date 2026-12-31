@@ -59,7 +59,7 @@ describe('语言包状态三态', () => {
     expect(detail).toHaveTextContent(zh['settings.ai.sysmt.short.installed']);
     expect(detail).toHaveTextContent(zh['settings.ai.sysmt.short.supported']);
     expect(detail).toHaveTextContent('发言方向');
-    expect(detail).toHaveTextContent('旁听方向');
+    expect(detail).toHaveTextContent('对方方向');
   });
 
   it('读取失败：如实写失败并提供重试，不显示假状态', async () => {

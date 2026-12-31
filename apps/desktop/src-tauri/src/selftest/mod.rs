@@ -197,7 +197,7 @@ pub const ISSUES: [IssueMeta; 15] = [
         "listen_paused",
         "listen",
         Step,
-        "字幕收听被你暂停了",
+        "翻译对方被你暂停了",
         Some("字幕窗或菜单栏里的「继续」"),
         "继续",
         "listen_resume",

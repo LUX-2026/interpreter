@@ -483,7 +483,7 @@ describe('translateInlineState 按方案判定（N-1298）', () => {
     expect(translateInlineState(listen)).toMatchObject({
       kind: 'missing_key',
       reason: 'local_unset',
-      text: '云端音到音（旁听）· 发言仍需本地翻译服务',
+      text: '云端音到音（翻译对方）· 发言仍需本地翻译服务',
     });
     const speak = merge(defaults() as Record<string, unknown>, {
       link: { listen: { scheme: 'local' }, speak: { scheme: 'cloud' } },
@@ -491,7 +491,7 @@ describe('translateInlineState 按方案判定（N-1298）', () => {
     expect(translateInlineState(speak)).toMatchObject({
       kind: 'missing_key',
       reason: 'local_unset',
-      text: '云端音到音（发言）· 旁听仍需本地翻译服务',
+      text: '云端音到音（发言）· 翻译对方仍需本地翻译服务',
     });
   });
 
@@ -520,7 +520,7 @@ describe('translateInlineState 按方案判定（N-1298）', () => {
     expect(translateInlineState(cfg, false, okCloud)).toEqual({
       kind: 'in_use',
       reason: 'ready',
-      text: '云端音到音（旁听）· 发言仍需本地翻译服务',
+      text: '云端音到音（翻译对方）· 发言仍需本地翻译服务',
     });
   });
 });

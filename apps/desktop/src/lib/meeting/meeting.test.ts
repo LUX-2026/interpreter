@@ -28,7 +28,7 @@ describe('结束本场回执', () => {
     const t = text(receipt());
     expect(t).toContain('记录已保存 12 句 · 5 分钟');
     expect(t).toContain('字幕分享已停止');
-    expect(t).toContain('已停止收听和翻译');
+    expect(t).toContain('已停止收音和翻译');
     expect(receiptLines(receipt()).some((l) => l.failed)).toBe(false);
   });
 
@@ -119,9 +119,9 @@ describe('MeetingEnd', () => {
 describe('结束本场：停止中与重试', () => {
   it('采集还没停完时写「正在停止」，可以再确认一次', () => {
     const lines = receiptLines(receipt({ capture: 'pending' }));
-    expect(lines.map((l) => l.text)).toContain('正在停止收听和翻译，还没停完');
+    expect(lines.map((l) => l.text)).toContain('正在停止收音和翻译，还没停完');
     expect(lines.find((l) => l.text.includes('还没停完'))?.failed).toBe(true);
-    expect(lines.map((l) => l.text).join()).not.toContain('已停止收听和翻译');
+    expect(lines.map((l) => l.text).join()).not.toContain('已停止收音和翻译');
   });
 
   it('重试只改它做过的部分：已保存的记录行与「查看这一场」还在，没停掉的照实留着', async () => {
@@ -134,7 +134,7 @@ describe('结束本场：停止中与重试', () => {
     await fireEvent.click(screen.getByTestId('meeting-end'));
     await fireEvent.click(screen.getByTestId('meeting-end-confirm'));
     await fireEvent.click(await screen.findByTestId('meeting-retry'));
-    await waitFor(() => expect(screen.getByTestId('meeting-receipt')).toHaveTextContent('已停止收听和翻译'));
+    await waitFor(() => expect(screen.getByTestId('meeting-receipt')).toHaveTextContent('已停止收音和翻译'));
     const shown = screen.getByTestId('meeting-receipt');
     expect(shown).toHaveTextContent('记录已保存 12 句 · 5 分钟');
     expect(shown).toHaveTextContent('字幕分享没有停掉');

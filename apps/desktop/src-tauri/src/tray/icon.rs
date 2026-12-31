@@ -701,13 +701,13 @@ mod tests {
         let pill = crate::tray::pill::derive(&st.pill);
         let tip = tooltip(&st, &pill);
         assert!(tip.contains("运行中"), "{tip}");
-        assert!(tip.contains("旁听：Gemini Live"), "{tip}");
+        assert!(tip.contains("翻译对方：Gemini Live"), "{tip}");
         assert!(tip.contains("发言：文字"), "{tip}");
 
         st.speak_mode = "off".into();
         st.channels.as_mut().unwrap().cloud_provider = "doubao".into();
         let tip2 = tooltip(&st, &pill);
-        assert!(tip2.contains("旁听：豆包 Live"), "{tip2}");
+        assert!(tip2.contains("翻译对方：豆包 Live"), "{tip2}");
         assert!(tip2.contains("发言：关"), "{tip2}");
 
         st.run_enabled = false;

@@ -161,7 +161,7 @@ async fn e2e_wiring_windowless_feedback_covers_busy_device_fix_and_llm_timeout()
     let back =
         st.global_out(|e| selftest_fix_event(e, fix("device_fallback_notice", true, Some(true))));
     let fb = feedback_of(&back).unwrap();
-    assert!(fb.revert && fb.body.contains("改回"), "{fb:?}");
+    assert!(fb.revert && fb.body.contains("换回"), "{fb:?}");
     let mut th = Throttle::default();
     assert!(
         fb.always && decide(&mut th, &fb, NO_WINDOW, false, 1).system_notification,

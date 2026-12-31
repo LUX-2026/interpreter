@@ -58,7 +58,6 @@
     reloadLinesTick = 0,
     initialMore = false,
     initialGen = false,
-    initialTranscript = false,
     initialExport = false,
     onClearSearch,
     onStopRecord,
@@ -87,7 +86,6 @@
     reloadLinesTick?: number;
     initialMore?: boolean;
     initialGen?: boolean;
-    initialTranscript?: boolean;
     initialExport?: boolean;
     onClearSearch: () => void;
     onStopRecord: () => void;
@@ -116,9 +114,9 @@
 
   let matchIndex = $state(0);
   let focusId = $state<number | null>(null);
-  /** 详情分三页：总结 / 分段纪要 / 逐字稿。没有总结时默认看逐字稿。 */
+  /** 详情分三页：总结 / 分段纪要 / 逐字稿。打开任一场次都先停在逐字稿。 */
   type DetailView = 'summary' | 'minutes' | 'transcript';
-  let view = $state<DetailView>(untrack(() => (initialTranscript ? 'transcript' : 'summary')));
+  let view = $state<DetailView>('transcript');
   let interruptionsOpen = $state(false);
   let interruptionsBusy = $state(false);
   let interruptionsFailed = $state(false);
@@ -177,15 +175,11 @@
       if (my === detailSeq) {
         lines = r.lines;
         summary = r.summary;
-        // 没有总结时原文就是主内容，直接展开。
-        if (view !== 'transcript') view = r.summary === null ? 'transcript' : 'summary';
       }
       try {
         const mins = await svc.minutesSnapshot(id);
         if (my === detailSeq && mins !== null) {
           timely = r.summary === null ? mins.items : [];
-          // 只有会中条目、没有整篇总结时，条目就是这场的总结页。
-          if (timely.length > 0 && focusId === null && !searchActive) view = 'summary';
           minutesSnap = toSnapshot({
             session_id: id,
             round: mins.round ?? 0,
@@ -211,10 +205,13 @@
   }
 
   let loadedId: number | null = null;
+  // 每个「生成总结」请求只处理一次：改名、换场回来都不能把页面再拽回总结页。
+  let handledGen = 0;
   $effect(() => {
     const id = selected?.id ?? null;
     if (id === loadedId) return;
     loadedId = id;
+    view = 'transcript';
     if (id === null) {
       detailSeq += 1;
       lines = [];
@@ -227,7 +224,7 @@
       return;
     }
     const req = focusRequest && focusRequest.sessionId === id ? focusRequest.uttId : null;
-    const gen = genRequest !== null && genRequest.sessionId === id;
+    const gen = genRequest !== null && genRequest.sessionId === id && genRequest.seq !== handledGen;
     untrack(() => void loadDetail(id, req, gen));
   });
 
@@ -238,8 +235,10 @@
   });
 
   $effect(() => {
-    if (!genRequest || selected?.id !== genRequest.sessionId) return;
+    if (!genRequest || selected?.id !== genRequest.sessionId || genRequest.seq === handledGen) return;
+    handledGen = genRequest.seq;
     genPanel = true;
+    view = 'summary';
   });
 
   let lastReloadTick = 0;
@@ -268,7 +267,8 @@
   });
 
   $effect(() => {
-    if (searchActive && sessionHits.some((h) => h.utterance_id !== null)) view = 'transcript';
+    // 命中只在总结里时停在总结页，否则命中处看不见。
+    if (searchActive && sessionHits.length > 0) view = sessionHits.some((h) => h.utterance_id !== null) ? 'transcript' : 'summary';
   });
   $effect(() => {
     if (matchIndex >= sessionHits.length) matchIndex = 0;
@@ -509,7 +509,7 @@
       </div>
     {:else}
       <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 class="m-0 text-title-sm font-semibold text-[var(--ink)]" data-testid="hp-summary-title">{t('history.summary.title')}</h2>
+        <h2 class="m-0 text-title-sm font-semibold text-[var(--ink)]" data-testid="hp-detail-title">{displayTitle(selected)}</h2>
         <div class="flex flex-wrap items-center gap-2">
           {#if summary === null && timely.length > 0}
             <Button size="sm" disabled={copyBusy} data-testid="hp-summary-copy" onclick={() => void copyTimely()}>

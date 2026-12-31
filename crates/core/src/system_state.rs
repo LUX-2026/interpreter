@@ -900,7 +900,7 @@ mod tests {
                 status: StatusSummary {
                     id: "listening".into(),
                     glyph: "dot".into(),
-                    label: "旁听中".into(),
+                    label: "正在翻译对方".into(),
                     tone: "ok".into(),
                 },
                 phase: "listening".into(),

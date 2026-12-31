@@ -446,7 +446,7 @@ describe('确认窗丢弃的发言句撤行（N-743）', () => {
     m.final(fin('8', '你好'), 0);
     m.retract('7');
     expect(ids(m, 10)).toEqual(['8']);
-    m.retract('8'); // 旁听行：不撤
+    m.retract('8'); // 翻译对方行：不撤
     expect(ids(m, 10)).toEqual(['8']);
   });
   it('撤行事件先于 final 到达时，final 不再把它放回来', () => {

@@ -154,7 +154,7 @@ function mount(props: Record<string, unknown> = {}) {
   return { onToggleRecord, notify, api, unmount: rendered.unmount, rerender: rendered.rerender };
 }
 
-/** 展开原文（没有总结的场次默认已展开）。 */
+/** 展开原文（场次默认就停在逐字稿，这里只等加载完）。 */
 async function showTranscript(): Promise<void> {
   const toggle = await screen.findByTestId('hp-transcript-toggle');
   await waitFor(() => expect(screen.queryByTestId('hp-detail-loading')).toBeNull());
@@ -331,7 +331,8 @@ describe('行内重命名与删除（§3.4、§3.10）', () => {
     await fireEvent.input(input, { target: { value: '周会' } });
     await fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(api.renameSession).toHaveBeenCalledWith(2, '周会'));
-    expect(await screen.findByText('周会')).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByTestId('hp-session-name')[0]).toHaveTextContent('周会'));
+    expect(screen.getByTestId('hp-detail-title')).toHaveTextContent('周会');
 
     await fireEvent.click(screen.getAllByTestId('hp-session-menu')[0] as HTMLElement);
     await fireEvent.click(screen.getByTestId('hp-menu-rename'));
@@ -339,7 +340,7 @@ describe('行内重命名与删除（§3.4、§3.10）', () => {
     await fireEvent.input(input, { target: { value: '不要保存' } });
     await fireEvent.keyDown(input, { key: 'Escape' });
     expect(screen.queryByTestId('hp-rename-input')).toBeNull();
-    expect(screen.getByText('周会')).toBeTruthy();
+    expect(screen.getAllByTestId('hp-session-name')[0]).toHaveTextContent('周会');
     expect(api.renameSession).toHaveBeenCalledTimes(1);
     expect(notify).not.toHaveBeenCalled();
   });
@@ -715,7 +716,7 @@ describe('空库态（§3.11）', () => {
   });
 });
 
-/** 没有整篇总结的场次默认停在逐字稿；看总结页要切过去。 */
+/** 场次默认停在逐字稿；看总结页要切过去。 */
 async function openSummaryTab() {
   await fireEvent.click(await screen.findByTestId('hp-summary-tab'));
 }
@@ -730,14 +731,90 @@ describe('会后总结（§3.6 / §3.8）', () => {
       ]),
     });
 
-  it('默认展示整篇总结（不是原文）：出处「HH:MM · 说话人 N / 我」，多句跨说话人加「等 N 句」，点击跳原文', async () => {
+  it('有总结也有纪要时，打开场次直接是逐字稿；总结与纪要各一次点击', async () => {
+    const items: MinutesItemDto[] = [
+      { id: 1, kind: 'point', text: '及时条目：路线图下月定', state: 'open', src_seg_ids: [21], at_ms: TODAY.started_at + 5000, speaker_id: 11, pinned: false, user_edited: false },
+    ];
+    const api = fakeApi([{ ...TODAY, has_summary: true }], {
+      getSession: vi.fn((id: number) => withSummary(id)),
+      getMinutes: vi.fn(() => ok({ items })),
+    });
+    mount({ api });
+    await screen.findByTestId('hp-minutes-toggle');
+    expect(screen.getByTestId('hp-transcript-toggle')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getAllByTestId('hist-row').length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('hp-summary-body')).toBeNull();
+    // 页头是场次名，不冒充当前页是总结。
+    expect(screen.getByTestId('hp-detail-title')).toHaveTextContent(displayTitle(TODAY));
+    await openSummaryTab();
+    expect(screen.getByTestId('hp-summary-body')).toHaveTextContent('先确认了季度目标');
+  });
+
+  it('换一场回到逐字稿，不沿用上一场停留的页', async () => {
+    const api = fakeApi([{ ...TODAY, has_summary: true }, YEST], { getSession: vi.fn((id: number) => withSummary(id)) });
+    mount({ api });
+    await showTranscript();
+    await openSummaryTab();
+    await fireEvent.click(screen.getAllByTestId('hp-session')[1] as HTMLElement);
+    await waitFor(() => expect(screen.getByTestId('hp-transcript-toggle')).toHaveAttribute('aria-pressed', 'true'));
+  });
+
+  it('行菜单「生成总结」点当前场次：从逐字稿切到总结页并展开生成面板', async () => {
+    mount();
+    await showTranscript();
+    await fireEvent.click(screen.getAllByTestId('hp-session-menu')[0] as HTMLElement);
+    await fireEvent.click(await screen.findByTestId('hp-menu-summary'));
+    expect(await screen.findByTestId('hp-generate-panel')).toBeInTheDocument();
+    expect(screen.getByTestId('hp-summary-tab')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('「生成总结」只生效一次：之后改名或换场回来仍先看逐字稿', async () => {
+    mount();
+    await showTranscript();
+    await fireEvent.click(screen.getAllByTestId('hp-session-menu')[0] as HTMLElement);
+    await fireEvent.click(await screen.findByTestId('hp-menu-summary'));
+    await screen.findByTestId('hp-generate-panel');
+    const pressed = () => waitFor(() => expect(screen.getByTestId('hp-transcript-toggle')).toHaveAttribute('aria-pressed', 'true'));
+
+    await showTranscript();
+    await fireEvent.click(screen.getByTestId('hp-transcript-toggle'));
+    await fireEvent.click(screen.getAllByTestId('hp-session-menu')[0] as HTMLElement);
+    await fireEvent.click(screen.getByTestId('hp-menu-rename'));
+    const input = screen.getByTestId('hp-rename-input');
+    await fireEvent.input(input, { target: { value: '周会' } });
+    await fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(screen.getByTestId('hp-detail-title')).toHaveTextContent('周会'));
+    await pressed();
+
+    await fireEvent.click(screen.getAllByTestId('hp-session')[1] as HTMLElement);
+    await pressed();
+    await fireEvent.click(screen.getAllByTestId('hp-session')[0] as HTMLElement);
+    await waitFor(() => expect(screen.getByTestId('hp-detail-title')).toHaveTextContent('周会'));
+    await waitFor(() => expect(screen.queryByTestId('hp-detail-loading')).toBeNull());
+    await pressed();
+    expect(screen.queryByTestId('hp-generate-panel')).toBeNull();
+  });
+
+  it('搜索只命中总结时停在总结页', async () => {
+    const api = fakeApi([{ ...TODAY, has_summary: true }], {
+      getSession: vi.fn((id: number) => withSummary(id)),
+      searchHistory: vi.fn(() => ok<SearchHitDto[]>([hit(TODAY, null)])),
+    });
+    mount({ api });
+    await screen.findAllByTestId('hp-session');
+    await fireEvent.input(screen.getByTestId('hp-query'), { target: { value: '路线图' } });
+    await waitFor(() => expect(screen.getByTestId('hp-summary-tab')).toHaveAttribute('aria-pressed', 'true'));
+  });
+
+  it('默认停在逐字稿（不是总结）：切到总结页后出处「HH:MM · 说话人 N / 我」，多句跨说话人加「等 N 句」，点击跳原文', async () => {
     const api = fakeApi([{ ...TODAY, has_summary: true }], { getSession: vi.fn((id: number) => withSummary(id)) });
     mount({ api });
     await screen.findAllByTestId('hp-session');
-    expect(await screen.findByTestId('hp-summary-title')).toHaveTextContent('会后总结');
+    await screen.findByTestId('hp-summary-tab');
+    await showTranscript();
+    await openSummaryTab();
     expect(screen.getByTestId('hp-summary-body')).toHaveTextContent('先确认了季度目标');
     expect(screen.getByTestId('hp-summary-body')).toHaveTextContent('收入与确认口径都已敲定');
-    // 默认不展开原文
     expect(screen.queryAllByTestId('hist-row')).toHaveLength(0);
     const origins = screen.getAllByTestId('hp-origin');
     expect(origins[0]).toHaveTextContent('10:02 · 说话人 1');
@@ -756,6 +833,7 @@ describe('会后总结（§3.6 / §3.8）', () => {
     const api = fakeApi([TODAY], { getMinutes: vi.fn(() => ok({ items })) });
     mount({ api });
     await screen.findAllByTestId('hp-session');
+    await openSummaryTab();
     expect(await screen.findByTestId('hp-timely')).toHaveTextContent('及时条目：路线图下月定');
     expect(screen.getByTestId('hp-timely').querySelector('[data-testid="hp-origin"]')).toHaveTextContent('10:02 · 说话人 1');
     expect(screen.getByTestId('hp-summary-generate-one')).toHaveTextContent('生成一整篇');
@@ -795,6 +873,7 @@ describe('会后总结（§3.6 / §3.8）', () => {
     });
     mount({ api });
     await screen.findAllByTestId('hp-session');
+    await openSummaryTab();
     const regen = await screen.findByTestId('hp-summary-regenerate');
     expect(regen.className).toContain('border-[var(--line-strong)]');
     await fireEvent.click(regen);
@@ -818,6 +897,7 @@ describe('会后总结（§3.6 / §3.8）', () => {
     });
     mount({ api });
     await screen.findAllByTestId('hp-session');
+    await openSummaryTab();
     await fireEvent.click(await screen.findByTestId('hp-summary-regenerate'));
     await fireEvent.input(screen.getByTestId('hp-generate-prompt'), { target: { value: '侧重待办' } });
     await fireEvent.click(screen.getByTestId('hp-generate-submit'));
@@ -860,6 +940,7 @@ describe('复制纪要（§3.6 / 票 15）', () => {
     const api = fakeApi([TODAY], { getMinutes: vi.fn(() => ok({ items })) });
     mount({ api });
     await screen.findAllByTestId('hp-session');
+    await openSummaryTab();
     expect(await screen.findByTestId('hp-timely')).toHaveTextContent('及时条目：路线图下月定');
     expect(screen.getByTestId('hp-summary-copy')).toHaveTextContent('复制纪要');
 
@@ -869,6 +950,7 @@ describe('复制纪要（§3.6 / 票 15）', () => {
     });
     mount({ api: withSummary });
     await screen.findAllByTestId('hp-session');
+    await openSummaryTab();
     expect(await screen.findByTestId('hp-summary-body')).toHaveTextContent('会后总结正文');
     expect(screen.queryByTestId('hp-summary-copy')).toBeNull();
   });
@@ -1109,7 +1191,7 @@ describe('记录中那场右列（§3.7 / 票 54 验收 5）', () => {
     await screen.findAllByTestId('hp-session');
     expect(await screen.findByTestId('hp-live-title')).toHaveTextContent(/正在记录 · 已记 \d+ 分钟/);
     expect(screen.queryByTestId('hp-summary')).toBeNull();
-    expect(screen.queryByTestId('hp-summary-title')).toBeNull();
+    expect(screen.queryByTestId('hp-detail-title')).toBeNull();
     expect(screen.queryByTestId('hp-export-open')).toBeNull();
     await waitFor(() => expect(screen.getAllByTestId('hist-row').length).toBeGreaterThan(0));
   });
@@ -1623,6 +1705,7 @@ describe('历史页「纪要」入口（bl-10）', () => {
     });
     mount({ api });
     await screen.findAllByTestId('hp-session');
+    await openSummaryTab();
     expect(await screen.findByTestId('hp-summary-body')).toHaveTextContent('会后总结正文');
     expect(await screen.findByTestId('hp-minutes-toggle')).toHaveTextContent('分段纪要（1）');
   });

@@ -270,7 +270,7 @@ fn preflight_text(
             "系统音频录制权限",
             "已授权",
             "还没有询问授权",
-            "被拒绝，听不到会议声音（旁听无法使用）",
+            "被拒绝，听不到会议声音（无法翻译对方）",
             "打开 系统设置 → 隐私与安全性 → 系统音频录制，勾选同传箱，然后重新体检。",
         ),
         "virtual_mic" => (
@@ -676,7 +676,7 @@ fn env_section(state: &AppState, tier: Option<&str>) -> (Section, Vec<Finding>) 
 fn runtime_section(state: &AppState, cfg: &Config) -> Section {
     let snap = state.snapshot();
     let mut sec = Section::new("运行状态");
-    sec.row("旁听链路", format!("{:?}", snap.state.listen));
+    sec.row("翻译对方链路", format!("{:?}", snap.state.listen));
     sec.row("发言链路", format!("{:?}", snap.state.speak));
     sec.row(
         "会话进行中",

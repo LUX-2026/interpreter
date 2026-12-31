@@ -188,7 +188,7 @@ describe('完成页主结论（2026-12-06）', () => {
   it('四项全通、虚拟麦已装：结论仍是「可以开会了」，没有能力提示', () => {
     render(StepFinish, { view: base, ...actions });
     expect(screen.getByTestId('wizard-verdict-ready')).toHaveTextContent('可以开会了');
-    expect(screen.getByTestId('wizard-verdict-ready')).not.toHaveTextContent('旁听');
+    expect(screen.getByTestId('wizard-verdict-ready')).not.toHaveTextContent('翻译对方');
     expect(screen.queryByTestId('wizard-vmic-hint')).toBeNull();
     expect(screen.queryByTestId('wizard-vmic-suggest')).toBeNull();
     expect(screen.queryByTestId('wizard-vmic-recheck')).toBeNull();

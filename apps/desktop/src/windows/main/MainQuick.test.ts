@@ -100,15 +100,15 @@ describe('反馈兜底与听不到声音提示', () => {
   it('字幕窗不可见时，后端反馈在主窗口右下角显示；可见时不重复', async () => {
     const hidden = { ...tray(trayMeeting), toggles: { ...tray(trayMeeting).toggles, overlay_visible: false } };
     const { f } = await setup(hidden);
-    f.emit.toast({ text: '已暂停旁听', undo: null });
+    f.emit.toast({ text: '已暂停翻译对方', undo: null });
     await tick();
-    expect(screen.getByTestId('toast').textContent).toContain('已暂停旁听');
+    expect(screen.getByTestId('toast').textContent).toContain('已暂停翻译对方');
   });
 
   it('字幕窗可见（overlay_visible:true）时，后端反馈不在主窗口重复弹出', async () => {
     const { f } = await setup(tray(trayMeeting));
     expect(tray(trayMeeting).toggles.overlay_visible).toBe(true);
-    f.emit.toast({ text: '已暂停旁听', undo: null });
+    f.emit.toast({ text: '已暂停翻译对方', undo: null });
     await tick();
     expect(screen.queryByTestId('toast')).toBeNull();
   });

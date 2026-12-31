@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { tick } from 'svelte';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { t, tf, type MessageKey } from '$lib/i18n';
@@ -51,6 +52,7 @@
   // - 翻译方式只剩两行三选一切换 + 三个全局配置按钮；听和说各自选，切换只写本方向的 scheme；
   // - 三种方式各一份全局配置，弹框内只改草稿，保存才一次写入；取消 / Esc / 点遮罩不写任何键。
   let {
+    children,
     view,
     ready,
     patch,
@@ -63,6 +65,8 @@
     section = null,
     onNavigate = undefined,
   }: {
+    /** 放在「高级」折叠之前的翻译设置（会议背景与上下文）。 */
+    children?: Snippet;
     view: ConfigView | null;
     ready: boolean;
     patch: PatchFn;
@@ -647,6 +651,8 @@
     </SettingRow>
   {/if}
 
+
+  {@render children?.()}
 
   <details class="adv-fold border-t border-[var(--line)]" data-testid="set-lang-advanced">
     <summary class="adv-summary flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 py-2 text-title-sm font-medium text-[var(--ink)]">

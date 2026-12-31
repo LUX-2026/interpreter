@@ -7,17 +7,17 @@
 | 界面 | 入口 / 根文件 | 主职责 | 允许的控件 | 明确排除 |
 |---|---|---|---|---|
 | **Home（首页）** | `apps/desktop/src/lib/home/HomePage.svelte` | 运行状态与开始 / 停止、硬件/权限自检与诊断 | 顶部操作横幅（`onboarding`、`notifyDenied`、`recovery`）；开始 / 停止同传（写 `run.enabled`）；`DeviceChecks`（全部就绪时展示「实时就绪摘要卡」+ 3 格微摘要；有缺口时按「授权 → 翻译 → 模型与虚拟麦」优先级展示可行动待办卡片；诊断详情默认收进 `CollapsibleSection`，含 6 项基线、重新校验环境、实时麦克风电平条、独立测试音、`MicRoutingFacts`、动态方案 `LatencyCard`、`CloudUsage`） | 持久化配置分组、音色选择、翻译方案配置、会中总开关、静态图例表与大段风险/原因说明 |
-| **Settings（设置）** | `apps/desktop/src/lib/settings/SettingsShell.svelte`、`apps/desktop/src/lib/settings/page/SettingsPage.svelte` | 所有持久化偏好、设备、翻译后端、模型、热键的**唯一完整配置中心**（单页任务分组 + 左侧目录与搜索，无二级/三级页面） | 按**音频与设备 → 翻译 → 字幕与朗读 → 发言与快捷键 → 纪要与记录 → 常用内容 → 本机模型与性能 → 数据与备份 → 帮助与恢复**九组排序（纪要与记录、本机模型与性能默认收起）；数据与备份组含历史保留期、记录占用、数据流向与清理入口、备份与恢复，帮助与恢复组含首次引导与关于；「本机模型 / 快捷键 / 常用方案 / 术语表 / 常用语 / 高级设置 / 数据流向与清理 / 关于」通过居中 Modal 弹框打开；「高级设置」弹窗含本机能力/内存门、省内存与空闲释放、防休眠 | 独立二级/三级页面路由（`settings/sub/*`、`settings/adv`）、独立 `MicGuidePage`、模型「推荐组合 / 更改组合 / 组合内」概念、常用语「重播上一句」、说教式「音频/文字去云端」说明文案 |
+| **Settings（设置）** | `apps/desktop/src/lib/settings/SettingsShell.svelte`、`apps/desktop/src/lib/settings/page/SettingsPage.svelte` | 所有持久化偏好、设备、翻译后端、模型、热键的**唯一完整配置中心**（单页任务分组 + 左侧目录与搜索，无二级/三级页面） | 按**音频与设备 → 翻译 → 字幕与朗读 → 发言与快捷键 → 纪要与记录 → 常用内容 → 本机模型与性能 → 数据与备份 → 帮助与恢复**九组排序（纪要与记录、本机模型与性能默认收起）；数据与备份组含历史保留期、记录占用、数据流向与清理入口、备份与恢复，帮助与恢复组含首次引导与关于；「本机模型 / 快捷键 / 常用方案 / 术语表 / 常用语 / 高级设置 / 数据流向与清理 / 关于」通过居中 Modal 弹框打开；「高级设置」弹窗含本机能力/内存门、省内存与空闲释放、防休眠 | 独立二级/三级页面路由（`settings/sub/*`、`settings/adv`）、独立 `MicGuidePage`、模型「推荐组合 / 更改组合 / 组合内」概念、常用语页内的「再送一遍上一句」、说教式「音频/文字去云端」说明文案 |
 | **Panel（面板）** | `apps/desktop/src/windows/panel/PanelWindow.svelte`、`apps/desktop/src/lib/panel/PanelBody.svelte` | **会中**轻量运行期开关与状态 | `run.enabled` 开关 + 状态/结论；轻量 3 路翻译方式切换（按方向切换 `本地` / `云端模型` / `云端音到音`）；`listen.enabled`、`listen.voice`、`link.listen.source`、`link.listen.room_mic`、`speak.mode`、`llm.tasks.minutes.enabled`、`record` 运行期开关；输入 / 输出设备快速切换；只读语言摘要 + 深链至 Settings | 服务商/模式/API Key 表单；音色选择器与模型下载 |
 | **History（历史）** | `apps/desktop/src/lib/history/HistoryPage.svelte` | 会话归档、逐字稿回看、说话人命名、回放与导出 | 会话列表、搜索、逐字稿视图、说话人改名/合并（`SpeakersPanel`）、`ReplayPanel`、`SummaryCard`、`ExportMenu` | 写入 `perf.diarization` 的控件（仅只读 `perf.diarization !== 'off'`） |
 | **Overlay（字幕浮窗）** | `apps/desktop/src/windows/overlay/OverlayWindow.svelte`、`DisplayPopover.svelte`、`SubtitleTopBar.svelte` | 会中实时字幕与纪要展示 | 窗口显隐（`subtitle.enabled`）、折叠（`subtitle.collapsed`）、位置/尺寸（`subtitle.pos`、`subtitle.size`）及 `DisplayPopover`（`subtitle.show`、`subtitle.font_size`、`subtitle.opacity`）；只读状态/延迟指示；委托至 Panel/运行期命令的操作按钮（`listen.enabled`、`listen.voice`、`llm.tasks.minutes.enabled`、`record`） | 持久化音频/设备/翻译/模型设置；直接写入 `speak.confirm` 或 `link.*.scheme`（深链至 Settings/Panel） |
-| **Wizard（向导）** | `apps/desktop/src/windows/wizard/WizardWindow.svelte`、`StepAuthorize.svelte`、`StepTranslate.svelte`、`StepFinish.svelte` | **仅负责**首次启动引导（`onboarding.*`） | 第 1 步欢迎与选用途（听对方 / 我发言 / 都要）；第 2 步权限 + 虚拟麦克风安装/复检 + 模型包选择；第 3 步语言对；第 4 步对齐的 3 路翻译选择（`本地` / `云端模型` / `云端音到音`）；完成页结论与缺项引导操作 | `vmicStatus.state === 'ready'` 时的 `openSoundSettings` 按钮；权限后果说明段落；完整设置编辑 |
+| **Wizard（向导）** | `apps/desktop/src/windows/wizard/WizardWindow.svelte`、`StepAuthorize.svelte`、`StepTranslate.svelte`、`StepFinish.svelte` | **仅负责**首次启动引导（`onboarding.*`） | 第 1 步欢迎与选用途（翻译对方 / 我发言 / 都要）；第 2 步权限 + 虚拟麦克风安装/复检 + 模型包选择；第 3 步语言对；第 4 步对齐的 3 路翻译选择（`本地` / `云端模型` / `云端音到音`）；完成页结论与缺项引导操作 | `vmicStatus.state === 'ready'` 时的 `openSoundSettings` 按钮；权限后果说明段落；完整设置编辑 |
 
 ### 界面职责与统一规则
 
 1. **Home 负责开始与诊断**：`HomePage.svelte` 渲染顶部横幅（`home-onboarding`、`home-notify-denied`、`home-recovery`）、开始 / 停止条（`home-run-bar`）与 `DeviceChecks`（就绪摘要卡 / 优先级待办卡片 + 默认折叠的诊断详情含 `MicRoutingFacts`、`LatencyCard`），不承载配置分组。
 2. **Settings 全弹窗化与分组结构**：取消所有设置二级/三级页面，主窗口左侧导航恒定保留 `设备状态 / 历史记录 / 设置` 3 项；设置页内的目录只在本页滚动跳转（窄于两栏时横排），搜索只匹配页面上已渲染的分组与设置行，回车跳到首个结果、Esc 清空；主设置页分组顺序见上表；「本地失败时也不要用云」在语言组直接可见，不收进折叠区。面板只固定「运行」组与底部两个按钮；其余按 听 → 说 → 记 滚动，设备 / 语言 / 术语表 / 字幕共享与上次会议收在默认折叠区（设备有告警时自动展开）。同网络看字幕地址展开行名才显示。
-3. **Settings 子弹窗与音色/模型/快捷键/常用语收敛**：`朗读` 下支持直接列表选择中文/英文声音；`ModelsPage` 移除「推荐组合 / 更改组合 / 组合内」概念，仅提供「一键下载推荐模型」与单项「推荐 / 可选」标记，且仅对就绪模型显示「设为首选」；`KeysTab` 内「等你确认时（临时键）」可在快捷键页直接自定义；`PhrasesPage` 仅保留每条常用语的播放按钮，移除「重播上一句」。
+3. **Settings 子弹窗与音色/模型/快捷键/常用语收敛**：`朗读` 下支持直接列表选择中文/英文声音；`ModelsPage` 移除「推荐组合 / 更改组合 / 组合内」概念，仅提供「一键下载推荐模型」与单项「推荐 / 可选」标记，且仅对就绪模型显示「设为首选」；`KeysTab` 内「等你确认时（临时键）」可在快捷键页直接自定义；`PhrasesPage` 仅保留每条常用语的播放按钮，移除「再送一遍上一句」。
 4. **翻译方式统一（3 路选择）**：所有出现翻译方式的位置（Settings、Panel、Wizard）统一使用单组 3 路选择：
    - `local` → **本地**
    - `text` → **云端模型**
@@ -74,7 +74,7 @@
 
 ### 统一术语
 
-界面文案同一件事只用一个名字：
+界面文案同一件事只用一个名字（`i18n/naming.test.ts` 守护；「旁听」只作代码与规格里的链路名，不进界面）：
 
 | 名称 | 含义（配置键） |
 |---|---|
@@ -82,7 +82,15 @@
 | 朗读译文 | `listen.voice` |
 | 实时纪要 / 纪要 | `llm.tasks.minutes.enabled`，会中定时整理 |
 | 会后总结 | 会议结束后对整场生成 |
+| 常用语 | 预存的一句话及其快捷键 |
+| 再送一遍上一句 | `replay_last`，把上一句译音再次送进会议 |
 | 字幕窗 | `subtitle.enabled`，只指浮窗显隐 |
 | 本地 / 云端模型 / 云端音到音 | `link.*.scheme` = `local` / `text` / `cloud` |
+
+提示里让用户点或改的控件，用它在界面上的实际标签：全停后是「恢复」；换回原麦克风走设置的「输入麦克风」（先选「跟随系统输入」再选回）。
+
+首页常用方案点一下即套用（回执带 10 秒撤销），每套方案后的问号只解释这一套（对方的话 / 我发言），当前在用且没改过的标「当前」；设置里的常用方案页仍先预览改动。会议背景与翻译上下文归「翻译」组，「纪要与记录」组只放纪要与记录。
+
+历史页打开任一场次先显示逐字稿，页头是场次名；会后总结、分段纪要各点一次页签；行菜单「生成总结」和只命中总结的搜索停在总结页。
 
 云端模型弹框的配置规则：每个服务商预设各占一个 `llm.backends` 槽位（已存过同一地址的槽位优先复用），换服务商不覆盖别家的地址与 Key；「云端出问题时」单选（改用系统翻译 / 改用本机模型 / 只显示原文）对应 `llm.tasks.translate.{mode,fallback}` 与 `llm.fallback.system_mt`，不提供「本机为主」（旧配置按云端为主呈现，保存后归一）；实现参数（地址、接口格式、识别请求方式与模型）默认收起。

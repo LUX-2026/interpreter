@@ -118,6 +118,8 @@ describe('旁听失败句', () => {
     const onretrytranslation = vi.fn();
     render(SubtitleRow, { row: row({ transText: '', fullTrans: '', transState: 'failed', failCode: 'E_TR_AUTH' }), show: 'both', onretrytranslation });
     expect(screen.getByTestId('failed-mark')).toHaveTextContent('这句没翻成（密钥无效）');
+    // 旁听句是重新翻译，不是「重发」给对方。
+    expect(screen.getByTestId('retry-translation')).toHaveTextContent(/^重试$/);
     await fireEvent.click(screen.getByTestId('retry-translation'));
     expect(onretrytranslation).toHaveBeenCalledWith('5');
   });

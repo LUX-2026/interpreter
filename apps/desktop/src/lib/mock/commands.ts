@@ -154,8 +154,8 @@ export function handlers(sc: Scenario, config: Record<string, unknown>, emit: Em
   const status = stopped
     ? { id: 'stopped', glyph: '✕', label: '已全停', tone: 'bad' }
     : paused
-      ? { id: 'paused', glyph: '○', label: '旁听已暂停', tone: 'neutral' }
-      : { id: 'listening', glyph: '●', label: '在听对方', tone: 'listen' };
+      ? { id: 'paused', glyph: '○', label: '翻译对方已暂停', tone: 'neutral' }
+      : { id: 'listening', glyph: '●', label: '在翻译对方', tone: 'listen' };
   const trayState = () => {
     const listenCfg = config.listen as Record<string, unknown> | undefined;
     const listenEnabled = listenCfg?.enabled === true;
@@ -1089,7 +1089,12 @@ export function handlers(sc: Scenario, config: Record<string, unknown>, emit: Em
     scene_list: () => {
       const demo = new URLSearchParams(location.search).get('scenes') === 'demo';
       return {
-        builtin: [],
+        builtin: [
+          { id: 'builtin.subtitle_only', name: '只看字幕', builtin: true, values: { listen: { enabled: true, voice: false }, speak: { trigger: 'off' } } },
+          { id: 'builtin.listen_voice', name: '听+朗读', builtin: true, values: { listen: { enabled: true, voice: true }, speak: { trigger: 'off' } } },
+          { id: 'builtin.careful', name: '稳妥发言', builtin: true, values: { listen: { enabled: true, voice: false }, speak: { trigger: 'hold', confirm: true, output: 'voice' } } },
+          { id: 'builtin.fast', name: '快速发言', builtin: true, values: { listen: { enabled: true, voice: false }, speak: { trigger: 'hold', confirm: false, output: 'voice' } } },
+        ],
         user: demo
           ? [
               { id: 'demo.online', name: '线上大会', builtin: false, pinned: true, hotkey: 'Ctrl+Alt+Digit1', values: {} },

@@ -425,7 +425,6 @@
           {reloadLinesTick}
           initialMore={mockQ?.get('more') === '1'}
           initialGen={mockQ?.get('gen') === '1'}
-          initialTranscript={mockQ?.get('transcript') === '1'}
           initialExport={mockQ?.get('export') === '1'}
           onClearSearch={() => {
             query = '';

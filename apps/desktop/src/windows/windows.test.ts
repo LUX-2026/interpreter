@@ -119,7 +119,7 @@ describe('主窗口', () => {
     const banners = screen.getAllByTestId('link-rebuild-stale');
     expect(banners).toHaveLength(2);
     expect(banners[0]).toHaveAttribute('data-direction', 'listen');
-    expect(banners[0]).toHaveTextContent('旁听：新配置没建成，仍用旧链路');
+    expect(banners[0]).toHaveTextContent('翻译对方：新配置没建成，仍用旧链路');
     expect(banners[1]).toHaveAttribute('data-direction', 'speak');
     expect(banners[1]).toHaveTextContent('发言：新配置没建成，仍用旧链路');
   });
