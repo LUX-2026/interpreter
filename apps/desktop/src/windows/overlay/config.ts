@@ -49,12 +49,16 @@ export interface OverlayCfg {
   speakerColors: SpeakerColors;
   /** 胶囊形态（`collapsed`，形态 B 小条）。 */
   collapsed: boolean;
+  /** 收起态单行胶囊宽度（`collapsed_width`，360–960，默认 520）。 */
+  collapsedWidth: number;
 }
 
 /** 译文字号范围（px，与 spec/config.schema.json 的 `subtitle.font_size` 一致）。 */
 export const FONT_SIZE_RANGE = [12, 48] as const;
 /** 原文行字号范围（px，与 `subtitle.font_size_raw` 一致）。 */
 export const FONT_SIZE_RAW_RANGE = [10, 40] as const;
+/** 收起态单行胶囊宽度范围（px，与 `subtitle.collapsed_width` 一致）。 */
+export const COLLAPSED_WIDTH_RANGE = [360, 960] as const;
 
 export const DEFAULT_OVERLAY_CFG: OverlayCfg = {
   mode: 'overlay',
@@ -86,6 +90,7 @@ export const DEFAULT_OVERLAY_CFG: OverlayCfg = {
   speakerStyle: 'color+letter',
   speakerColors: 'auto',
   collapsed: false,
+  collapsedWidth: 520,
 };
 
 const num = (v: unknown, lo: number, hi: number, d: number, int = false): number => {
@@ -135,5 +140,6 @@ export function parseOverlayCfg(raw: unknown): OverlayCfg {
     speakerStyle: oneOf(o.speaker_style, ['color', 'letter', 'color+letter'], d.speakerStyle),
     speakerColors: oneOf(o.speaker_colors, ['auto', 'off'], d.speakerColors),
     collapsed: typeof o.collapsed === 'boolean' ? o.collapsed : d.collapsed,
+    collapsedWidth: num(o.collapsed_width, COLLAPSED_WIDTH_RANGE[0], COLLAPSED_WIDTH_RANGE[1], d.collapsedWidth, true),
   };
 }

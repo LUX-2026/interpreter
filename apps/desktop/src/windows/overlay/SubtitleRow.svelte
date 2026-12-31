@@ -2,6 +2,9 @@
   // 字幕窗的一条消息（docs/design/DESIGN.md §5.1 / §5.2，票 66 按 spec 重建）。
   // 固定结构：圆形代号 + 称呼 → 原文行 → 译文行；译文比原文更醒目。
   // 我方靠右、代号固定「我」、不再重复写名字；v1 不做改名 / 行内编辑 / 重试 / 行菜单 / 彩色色条。
+  import Check from '@lucide/svelte/icons/check';
+  import Copy from '@lucide/svelte/icons/copy';
+  import Volume2 from '@lucide/svelte/icons/volume-2';
   import { t, tf, tOr } from '$lib/i18n';
   import DiffText from './DiffText.svelte';
   import { OLD_ROW_ALPHA } from './appearance';
@@ -29,6 +32,7 @@
     segs = undefined,
     onretry = () => {},
     onretrytranslation = undefined,
+    onlisten = undefined,
   }: {
     row: RowView;
     segs?: readonly RowView[];
@@ -57,7 +61,31 @@
     onretry?: (id: string) => void;
     /** 旁听失败句的「重试」；只对带错误码的本地链路失败句出现。 */
     onretrytranslation?: (id: string) => void;
+    /** 悬停「重听」：调用 subtitleListen 重听该句译文。 */
+    onlisten?: (id: string, chain: string, text: string) => void;
   } = $props();
+
+  let rowCopied = $state(false);
+  let rowCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  async function copyRow(e: MouseEvent): Promise<void> {
+    e.stopPropagation();
+    const raw = allSegs.map((s) => s.rawText).filter(Boolean).join(' ');
+    const trans = allSegs.map((s) => s.transText).filter(Boolean).join(' ');
+    const payload = e.altKey && raw && trans ? `${raw}\n${trans}` : (trans || raw);
+    if (!payload) return;
+    try {
+      await navigator.clipboard?.writeText(payload);
+    } catch {
+      // ignore clipboard errors in headless/test
+    }
+    rowCopied = true;
+    if (rowCopyTimer) clearTimeout(rowCopyTimer);
+    rowCopyTimer = setTimeout(() => {
+      rowCopied = false;
+      rowCopyTimer = null;
+    }, 1200);
+  }
 
   const mine = $derived(row.chain === 'speak');
   const effectivePeerSpeaker = $derived(
@@ -100,6 +128,11 @@
   const showRaw = $derived(
     (row.sameLang || show === 'orig' || show === 'both') && rawSegs.length > 0 && !row.unrecognized,
   );
+  const canHoverActions = $derived(row.stage === 'final' && !row.unrecognized);
+  const replayText = $derived(allSegs.map((s) => s.transText).filter(Boolean).join(' '));
+  const canReplay = $derived(
+    canHoverActions && !row.sameLang && row.transState !== 'failed' && replayText !== '',
+  );
 </script>
 
 <!-- 草稿不让读屏播报（aria-hidden），定稿后同一节点原地更新 -->
@@ -131,6 +164,42 @@
   style:transition={`opacity ${animMs}ms`}
 >
   <div class="msg">
+    {#if canHoverActions}
+      <div class="row-actions" data-testid="row-actions" data-no-select>
+        <button
+          type="button"
+          class="row-act-btn"
+          data-testid="row-copy"
+          data-no-select
+          aria-label={rowCopied ? t('common.copied') : t('overlay.row.copy_alt')}
+          title={t('overlay.row.copy_alt')}
+          onclick={(e) => void copyRow(e)}
+        >
+          {#if rowCopied}
+            <Check size={12} aria-hidden="true" />
+          {:else}
+            <Copy size={12} aria-hidden="true" />
+          {/if}
+          <span>{rowCopied ? t('common.copied') : t('overlay.row.copy')}</span>
+        </button>
+        {#if canReplay && onlisten}
+          <button
+            type="button"
+            class="row-act-btn"
+            data-testid="row-replay"
+            data-no-select
+            aria-label={t('overlay.row.replay')}
+            onclick={(e) => {
+              e.stopPropagation();
+              onlisten(row.id, row.chain, replayText);
+            }}
+          >
+            <Volume2 size={12} aria-hidden="true" />
+            <span>{t('overlay.row.replay')}</span>
+          </button>
+        {/if}
+      </div>
+    {/if}
     <div class="ident">
       <span
         class="avatar"
@@ -239,9 +308,57 @@
   .row {
     display: flex;
     padding: 6px 8px;
-    margin: 0 -8px;
+    margin: 0;
     border-radius: var(--hud-r);
     position: relative;
+  }
+  .row-actions {
+    position: absolute;
+    top: 4px;
+    right: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px;
+    border-radius: var(--hud-r-sm);
+    background: var(--hud-pop-bg);
+    box-shadow: 0 0 0 1px var(--hud-line);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--dur-fast) var(--ease);
+    z-index: 2;
+  }
+  .row.mine .row-actions {
+    right: auto;
+    left: 8px;
+  }
+  .row:hover .row-actions,
+  .row:focus-within .row-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .row-act-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: var(--hit-hud);
+    min-height: var(--hit-hud);
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--hud-r-xs);
+    background: transparent;
+    color: var(--hud-ink-2);
+    font-size: var(--hud-fs-2xs);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .row-act-btn:hover {
+    background: var(--hud-hover);
+    color: var(--hud-ink);
+  }
+  .row-act-btn:focus-visible {
+    outline: 2px solid var(--hud-tr);
+    outline-offset: 1px;
   }
   /* 我方消息靠右（Q91 / L2-02）；对方靠左。 */
   .row.mine {

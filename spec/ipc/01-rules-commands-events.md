@@ -40,3 +40,4 @@
 | confirm_send | {utt_id,raw?,translated?,voice?,rate?} | () | `translated` 为用户编辑后的译文（缺省采用翻译结果）。**本句音色/语速覆盖（只影响这一句、不写配置、不改 `voice.*`）**：`voice` ∈ `"fixed"`（固定音色）、`"system"`（系统朗读）；缺省/空串=按设置（固定音色）。`rate` 0.7–1.5（与 `voice.speed` 同范围，**替换**而非相乘 `voice.speed`；与追赶倍率仍相乘），缺省=`voice.speed`。非法取值（未知 `voice` 串、`rate` 非有限数或越界）→ `E_INTERNAL`，`detail=rejected:confirm_voice_invalid`/`rejected:confirm_rate_invalid`，**不发送、不丢弃**（窗口保持）。覆盖在该句 `StartTts` 时一次性消费，丢弃/重录/重译/下一句到来时清除；模式 B 确认窗口（`live_hold`）里的句子同样生效 |
 | confirm_discard | {utt_id} | () | |
 | overlay_persist_size | — | () | 字幕窗把当前尺寸写回 `subtitle.size`：前端在用户拖动 ◢ 缩放把手后去抖 400ms 调用。后端读 `inner_size` 折算逻辑像素、取整并夹到最小 360×80 / 最大 4000，写配置（值未变则不写）。**只应由用户缩放路径调用**：胶囊/顶部条/临时撑高/「回到默认大小」等程序化尺寸不写（见 13 册配置键说明） |
+| overlay_persist_collapsed_width | — | () | 字幕窗把当前收起态宽度写回 `subtitle.collapsed_width`：前端在收起态拖动右缘缩放把手后去抖 400ms 调用。后端读 `inner_size` 折算逻辑像素、取整并夹到 `360..=960`，写配置（值未变则不写），绝不修改 `subtitle.size` 或 `subtitle.screen_sizes` |

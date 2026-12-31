@@ -1,8 +1,12 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
-  import type { PhaseDto } from '$lib/bindings';
+  import { onDestroy, tick } from 'svelte';
+  import Mic from '@lucide/svelte/icons/mic';
+  import Zap from '@lucide/svelte/icons/zap';
+  import { commands, type AppErrorDto, type PhaseDto } from '$lib/bindings';
   import { addToGlossaryErrorText, selectedTermIn, termIssue } from '$lib/glossary/selection';
   import { t } from '$lib/i18n';
+  import type { Phrase } from '$lib/quick-phrases/types';
+  import { errorText } from '$lib/quick/errors';
   import DeviceLostNotice from '../DeviceLostNotice.svelte';
   import MineFixed from '../MineFixed.svelte';
   import ResizeGrip from '../ResizeGrip.svelte';
@@ -11,6 +15,7 @@
   import type { OverlayQuick } from '../quick';
   import type { MineView } from '../mine';
   import type { SpeakAction } from '../speakflow';
+  import QuickPhrasesPopover from './QuickPhrasesPopover.svelte';
   import SpeakModeControls, { type SpeakModeVal } from './SpeakModeControls.svelte';
 
   const CLOUD_DEGRADE_REASON: Record<string, string> = {
@@ -46,6 +51,7 @@
     speakMode,
     autoSend,
     cloudGemini,
+    phrases = [],
     onRetryMine,
     onAbandonMine,
     onSendConfirm,
@@ -54,6 +60,7 @@
     onOffChoice,
     onToggleCloudDegrade,
     onRun,
+    onPhrasesOpenChange,
   }: {
     quick?: OverlayQuick;
     store: OverlayStore;
@@ -78,15 +85,65 @@
     speakMode: SpeakModeVal;
     autoSend: boolean;
     cloudGemini: boolean;
+    phrases?: readonly Phrase[];
     onRetryMine: (id: string) => void;
     onAbandonMine: (id: string) => void;
-    onSendConfirm: (id: string) => void;
+    onSendConfirm: (id: string, editedText?: string) => void;
     onDiscardConfirm: (id: string) => void;
     onSpeakAction: (cmd: SpeakAction) => Promise<void>;
     onOffChoice: (choice: 'once' | 'always' | 'keep') => void;
     onToggleCloudDegrade: (dir: 'listen' | 'speak') => void;
     onRun: (cmd: string) => void;
+    onPhrasesOpenChange?: (open: boolean) => void;
   } = $props();
+
+  let phrasesOpen = $state(false);
+  let phraseBusyId = $state<string | null>(null);
+  let phrasesBtnEl = $state<HTMLButtonElement | null>(null);
+  let phrasesAnchorEl = $state<HTMLDivElement | null>(null);
+
+  $effect(() => {
+    if (speakMode === 'off' && phrasesOpen) {
+      phrasesOpen = false;
+    }
+  });
+
+  $effect(() => {
+    onPhrasesOpenChange?.(phrasesOpen);
+  });
+
+  function closePhrases(restoreFocus = true): void {
+    if (!phrasesOpen) return;
+    phrasesOpen = false;
+    if (restoreFocus) {
+      void tick().then(() => phrasesBtnEl?.focus());
+    }
+  }
+
+  async function selectPhrase(id: string): Promise<void> {
+    if (!quick || phraseBusyId) return;
+    phraseBusyId = id;
+    try {
+      await quick.speak.speakPhrase(id);
+      closePhrases(true);
+    } catch (e) {
+      quick.controller.toasts.push(errorText(e as AppErrorDto), { tone: 'warn' });
+    } finally {
+      phraseBusyId = null;
+    }
+  }
+
+  function openPhraseSettings(): void {
+    closePhrases(false);
+    void commands.quickOpenMain('settings?modal=phrases');
+  }
+
+  function onBottomPointerDown(e: PointerEvent): void {
+    if (!phrasesOpen) return;
+    const target = e.target instanceof Element ? e.target : null;
+    if (phrasesAnchorEl?.contains(target)) return;
+    closePhrases(false);
+  }
 
   let selTerm = $state('');
   let selMenu = $state(false);
@@ -138,7 +195,7 @@
   }
 </script>
 
-<svelte:window onkeydown={onWindowKeydown} />
+<svelte:window onkeydown={onWindowKeydown} onpointerdown={onBottomPointerDown} />
 
 <DeviceLostNotice
   micUid={quick?.settings.micUid ?? null}
@@ -249,15 +306,51 @@
 {/each}
 
 {#if !(tight && speakMode === 'off') && !(compactBottom && confirmForced !== null)}
-<div class="bottom-bar" class:compact={compactBottom} data-compact={compactBottom ? 'true' : undefined} data-testid="bottom-bar" role="toolbar">
-  <SpeakModeControls
-    {speakMode}
-    {autoSend}
-    compact={compactBottom}
-    {onRun}
-    onSetAutoSend={(on) => void quick?.settings.setAutoSend(on)}
-  />
-</div>
+  {#if speakMode === 'off'}
+    <div class="bottom-bar bottom-off" data-testid="bottom-bar" role="toolbar">
+      <button
+        type="button"
+        class="speak-off-pill"
+        data-testid="speak-off-pill"
+        onclick={() => onRun('cmd.speak_mode.hold')}
+      >
+        <Mic size={13} aria-hidden="true" />
+        <span>{t('overlay.bottom.speak_off_pill')}</span>
+      </button>
+    </div>
+  {:else}
+    <div class="bottom-bar" class:compact={compactBottom} data-compact={compactBottom ? 'true' : undefined} data-testid="bottom-bar" role="toolbar">
+      <SpeakModeControls
+        {speakMode}
+        {autoSend}
+        compact={compactBottom}
+        {onRun}
+        onSetAutoSend={(on) => void quick?.settings.setAutoSend(on)}
+      />
+      <div class="phrases-anchor" bind:this={phrasesAnchorEl}>
+        <button
+          bind:this={phrasesBtnEl}
+          type="button"
+          class="phrases-btn"
+          data-testid="quick-phrases-btn"
+          aria-label={t('overlay.phrases.btn')}
+          aria-expanded={phrasesOpen}
+          onclick={() => (phrasesOpen = !phrasesOpen)}
+        >
+          <Zap size={14} aria-hidden="true" />
+        </button>
+        {#if phrasesOpen}
+          <QuickPhrasesPopover
+            {phrases}
+            busyId={phraseBusyId}
+            onSelect={(id) => void selectPhrase(id)}
+            onAdd={openPhraseSettings}
+            onClose={() => closePhrases(true)}
+          />
+        {/if}
+      </div>
+    </div>
+  {/if}
 {/if}
 
 {#if selTerm !== ''}
@@ -327,9 +420,63 @@
     display: flex;
     flex-shrink: 0;
     align-items: center;
+    justify-content: space-between;
     gap: var(--space-1);
     padding-top: 2px;
+    padding-right: 18px;
     box-shadow: 0 -1px 0 var(--hud-line);
+  }
+  .bottom-bar.bottom-off {
+    justify-content: flex-end;
+    box-shadow: none;
+    padding-top: 0;
+  }
+  .speak-off-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: var(--hit-hud);
+    padding: 0 10px;
+    border: 1px solid var(--hud-line);
+    border-radius: var(--hud-r-pill);
+    background: var(--hud-fill-faint);
+    color: var(--hud-ink-2);
+    font-size: var(--hud-fs);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+  }
+  .speak-off-pill:hover {
+    background: var(--hud-hover);
+    color: var(--hud-ink);
+  }
+  .speak-off-pill:focus-visible {
+    outline: 2px solid var(--hud-tr);
+    outline-offset: 1px;
+  }
+  .phrases-anchor {
+    position: relative;
+    flex: none;
+  }
+  .phrases-btn {
+    display: inline-grid;
+    place-items: center;
+    min-width: var(--hit-hud);
+    min-height: var(--hit-hud);
+    padding: 0 6px;
+    border: 0;
+    border-radius: var(--hud-r-sm);
+    background: transparent;
+    color: var(--hud-speak);
+    cursor: pointer;
+    transition: background-color var(--dur-fast) var(--ease);
+  }
+  .phrases-btn:hover {
+    background: var(--hud-hover);
+  }
+  .phrases-btn:focus-visible {
+    outline: 2px solid var(--hud-tr);
+    outline-offset: 1px;
   }
   .off-prompt {
     flex: none;

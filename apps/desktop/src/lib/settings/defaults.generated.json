@@ -267,6 +267,7 @@
     "blur": true,
     "clear_after_s": 20,
     "collapsed": false,
+    "collapsed_width": 520,
     "enabled": true,
     "fade_after_s": 8,
     "finalize_anim_ms": 150,

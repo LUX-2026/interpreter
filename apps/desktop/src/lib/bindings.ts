@@ -18,6 +18,11 @@ export const commands = {
 	 */
 	overlayPersistSize: () => typedError<null, AppErrorDto>(__TAURI_INVOKE("overlay_persist_size")),
 	/**
+	 *  字幕窗收起态把当前宽度写回 `subtitle.collapsed_width`（360..=960）：
+	 *  只写收起态宽度，绝不覆盖 `subtitle.size` / `subtitle.screen_sizes`。
+	 */
+	overlayPersistCollapsedWidth: () => typedError<null, AppErrorDto>(__TAURI_INVOKE("overlay_persist_collapsed_width")),
+	/**
 	 *  送出通道回环。**`passive` 缺省 = `true`（V2 G23，D59）**：不写任何信号、不开任何输入流、不读回，只读写端指标 `vmic_stats`
 	 *  并观察约 1.5 秒，返回 `health`（`ok/device_error/stalled/underrun/unavailable`）与 `stats`；不因会话返回 `busy`；不做设备占用检测。
 	 *  `passive:false` 才是旧"主动测试音"（真放测试音并从虚拟麦输入端检测；会议进行中返回 `busy`），仅旧细节页保留。

@@ -74,7 +74,7 @@ describe('顶栏闲置自动隐藏（票 07）', () => {
         return false;
       };
       expect(faded(switches)).toBe(true);
-      for (const id of ['subtitle-title', 'subtitle-top-status', 'collapse-button']) {
+      for (const id of ['subtitle-top-status']) {
         const el = screen.getByTestId(id);
         expect(el.classList.contains('idle')).toBe(false);
         expect(faded(el)).toBe(false);
@@ -658,8 +658,14 @@ describe('票 07 宽度决定每行字数（验收 P1-4）', () => {
     }
     vi.stubGlobal('ResizeObserver', RO);
     try {
+      const { fakeQuick } = await import('$lib/quick/testkit');
+      const { createOverlayQuick } = await import('./quick');
+      const trayIdle = (await import('../../../../../tests/fixtures/quick/tray_state.idle.json')).default;
+      const f = fakeQuick({ tray: { ...trayIdle, speak_mode: 'hold' } as never });
+      const quick = createOverlayQuick(f.api, f.events);
       const store = mk();
-      const { unmount } = render(OverlayWindow, { store });
+      const { unmount } = render(OverlayWindow, { store, quick });
+      await waitFor(() => expect(f.api.trayState).toHaveBeenCalled());
       await tick();
 
       // height=0 (initial unmeasured): not compact

@@ -15,6 +15,10 @@
   --hud-ink-3: #9db0ab; /* HUD 非文本提亮档（v3 ink-3 在半透明底上不足 3:1）；仅限非文本（分隔、闲置图标），禁作文字 */
   --hud-line: rgba(255, 255, 255, 0.08); /* = hairline */
   --hud-line-strong: rgba(255, 255, 255, 0.35); /* 按钮描边（中性，≥3:1） */
+  --hud-pill-border: rgba(255, 255, 255, 0.12);
+  --hud-pill-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --hud-pill-hover: rgba(255, 255, 255, 0.10);
+  --hud-divider: rgba(255, 255, 255, 0.10);
   --hud-hover: rgba(255, 255, 255, 0.12);
   --hud-active: rgba(255, 255, 255, 0.2);
   --hud-orig: #a3b5b0; /* 原声不再用绿：中性 ink-2 档 */

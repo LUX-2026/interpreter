@@ -369,4 +369,63 @@ if (enabled) {
       }
     }
   });
+
+  // PR-C #106: 收起态单行胶囊（360/520/960）、短窗无顶部遮罩、发言关闭胶囊、[⚡] 常用语弹层与悬停行动作。
+  test('@geometry overlay PR-C collapsed widths, short-window mask, speak-off & quick phrases', async ({ page }) => {
+    for (const width of [360, 520, 960]) {
+      await page.setViewportSize({ width, height: 44 });
+      await page.goto('/src/windows/overlay/index.html?mock=1&st=listening');
+      await page.getByTestId('collapse-button').click();
+      await expect(page.getByTestId('collapsed-bar')).toBeVisible();
+      for (const id of ['collapsed-state', 'collapsed-copy', 'collapsed-expand']) {
+        const box = await page.getByTestId(id).boundingBox();
+        expect(box, `${id} @ ${width}px`).not.toBeNull();
+        expect(box!.y + box!.height, `${id} bottom @ ${width}px`).toBeLessThanOrEqual(44);
+        expect(box!.x + box!.width, `${id} right @ ${width}px`).toBeLessThanOrEqual(width);
+      }
+      if (width === 360) {
+        await expect(page.getByTestId('collapsed-text')).toHaveClass(/overflowing/);
+        const slot = await page.getByTestId('collapsed-text').boundingBox();
+        const inner = await page.getByTestId('collapsed-text').locator('.mini-text-inner').boundingBox();
+        expect(slot, 'collapsed-text slot @ 360px').not.toBeNull();
+        expect(inner, 'collapsed-text inner @ 360px').not.toBeNull();
+        // Tail-pinned: rightmost edge of inner text aligns with slot right edge (tail "。" is 100% visible)
+        expect(inner!.x + inner!.width).toBeLessThanOrEqual(slot!.x + slot!.width + 1);
+        expect(inner!.x + inner!.width).toBeGreaterThanOrEqual(slot!.x + slot!.width - 2);
+      }
+    }
+
+    // collapsed-confirm: drawer bottom border & rounded corners unclipped inside 520x156
+    await page.setViewportSize({ width: 520, height: 156 });
+    await page.goto('/src/windows/overlay/index.html?mock=1&st=listening&confirm=1');
+    await page.getByTestId('collapse-button').click();
+    await expect(page.getByTestId('collapsed-speak')).toBeVisible();
+    const confirmCard = await page.getByTestId('mine-fixed').boundingBox();
+    expect(confirmCard, 'collapsed mine-fixed').not.toBeNull();
+    expect(confirmCard!.y + confirmCard!.height).toBeLessThanOrEqual(156 - 4);
+
+    // 120px / 160px 矮窗：.subs 不得启用顶部 mask-image
+    for (const [w, h] of [[480, 120], [520, 160]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.goto('/src/windows/overlay/index.html?mock=1&st=listening');
+      const mask = await page.getByTestId('subtitles').evaluate((el) => getComputedStyle(el).maskImage);
+      expect(mask, `maskImage @ ${w}x${h}`).toBe('none');
+    }
+
+    // speak_mode=off：隐藏 [⚡]，显示紧凑开启胶囊
+    await page.setViewportSize({ width: 720, height: 240 });
+    await page.goto('/src/windows/overlay/index.html?mock=1&st=listening&sp=off');
+    await expect(page.getByTestId('speak-off-pill')).toBeVisible();
+    await expect(page.getByTestId('quick-phrases-btn')).toHaveCount(0);
+
+    // speak_mode=hold：显示 [⚡] 并可打开常用语弹层，且有行内悬停操作按钮
+    await page.setViewportSize({ width: 720, height: 320 });
+    await page.goto('/src/windows/overlay/index.html?mock=1&st=listening&sp=hold');
+    await expect(page.getByTestId('row-copy').first()).toBeAttached();
+    await page.getByTestId('quick-phrases-btn').click();
+    const pop = await page.getByTestId('quick-phrases-popover').boundingBox();
+    expect(pop).not.toBeNull();
+    expect(pop!.y).toBeGreaterThanOrEqual(0);
+    expect(pop!.x + pop!.width).toBeLessThanOrEqual(720);
+  });
 }

@@ -295,7 +295,7 @@ const DEMO_HOST_HTML = `<!doctype html>
 
     <div class="hud-dock">
       <div class="hud-frame-wrap" id="hud-frame-wrap">
-        <iframe id="overlay-frame" title="Interpreter Overlay" src="/src/windows/overlay/index.html?mock=1&st=idle"></iframe>
+        <iframe id="overlay-frame" title="Interpreter Overlay" src="/src/windows/overlay/index.html?mock=1&st=idle&sp=hold"></iframe>
       </div>
     </div>
 
@@ -439,6 +439,10 @@ async function runDemoTimeline(page: Page, frame: Frame, fast: boolean): Promise
   await pause(1300);
 
   // Beat 2: 按住说话 (hold-to-talk hotkey active, Chinese -> English streaming)
+  const speakOffPill = frame.getByTestId('speak-off-pill');
+  if (await speakOffPill.isVisible()) {
+    await speakOffPill.click();
+  }
   await expect(frame.getByTestId('segmented-hold')).toBeVisible();
   await setBeat(page, 2, '按住说话 · 开口说中文，实时转译英文准备播报', { keyActive: true, keyLabel: '正在按住热键说话…' });
   await emitInOverlay(page, 'state', 'speak', { chain: 'speak', state: 'capturing' });
@@ -505,7 +509,7 @@ async function runDemoTimeline(page: Page, frame: Frame, fast: boolean): Promise
   await frame.getByTestId('collapse-button').click();
   await setBeat(page, 3, '确认发送 · 收起成极简小条，不遮挡共享屏幕与幻灯片', { collapsed: true });
   await expect(frame.getByTestId('collapsed-bar')).toBeVisible();
-  await expect(frame.getByTestId('collapsed-speak-controls')).toBeVisible();
+  await expect(frame.getByTestId('collapsed-speak-badge')).toBeVisible();
   await pause(1900);
 
   // Beat 4: 使用特色 (local offline / cloud live mode & screen-share invisibility)

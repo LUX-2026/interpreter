@@ -1269,7 +1269,14 @@
         "collapsed": {
         "type": "boolean",
         "default": false,
-        "description": "字幕窗胶囊形态（固定 360×36，不可缩放），持久化"
+        "description": "字幕窗胶囊形态（默认 520×40 单行条，可水平拖拽宽度），持久化"
+      },
+      "collapsed_width": {
+        "type": "integer",
+        "default": 520,
+        "minimum": 360,
+        "maximum": 960,
+        "description": "字幕窗收起态单行胶囊宽度（逻辑像素，360–960，默认 520）；仅收起态右侧拖拽缩放写回，不影响 subtitle.size"
       },
       "size": {
         "type": "object",

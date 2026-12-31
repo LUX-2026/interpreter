@@ -19,7 +19,6 @@
   import { listenStatusOf, type BackendTray } from '$lib/stores/shared-derived';
   import { outputStopped } from '$lib/stores/tray-facts';
   import { getHudDriver } from '$lib/window/hud';
-  import TopBar from './TopBar.svelte';
   import { appearance, oldRowAlpha } from './appearance';
   import type { OverlayCollapse } from './collapse';
   import { DEFAULT_OVERLAY_CFG, type OverlayCfg, type SubtitleShow } from './config';
@@ -39,7 +38,6 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
   import OverlayBottomBar from './components/OverlayBottomBar.svelte';
   import OverlayFeed from './components/OverlayFeed.svelte';
   import OverlayTopBar from './components/OverlayTopBar.svelte';
-  import SpeakModeControls from './components/SpeakModeControls.svelte';
   import MineFixed from './MineFixed.svelte';
   import SpeakProgress from './SpeakProgress.svelte';
 
@@ -161,11 +159,24 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
       quick.controller.toasts.push(errorText(r.error), { tone: 'warn' });
     }
   }
-  async function sendConfirm(id: string): Promise<void> {
+  async function sendConfirm(id: string, editedText?: string): Promise<void> {
     const c = store.confirm;
     if (!quick || !c || c.id !== id) return;
-    try { await quick.controller.api.confirmSend(Number(id), c.translated === '' ? null : c.translated); store.confirmEnd(id, 'sent'); }
+    const dst = editedText !== undefined ? editedText : c.translated;
+    try { await quick.controller.api.confirmSend(Number(id), dst === '' ? null : dst); store.confirmEnd(id, 'sent'); }
     catch (e) { quick.controller.toasts.push(errorText(e as AppErrorDto), { tone: 'warn' }); }
+  }
+  async function listenRow(id: string, chain: string, text: string): Promise<void> {
+    const numId = Number(id);
+    if (!Number.isFinite(numId) || text === '') return;
+    try {
+      const r = await commands.subtitleListen(numId, chain, text);
+      if (r.status === 'error') {
+        quick?.controller.toasts.push(errorText(r.error), { tone: 'warn' });
+      }
+    } catch (e) {
+      quick?.controller.toasts.push(errorText(e as AppErrorDto), { tone: 'warn' });
+    }
   }
   async function discardConfirm(id: string): Promise<void> {
     if (!quick || store.confirm?.id !== id) return;
@@ -217,6 +228,7 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
   const effCpl = $derived(cplForWidth(cfg.maxCpl, width, OVERLAY_DEFAULT.w, cfg.fontSize, cfg.fontSize));
   const modelCfg = $derived({ ...cfg, maxCpl: effCpl, maxLines: cfg.maxLines });
   let shellEl: HTMLElement | undefined = $state();
+  let stackEl: HTMLElement | undefined = $state();
   let chrome: OverlayChrome | undefined = $state();
   const contrastMore = new MediaFlag('(prefers-contrast: more)');
   const reduceMotion = new MediaFlag('(prefers-reduced-motion: reduce)');
@@ -227,25 +239,17 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
   const cloudGemini = $derived(linkView.provider === 'gemini' && (linkView.listenScheme === 'cloud' || linkView.speakScheme === 'cloud'));
   let live: { push: (ev: SubtitleEvent) => boolean; reset: () => void } | undefined = $state();
   const announceOn = $derived(quick ? quick.settings.announce : true);
-  const latestText = $derived.by(() => {
+  const latestRow = $derived.by(() => {
     for (let i = streamRows.length - 1; i >= 0; i -= 1) {
       const r = streamRows[i];
       if (!r || r.unrecognized) continue;
       const raw = (r.transText !== '' ? r.transText : r.rawText).replace(/\s+/g, ' ').trim();
-      if (raw !== '') return raw;
+      if (raw !== '') return { text: raw, isDraft: r.stage === 'draft' };
     }
-    return '';
+    return { text: '', isDraft: false };
   });
-  const collapsedTape = $derived.by(() => {
-    const parts: string[] = [];
-    for (let i = streamRows.length - 1; i >= 0 && parts.length < 5; i -= 1) {
-      const r = streamRows[i];
-      if (!r || r.unrecognized) continue;
-      const raw = (r.transText !== '' ? r.transText : r.rawText).replace(/\s+/g, ' ').trim();
-      if (raw !== '') parts.unshift(raw);
-    }
-    return parts.join('  ·  ');
-  });
+  const latestText = $derived(latestRow.text);
+  const latestIsDraft = $derived(latestRow.isDraft);
 
   let prevDisplayOpen = false;
   $effect(() => {
@@ -264,11 +268,6 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
   const barMode = $derived(cfg.mode === 'bar' || degradedBarMode);
   function onModeChanged(p: OverlayModeChangedData) { degradedBarMode = p.mode === 'bar'; }
   $effect(() => { const on = barMode; untrack(() => void (async () => { await fit?.release(); await frame?.topBar(on); })()); });
-  let barCopied = $state(false);
-  async function copyBar() {
-    if (latestText === '') return;
-    try { await navigator.clipboard.writeText(latestText); barCopied = true; setTimeout(() => (barCopied = false), 1500); } catch { /* ignore clipboard errors */ }
-  }
   let lastRelocated = 0;
   function onRelocated() {
     const now = Date.now();
@@ -349,16 +348,19 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
   $effect(() => { const c = modelCfg; untrack(() => store.setCfg(c)); });
   $effect(() => {
     const c = collapsed;
+    const cw = cfg.collapsedWidth;
     if (barMode) return;
-    // 收起态出现发言控件或阻断提示条时按内容高度撑开窗口，避免被 72px 固定高度裁掉。
+    // 收起态出现发言控件或阻断提示条时按 .stack.offsetHeight 撑开窗口，避免 h-full overflow:hidden 裁切。
     void collapsedSpeak; void collapsedBlocker; void store.notice; void store.busy; void store.undoWindow; void store.mine; void store.confirm;
     untrack(() => void svelteTick().then(() => {
       let h: number | undefined;
-      if (c && (collapsedSpeak || collapsedBlocker !== null) && shellEl) {
-        const measured = Math.ceil(shellEl.scrollHeight);
+      if (c && (collapsedSpeak || collapsedBlocker !== null) && stackEl && shellEl) {
+        const cs = getComputedStyle(shellEl);
+        const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+        const measured = Math.ceil(stackEl.offsetHeight + padY);
         if (measured > 0) h = measured;
       }
-      void collapse?.apply(c, h);
+      void collapse?.apply(c, { height: h, width: cw });
     }));
   });
   // 统一时间线跟底：新句/草稿更新且处于实时跟底态时，立即置底。
@@ -444,11 +446,6 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
     if (target?.closest('.display-popover-anchor') || target?.closest('[data-testid="handle-display"]')) return;
     displayOpen = false;
   }
-  async function hideOverlay() {
-    if (!quick) return;
-    const res = await quick.controller.run('cmd.overlay.hide');
-    if (res?.ok) quick.controller.toasts.push('', { extra: [{ label: t('overlay.collapsed.undo_line'), run: () => void quick.controller.run('cmd.overlay.show') }] });
-  }
   $effect(() => { if (store.listenFailedUtt !== null) { store.clearListenFailed(); quick?.controller.toasts.push(t('overlay.listen.failed'), { tone: 'warn' }); } });
   function onRecordChanged(p: RecordChangedData) {
     if (p.on) quick?.controller.state.dismissError();
@@ -472,9 +469,16 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
     const base = pad + rows.reduce((s, c) => s + c.offsetHeight, 0) + gap * rows.length + extraH + bandHeight;
     const pop = shellEl.querySelector<HTMLElement>('[data-testid="display-popover-anchor"]')
       ?? document.querySelector<HTMLElement>('[data-testid="display-popover-anchor"]');
+    const phrasesPop = shellEl.querySelector<HTMLElement>('[data-testid="quick-phrases-popover"]');
     const bar = shellEl.querySelector<HTMLElement>('[data-testid="subtitle-topbar"]');
-    if (popoverOpen && pop && bar && (!shellEl.contains(pop) || pop.hasAttribute('data-anchored'))) return Math.max(base, bar.getBoundingClientRect().bottom - shellEl.getBoundingClientRect().top + 4 + pop.offsetHeight + 8);
-    return base;
+    let maxNeed = base;
+    if (popoverOpen && pop && bar && (!shellEl.contains(pop) || pop.hasAttribute('data-anchored'))) {
+      maxNeed = Math.max(maxNeed, bar.getBoundingClientRect().bottom - shellEl.getBoundingClientRect().top + 4 + pop.offsetHeight + 8);
+    }
+    if (phrasesPop) {
+      maxNeed = Math.max(maxNeed, phrasesPop.offsetHeight + 100);
+    }
+    return maxNeed;
   }
   $effect(() => {
     if (!fit || collapsed || barMode) return;
@@ -570,47 +574,39 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
 <div
   data-testid="overlay-shell" role="presentation" bind:this={shellEl}
   class="shell relative flex h-full flex-col gap-2 rounded-xl px-4 py-3"
-  class:collapsed class:bar={barMode} class:compact={compactBottom} class:tight={height > 0 && height < 120}
+  class:collapsed class:has-drawer={collapsed && !barMode && (collapsedSpeak || collapsedBlocker !== null)} class:bar={barMode} class:compact={compactBottom} class:tight={height > 0 && height < 120}
   style="{look.panelStyle} {look.textStyle} {look.safeStyle} --sub-fs: {effFontSize}px; --sub-fs-raw: {effFontSizeRaw}px;"
   onmouseenter={() => { revealTopbar(); refreshSettings(); }}
   onpointermove={revealTopbar} onfocusin={revealTopbar}
 >
-  {#if barMode}
-    <TopBar text={latestText} tone={pill.state.tone} statusText={pill.state.text} copied={barCopied} fontSize={cfg.barFont} {hotkeys} oncopy={() => void copyBar()} onsettings={() => void quick?.controller.navigate('settings/overlay')} sharing={lan.on} onhide={() => void hideOverlay()} />
-  {:else}
+  <div class="stack" bind:this={stackEl}>
     <OverlayTopBar
-      bind:chrome pillState={pill.state} announce={pill.announce} {collapsed} latestText={collapsed ? collapsedTape : latestText} {hotkeys}
+      bind:chrome pillState={pill.state} announce={pill.announce} {collapsed} {barMode} {latestText} {latestIsDraft} {hotkeys}
       {listenActive} {schemeLabel} phaseLine={store.phaseLine.text} {phaseWord}
-      translateOn={translateEffective} voiceOn={!!quick && quick.settings.listenVoice} {minutesOn} {aiConfigured} recordOn={pill.rec} sharing={lan.on}
+      translateOn={translateEffective} voiceOn={!!quick && quick.settings.listenVoice} {minutesOn} {aiConfigured} recordOn={pill.rec} sharing={lan.on} {speakMode}
       narrow={width > 0 && width < 620} switchesIdle={topbarIdle} statusTone={topTone}
       sceneName={qs?.sceneName ?? null} sceneFlash={qs?.flashScene ?? false} {displayOpen}
       unreadCount={store.unread.count} {show} fontSize={cfg.fontSize} opacity={cfg.opacity} voiceVolume={quick?.settings.voiceVolume ?? 1} {quick}
       minutesBadge={!minutesOn && listenState !== 'off' && !(narrowForBadge || (midForBadge && pill.rec)) ? store.minutesBadge : null}
       slots={topSlots} failedCount={mine.failedRows.length}
-      onHide={() => void hideOverlay()} onExpand={() => void quick?.settings.setCollapsed(false)}
+      onExpand={() => void quick?.settings.setCollapsed(false)}
+      onToggleListen={() => {
+        if (!quick) return;
+        if (listenState === 'off' || !translateEffective) void quick.settings.setListenEnabled(true);
+        else run('cmd.listen.pause_toggle');
+      }}
       onPopoverChange={(open) => { popoverOpen = open; reveal.setPinned(open); }}
       onTranslate={(on) => void quick?.settings.setListenEnabled(on)} onVoice={(on) => void quick?.settings.setListenVoice(on)}
       onMinutes={(on) => void setMinutesWithRecord(on)} onRecord={() => run('cmd.record.toggle')}
       onCollapse={() => { displayOpen = false; void quick?.settings.setCollapsed(true); }} onTurnOffAll={() => void quick?.settings.turnOffListenConsumers()}
       onFailed={() => void gotoLatestFailed()}
       onDisplay={() => { displayOpen = !displayOpen; if (displayOpen) void quick?.settings.load(); }}
-      onIconMinutes={() => { store.markMinutesSeen(); if (aiConfigured) void setMinutesWithRecord(!minutesOn); }} onFocusIn={revealTopbar}
+      onIconMinutes={() => store.markMinutesSeen()} onFocusIn={revealTopbar}
       onPickShow={pickShow}
       onCollapseDisplay={() => { displayOpen = false; void quick?.settings.setCollapsed(true); }}
       onResetPos={() => void resetWindow('pos')} onResetSize={() => void resetWindow('size')}
       onOpenMore={() => { displayOpen = false; void quick?.controller.navigate('settings/overlay'); }}
-    >
-      {#snippet collapsedControls()}
-        <SpeakModeControls
-          {speakMode}
-          {autoSend}
-          mini
-          onRun={run}
-          onSetAutoSend={(on) => void quick?.settings.setAutoSend(on)}
-        />
-      {/snippet}
-    </OverlayTopBar>
-  {/if}
+    />
   <LiveRegion bind:this={live} enabled={announceOn} />
   {#if !collapsed && !barMode}
     <OverlayBannerStack
@@ -627,11 +623,13 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
       knownName={(s) => store.knownName(s)} {show} {rowShow} {animMs} {oldAlpha}
       speakerStyle={cfg.speakerStyle} speakerColors={cfg.speakerColors} sentIds={mine.sentIds} {failedRow}
       {permRestricted} {micOnly} {restrictedAction} {restrictedLineKey} {stoppedNow} {listenState} {modelBanner} {idle}
+      feedHeight={height}
       onWheel={(e) => follow.onWheel(e, listEl)} onScroll={() => follow.onScroll(listEl)}
       onKeyDown={(e) => follow.onKeyDown(e, listEl)}
       onBackToLatest={() => follow.resume(listEl)} onRun={run}
       onRetryMine={(id) => void retryMine(id)}
       onRetryTranslation={(id) => void retryTranslation(id)}
+      onListenRow={(id, chain, text) => void listenRow(id, chain, text)}
     />
     <OverlayBottomBar
       {quick} {store} {listEl} {mine} speakPhase={chains.speak}
@@ -640,68 +638,91 @@ import HudToastHost from '$lib/quick/HudToastHost.svelte';
       noticeText={store.notice?.text ?? null} offPrompt={store.offPrompt} undoWindow={store.undoWindow}
       micReady={store.micReady} undoKeyHint={undoKeyHint(hotkeys.confirm_discard)}
       {cloudDegrades} {provider} {geminiAuth} {fallbackLocal} {compactBottom} tight={height > 0 && height < 120}
-      {speakMode} {autoSend} {cloudGemini}
+      {speakMode} {autoSend} {cloudGemini} phrases={quick?.settings.phrases ?? []}
       onRetryMine={(id) => void retryMine(id)}
       onAbandonMine={(id) => store.mineAbandon(id)}
-      onSendConfirm={(id) => void sendConfirm(id)} onDiscardConfirm={(id) => void discardConfirm(id)}
+      onSendConfirm={(id, edited) => void sendConfirm(id, edited)} onDiscardConfirm={(id) => void discardConfirm(id)}
       onSpeakAction={speakAction} onOffChoice={offChoice}
       onToggleCloudDegrade={(dir) => store.toggleCloudDegrade(dir)} onRun={run}
+      onPhrasesOpenChange={(open) => { popoverOpen = open; reveal.setPinned(open); chrome?.popoverChanged(open); }}
     />
-  {:else if collapsed && !barMode && (store.confirm !== null || mine.utt !== null || chains.speak !== 'idle')}
-    <div class="collapsed-speak" data-testid="collapsed-speak">
-      <MineFixed
-        view={mine}
-        phase={chains.speak}
-        confirm={store.confirm ? { forced: store.confirm.forced } : null}
-        tight={height > 0 && height < 120}
-        sendKey={hotkeys.confirm_send ?? null}
-        discardKey={hotkeys.confirm_discard ?? null}
-        busy={store.busy?.reason === 'processing' || store.busy?.reason === 'await_confirm' ? t('overlay.mine.busy_processing') : null}
-        notice={store.notice?.text ?? null}
-        onretry={(id) => void retryMine(id)}
-        onabandon={(id) => store.mineAbandon(id)}
-        onsend={(id) => void sendConfirm(id)}
-        ondiscard={(id) => void discardConfirm(id)}
-      />
-      {#if quick}
-        <SpeakProgress
-          phase={chains.speak}
-          undoWindow={store.undoWindow}
-          micReady={store.micReady}
-          undoKey={undoKeyHint(hotkeys.confirm_discard) ?? undefined}
-          cancelKey={hotkeys.cancel ?? '⌃⌥C'}
-          replayKey={hotkeys.replay ?? null}
-          onAction={speakAction}
-        />
-        <HudToastHost toasts={quick.controller.toasts} />
+  {:else if collapsed && !barMode && (collapsedSpeak || collapsedBlocker)}
+    <div class="collapsed-drawers" class:stacked={collapsedSpeak && collapsedBlocker !== null}>
+      {#if collapsedSpeak}
+        <div class="collapsed-speak" data-testid="collapsed-speak">
+          <MineFixed
+            view={mine}
+            phase={chains.speak}
+            confirm={store.confirm ? { forced: store.confirm.forced } : null}
+            tight={height > 0 && height < 120}
+            sendKey={hotkeys.confirm_send ?? null}
+            discardKey={hotkeys.confirm_discard ?? null}
+            busy={store.busy?.reason === 'processing' || store.busy?.reason === 'await_confirm' ? t('overlay.mine.busy_processing') : null}
+            notice={store.notice?.text ?? null}
+            onretry={(id) => void retryMine(id)}
+            onabandon={(id) => store.mineAbandon(id)}
+            onsend={(id, edited) => void sendConfirm(id, edited)}
+            ondiscard={(id) => void discardConfirm(id)}
+          />
+          {#if quick}
+            <SpeakProgress
+              phase={chains.speak}
+              undoWindow={store.undoWindow}
+              micReady={store.micReady}
+              undoKey={undoKeyHint(hotkeys.confirm_discard) ?? undefined}
+              cancelKey={hotkeys.cancel ?? '⌃⌥C'}
+              replayKey={hotkeys.replay ?? null}
+              onAction={speakAction}
+            />
+            <HudToastHost toasts={quick.controller.toasts} />
+          {/if}
+        </div>
+      {/if}
+      {#if collapsedBlocker}
+        <div class="collapsed-blocker" data-testid="collapsed-blocker" data-kind={collapsedBlocker.kind} role="status">
+          <span class="collapsed-blocker-dot" aria-hidden="true"></span>
+          <span class="collapsed-blocker-text" data-testid="collapsed-blocker-text">{collapsedBlocker.text}</span>
+          <button
+            type="button"
+            class="collapsed-blocker-action"
+            data-testid="collapsed-blocker-action"
+            onclick={collapsedBlocker.run}
+          >{collapsedBlocker.actionLabel}</button>
+        </div>
       {/if}
     </div>
   {/if}
-  {#if collapsed && !barMode && collapsedBlocker}
-    <div class="collapsed-blocker" data-testid="collapsed-blocker" data-kind={collapsedBlocker.kind} role="status">
-      <span class="collapsed-blocker-dot" aria-hidden="true"></span>
-      <span class="collapsed-blocker-text" data-testid="collapsed-blocker-text">{collapsedBlocker.text}</span>
-      <button
-        type="button"
-        class="collapsed-blocker-action"
-        data-testid="collapsed-blocker-action"
-        onclick={collapsedBlocker.run}
-      >{collapsedBlocker.actionLabel}</button>
-    </div>
-  {/if}
+  </div>
 </div>
 
 <style>
   .shell { color: var(--hud-ink); overflow: hidden; }
-  .shell.compact { padding-top: 6px; padding-bottom: 6px; gap: 4px; }
+  .stack { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
+  .shell:not(.collapsed):not(.bar) .stack { flex: 1 1 0%; min-height: 0; }
+  .shell.compact { padding-top: 4px; padding-bottom: 4px; gap: 4px; }
+  .shell.compact :global(.mine:not(.one-line)) { padding: 4px 10px; }
   /* 最小高度：待确认条要整个在视口里。 */
   .shell.tight { padding-top: 2px; padding-bottom: 2px; gap: 2px; }
-  .shell.collapsed, .shell.bar { padding-top: 4px; padding-bottom: 4px; }
+  .shell.collapsed, .shell.bar {
+    padding: 4px 8px 4px 10px;
+    border-radius: var(--hud-r-pill);
+    border: 1px solid var(--hud-pill-border);
+    box-shadow: var(--hud-pill-highlight);
+  }
+  .shell.collapsed.has-drawer {
+    border-radius: var(--hud-r-xl);
+  }
+  .shell.collapsed.has-drawer .stack {
+    padding-bottom: 8px;
+  }
+  .collapsed-drawers { display: flex; flex-direction: column; gap: 4px; }
+  .collapsed-drawers.stacked { max-height: 45vh; overflow-y: auto; }
   .collapsed-speak { display: flex; flex-direction: column; gap: 4px; }
   .collapsed-blocker {
     display: flex;
     align-items: center;
     gap: 6px;
+    min-height: 34px;
     padding: 4px 8px;
     margin-top: 4px;
     border-radius: var(--hud-r-sm);
