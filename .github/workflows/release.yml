@@ -311,7 +311,7 @@ jobs:
           key: ${{ steps.models.outputs.cache-primary-key }}
 
       - name: Install cargo-about
-        uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
+        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: cargo-about@0.6.6
 
