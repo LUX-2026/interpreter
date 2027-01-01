@@ -192,7 +192,7 @@ jobs:
           cache: true
           cache-shared-key: rust-lint
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: cargo-deny,cargo-about@0.6.6
       - run: cargo fmt --all -- --check
@@ -218,7 +218,7 @@ jobs:
           cache-shared-key: rust-linux
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
-      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: cargo-nextest
       - run: cargo clippy --workspace --exclude ptt-app --exclude ptt-platform-macos --all-targets -- -D warnings
